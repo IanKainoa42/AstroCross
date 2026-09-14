@@ -35,6 +35,7 @@ struct RaceTuningView: View {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.3 ... 2.4, step: 0.05)
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
+                        TuningSlider(title: "Friction", value: $tuning.friction, range: 2 ... 15, step: 0.5)
                     }
                 }
                 GroupBox("Rails") {

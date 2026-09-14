@@ -10,6 +10,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var terminalSpeed: Double
     /// Radians per second at full lock, for every ship on the grid.
     public var turnRate: Double
+    /// How hard drag reels a ship back to cruise speed above it.
+    public var friction: Double
     public var glanceBounce: Double
     public var headOnBounce: Double
     public var bendPerHit: Double
@@ -25,6 +27,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rivalPace: Double = 0.9,
         terminalSpeed: Double = 1.75,
         turnRate: Double = 5.5,
+        friction: Double = 5.0,
         glanceBounce: Double = 0.72,
         headOnBounce: Double = 0.2,
         bendPerHit: Double = 0.012,
@@ -38,6 +41,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.rivalPace = rivalPace
         self.terminalSpeed = terminalSpeed
         self.turnRate = turnRate
+        self.friction = friction
         self.glanceBounce = glanceBounce
         self.headOnBounce = headOnBounce
         self.bendPerHit = bendPerHit
@@ -59,6 +63,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.headOnRestitution = headOnBounce
         configuration.bendPerHit = bendPerHit
         configuration.torqueRate = turnRate
+        configuration.dragRate = friction
         configuration.damagePerHit = hullDamage ? damagePerHit : 0
         configuration.powerAtWreck = powerAtWreck
         return configuration
@@ -77,6 +82,7 @@ public final class TrackTuningStore {
     public var rivalPace: Double { didSet { defaults.set(rivalPace, forKey: Keys.rivalPace) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
+    public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
     public var glanceBounce: Double { didSet { defaults.set(glanceBounce, forKey: Keys.glanceBounce) } }
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
     public var bendPerHit: Double { didSet { defaults.set(bendPerHit, forKey: Keys.bendPerHit) } }
@@ -91,6 +97,7 @@ public final class TrackTuningStore {
         static let rivalPace = "warble.rivalPace"
         static let terminalSpeed = "warble.terminalSpeed"
         static let turnRate = "warble.turnRate"
+        static let friction = "warble.friction"
         static let hullDamage = "warble.hullDamage"
         static let glanceBounce = "warble.glanceBounce"
         static let headOnBounce = "warble.headOnBounce"
@@ -112,6 +119,7 @@ public final class TrackTuningStore {
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
         terminalSpeed = read(Keys.terminalSpeed, fallback.terminalSpeed)
         turnRate = read(Keys.turnRate, fallback.turnRate)
+        friction = read(Keys.friction, fallback.friction)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
@@ -128,6 +136,7 @@ public final class TrackTuningStore {
             rivalPace: rivalPace,
             terminalSpeed: terminalSpeed,
             turnRate: turnRate,
+            friction: friction,
             glanceBounce: glanceBounce,
             headOnBounce: headOnBounce,
             bendPerHit: bendPerHit,
@@ -145,6 +154,7 @@ public final class TrackTuningStore {
         rivalPace = fallback.rivalPace
         terminalSpeed = fallback.terminalSpeed
         turnRate = fallback.turnRate
+        friction = fallback.friction
         glanceBounce = fallback.glanceBounce
         headOnBounce = fallback.headOnBounce
         bendPerHit = fallback.bendPerHit

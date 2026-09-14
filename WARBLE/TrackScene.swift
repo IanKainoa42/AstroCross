@@ -464,7 +464,7 @@ final class TrackScene: SKScene {
             let path = Hull.forCar(car).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scale = radius * 1.15 / extent
+            let scale = radius * 1.5 / extent
 
             let body = SKShapeNode(path: path)
             body.setScale(scale)
