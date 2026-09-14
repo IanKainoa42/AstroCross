@@ -326,6 +326,30 @@ struct TrackPhysicsTests {
         #expect(race.state.deformation.left.allSatisfy { $0 == 0 })
     }
 
+    @Test("An oblique hit dents the rail but still costs no hull — only nose-first does")
+    func obliqueHit() {
+        var race = engine(flatTrack)
+        let track = race.track
+        let arc = flatMiddle(track)
+        let limit = track.halfWidth(.right, index: track.sampleIndex(atArcLength: arc)) - race.configuration.shipRadius
+        let spot = Spot(track, arc: arc, offset: -(limit - 0.002))
+        // Ratio of into-rail speed to total speed is 0.6 here — square enough
+        // to be well past the "glance" test's shallow angle, but nowhere
+        // near the nose-first hit below.
+        race.place(0, at: spot.point, velocity: spot.tangent * 1.0 - spot.normal * 0.75)
+        var events: [TrackEvent] = []
+        for _ in 0 ..< 6 {
+            race.step(input: .idle(tick: 0))
+            events += race.lastEvents
+        }
+        let hits = strikes(events)
+        #expect(hits.count == 1)
+        let car = race.state.player
+        #expect(car.damage == 0)
+        let dent = race.state.deformation.amount(.right, at: car.sampleIndex)
+        #expect(dent > 0.001)
+    }
+
     @Test("Damage never heals and saps thrust and steering, down to the floor")
     func damageIsPermanent() {
         var race = engine(flatTrack)

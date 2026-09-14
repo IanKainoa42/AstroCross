@@ -164,6 +164,11 @@ public struct TrackEngine: Sendable {
     static let damageThreshold = 0.35
     /// Into-rail speed below which a touch does not bend anything.
     static let bendThreshold = 0.1
+    /// Squareness-of-hit band that gates hull damage: below this ratio the
+    /// hit is glancing off a rail on purpose and costs nothing, only bending
+    /// it; damage only ramps in once the hit is genuinely nose-first.
+    static let headOnDamageLow = 0.75
+    static let headOnDamageHigh = 0.95
     /// Into-rail speed below which a touch is not worth a spark.
     static let strikeThreshold = 0.12
     /// Closing speed below which two hulls only rub.
@@ -402,8 +407,8 @@ public struct TrackEngine: Sendable {
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
-    /// glance bounces lively and costs nothing, a nose-first hit is dead,
-    /// hurts the hull and dents the rail.
+    /// glance bounces lively, dents the rail, and costs no hull — rails are
+    /// there to be used. Only a nose-first hit is dead and hurts the hull.
     private mutating func strike(
         car: inout CarState,
         index: Int,
@@ -415,14 +420,18 @@ public struct TrackEngine: Sendable {
         events: inout [TrackEvent]
     ) {
         let speed = max(simd_length(car.velocity), 1e-9)
-        let headOn = TrackGeometry.smoothstep(0.35, 0.85, into / speed)
+        let angle = into / speed
+        let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
         let restitution = configuration.glanceRestitution
             + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
         let normalPart = outward * into
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
 
-        car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * headOn)
+        // Only a genuinely nose-first hit costs hull. Anything oblique enough
+        // to still be called a glance dents the rail (below) but is free.
+        let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
+        car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor)
 
         let bend = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.35 + 0.65 * headOn)
         if bend > 0.0002 {
