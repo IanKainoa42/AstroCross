@@ -57,7 +57,12 @@ final class TrackSession {
         self.engine = engine
         rails = engine.state.deformation
         state = engine.state.localized(for: seat)
-        scene = TrackScene(track: tuning.track, configuration: tuning.configuration, fieldSize: engine.state.cars.count)
+        scene = TrackScene(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            fieldSize: engine.state.cars.count,
+            shipScale: tuning.shipScale
+        )
         scene.snapshot = state
     }
 
@@ -134,7 +139,7 @@ final class TrackSession {
         engine = Self.engine(for: tuning, pilots: 1)
         scores = LeaderboardTracker()
         state = engine.state
-        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state)
+        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
         accumulator = 0
         tick = 0
         isPaused = false

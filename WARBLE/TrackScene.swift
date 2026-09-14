@@ -44,6 +44,7 @@ final class TrackScene: SKScene {
     private var track: TrackGeometry
     private var configuration: TrackConfiguration
     private var fieldSize: Int
+    private var shipScale: CGFloat
 
     private let cameraNode = SKCameraNode()
     private let starLayer = SKNode()
@@ -108,11 +109,13 @@ final class TrackScene: SKScene {
         track: TrackGeometry,
         configuration: TrackConfiguration,
         fieldSize: Int,
+        shipScale: Double,
         size: CGSize = CGSize(width: 960, height: 540)
     ) {
         self.track = track
         self.configuration = configuration
         self.fieldSize = fieldSize
+        self.shipScale = CGFloat(shipScale)
         super.init(size: size)
         scaleMode = .resizeFill
         backgroundColor = SKColor(red: 0.015, green: 0.02, blue: 0.055, alpha: 1)
@@ -136,10 +139,11 @@ final class TrackScene: SKScene {
     /// A fresh grid: possibly a different track, a different field. The new
     /// state comes in with it, so the rails are never built from the old
     /// track's dents.
-    func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
+    func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState, shipScale: Double) {
         self.track = track
         self.configuration = configuration
         fieldSize = state.cars.count
+        self.shipScale = CGFloat(shipScale)
         isBuilt = false
         lastTick = nil
         shake = 0
@@ -464,7 +468,7 @@ final class TrackScene: SKScene {
             let path = Hull.forCar(car).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scale = radius * 1.5 / extent
+            let scale = radius * shipScale / extent
 
             let body = SKShapeNode(path: path)
             body.setScale(scale)

@@ -36,6 +36,7 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.3 ... 2.4, step: 0.05)
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
                         TuningSlider(title: "Friction", value: $tuning.friction, range: 2 ... 15, step: 0.5)
+                        TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 2.5, step: 0.05)
                     }
                 }
                 GroupBox("Rails") {
