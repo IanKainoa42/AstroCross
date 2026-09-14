@@ -1,0 +1,660 @@
+import Foundation
+import simd
+
+/// Which rail. Left is the side the centreline's normal points to.
+public enum RailSide: Int, CaseIterable, Sendable {
+    case left = 0
+    case right = 1
+
+    public var sign: Double { self == .left ? 1 : -1 }
+}
+
+/// A track as it is authored: a turtle walk of straights and arcs, each with
+/// its own width. Two of the straights are left open and solved for, so a
+/// blueprint closes exactly however its corners add up.
+public struct TrackBlueprint: Equatable, Sendable {
+    public enum Shape: Equatable, Sendable {
+        case straight(Double)
+        /// A straight whose length is solved so the loop closes. Every
+        /// blueprint has exactly two, pointing different ways.
+        case flex
+        /// Positive degrees turn left.
+        case arc(radius: Double, degrees: Double)
+    }
+
+    /// Kickers pressed into the rails. Depth is how far the rail comes in.
+    public enum Warble: Equatable, Sendable {
+        /// Left, then right, then left: the rhythm section. Riding one rail
+        /// into a kicker throws the ship across to the next.
+        case alternating(wavelength: Double, depth: Double)
+        /// Both rails pinch in together.
+        case whoops(wavelength: Double, depth: Double)
+        /// Right triangles on one rail: a square face towards oncoming ships,
+        /// then a ramp back out. Cut the corner onto them and the face is a
+        /// nose-first hit that throws the ship back off that wall.
+        case teeth(side: RailSide, spacing: Double, depth: Double)
+    }
+
+    public struct Piece: Equatable, Sendable {
+        public var shape: Shape
+        /// Width where the piece starts.
+        public var halfWidth: Double
+        /// Width where the piece ends; the lane tapers smoothly between. Nil keeps it even.
+        public var endHalfWidth: Double?
+        public var warble: Warble?
+
+        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil) {
+            self.shape = shape
+            self.halfWidth = halfWidth
+            self.endHalfWidth = endHalfWidth
+            self.warble = warble
+        }
+
+        public static func straight(_ length: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .straight(length), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func flex(_ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .flex, halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func left(_ radius: Double, _ degrees: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .arc(radius: radius, degrees: degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func right(_ radius: Double, _ degrees: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .arc(radius: radius, degrees: -degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+    }
+
+    public var id: String
+    public var name: String
+    public var blurb: String
+    public var pieces: [Piece]
+
+    public init(id: String, name: String, blurb: String, pieces: [Piece]) {
+        self.id = id
+        self.name = name
+        self.blurb = blurb
+        self.pieces = pieces
+    }
+}
+
+/// How far each rail has been pushed out, per sample. Rails only ever move
+/// outward, and only so far, so a race can bend a track but never close it.
+public struct RailDeformation: Equatable, Sendable {
+    public private(set) var left: [Double]
+    public private(set) var right: [Double]
+    /// Bumped on every change, so the renderer redraws rails only when one moved.
+    public private(set) var revision: UInt64 = 0
+
+    public init(sampleCount: Int) {
+        left = Array(repeating: 0, count: sampleCount)
+        right = Array(repeating: 0, count: sampleCount)
+    }
+
+    /// Rails exactly as another board has them, for a guest drawing the
+    /// host's dents.
+    public init(left: [Double], right: [Double], revision: UInt64) {
+        self.left = left
+        self.right = right
+        self.revision = revision
+    }
+
+    public func amount(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? left : right
+        return values.indices.contains(index) ? values[index] : 0
+    }
+
+    public var deepest: Double { max(left.max() ?? 0, right.max() ?? 0) }
+
+    /// Dents the rail outward around `centre`, `depth` at the middle and
+    /// easing to nothing `radius` of arc length either side.
+    public mutating func bend(
+        _ side: RailSide,
+        around centre: Int,
+        by depth: Double,
+        radius: Double,
+        cap: Double,
+        track: TrackGeometry
+    ) {
+        guard depth > 0, radius > 0, left.count == track.samples.count else { return }
+        switch side {
+        case .left: Self.spread(&left, centre: centre, depth: depth, radius: radius, cap: cap, track: track)
+        case .right: Self.spread(&right, centre: centre, depth: depth, radius: radius, cap: cap, track: track)
+        }
+        revision &+= 1
+    }
+
+    private static func spread(
+        _ values: inout [Double],
+        centre: Int,
+        depth: Double,
+        radius: Double,
+        cap: Double,
+        track: TrackGeometry
+    ) {
+        let count = values.count
+        func push(_ index: Int, _ distance: Double) {
+            let weight = 0.5 * (1 + cos(.pi * distance / radius))
+            values[index] = min(cap, values[index] + depth * weight)
+        }
+        push(centre, 0)
+        var index = centre
+        var walked = 0.0
+        while true {
+            walked += track.segmentLength[index]
+            index = (index + 1) % count
+            guard walked < radius else { break }
+            push(index, walked)
+        }
+        index = centre
+        walked = 0
+        while true {
+            index = (index - 1 + count) % count
+            walked += track.segmentLength[index]
+            guard walked < radius else { break }
+            push(index, walked)
+        }
+    }
+}
+
+/// A closed ribbon of track. The centreline is fixed for the race -- laps and
+/// progress key off it -- and each rail sits its own distance off it, so a
+/// lane can be single file on one straight and five wide on the next.
+///
+/// The drawn rail and the collided rail are the same numbers: both come from
+/// `halfWidth(_:index:deformation:)`.
+public struct TrackGeometry: Equatable, Sendable {
+    public struct Sample: Equatable, Sendable {
+        public var point: SIMD2<Double>
+        /// Unit tangent, pointing the way the ships run.
+        public var tangent: SIMD2<Double>
+        /// Unit normal, ninety degrees left of the tangent.
+        public var normal: SIMD2<Double>
+        /// Distance from the start line to this sample.
+        public var arcLength: Double
+    }
+
+    public let id: String
+    public let name: String
+    public let blurb: String
+    public let samples: [Sample]
+    /// Distance from each sample to the next.
+    public let segmentLength: [Double]
+    public let totalLength: Double
+    /// Base distance from the centreline to each rail, before any bending.
+    public let leftWidth: [Double]
+    public let rightWidth: [Double]
+    /// Signed bend of the centreline in radians per unit, positive left.
+    public let curvature: [Double]
+    /// Where each blueprint piece starts and ends, in arc length.
+    public let pieceSpans: [ClosedRange<Double>]
+
+    public static let controlSpacing = 0.2
+    public static let samplesPerSegment = 12
+    /// Arc length over which one piece's width eases into the next.
+    public static let widthEase = 0.6
+    /// The furthest a rail can be bent out of line.
+    /// Small, because passes of a packed track run wall to wall.
+    public static let bendCap = 0.025
+
+    /// How far a warble presses each rail in, `u` along a piece `span` long.
+    /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
+    public static func kick(_ warble: TrackBlueprint.Warble, at u: Double, along span: Double) -> (left: Double, right: Double) {
+        switch warble {
+        case let .alternating(wavelength, depth):
+            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
+            let wave = sin(2 * .pi * u / wavelength)
+            return (depth * pow(max(0, wave), 2) * envelope, depth * pow(max(0, -wave), 2) * envelope)
+        case let .whoops(wavelength, depth):
+            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
+            let pinch = depth * pow(sin(.pi * u / wavelength), 2) * envelope
+            return (pinch, pinch)
+        case let .teeth(side, spacing, depth):
+            guard spacing > 0 else { return (0, 0) }
+            let phase = (u / spacing).truncatingRemainder(dividingBy: 1)
+            // The face takes `toothFace` along, steep enough to hit nose first
+            // but never a single-sample cliff a fast ship could tunnel past.
+            let face = min(0.5, toothFace / spacing)
+            let shape = phase < face ? phase / face : (1 - phase) / (1 - face)
+            // The last tooth fades so the piece never ends on a step.
+            let inset = depth * shape * smoothstep(0, spacing, span - u)
+            return side == .left ? (inset, 0) : (0, inset)
+        }
+    }
+
+    /// Arc length a tooth's square face spans.
+    public static let toothFace = 0.05
+    /// Samples either side of the last known one that placement searches.
+    public static let placementWindow = 32
+
+    public init(blueprint: TrackBlueprint) {
+        let pieces = blueprint.pieces
+        let probe = Self.lay(pieces, flex: [0, 0])
+        precondition(probe.flexDirections.count == 2, "\(blueprint.id): needs exactly two flex straights")
+        precondition(abs(probe.heading - 2 * .pi) < 1e-6, "\(blueprint.id): pieces must turn one full lap left")
+        let first = probe.flexDirections[0]
+        let second = probe.flexDirections[1]
+        let determinant = first.x * second.y - first.y * second.x
+        precondition(abs(determinant) > 0.2, "\(blueprint.id): flex straights must not be parallel")
+        let gap = -probe.end
+        let a = (gap.x * second.y - gap.y * second.x) / determinant
+        let b = (first.x * gap.y - first.y * gap.x) / determinant
+        precondition(a > 0.05 && b > 0.05, "\(blueprint.id): loop cannot close (flex \(a), \(b))")
+        let laid = Self.lay(pieces, flex: [a, b])
+
+        // Catmull-Rom through the control points, wrapped, so the start line
+        // carries no kink.
+        let controls = laid.points
+        let controlCount = controls.count
+        var points: [SIMD2<Double>] = []
+        points.reserveCapacity(controlCount * Self.samplesPerSegment)
+        for index in 0 ..< controlCount {
+            let p0 = controls[(index - 1 + controlCount) % controlCount]
+            let p1 = controls[index]
+            let p2 = controls[(index + 1) % controlCount]
+            let p3 = controls[(index + 2) % controlCount]
+            for step in 0 ..< Self.samplesPerSegment {
+                let t = Double(step) / Double(Self.samplesPerSegment)
+                let t2 = t * t
+                let t3 = t2 * t
+                let c0: SIMD2<Double> = p1 * 2
+                let c1: SIMD2<Double> = (p2 - p0) * t
+                let c2: SIMD2<Double> = (p0 * 2 - p1 * 5 + p2 * 4 - p3) * t2
+                let c3: SIMD2<Double> = (p1 * 3 - p2 * 3 + p3 - p0) * t3
+                points.append((c0 + c1 + c2 + c3) * 0.5)
+            }
+        }
+
+        let count = points.count
+        var samples: [Sample] = []
+        var segments: [Double] = []
+        samples.reserveCapacity(count)
+        segments.reserveCapacity(count)
+        var running = 0.0
+        for index in 0 ..< count {
+            let previous = points[(index - 1 + count) % count]
+            let next = points[(index + 1) % count]
+            var tangent = next - previous
+            let length = simd_length(tangent)
+            tangent = length > 1e-9 ? tangent / length : SIMD2(1, 0)
+            samples.append(Sample(
+                point: points[index],
+                tangent: tangent,
+                normal: SIMD2(-tangent.y, tangent.x),
+                arcLength: running
+            ))
+            let segment = simd_distance(points[index], next)
+            segments.append(segment)
+            running += segment
+        }
+
+        var keys: [(at: Double, width: Double)] = []
+        for (index, piece) in pieces.enumerated() {
+            let bounds = laid.bounds[index]
+            let ease = min(Self.widthEase / 2, (bounds.end - bounds.start) / 2)
+            keys.append((bounds.start + ease, piece.halfWidth))
+            keys.append((bounds.end - ease, piece.endHalfWidth ?? piece.halfWidth))
+        }
+        var left: [Double] = []
+        var right: [Double] = []
+        left.reserveCapacity(count)
+        right.reserveCapacity(count)
+        for sample in samples {
+            let s = sample.arcLength / running * laid.length
+            let base = Self.baseWidth(at: s, keys: keys, length: laid.length)
+            var inLeft = 0.0
+            var inRight = 0.0
+            if let slot = laid.bounds.firstIndex(where: { s >= $0.start && s < $0.end }),
+               let warble = pieces[slot].warble {
+                let bounds = laid.bounds[slot]
+                (inLeft, inRight) = Self.kick(warble, at: s - bounds.start, along: bounds.end - bounds.start)
+            }
+            left.append(base - inLeft)
+            right.append(base - inRight)
+        }
+
+        var curvature = Array(repeating: 0.0, count: count)
+        for index in 0 ..< count {
+            var ahead = index
+            var walked = 0.0
+            while walked < 0.06 {
+                walked += segments[ahead]
+                ahead = (ahead + 1) % count
+            }
+            let a = samples[index].tangent
+            let b = samples[ahead].tangent
+            curvature[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(walked, 1e-9)
+        }
+        Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
+
+        id = blueprint.id
+        name = blueprint.name
+        blurb = blueprint.blurb
+        self.samples = samples
+        segmentLength = segments
+        totalLength = running
+        leftWidth = left
+        rightWidth = right
+        self.curvature = curvature
+        let scale = running / laid.length
+        pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
+    }
+
+    /// Share of a corner's radius the inside wall may use, bend included.
+    /// Past 1 the wall runs backwards and folds; 0.8 keeps it well clear.
+    public static let pinchShare = 0.8
+    /// How steeply a pinch closes in and opens out: width per unit along.
+    public static let pinchSlope = 0.6
+    /// A pinch never squeezes a lane thinner than this, rail to centre.
+    public static let pinchFloor = 0.06
+
+    /// A corner tighter than the lane is wide would fold its inside wall back
+    /// on itself. Instead the inside wall hugs in at the apex, the way a real
+    /// hairpin narrows, and the outside wall keeps its line. The cap eases in
+    /// and out along the track so the pinched wall carries no kink.
+    static func pinchInsideWalls(
+        left: inout [Double],
+        right: inout [Double],
+        samples: [Sample],
+        segments: [Double]
+    ) {
+        let count = samples.count
+        guard count > 2 else { return }
+        // Local bend per segment, signed, positive left.
+        var bend = Array(repeating: 0.0, count: count)
+        for index in 0 ..< count {
+            let a = samples[index].tangent
+            let b = samples[(index + 1) % count].tangent
+            bend[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(segments[index], 1e-9)
+        }
+        // Worst bend within a short window, so a spline wobble can't slip past.
+        let window = 3
+        var capLeft = Array(repeating: Double.infinity, count: count)
+        var capRight = Array(repeating: Double.infinity, count: count)
+        for index in 0 ..< count {
+            var leftBend = 0.0
+            var rightBend = 0.0
+            for offset in -window ... window {
+                let k = bend[(index + offset + count) % count]
+                leftBend = max(leftBend, k)
+                rightBend = max(rightBend, -k)
+            }
+            if leftBend > 1e-9 { capLeft[index] = max(pinchFloor, pinchShare / leftBend - bendCap) }
+            if rightBend > 1e-9 { capRight[index] = max(pinchFloor, pinchShare / rightBend - bendCap) }
+        }
+        ease(&capLeft, segments: segments)
+        ease(&capRight, segments: segments)
+        for index in 0 ..< count {
+            left[index] = min(left[index], capLeft[index])
+            right[index] = min(right[index], capRight[index])
+        }
+    }
+
+    /// Limits how fast a cap may change along the loop, only ever lowering it.
+    private static func ease(_ cap: inout [Double], segments: [Double]) {
+        let count = cap.count
+        for _ in 0 ..< 2 {
+            for step in 1 ... count {
+                let index = step % count
+                let previous = (index - 1 + count) % count
+                cap[index] = min(cap[index], cap[previous] + pinchSlope * segments[previous])
+            }
+            for step in stride(from: count - 1, through: 0, by: -1) {
+                let next = (step + 1) % count
+                cap[step] = min(cap[step], cap[next] + pinchSlope * segments[step])
+            }
+        }
+    }
+
+    /// The first sample at or past `arcLength`.
+    public func sampleIndex(atArcLength arcLength: Double) -> Int {
+        let wrapped = arcLength.truncatingRemainder(dividingBy: totalLength)
+        let target = wrapped < 0 ? wrapped + totalLength : wrapped
+        return samples.firstIndex { $0.arcLength >= target } ?? 0
+    }
+
+    // MARK: Width and rails
+
+    public func halfWidth(_ side: RailSide, index: Int, deformation: RailDeformation? = nil) -> Double {
+        let base = side == .left ? leftWidth[index] : rightWidth[index]
+        return base + (deformation?.amount(side, at: index) ?? 0)
+    }
+
+    public func halfWidth(_ side: RailSide, at placement: Placement, deformation: RailDeformation? = nil) -> Double {
+        let next = (placement.sampleIndex + 1) % samples.count
+        return halfWidth(side, index: placement.sampleIndex, deformation: deformation) * (1 - placement.t)
+            + halfWidth(side, index: next, deformation: deformation) * placement.t
+    }
+
+    /// The narrower of the two unbent rails at a sample.
+    public func minimumHalfWidth(at index: Int) -> Double {
+        min(leftWidth[index], rightWidth[index])
+    }
+
+    public var narrowestHalfWidth: Double { zip(leftWidth, rightWidth).map { min($0, $1) }.min() ?? 0 }
+    public var widestHalfWidth: Double { zip(leftWidth, rightWidth).map { min($0, $1) }.max() ?? 0 }
+
+    public func railPoint(_ side: RailSide, index: Int, deformation: RailDeformation? = nil) -> SIMD2<Double> {
+        let sample = samples[index]
+        return sample.point + sample.normal * (side.sign * halfWidth(side, index: index, deformation: deformation))
+    }
+
+    /// The rail on one side as a closed polyline.
+    public func rail(_ side: RailSide, deformation: RailDeformation? = nil) -> [SIMD2<Double>] {
+        samples.indices.map { railPoint(side, index: $0, deformation: deformation) }
+    }
+
+    /// Unit normal of the rail's own segment, pointing off the track. On a
+    /// kicker or a dent this leans away from the centreline's normal, which
+    /// is what throws a ship across the lane.
+    public func railOutward(_ side: RailSide, at placement: Placement, deformation: RailDeformation? = nil) -> SIMD2<Double> {
+        let a = railPoint(side, index: placement.sampleIndex, deformation: deformation)
+        let b = railPoint(side, index: (placement.sampleIndex + 1) % samples.count, deformation: deformation)
+        let edge = b - a
+        let length = simd_length(edge)
+        guard length > 1e-9 else { return placement.normal * side.sign }
+        let direction = edge / length
+        return SIMD2(-direction.y, direction.x) * side.sign
+    }
+
+    // MARK: Placement
+
+    /// Where a ship is relative to the track. `offset` is signed: positive is
+    /// left of the direction of travel.
+    public struct Placement: Equatable, Sendable {
+        public var closest: SIMD2<Double>
+        public var tangent: SIMD2<Double>
+        public var normal: SIMD2<Double>
+        public var offset: Double
+        /// How far round the lap, 0 at the start line and 1 back at it.
+        public var progress: Double
+        /// The segment the ship is over: this sample to the next.
+        public var sampleIndex: Int
+        public var t: Double
+    }
+
+    /// Nearest point on the centreline. Given the sample the ship was over
+    /// last tick, only the road either side of it is searched: where two
+    /// stretches of track run close, a ship near the rail must not snap onto
+    /// the neighbouring one and bank or lose a lap.
+    public func placement(of position: SIMD2<Double>, near hint: Int? = nil) -> Placement {
+        let count = samples.count
+        let window = Self.placementWindow
+        if let hint, count > window * 2 + 1 {
+            let windowed = nearest(to: position, from: hint - window, through: hint + window)
+            var drift = ((windowed.sampleIndex - hint) % count + count) % count
+            if drift > count / 2 { drift -= count }
+            if abs(drift) < window { return windowed }
+        }
+        return nearest(to: position, from: 0, through: count - 1)
+    }
+
+    private func nearest(to position: SIMD2<Double>, from lower: Int, through upper: Int) -> Placement {
+        let count = samples.count
+        var bestIndex = 0
+        var bestT = 0.0
+        var bestClosest = samples[0].point
+        var bestDistanceSquared = Double.greatestFiniteMagnitude
+        for k in lower ... upper {
+            let index = (k % count + count) % count
+            let start = samples[index].point
+            let edge = samples[(index + 1) % count].point - start
+            let lengthSquared = simd_length_squared(edge)
+            var t = 0.0
+            if lengthSquared > 1e-12 {
+                t = min(1, max(0, simd_dot(position - start, edge) / lengthSquared))
+            }
+            let closest = start + edge * t
+            let distanceSquared = simd_length_squared(position - closest)
+            if distanceSquared < bestDistanceSquared {
+                bestDistanceSquared = distanceSquared
+                bestIndex = index
+                bestT = t
+                bestClosest = closest
+            }
+        }
+        let start = samples[bestIndex]
+        let end = samples[(bestIndex + 1) % count]
+        var tangent = simd_mix(start.tangent, end.tangent, SIMD2(repeating: bestT))
+        let tangentLength = simd_length(tangent)
+        tangent = tangentLength > 1e-9 ? tangent / tangentLength : start.tangent
+        let normal = SIMD2(-tangent.y, tangent.x)
+        let arc = start.arcLength + segmentLength[bestIndex] * bestT
+        return Placement(
+            closest: bestClosest,
+            tangent: tangent,
+            normal: normal,
+            offset: simd_dot(position - bestClosest, normal),
+            progress: totalLength > 0 ? arc / totalLength : 0,
+            sampleIndex: bestIndex,
+            t: bestT
+        )
+    }
+
+    /// The sample `distance` further round the lap, or back if negative.
+    public func index(from start: Int, advancing distance: Double) -> Int {
+        let count = samples.count
+        var index = (start % count + count) % count
+        var walked = 0.0
+        if distance >= 0 {
+            while walked + segmentLength[index] <= distance {
+                walked += segmentLength[index]
+                index = (index + 1) % count
+            }
+        } else {
+            while walked < -distance {
+                index = (index - 1 + count) % count
+                walked += segmentLength[index]
+            }
+        }
+        return index
+    }
+
+    // MARK: Grid
+
+    public var startLine: (SIMD2<Double>, SIMD2<Double>) {
+        (railPoint(.left, index: 0), railPoint(.right, index: 0))
+    }
+
+    public struct GridSlot: Equatable, Sendable {
+        public var position: SIMD2<Double>
+        public var heading: Double
+        public var sampleIndex: Int
+    }
+
+    /// Two abreast behind the line, front row first, the right-hand column
+    /// staggered back a little so nobody launches into a door.
+    public func gridSlot(_ slot: Int, shipRadius: Double) -> GridSlot {
+        let row = slot / 2
+        let column = slot % 2
+        let back = 0.16 + 0.24 * Double(row) + (column == 1 ? 0.06 : 0)
+        let index = index(from: 0, advancing: -back)
+        let sample = samples[index]
+        let room = max(0, minimumHalfWidth(at: index) - shipRadius - 0.012)
+        let lateral = (column == 0 ? 1.0 : -1.0) * min(room, 0.09)
+        return GridSlot(
+            position: sample.point + sample.normal * lateral,
+            heading: atan2(sample.tangent.y, sample.tangent.x),
+            sampleIndex: index
+        )
+    }
+
+    // MARK: Building
+
+    private struct Laid {
+        var points: [SIMD2<Double>] = []
+        var bounds: [(start: Double, end: Double)] = []
+        var end = SIMD2<Double>(0, 0)
+        var heading = 0.0
+        var flexDirections: [SIMD2<Double>] = []
+        var length = 0.0
+    }
+
+    private static func lay(_ pieces: [TrackBlueprint.Piece], flex: [Double]) -> Laid {
+        var laid = Laid()
+        var position = SIMD2<Double>(0, 0)
+        var heading = 0.0
+        var distance = 0.0
+        for piece in pieces {
+            let start = distance
+            switch piece.shape {
+            case .straight, .flex:
+                let direction = SIMD2(cos(heading), sin(heading))
+                var length = 0.0
+                if case let .straight(fixed) = piece.shape {
+                    length = fixed
+                } else {
+                    let slot = laid.flexDirections.count
+                    laid.flexDirections.append(direction)
+                    length = slot < flex.count ? flex[slot] : 0
+                }
+                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+                for cut in 0 ..< cuts {
+                    laid.points.append(position + direction * (length * Double(cut) / Double(cuts)))
+                }
+                position += direction * length
+                distance += length
+            case let .arc(radius, degrees):
+                let sweep = degrees * .pi / 180
+                let length = abs(sweep) * radius
+                let turn: Double = sweep >= 0 ? 1 : -1
+                let centre = position + SIMD2(-sin(heading), cos(heading)) * (radius * turn)
+                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+                for cut in 0 ..< cuts {
+                    let angle = heading + sweep * Double(cut) / Double(cuts)
+                    laid.points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))
+                }
+                heading += sweep
+                position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
+                distance += length
+            }
+            laid.bounds.append((start, distance))
+        }
+        laid.end = position
+        laid.heading = heading
+        laid.length = distance
+        return laid
+    }
+
+    private static func baseWidth(at s: Double, keys: [(at: Double, width: Double)], length: Double) -> Double {
+        let wrapped = s < keys[0].at ? s + length : s
+        for index in keys.indices {
+            let from = keys[index]
+            let to: (at: Double, width: Double) = index + 1 < keys.count
+                ? keys[index + 1]
+                : (keys[0].at + length, keys[0].width)
+            if wrapped >= from.at, wrapped <= to.at {
+                return from.width + (to.width - from.width) * smoothstep(from.at, to.at, wrapped)
+            }
+        }
+        return keys[0].width
+    }
+
+    static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+        guard edge1 > edge0 else { return x >= edge1 ? 1 : 0 }
+        let t = min(1, max(0, (x - edge0) / (edge1 - edge0)))
+        return t * t * (3 - 2 * t)
+    }
+}

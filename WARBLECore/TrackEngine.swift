@@ -1,0 +1,588 @@
+import Foundation
+import simd
+
+public enum RacePhase: String, Codable, Equatable, Sendable {
+    case countdown
+    case racing
+    /// The pilot has taken the flag. The field keeps flying -- the pilot's
+    /// ship on autopilot -- so the results sit over a live track.
+    case finished
+}
+
+/// One ship. No gravity and no grip: a velocity vector turned by torque and
+/// pushed along the nose, with a soft ceiling on speed and nothing else
+/// slowing it down.
+public struct CarState: Equatable, Sendable {
+    public var position: SIMD2<Double>
+    public var heading: Double
+    public var velocity: SIMD2<Double>
+    public var thrusting = false
+    public var retroing = false
+    /// Zero for a fresh hull, one for a wreck. Only ever goes up: a derby
+    /// hit stays with the ship until the flag.
+    public var damage = 0.0
+    /// The segment of centreline the ship was last over.
+    public var sampleIndex: Int
+    /// Signed distance off the centreline, positive left.
+    public var railOffset = 0.0
+    /// Laps flown as a real number, negative on the grid.
+    public var lapProgress: Double
+    public var lastProgress: Double
+    public var lapsCompleted = 0
+    public var lapClock = 0.0
+    public var bestLapSeconds: Double?
+    public var finishSeconds: Double?
+    /// Pressed against a rail this tick.
+    public var railContact = false
+    /// Ticks before a grind along the same rail can report another strike.
+    public var strikeCooldown = 0
+
+    public init(
+        position: SIMD2<Double>,
+        heading: Double,
+        velocity: SIMD2<Double> = .zero,
+        sampleIndex: Int,
+        lapProgress: Double = 0,
+        lastProgress: Double = 0
+    ) {
+        self.position = position
+        self.heading = heading
+        self.velocity = velocity
+        self.sampleIndex = sampleIndex
+        self.lapProgress = lapProgress
+        self.lastProgress = lastProgress
+    }
+
+    public var speed: Double { simd_length(velocity) }
+}
+
+public struct TrackState: Equatable, Sendable {
+    public var tick: UInt64 = 0
+    /// Index zero is the pilot.
+    public var cars: [CarState]
+    public var phase: RacePhase = .countdown
+    public var elapsed = 0.0
+    public var lapsToWin: Int
+    /// Every dent in every rail, kept for the whole race.
+    public var deformation: RailDeformation
+    /// Car indices in the order they took the flag.
+    public var finishOrder: [Int] = []
+    /// Bit per pair of ships, set while that pair is touching.
+    public var touchingPairs: UInt64 = 0
+
+    public init(cars: [CarState], lapsToWin: Int, deformation: RailDeformation) {
+        self.cars = cars
+        self.lapsToWin = lapsToWin
+        self.deformation = deformation
+    }
+
+    public var player: CarState { cars[0] }
+
+    /// Car indices in race order: finishers first, then by distance flown.
+    public var standings: [Int] {
+        let running = cars.indices
+            .filter { !finishOrder.contains($0) }
+            .sorted { a, b in
+                cars[a].lapProgress != cars[b].lapProgress
+                    ? cars[a].lapProgress > cars[b].lapProgress
+                    : a < b
+            }
+        return finishOrder + running
+    }
+
+    /// One-based position.
+    public func place(of car: Int) -> Int {
+        (standings.firstIndex(of: car) ?? 0) + 1
+    }
+}
+
+public enum TrackEvent: Codable, Equatable, Sendable {
+    /// `severity` is 0 for a kiss off a kicker and 1 for nose-first at speed.
+    case railStrike(car: Int, position: SIMD2<Double>, severity: Double, impactSpeed: Double)
+    case shipContact(first: Int, second: Int, position: SIMD2<Double>, severity: Double)
+    case lapCompleted(car: Int, lap: Int, seconds: Double)
+    case carFinished(car: Int, place: Int)
+    /// The pilot took the flag.
+    case raceFinished(place: Int)
+}
+
+public struct TrackConfiguration: Equatable, Sendable {
+    public var stepDuration = 1.0 / 120.0
+    public var thrustAcceleration = 2.75
+    /// Radians per second at full lock.
+    public var torqueRate = 5.5
+    public var retroAcceleration = 1.8
+    /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
+    /// nothing slows a ship at all; above it drag grows with the excess.
+    public var terminalSpeed = 1.75
+    public var dragRate = 5.0
+    public var shipRadius = 0.048
+    public var countdownSeconds = 3.0
+    /// Bounce off a rail taken at a shallow angle. High, so a kicker throws
+    /// the ship across the lane instead of swallowing it.
+    public var glanceRestitution = 0.72
+    /// Bounce off a rail taken nose first.
+    public var headOnRestitution = 0.2
+    /// Share of the along-rail speed a head-on hit keeps. Glances keep all.
+    public var headOnSpeedKept = 0.7
+    /// Speed thrown back off a tooth's face, per unit of speed into it.
+    public var toothShove = 0.9
+    /// Rail dent per unit of speed into it beyond a light touch.
+    public var bendPerHit = 0.012
+    public var bendRadius = 0.12
+    public var bendCap = TrackGeometry.bendCap
+    /// Hull damage per unit of head-on speed beyond a light touch.
+    public var damagePerHit = 0.25
+    /// Engine and steering left on a fully wrecked hull.
+    public var powerAtWreck = 0.6
+    public var shipRestitution = 0.6
+    public var paceTopSpeed = 1.6
+    public var rivalPace = 0.9
+    public var rivalCount = 3
+
+    public init() {}
+
+    /// The speed below which a ship coasts forever.
+    public var cruiseSpeed: Double { max(0.2, terminalSpeed - thrustAcceleration / dragRate) }
+
+    /// Share of thrust, retro and steering a hull with this damage keeps.
+    public func power(damage: Double) -> Double {
+        1 - min(1, max(0, damage)) * (1 - powerAtWreck)
+    }
+}
+
+/// The race. Fixed step, deterministic, and every ship on the same rules.
+public struct TrackEngine: Sendable {
+    public let track: TrackGeometry
+    public let configuration: TrackConfiguration
+    public internal(set) var state: TrackState
+    public private(set) var lastEvents: [TrackEvent] = []
+    private var countdownRemaining: Double
+
+    public static let maximumRivals = 5
+    /// Into-rail speed below which a touch does no damage.
+    static let damageThreshold = 0.35
+    /// Into-rail speed below which a touch does not bend anything.
+    static let bendThreshold = 0.1
+    /// Into-rail speed below which a touch is not worth a spark.
+    static let strikeThreshold = 0.12
+    /// Closing speed below which two hulls only rub.
+    static let contactDamageThreshold = 0.45
+
+    /// `pilots` is how many of the cars, from index zero, are flown by
+    /// people: the host and its online guests. Every pilot starts behind
+    /// every bot, the host last of all, so nobody gets pole for free.
+    public init(
+        track: TrackGeometry,
+        configuration: TrackConfiguration = TrackConfiguration(),
+        laps: Int = 3,
+        pilots: Int = 1
+    ) {
+        self.track = track
+        self.configuration = configuration
+        countdownRemaining = configuration.countdownSeconds
+        let field = 1 + max(0, min(Self.maximumRivals, configuration.rivalCount))
+        let people = max(1, min(field, pilots))
+        var cars: [CarState] = []
+        for index in 0 ..< field {
+            // Rivals fill the grid front to back and the pilots start last:
+            // there is no race to be had from pole.
+            let slot = index < people ? field - 1 - index : index - people
+            let grid = track.gridSlot(slot, shipRadius: configuration.shipRadius)
+            let placement = track.placement(of: grid.position, near: grid.sampleIndex)
+            let progress = placement.progress
+            cars.append(CarState(
+                position: grid.position,
+                heading: grid.heading,
+                sampleIndex: placement.sampleIndex,
+                lapProgress: progress > 0.5 ? progress - 1 : progress,
+                lastProgress: progress
+            ))
+        }
+        state = TrackState(
+            cars: cars,
+            lapsToWin: max(1, laps),
+            deformation: RailDeformation(sampleCount: track.samples.count)
+        )
+    }
+
+    public var countdownSecondsRemaining: Double { max(0, countdownRemaining) }
+
+    /// The lights, worked out from the tick alone: every countdown step
+    /// advances the tick once. A guest that only sees the host's snapshots
+    /// counts down from this.
+    public static func countdownSecondsRemaining(tick: UInt64, configuration: TrackConfiguration) -> Double {
+        max(0, configuration.countdownSeconds - Double(tick) * configuration.stepDuration)
+    }
+
+    public mutating func step(input: PlayerInput) {
+        step(inputs: [0: input])
+    }
+
+    /// `rivalInputs`, when given, flies the rivals by hand instead of on
+    /// autopilot, so a test can set up a collision exactly.
+    mutating func step(input: PlayerInput, rivalInputs: [PlayerInput]?) {
+        var inputs = [0: input]
+        for (offset, rival) in (rivalInputs ?? []).enumerated() { inputs[offset + 1] = rival }
+        step(inputs: inputs)
+    }
+
+    /// One tick with any car flown by hand, keyed by car index. A car with no
+    /// input -- an empty seat, a pilot whose link went quiet -- flies on
+    /// autopilot, and so does any car that has already taken the flag.
+    public mutating func step(inputs: [Int: PlayerInput]) {
+        let dt = configuration.stepDuration
+        if state.phase == .countdown {
+            countdownRemaining -= dt
+            if countdownRemaining <= 0 {
+                countdownRemaining = 0
+                state.phase = .racing
+            }
+            state.tick &+= 1
+            lastEvents = []
+            return
+        }
+
+        var events: [TrackEvent] = []
+        state.elapsed += dt
+        let controls = state.cars.indices.map { index -> PlayerInput in
+            if let input = inputs[index], state.cars[index].finishSeconds == nil { return input }
+            return autopilot(for: index)
+        }
+        for index in state.cars.indices {
+            integrate(car: index, control: controls[index])
+        }
+        resolveShipContacts(events: &events)
+        for index in state.cars.indices {
+            settle(car: index, events: &events)
+        }
+        state.tick &+= 1
+        lastEvents = events
+    }
+
+    // MARK: Flight
+
+    private mutating func integrate(car index: Int, control: PlayerInput) {
+        state.cars[index] = Self.fly(state.cars[index], control: control, configuration: configuration)
+    }
+
+    /// One tick of flight in open space: steering, burn, retro, drag.
+    static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration) -> CarState {
+        let dt = configuration.stepDuration
+        var car = ship
+        let power = configuration.power(damage: car.damage)
+        car.lapClock += dt
+        car.heading += control.torque * configuration.torqueRate * power * dt
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        var acceleration = SIMD2<Double>(0, 0)
+        if control.thrust {
+            acceleration += nose * (configuration.thrustAcceleration * power)
+        }
+        if control.tractor {
+            acceleration -= nose * (configuration.retroAcceleration * power)
+        }
+        // The soft ceiling. Nothing touches a ship under cruise; over it,
+        // drag grows with the excess, so full burn settles at terminal speed
+        // and a damaged engine settles lower.
+        let speed = simd_length(car.velocity)
+        let cruise = configuration.cruiseSpeed
+        if speed > cruise {
+            acceleration -= car.velocity / speed * ((speed - cruise) * configuration.dragRate)
+        }
+        car.velocity += acceleration * dt
+        car.position += car.velocity * dt
+        car.thrusting = control.thrust
+        car.retroing = control.tractor
+        return car
+    }
+
+    // MARK: Contact
+
+    private mutating func resolveShipContacts(events: inout [TrackEvent]) {
+        let reach = configuration.shipRadius * 2
+        let count = state.cars.count
+        var pair: UInt64 = 0
+        for a in 0 ..< count {
+            for b in (a + 1) ..< count {
+                let bit: UInt64 = 1 << pair
+                pair += 1
+                let delta = state.cars[b].position - state.cars[a].position
+                let distance = simd_length(delta)
+                guard distance < reach else {
+                    state.touchingPairs &= ~bit
+                    continue
+                }
+                let normal = distance > 1e-9 ? delta / distance : SIMD2(cos(state.cars[a].heading), sin(state.cars[a].heading))
+                let overlap = reach - distance
+                state.cars[a].position -= normal * (overlap / 2)
+                state.cars[b].position += normal * (overlap / 2)
+                let closing = simd_dot(state.cars[a].velocity - state.cars[b].velocity, normal)
+                if closing > 0 {
+                    // Equal masses: each takes half the exchange.
+                    let impulse = closing * (1 + configuration.shipRestitution) / 2
+                    state.cars[a].velocity -= normal * impulse
+                    state.cars[b].velocity += normal * impulse
+                    let hurt = max(0, closing - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
+                    state.cars[a].damage = min(1, state.cars[a].damage + hurt)
+                    state.cars[b].damage = min(1, state.cars[b].damage + hurt)
+                    if closing > 0.15, state.touchingPairs & bit == 0 {
+                        events.append(.shipContact(
+                            first: a,
+                            second: b,
+                            position: state.cars[a].position + normal * configuration.shipRadius,
+                            severity: min(1, closing)
+                        ))
+                    }
+                }
+                state.touchingPairs |= bit
+            }
+        }
+    }
+
+    /// Rails, then laps.
+    private mutating func settle(car index: Int, events: inout [TrackEvent]) {
+        var car = state.cars[index]
+        var placement = track.placement(of: car.position, near: car.sampleIndex)
+        let side: RailSide = placement.offset >= 0 ? .left : .right
+        let width = track.halfWidth(side, at: placement, deformation: state.deformation)
+        let limit = width - configuration.shipRadius
+        if abs(placement.offset) > limit {
+            let outward = track.railOutward(side, at: placement, deformation: state.deformation)
+            car.position = placement.closest + placement.normal * (side.sign * limit)
+            let into = simd_dot(car.velocity, outward)
+            if into > 0 {
+                strike(car: &car, index: index, side: side, placement: placement, width: width, outward: outward, into: into, events: &events)
+                // A rail face turned back against the run is a tooth: the
+                // penalty for cutting in is a hard shove back off that wall.
+                if simd_dot(outward, placement.tangent) < -0.5 {
+                    car.velocity -= placement.normal * (side.sign * configuration.toothShove * into)
+                }
+            }
+            car.railContact = true
+            placement = track.placement(of: car.position, near: placement.sampleIndex)
+        } else {
+            car.railContact = false
+        }
+        if car.strikeCooldown > 0 { car.strikeCooldown -= 1 }
+        car.sampleIndex = placement.sampleIndex
+        car.railOffset = placement.offset
+
+        // Laps off the distance actually flown, wrapped short, so drifting
+        // back over the line unwinds progress instead of banking a lap.
+        var delta = placement.progress - car.lastProgress
+        if delta > 0.5 { delta -= 1 }
+        if delta < -0.5 { delta += 1 }
+        let wasBeforeLine = car.lapProgress < 0
+        car.lapProgress += delta
+        car.lastProgress = placement.progress
+        if wasBeforeLine, car.lapProgress >= 0 {
+            car.lapClock = 0
+        }
+        while car.lapProgress >= Double(car.lapsCompleted + 1) {
+            car.lapsCompleted += 1
+            let lapTime = car.lapClock
+            // Laps the autopilot flies after the flag are not the pilot's.
+            if car.finishSeconds == nil, car.bestLapSeconds.map({ lapTime < $0 }) ?? true {
+                car.bestLapSeconds = lapTime
+            }
+            events.append(.lapCompleted(car: index, lap: car.lapsCompleted, seconds: lapTime))
+            car.lapClock = 0
+        }
+        if car.finishSeconds == nil, car.lapsCompleted >= state.lapsToWin {
+            car.finishSeconds = state.elapsed
+            state.finishOrder.append(index)
+            let place = state.finishOrder.count
+            events.append(.carFinished(car: index, place: place))
+            if index == 0 {
+                state.phase = .finished
+                events.append(.raceFinished(place: place))
+            }
+        }
+        state.cars[index] = car
+    }
+
+    /// A ship moving into a rail. How square it hits decides everything: a
+    /// glance bounces lively and costs nothing, a nose-first hit is dead,
+    /// hurts the hull and dents the rail.
+    private mutating func strike(
+        car: inout CarState,
+        index: Int,
+        side: RailSide,
+        placement: TrackGeometry.Placement,
+        width: Double,
+        outward: SIMD2<Double>,
+        into: Double,
+        events: inout [TrackEvent]
+    ) {
+        let speed = max(simd_length(car.velocity), 1e-9)
+        let headOn = TrackGeometry.smoothstep(0.35, 0.85, into / speed)
+        let restitution = configuration.glanceRestitution
+            + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
+        let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
+        let normalPart = outward * into
+        car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
+
+        car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * headOn)
+
+        let bend = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.35 + 0.65 * headOn)
+        if bend > 0.0002 {
+            state.deformation.bend(
+                side,
+                around: placement.sampleIndex,
+                by: bend,
+                radius: configuration.bendRadius,
+                cap: configuration.bendCap,
+                track: track
+            )
+        }
+
+        // One report per contact, plus one per fresh kick while grinding
+        // along a rail, so a rhythm section sounds like rhythm.
+        if into > Self.strikeThreshold, !car.railContact || car.strikeCooldown == 0 {
+            events.append(.railStrike(
+                car: index,
+                position: placement.closest + placement.normal * (side.sign * width),
+                severity: min(1, into / 1.2) * (0.3 + 0.7 * headOn),
+                impactSpeed: into
+            ))
+            car.strikeCooldown = 10
+        }
+    }
+
+    // MARK: Pace ships
+
+    public static func pace(forCar index: Int, base: Double) -> Double {
+        index == 0 ? base : base * (1 - 0.035 * Double(index - 1))
+    }
+
+    public static func laneBias(forCar index: Int) -> Double {
+        [0, 0, 0.5, -0.5, 0.25, -0.25][index % 6]
+    }
+
+    private func autopilot(for index: Int) -> PlayerInput {
+        var traffic = state.cars
+        traffic.remove(at: index)
+        return Self.paceCommand(
+            track: track,
+            car: state.cars[index],
+            configuration: configuration,
+            pace: Self.pace(forCar: index, base: configuration.rivalPace),
+            laneBias: Self.laneBias(forCar: index),
+            traffic: traffic,
+            tick: state.tick
+        )
+    }
+
+    /// The line a pace ship flies, as a pure function of the track and the
+    /// ship on it. Planned in acceleration space: ask for a velocity -- down
+    /// the road, at whatever the corners ahead allow, toward its lane --
+    /// subtract the velocity it has, and point the nose at the difference.
+    public static func paceCommand(
+        track: TrackGeometry,
+        car: CarState,
+        configuration: TrackConfiguration,
+        pace: Double,
+        laneBias: Double = 0,
+        traffic: [CarState] = [],
+        tick: UInt64
+    ) -> PlayerInput {
+        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let count = track.samples.count
+        let power = configuration.power(damage: car.damage)
+        // A damaged ship plans on the engine it has, or it takes corners it
+        // can no longer hold and wrecks itself further.
+        let thrust = configuration.thrustAcceleration * power
+        let terminal = configuration.cruiseSpeed + thrust / configuration.dragRate
+        let topSpeed = min(configuration.paceTopSpeed * pace, terminal * 0.96)
+        // Cornering speed goes as the root of the sideways push, so squaring
+        // pace makes the corners `pace` times slower too.
+        let lateral = max(0.1, thrust * corneringShare) * pace * pace
+        let shedding = max(0.1, configuration.retroAcceleration * power)
+
+        // How fast it may go here: for every bend ahead, the speed it could
+        // hold there plus what it could shed on the way.
+        var wanted = topSpeed
+        var index = placement.sampleIndex
+        var ahead = 0.0
+        while ahead < brakingHorizon {
+            let bend = abs(track.curvature[index])
+            if bend > 1e-6 {
+                let corner = min(topSpeed, cornerMargin * (lateral / bend).squareRoot())
+                wanted = min(wanted, (corner * corner + 2 * shedding * ahead).squareRoot())
+            }
+            ahead += track.segmentLength[index]
+            index = (index + 1) % count
+        }
+        wanted = max(wanted, topSpeed * 0.25)
+
+        // Aim down the road, but not so far that the chord across the
+        // sharpest bend ahead cuts more than a third of the narrowest lane.
+        var lookahead = 0.10 + 0.28 * (wanted / max(topSpeed, 1e-6))
+        var sharpest = 0.0
+        var narrowest = track.minimumHalfWidth(at: placement.sampleIndex)
+        index = placement.sampleIndex
+        ahead = 0
+        while ahead < lookahead {
+            sharpest = max(sharpest, abs(track.curvature[index]))
+            narrowest = min(narrowest, track.minimumHalfWidth(at: index))
+            ahead += track.segmentLength[index]
+            index = (index + 1) % count
+        }
+        if sharpest > 1e-6 {
+            lookahead = max(0.08, min(lookahead, (8 * (narrowest / 3) / sharpest).squareRoot()))
+        }
+        let targetIndex = track.index(from: placement.sampleIndex, advancing: lookahead)
+        let targetSample = track.samples[targetIndex]
+        let room = max(0, track.minimumHalfWidth(at: targetIndex) - configuration.shipRadius - 0.02)
+        var aim = laneBias * room
+
+        // Traffic: go round on the side with more road, or queue where there
+        // is no road to go round on.
+        let singleFile = track.minimumHalfWidth(at: targetIndex) < 0.105
+        for other in traffic {
+            let gap = other.position - car.position
+            let along = simd_dot(gap, placement.tangent)
+            guard along > 0, along < 0.4 else { continue }
+            let across = simd_dot(gap, placement.normal)
+            guard abs(across) < configuration.shipRadius * 2.6 else { continue }
+            if singleFile {
+                if along < 0.22 {
+                    wanted = min(wanted, simd_length(other.velocity) + 0.05)
+                }
+            } else {
+                let otherOffset = placement.offset + across
+                let dodge = configuration.shipRadius * 2.4
+                aim = otherOffset < 0 ? max(aim, otherOffset + dodge) : min(aim, otherOffset - dodge)
+            }
+        }
+        aim = max(-room, min(room, aim))
+        let target = targetSample.point + targetSample.normal * aim
+
+        var toward = target - car.position
+        let reach = simd_length(toward)
+        toward = reach > 1e-9 ? toward / reach : placement.tangent
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        var burn = (toward * wanted - car.velocity) * velocityGain
+        if simd_length(burn) < 1e-9 { burn = nose }
+
+        let wantHeading = atan2(burn.y, burn.x)
+        var headingError = wantHeading - car.heading
+        headingError = atan2(sin(headingError), cos(headingError))
+        let perTick = configuration.torqueRate * power * configuration.stepDuration
+        let torque = max(-1, min(1, headingError / max(perTick, 1e-9)))
+
+        let push = simd_dot(nose, burn)
+        let lit = push > thrust * thrustDeadband && abs(headingError) < 1.0
+        let retro = !lit
+            && simd_length(car.velocity) > wanted * 1.25
+            && simd_dot(nose, car.velocity) < 0
+
+        return PlayerInput(tick: tick, torque: torque, thrust: lit, fire: false, tractor: retro)
+    }
+
+    private static let corneringShare = 0.62
+    private static let cornerMargin = 0.90
+    private static let brakingHorizon = 0.9
+    private static let velocityGain = 3.2
+    private static let thrustDeadband = 0.34
+}

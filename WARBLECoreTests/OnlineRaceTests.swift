@@ -1,0 +1,330 @@
+import Foundation
+import Testing
+import simd
+@testable import WARBLECore
+
+@Suite("Online racing") struct OnlineRaceTests {
+    private func raced(_ tuning: TrackTuningSnapshot, pilots: Int = 1, seconds: Double) -> TrackEngine {
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: pilots)
+        for tick in 0 ..< Int(seconds * 120) {
+            engine.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+        }
+        return engine
+    }
+
+    // MARK: Wire
+
+    @Test func everyPayloadRoundTrips() throws {
+        let codec = WireCodec()
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        let engine = raced(tuning, seconds: 5)
+        let payloads: [WirePayload] = [
+            .input(seat: 2, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, tractor: true)),
+            .snapshot(RaceSnapshot(engine.state)),
+            .events([
+                .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, impactSpeed: 0.9),
+                .shipContact(first: 0, second: 3, position: SIMD2(1, 2), severity: 0.2),
+                .lapCompleted(car: 2, lap: 1, seconds: 31.5),
+                .carFinished(car: 2, place: 1),
+                .raceFinished(place: 3),
+            ]),
+            .rails(RailSnapshot(engine.state.deformation)),
+            .ready,
+            .seating(plan: ["G:a": 0, "G:b": 1], tuning: tuning),
+            .ping(nanoseconds: 123_456_789),
+        ]
+        for (sequence, payload) in payloads.enumerated() {
+            let envelope = WireEnvelope(sequence: UInt64(sequence), payload: payload)
+            #expect(try codec.decode(codec.encode(envelope)) == envelope)
+        }
+    }
+
+    @Test func aDifferentBuildIsRefusedByName() throws {
+        let codec = WireCodec()
+        let old = try codec.encode(WireEnvelope(version: 99, sequence: 1, payload: .ready))
+        #expect(throws: WireProtocolError.unsupportedVersion(99)) { try codec.decode(old) }
+        #expect(throws: WireProtocolError.malformed) { try codec.decode(Data([1, 2, 3])) }
+    }
+
+    @Test(arguments: TrackCatalog.blueprints.map(\.id))
+    func aFullFieldSnapshotFitsOneUnreliablePacket(trackID: String) throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = trackID
+        tuning.rivalCount = TrackEngine.maximumRivals
+        let engine = raced(tuning, pilots: 4, seconds: 20)
+        var state = engine.state
+        state.finishOrder = [3, 1, 0, 2, 5, 4]
+        for index in state.cars.indices {
+            state.cars[index].bestLapSeconds = 30.123
+            state.cars[index].finishSeconds = 91.87
+        }
+        let data = try WireCodec().encode(WireEnvelope(sequence: .max, payload: .snapshot(RaceSnapshot(state))))
+        #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
+    }
+
+    @Test func aSnapshotRebuildsWhatTheScreenReads() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.hullDamage = true
+        var state = raced(tuning, seconds: 12).state
+        state.cars[2].bestLapSeconds = 33.25
+        state.cars[1].finishSeconds = 70.5
+        state.cars[3].thrusting = true
+        state.cars[3].retroing = true
+        state.finishOrder = [1]
+        let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
+        #expect(rebuilt.tick == state.tick)
+        #expect(rebuilt.phase == state.phase)
+        #expect(rebuilt.elapsed == state.elapsed)
+        #expect(rebuilt.lapsToWin == state.lapsToWin)
+        #expect(rebuilt.finishOrder == [1])
+        #expect(rebuilt.standings == state.standings)
+        for (built, car) in zip(rebuilt.cars, state.cars) {
+            #expect(simd_distance(built.position, car.position) < 1e-5)
+            #expect(simd_distance(built.velocity, car.velocity) < 1e-5)
+            #expect(abs(built.heading - car.heading) < 1e-4)
+            #expect(abs(built.lapClock - car.lapClock) < 1e-4)
+            #expect(built.lapsCompleted == car.lapsCompleted)
+            #expect(built.sampleIndex == car.sampleIndex)
+            #expect(built.thrusting == car.thrusting)
+            #expect(built.retroing == car.retroing)
+            #expect((built.bestLapSeconds == nil) == (car.bestLapSeconds == nil))
+            #expect((built.finishSeconds == nil) == (car.finishSeconds == nil))
+        }
+    }
+
+    @Test func bentRailsRoundTripSparsely() {
+        let track = TrackCatalog.track(id: "serpent")
+        var deformation = RailDeformation(sampleCount: track.samples.count)
+        deformation.bend(.left, around: 40, by: 0.02, radius: 0.12, cap: TrackGeometry.bendCap, track: track)
+        deformation.bend(.right, around: 200, by: 0.03, radius: 0.12, cap: TrackGeometry.bendCap, track: track)
+        let wire = RailSnapshot(deformation)
+        #expect(wire.indices.count < track.samples.count / 2)
+        let back = wire.deformation
+        #expect(back.revision == deformation.revision)
+        #expect(back.left.count == deformation.left.count)
+        for index in deformation.left.indices {
+            #expect(abs(back.left[index] - deformation.left[index]) < 1e-6)
+            #expect(abs(back.right[index] - deformation.right[index]) < 1e-6)
+        }
+    }
+
+    // MARK: Seating
+
+    @Test func seatingIsTheSameOnEveryBoard() {
+        #expect(OnlineSeating.localHosts(localID: "B", peerIDs: ["A"], role: .inviter))
+        #expect(!OnlineSeating.localHosts(localID: "A", peerIDs: ["B"], role: .invitee))
+        #expect(OnlineSeating.localHosts(localID: "A", peerIDs: ["C", "B"], role: .automatch))
+        #expect(!OnlineSeating.localHosts(localID: "B", peerIDs: ["A", "C"], role: .automatch))
+
+        let plan = OnlineSeating.plan(hostID: "M", peerIDs: ["Z", "A", "K", "B", "M"])
+        #expect(plan == ["M": 0, "A": 1, "B": 2, "K": 3])
+
+        #expect(!OnlineSeating.allPeersReady(seating: ["M": 0], localID: "M", readyPeers: []))
+        #expect(!OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B"]))
+        #expect(OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B", "K"]))
+
+        var solo = TrackTuningSnapshot.defaults
+        solo.rivalCount = 0
+        #expect(OnlineSeating.raceTuning(solo, pilots: 4).rivalCount == 3)
+        solo.rivalCount = 5
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).rivalCount == 5)
+    }
+
+    @Test func pilotsStartBehindEveryBot() {
+        let tuning = TrackTuningSnapshot.defaults
+        let track = tuning.track
+        let solo = TrackEngine(track: track, configuration: tuning.configuration, laps: 3)
+        let online = TrackEngine(track: track, configuration: tuning.configuration, laps: 3, pilots: 3)
+        let field = online.state.cars.count
+        #expect(field == 4)
+        // One pilot: the grid is exactly what it always was.
+        #expect(solo.state.cars[0].position == track.gridSlot(field - 1, shipRadius: tuning.configuration.shipRadius).position)
+        #expect(solo.state.cars[1].position == track.gridSlot(0, shipRadius: tuning.configuration.shipRadius).position)
+        // Three pilots: host last, guests ahead of it, the one bot on pole.
+        for (car, slot) in [(0, 3), (1, 2), (2, 1), (3, 0)] {
+            #expect(online.state.cars[car].position == track.gridSlot(slot, shipRadius: tuning.configuration.shipRadius).position)
+        }
+    }
+
+    // MARK: Stepping
+
+    @Test func everyPilotFliesTheirOwnCarAndEmptySeatsFlyThemselves() {
+        let tuning = TrackTuningSnapshot.defaults
+        var byHand = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 3)
+        var botsOnly = byHand
+        var single = byHand
+        for tick in 0 ..< 600 {
+            let t = UInt64(tick)
+            let host = PlayerInput(tick: t, torque: 0, thrust: true)
+            byHand.step(inputs: [0: host, 2: PlayerInput(tick: t, torque: 1, thrust: true)])
+            botsOnly.step(inputs: [0: host])
+            single.step(input: host)
+        }
+        // Car 2 was steered by hand, so it went somewhere the bot would not.
+        #expect(simd_distance(byHand.state.cars[2].position, botsOnly.state.cars[2].position) > 0.05)
+        // One input keyed to car zero is exactly the single-player step.
+        #expect(botsOnly.state == single.state)
+    }
+
+    @Test func aFinishedCarIgnoresItsPilot() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.laps = 1
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 1, pilots: 2)
+        var tick: UInt64 = 0
+        while engine.state.cars[1].finishSeconds == nil, tick < 120 * 240 {
+            engine.step(inputs: [:])
+            tick += 1
+        }
+        #expect(engine.state.cars[1].finishSeconds != nil)
+        var steered = engine
+        steered.step(inputs: [1: PlayerInput(tick: tick, torque: 1, thrust: false, tractor: true)])
+        engine.step(inputs: [:])
+        #expect(steered.state.cars[1] == engine.state.cars[1])
+    }
+
+    @Test func aGuestCountsDownFromTheTickAlone() {
+        let tuning = TrackTuningSnapshot.defaults
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3)
+        for tick in 0 ..< 400 {
+            #expect(abs(TrackEngine.countdownSecondsRemaining(tick: engine.state.tick, configuration: engine.configuration)
+                - engine.countdownSecondsRemaining) < 1e-9, "tick \(tick)")
+            engine.step(input: .idle(tick: UInt64(tick)))
+        }
+    }
+
+    // MARK: Gates
+
+    @Test func staleAndDuplicatePacketsAreDropped() {
+        var snapshots = AuthoritativeSnapshotGate()
+        let r1 = snapshots.accept(tick: 10)
+        #expect(r1)
+        let r2 = snapshots.accept(tick: 10)
+        #expect(!r2)
+        let r3 = snapshots.accept(tick: 4)
+        #expect(!r3)
+        let r4 = snapshots.accept(tick: 11)
+        #expect(r4)
+        snapshots.reset()
+        let r5 = snapshots.accept(tick: 0)
+        #expect(r5)
+
+        var events = MonotonicSequenceGate()
+        let r6 = events.accept(sequence: 1)
+        #expect(r6)
+        let r7 = events.accept(sequence: 1)
+        #expect(!r7)
+        let r8 = events.accept(sequence: 7)
+        #expect(r8)
+        events.reset()
+        let r9 = events.accept(sequence: 2)
+        #expect(r9)
+    }
+
+    @Test func aQuietPilotsInputExpires() {
+        var buffer = RemoteInputBuffer()
+        let burn = PlayerInput(tick: 5, torque: 0.3, thrust: true)
+        let r10 = buffer.accept(burn, at: 10)
+        #expect(r10)
+        let r11 = buffer.accept(PlayerInput(tick: 4, torque: 0, thrust: false), at: 10.1)
+        #expect(!r11)
+        #expect(buffer.current(at: 10.4, expiringAfter: 0.5) == burn)
+        #expect(buffer.current(at: 10.5, expiringAfter: 0.5) == nil)
+        buffer.reset()
+        let r12 = buffer.accept(PlayerInput(tick: 0, torque: 0, thrust: false), at: 11)
+        #expect(r12)
+    }
+
+    @Test func silenceIsReportedOncePerPilot() {
+        var monitor = PeerLivenessMonitor(silenceSeconds: 5)
+        monitor.begin(peers: ["A", "B"], at: 0)
+        let r13 = monitor.check(peers: ["A", "B"], at: 3)
+        #expect(r13.isEmpty)
+        monitor.heard("A", at: 4)
+        let r14 = monitor.check(peers: ["A", "B"], at: 5)
+        #expect(r14 == ["B"])
+        let r15 = monitor.check(peers: ["A", "B"], at: 6)
+        #expect(r15.isEmpty)
+        let r16 = monitor.check(peers: ["A", "B"], at: 9.5)
+        #expect(r16 == ["A"])
+        #expect(monitor.silentPeers == ["A", "B"])
+    }
+
+    @Test func lifecycleOnlyTakesRaceDataWhileRacing() {
+        var lifecycle = OnlineMatchLifecycle()
+        #expect(!lifecycle.acceptsNetworkMessages)
+        lifecycle.beginConfiguration()
+        #expect(lifecycle.acceptsNetworkMessages && !lifecycle.acceptsGameplayData)
+        lifecycle.beginMatch()
+        #expect(lifecycle.acceptsGameplayData)
+        lifecycle.finish()
+        #expect(!lifecycle.acceptsNetworkMessages)
+    }
+
+    // MARK: The guest's view
+
+    @Test func aGuestSeesTheirOwnCarAsCarZero() {
+        var state = raced(.defaults, pilots: 3, seconds: 6).state
+        state.cars[2].finishSeconds = 50
+        state.finishOrder = [2, 0]
+        state.phase = .finished // the host took the flag
+        let guest = state.localized(for: 2)
+        #expect(guest.cars[0] == state.cars[2])
+        #expect(guest.cars[2] == state.cars[0])
+        #expect(guest.cars[1] == state.cars[1])
+        #expect(guest.finishOrder == [0, 2])
+        #expect(guest.phase == .finished)
+        #expect(guest.place(of: 0) == state.place(of: 2))
+
+        let stillFlying = state.localized(for: 1)
+        #expect(stillFlying.phase == .racing)
+        #expect(state.localized(for: 0) == state)
+    }
+
+    @Test func aGuestsFlagComesFromTheirOwnCar() {
+        let host: [TrackEvent] = [
+            .lapCompleted(car: 2, lap: 1, seconds: 30),
+            .lapCompleted(car: 0, lap: 1, seconds: 31),
+            .carFinished(car: 0, place: 1),
+            .raceFinished(place: 1),
+            .shipContact(first: 0, second: 2, position: .zero, severity: 0.5),
+            .carFinished(car: 2, place: 2),
+        ]
+        let guest = host.localized(for: 2)
+        #expect(guest == [
+            .lapCompleted(car: 0, lap: 1, seconds: 30),
+            .lapCompleted(car: 2, lap: 1, seconds: 31),
+            .carFinished(car: 2, place: 1),
+            .shipContact(first: 2, second: 0, position: .zero, severity: 0.5),
+            .carFinished(car: 0, place: 2),
+            .raceFinished(place: 2),
+        ])
+        // The guest's scores see their own laps and a P2, not a win.
+        var tracker = LeaderboardTracker()
+        let submissions = tracker.consume(guest, trackID: "serpent", fieldSize: 4)
+        #expect(submissions == [.lap(leaderboardID: "astrocross.bestlap.serpent", hundredths: 3000)])
+        #expect(host.localized(for: 0) == host)
+    }
+
+    @Test func smoothingSlidesOntoTheTruth() {
+        let state = raced(.defaults, seconds: 6).state
+        var smoothing = RaceSmoothing()
+        smoothing.capture(displayed: nil, corrected: state)
+        #expect(smoothing.apply(to: state, age: 0) == state)
+
+        var moved = state
+        moved.cars[1].position += SIMD2(0.1, 0)
+        moved.cars[2].position += SIMD2(2, 0) // a real correction: snaps
+        smoothing.capture(displayed: state, corrected: moved)
+        let shown = smoothing.apply(to: moved, age: 0)
+        #expect(simd_distance(shown.cars[1].position, state.cars[1].position) < 1e-9)
+        #expect(shown.cars[2].position == moved.cars[2].position)
+        smoothing.decay(dt: 1)
+        #expect(simd_distance(smoothing.apply(to: moved, age: 0).cars[1].position, moved.cars[1].position) < 1e-5)
+
+        // Between packets ships run on along their velocity, but not far.
+        let later = smoothing.apply(to: moved, age: 5)
+        let lead = moved.cars[0].velocity * smoothing.maximumLead
+        #expect(simd_distance(later.cars[0].position, moved.cars[0].position + lead) < 1e-5)
+    }
+}

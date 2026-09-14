@@ -1,0 +1,96 @@
+import WARBLECore
+import SwiftUI
+
+/// Race setup and the derby's dials. Any change takes a fresh grid: the track,
+/// the field and the state of every rail are all decided when the lights go.
+struct RaceTuningView: View {
+    @Bindable var tuning: TrackTuningStore
+    /// Present while a race is running, so a change can be taken.
+    var restart: (() -> Void)?
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                GroupBox("Race") {
+                    VStack(spacing: 14) {
+                        Picker("Track", selection: $tuning.trackID) {
+                            ForEach(TrackCatalog.blueprints, id: \.id) { blueprint in
+                                Text(blueprint.name).tag(blueprint.id)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("track-picker")
+                        Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+                            .accessibilityIdentifier("laps-stepper")
+                        Stepper(
+                            tuning.rivalCount == 0 ? "Rivals: none (time trial)" : "Rivals: \(tuning.rivalCount)",
+                            value: $tuning.rivalCount,
+                            in: 0 ... TrackEngine.maximumRivals
+                        )
+                        .accessibilityIdentifier("rivals-stepper")
+                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 1.1, step: 0.01)
+                    }
+                }
+                GroupBox("Flight") {
+                    VStack(spacing: 14) {
+                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.3 ... 2.4, step: 0.05)
+                        TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
+                    }
+                }
+                GroupBox("Rails") {
+                    VStack(spacing: 14) {
+                        TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0.3 ... 0.95, step: 0.01)
+                        TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.6, step: 0.01)
+                        TuningSlider(
+                            title: "Bend per hit",
+                            value: $tuning.bendPerHit,
+                            range: 0 ... 0.04,
+                            step: 0.001,
+                            readout: { $0.formatted(.number.precision(.fractionLength(3))) }
+                        )
+                    }
+                }
+                GroupBox("Derby") {
+                    VStack(spacing: 14) {
+                        Toggle("Hull damage", isOn: $tuning.hullDamage)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("hull-damage-toggle")
+                        Group {
+                            TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01)
+                            TuningSlider(
+                                title: "Power when wrecked",
+                                value: $tuning.powerAtWreck,
+                                range: 0.3 ... 1,
+                                step: 0.01,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                        }
+                        .disabled(!tuning.hullDamage)
+                    }
+                }
+                Text("""
+                A glance bounces you across the lane for free. With hull damage \
+                on, nose-first hits cost hull, and hull never heals before the \
+                flag: each one takes thrust and steering further toward the wreck \
+                floor. Turn rate is how fast every ship swings its nose. Rails \
+                only bend outward, never more than a quarter hull.
+                """)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let restart {
+                    Button("Apply and Restart Race", action: restart)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.cyan)
+                        .accessibilityIdentifier("apply-race-tuning")
+                }
+                Button("Reset Defaults", role: .destructive) { tuning.reset() }
+                    .buttonStyle(.bordered)
+            }
+            .padding(20)
+        }
+        .navigationTitle("Race Tuning")
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("race-tuning-screen")
+    }
+}

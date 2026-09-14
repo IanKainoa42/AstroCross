@@ -1,0 +1,142 @@
+import GameKit
+import Observation
+import UIKit
+import WARBLECore
+import os
+
+/// Game Center sign-in, score submission and the leaderboards screen.
+/// The app's only `authenticateHandler` lives here; online racing hears
+/// about sign-in through `OnlineMatchCoordinator.signedIn()`.
+@MainActor
+@Observable
+final class GameCenter: NSObject, GKGameCenterControllerDelegate {
+    static let shared = GameCenter()
+
+    enum Status: Equatable {
+        case signedOut
+        case authenticating
+        case signedIn(playerName: String)
+        case failed(message: String)
+
+        var label: String {
+            switch self {
+            case .signedOut: "GAME CENTER OFFLINE"
+            case .authenticating: "GAME CENTER · SIGNING IN"
+            case let .signedIn(name): "GAME CENTER · \(name.uppercased())"
+            case let .failed(message): message.uppercased()
+            }
+        }
+    }
+
+    private(set) var status: Status = .signedOut
+    var isSignedIn: Bool {
+        if case .signedIn = status { return true }
+        return false
+    }
+
+    private static let winsKey = "astrocross.wins.count"
+    private let logger = Logger(subsystem: "com.ianrichardson.ASTRORACER", category: "GameCenter")
+
+    /// Races won on this device, all time. Counted signed in or not.
+    private(set) var wins = UserDefaults.standard.integer(forKey: GameCenter.winsKey)
+
+    /// Game Center calls the handler again whenever the app returns to the
+    /// foreground, so this never resets state it did not just learn.
+    func authenticate() {
+        guard !GKLocalPlayer.local.isAuthenticated else {
+            signedIn()
+            return
+        }
+        status = .authenticating
+        GKLocalPlayer.local.authenticateHandler = { [weak self] viewController, error in
+            Task { @MainActor in
+                guard let self else { return }
+                if let viewController {
+                    self.logger.info("Auth: showing sign-in")
+                    self.present(viewController)
+                } else if GKLocalPlayer.local.isAuthenticated {
+                    self.signedIn()
+                } else if let error {
+                    self.logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
+                    self.status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
+                    OnlineMatchCoordinator.shared.signInEnded(message: error.localizedDescription)
+                } else {
+                    self.logger.info("Auth: signed out")
+                    self.status = .signedOut
+                    OnlineMatchCoordinator.shared.signInEnded(message: "Signed out")
+                }
+            }
+        }
+    }
+
+    private func signedIn() {
+        let name = GKLocalPlayer.local.displayName
+        logger.info("Signed in: \(name, privacy: .private)")
+        status = .signedIn(playerName: name)
+        // Wins earned while signed out land on the board now.
+        if wins > 0 { submit(wins, to: Leaderboards.winsID) }
+        OnlineMatchCoordinator.shared.signedIn()
+    }
+
+    /// Leaderboards when signed in; otherwise the tap asks Game Center to sign in.
+    func openLeaderboards() {
+        guard GKLocalPlayer.local.isAuthenticated else {
+            authenticate()
+            return
+        }
+        let controller = GKGameCenterViewController(state: .leaderboards)
+        controller.gameCenterDelegate = self
+        present(controller)
+    }
+
+    nonisolated func gameCenterViewControllerDidFinish(_ gameCenterViewController: GKGameCenterViewController) {
+        MainActor.assumeIsolated {
+            gameCenterViewController.dismiss(animated: true)
+        }
+    }
+
+    // MARK: - Scores
+
+    func record(_ submissions: [LeaderboardSubmission]) {
+        for submission in submissions {
+            switch submission {
+            case let .lap(leaderboardID, hundredths):
+                submit(hundredths, to: leaderboardID)
+            case .raceWon:
+                wins += 1
+                UserDefaults.standard.set(wins, forKey: Self.winsKey)
+                submit(wins, to: Leaderboards.winsID)
+            }
+        }
+    }
+
+    /// Fire and forget: a failed submit is logged, never surfaced mid-race.
+    private func submit(_ score: Int, to leaderboardID: String) {
+        guard GKLocalPlayer.local.isAuthenticated else { return }
+        let logger = logger
+        Task {
+            do {
+                try await GKLeaderboard.submitScore(score, context: 0, player: GKLocalPlayer.local, leaderboardIDs: [leaderboardID])
+                logger.info("Submitted \(score) to \(leaderboardID, privacy: .public)")
+            } catch {
+                logger.error("Submit \(score) to \(leaderboardID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    @discardableResult
+    func present(_ controller: UIViewController) -> Bool {
+        guard let presenter = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap(\.windows)
+            .first(where: \.isKeyWindow)?.rootViewController else {
+            logger.error("No key window to present \(String(describing: type(of: controller)), privacy: .public)")
+            status = .failed(message: "Couldn't open Game Center")
+            return false
+        }
+        var top = presenter
+        while let presented = top.presentedViewController { top = presented }
+        top.present(controller, animated: true)
+        return true
+    }
+}

@@ -1,0 +1,279 @@
+import WARBLECore
+import Observation
+import QuartzCore
+import SwiftUI
+import simd
+
+/// A fixed-step pump around `TrackEngine`: pads and keys in, 120 ticks a
+/// second through the engine, one snapshot a frame out to the scene and HUD.
+///
+/// Online, the host pumps the one real engine with every pilot's input and
+/// puts the race on the wire; a guest never steps an engine at all -- it
+/// sends its pads and draws the host's snapshots, renumbered so its own car
+/// is car zero and everything downstream reads it as "you".
+@MainActor
+@Observable
+final class TrackSession {
+    private(set) var state: TrackState
+    private(set) var isPaused = false
+
+    var torque = 0.0
+    var thrust = false
+    /// The retro pad: the only brake a rocket has.
+    var retro = false
+
+    let scene: TrackScene
+    /// What this grid was built from. Sliders only bite on a fresh grid.
+    private(set) var tuning: TrackTuningSnapshot
+    /// Nil for a race against bots on this phone alone.
+    let online: OnlineMatchCoordinator?
+    private var engine: TrackEngine
+    private var frameDriver: FrameDriver?
+    private var previousTimestamp: CFTimeInterval?
+    private var accumulator = 0.0
+    private var tick: UInt64 = 0
+    private var scores = LeaderboardTracker()
+
+    // Host.
+    private var sentRailRevision: UInt64 = 0
+    private var railsSentAt: CFTimeInterval = 0
+    private static let snapshotEveryTicks: UInt64 = 4
+    private static let railInterval: CFTimeInterval = 0.25
+
+    // Guest.
+    private let seat: Int
+    private var rails: RailDeformation
+    private var hostState: TrackState?
+    private var hostStateArrivedAt: CFTimeInterval = 0
+    private var smoothing = RaceSmoothing()
+    private var lastInputTick: UInt64 = 0
+
+    init(tuning: TrackTuningSnapshot = .defaults, online: OnlineMatchCoordinator? = nil) {
+        self.online = online
+        let tuning = online?.hostTuning ?? tuning
+        self.tuning = tuning
+        seat = online?.localCar ?? 0
+        let engine = Self.engine(for: tuning, pilots: online?.seating.count ?? 1)
+        self.engine = engine
+        rails = engine.state.deformation
+        state = engine.state.localized(for: seat)
+        scene = TrackScene(track: tuning.track, configuration: tuning.configuration, fieldSize: engine.state.cars.count)
+        scene.snapshot = state
+    }
+
+    var isOnline: Bool { online != nil }
+    private var isGuest: Bool { online.map { !$0.isAuthoritative } ?? false }
+
+    var countdownSecondsRemaining: Double {
+        isGuest
+            ? TrackEngine.countdownSecondsRemaining(tick: state.tick, configuration: engine.configuration)
+            : engine.countdownSecondsRemaining
+    }
+    var player: CarState { state.player }
+    var fieldSize: Int { state.cars.count }
+
+    /// Who flies a car, as this board numbers them. Nil for a bot.
+    func pilotName(ofCar car: Int) -> String? {
+        guard let online else { return nil }
+        return online.pilotNames[OnlineSeating.localCar(car, seat: seat)]
+    }
+
+    /// One line for the HUD: role, ping and the state of the link.
+    var linkLine: String? {
+        guard let online else { return nil }
+        var parts = [online.isAuthoritative ? "HOST" : "GUEST"]
+        if let ping = online.pingMilliseconds { parts.append("\(ping) MS") }
+        if let label = online.status.label { parts.append(label) }
+        return parts.joined(separator: " · ")
+    }
+
+    func start() {
+        guard frameDriver == nil else { return }
+        // Hooked here, never in init. SwiftUI builds a throwaway session every
+        // time the race's parent re-renders (each status or ping change does
+        // it); a throwaway that hooks the coordinator leaves the guest's
+        // callbacks pointing at an object already gone, and the race freezes.
+        // Same bug ASTROSPIKE fixed on 2026-09-07.
+        if let online, !online.isAuthoritative {
+            online.onSnapshot = { [weak self] in self?.receive($0) }
+            online.onEvents = { [weak self] in self?.receive($0) }
+            online.onRails = { [weak self] in self?.receive($0) }
+        }
+        SoundBank.shared.warm()
+        let driver = FrameDriver { [weak self] timestamp in
+            self?.frame(timestamp: timestamp)
+        }
+        frameDriver = driver
+        driver.start()
+    }
+
+    func stop() {
+        frameDriver?.stop()
+        frameDriver = nil
+        previousTimestamp = nil
+        SoundBank.shared.stopEverything()
+    }
+
+    func togglePause() {
+        guard !isOnline else { return }
+        isPaused.toggle()
+        if isPaused { SoundBank.shared.stopEverything() }
+    }
+
+    func resume() { isPaused = false }
+
+    /// Takes the sliders and drops back onto the grid, rails straight again.
+    func apply(_ tuning: TrackTuningSnapshot) {
+        guard !isOnline else { return }
+        self.tuning = tuning
+        restart()
+    }
+
+    func restart() {
+        guard !isOnline else { return }
+        engine = Self.engine(for: tuning, pilots: 1)
+        scores = LeaderboardTracker()
+        state = engine.state
+        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state)
+        accumulator = 0
+        tick = 0
+        isPaused = false
+        SoundBank.shared.stopEverything()
+    }
+
+    /// Solo races pause when the app goes to the background. An online race
+    /// cannot: every other board is still flying.
+    func setApplicationActive(_ active: Bool) {
+        if !active {
+            if !isOnline { isPaused = true }
+            SoundBank.shared.stopEverything()
+        }
+    }
+
+    private func frame(timestamp: CFTimeInterval) {
+        guard let previousTimestamp else {
+            self.previousTimestamp = timestamp
+            return
+        }
+        let elapsed = min(timestamp - previousTimestamp, 0.1)
+        self.previousTimestamp = timestamp
+        guard !isPaused else { return }
+
+        if isGuest {
+            guestFrame(timestamp: timestamp, elapsed: elapsed)
+        } else {
+            hostFrame(timestamp: timestamp, elapsed: elapsed)
+        }
+        SoundBank.shared.driveLoop(
+            .thrusterCyan,
+            pressed: thrust && state.phase == .racing,
+            positionX: 0,
+            dt: elapsed
+        )
+    }
+
+    /// Solo, or hosting: step the engine, then tell the table.
+    private func hostFrame(timestamp: CFTimeInterval, elapsed: Double) {
+        let step = engine.configuration.stepDuration
+        var events: [TrackEvent] = []
+        var snapshotDue = false
+        let remote = online?.remoteInputs ?? [:]
+        accumulator += elapsed
+        while accumulator >= step {
+            accumulator -= step
+            var inputs = remote
+            inputs[0] = PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro)
+            engine.step(inputs: inputs)
+            tick &+= 1
+            events += engine.lastEvents
+            if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
+        }
+        // Published once a frame, not once a tick: the HUD redraws at the
+        // display's rate, not the physics'.
+        state = engine.state
+        if !events.isEmpty {
+            scene.present(events)
+            announce(events)
+            GameCenter.shared.record(scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count))
+        }
+        scene.snapshot = state
+
+        guard let online else { return }
+        if snapshotDue { online.sendSnapshot(RaceSnapshot(state)) }
+        if !events.isEmpty { online.sendEvents(events) }
+        if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval {
+            sentRailRevision = state.deformation.revision
+            railsSentAt = timestamp
+            online.sendRails(RailSnapshot(state.deformation))
+        }
+    }
+
+    /// A guest: pads out, the host's race in.
+    private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
+        accumulator += elapsed
+        let step = engine.configuration.stepDuration
+        while accumulator >= step {
+            accumulator -= step
+            tick &+= 1
+        }
+        if tick >= lastInputTick + 2 {
+            lastInputTick = tick
+            online?.sendInput(PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro))
+        }
+        guard let hostState else { return }
+        smoothing.decay(dt: elapsed)
+        state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt)
+        scene.snapshot = state
+    }
+
+    private func receive(_ snapshot: RaceSnapshot) {
+        guard snapshot.carCount == engine.state.cars.count else {
+            online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
+            return
+        }
+        let corrected = snapshot.state(deformation: rails).localized(for: seat)
+        smoothing.capture(displayed: hostState == nil ? nil : state, corrected: corrected)
+        hostState = corrected
+        hostStateArrivedAt = CACurrentMediaTime()
+    }
+
+    private func receive(_ events: [TrackEvent]) {
+        let local = events.localized(for: seat)
+        guard !local.isEmpty else { return }
+        scene.present(local)
+        announce(local)
+        GameCenter.shared.record(scores.consume(local, trackID: tuning.trackID, fieldSize: state.cars.count))
+    }
+
+    private func receive(_ wire: RailSnapshot) {
+        guard wire.revision > rails.revision, wire.sampleCount == rails.left.count else { return }
+        rails = wire.deformation
+        hostState?.deformation = rails
+    }
+
+    private func announce(_ events: [TrackEvent]) {
+        for event in events {
+            switch event {
+            case let .railStrike(car, position, severity, _) where car == 0:
+                FeedbackCenter.shared.railHit(severity: severity, positionX: scene.pan(at: position))
+            case let .shipContact(first, second, position, severity) where first == 0 || second == 0:
+                FeedbackCenter.shared.shipContact(severity: severity, positionX: scene.pan(at: position))
+            case let .lapCompleted(car, _, _) where car == 0:
+                FeedbackCenter.shared.tap()
+            case let .raceFinished(place):
+                SoundBank.shared.stopEverything()
+                if place == 1 {
+                    FeedbackCenter.shared.win()
+                } else {
+                    FeedbackCenter.shared.lose()
+                }
+            default:
+                break
+            }
+        }
+    }
+
+    private static func engine(for tuning: TrackTuningSnapshot, pilots: Int) -> TrackEngine {
+        TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: pilots)
+    }
+}

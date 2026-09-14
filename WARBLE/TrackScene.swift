@@ -1,0 +1,669 @@
+import WARBLECore
+import SpriteKit
+import UIKit
+import simd
+
+/// One colour per ship. The pilot is always cyan.
+enum ShipPalette {
+    static let rgb: [(red: CGFloat, green: CGFloat, blue: CGFloat)] = [
+        (0.30, 0.86, 1.00),
+        (1.00, 0.55, 0.18),
+        (1.00, 0.32, 0.68),
+        (0.62, 1.00, 0.32),
+        (1.00, 0.86, 0.22),
+        (0.66, 0.52, 1.00),
+    ]
+
+    static func sk(_ car: Int) -> SKColor {
+        let c = rgb[car % rgb.count]
+        return SKColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
+    }
+}
+
+/// The whole race on one screen. The lap is fitted into the space under the
+/// HUD -- turned a quarter if that draws it bigger -- and never moves, so
+/// every ship is tiny and every corner is always in view.
+///
+/// The rails are cut into short chunks, and when a hit bends a rail only the
+/// chunks around the dent are redrawn -- from the same numbers the engine
+/// collides against, so the rail the pilot sees is the rail that bounces them.
+@MainActor
+final class TrackScene: SKScene {
+    var snapshot: TrackState? { didSet { render() } }
+
+    /// Points from each edge of the view the lap must stay clear of: the HUD
+    /// and the rounded corners. The pads float over the track.
+    var playInsets: UIEdgeInsets = .zero {
+        didSet {
+            guard playInsets != oldValue else { return }
+            isBuilt = false
+            render()
+        }
+    }
+
+    private var track: TrackGeometry
+    private var configuration: TrackConfiguration
+    private var fieldSize: Int
+
+    private let cameraNode = SKCameraNode()
+    private let starLayer = SKNode()
+    /// Track, ships and effects, turned and placed as one.
+    private let worldLayer = SKNode()
+    private let trackLayer = SKNode()
+    private let actorLayer = SKNode()
+    private let effectLayer = SKNode()
+
+    private var chunks: [Chunk] = []
+    private var ships: [Ship] = []
+    private var kickerMask: [[Bool]] = [[], []]
+    private var drawnLeft: [Double] = []
+    private var drawnRight: [Double] = []
+    private var drawnRevision: UInt64 = 0
+    private var pointsPerUnit: CGFloat = 90
+    private var isBuilt = false
+    private var lastTick: UInt64?
+    private var shake: CGFloat = 0
+
+    private static let chunkSize = 24
+    private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
+    private static let railColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
+    private static let kickerColor = SKColor(red: 1.0, green: 0.78, blue: 0.25, alpha: 1)
+    private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
+    private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
+    private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
+
+    @MainActor
+    private final class Chunk {
+        let tarmac = SKShapeNode()
+        let dashes = SKShapeNode()
+        let kerbRed = SKShapeNode()
+        let kerbWhite = SKShapeNode()
+        let halo = SKShapeNode()
+        let core = SKShapeNode()
+        let kickers = SKShapeNode()
+        let dents = SKShapeNode()
+
+        var all: [SKShapeNode] { [tarmac, dashes, kerbRed, kerbWhite, halo, core, kickers, dents] }
+    }
+
+    @MainActor
+    private final class Ship {
+        let body: SKShapeNode
+        let glow: SKShapeNode
+        let flame: SKShapeNode
+        let retro: SKShapeNode
+        let ring: SKShapeNode?
+        var drawnDamage = -1.0
+
+        init(body: SKShapeNode, glow: SKShapeNode, flame: SKShapeNode, retro: SKShapeNode, ring: SKShapeNode?) {
+            self.body = body
+            self.glow = glow
+            self.flame = flame
+            self.retro = retro
+            self.ring = ring
+        }
+    }
+
+    init(
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        fieldSize: Int,
+        size: CGSize = CGSize(width: 960, height: 540)
+    ) {
+        self.track = track
+        self.configuration = configuration
+        self.fieldSize = fieldSize
+        super.init(size: size)
+        scaleMode = .resizeFill
+        backgroundColor = SKColor(red: 0.015, green: 0.02, blue: 0.055, alpha: 1)
+        anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        starLayer.zPosition = -20
+        trackLayer.zPosition = 0
+        actorLayer.zPosition = 20
+        effectLayer.zPosition = 40
+        addChild(starLayer)
+        worldLayer.addChild(trackLayer)
+        worldLayer.addChild(actorLayer)
+        worldLayer.addChild(effectLayer)
+        addChild(worldLayer)
+        addChild(cameraNode)
+        camera = cameraNode
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// A fresh grid: possibly a different track, a different field. The new
+    /// state comes in with it, so the rails are never built from the old
+    /// track's dents.
+    func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
+        self.track = track
+        self.configuration = configuration
+        fieldSize = state.cars.count
+        isBuilt = false
+        lastTick = nil
+        shake = 0
+        effectLayer.removeAllChildren()
+        snapshot = state
+    }
+
+    /// Where a world point sits across the glass: -1 at the left edge, 1 at
+    /// the right. The view is fixed but may be turned, so world x is not it.
+    func pan(at world: SIMD2<Double>) -> Double {
+        let onGlass = worldLayer.convert(point(world), to: self)
+        return Double(max(-1, min(1, onGlass.x / max(1, size.width / 2))))
+    }
+
+    override func didChangeSize(_ oldSize: CGSize) {
+        super.didChangeSize(oldSize)
+        isBuilt = false
+        build()
+        render()
+    }
+
+    override func didMove(to view: SKView) {
+        build()
+        render()
+    }
+
+    // MARK: - Building
+
+    private func build() {
+        guard !isBuilt, size.width > 1, size.height > 1 else { return }
+        isBuilt = true
+        frameTrack()
+        starLayer.removeAllChildren()
+        trackLayer.removeAllChildren()
+        actorLayer.removeAllChildren()
+        chunks = []
+        ships = []
+
+        let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
+        kickerMask = Self.kickers(on: track)
+        buildBackdrop()
+        let count = track.samples.count
+        let chunkCount = (count + Self.chunkSize - 1) / Self.chunkSize
+        for index in 0 ..< chunkCount {
+            let chunk = Chunk()
+            style(chunk)
+            chunk.all.forEach { trackLayer.addChild($0) }
+            chunks.append(chunk)
+            draw(chunk: index, deformation: deformation)
+        }
+        drawnLeft = deformation.left
+        drawnRight = deformation.right
+        drawnRevision = deformation.revision
+        addStartLine()
+        buildShips()
+    }
+
+    /// Scales and turns the lap to fill the play area. The bounds take in a
+    /// fully bent rail on both sides, so a dent never pushes the track off
+    /// the glass mid-race.
+    private func frameTrack() {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for index in track.samples.indices {
+            let sample = track.samples[index]
+            for side in RailSide.allCases {
+                let reach = track.halfWidth(side, index: index) + configuration.bendCap
+                let rail = sample.point + sample.normal * (side.sign * reach)
+                low = simd_min(low, rail)
+                high = simd_max(high, rail)
+            }
+        }
+        let area = CGRect(
+            x: -size.width / 2 + playInsets.left,
+            y: -size.height / 2 + playInsets.bottom,
+            width: max(1, size.width - playInsets.left - playInsets.right),
+            height: max(1, size.height - playInsets.top - playInsets.bottom)
+        )
+        let extent = high - low
+        let upright = min(area.width / CGFloat(extent.x), area.height / CGFloat(extent.y))
+        let turned = min(area.width / CGFloat(extent.y), area.height / CGFloat(extent.x))
+        let quarterTurn = turned > upright
+        // A little spare so the rail's glow stays on the glass.
+        pointsPerUnit = max(1, max(upright, turned) * 0.985)
+        let centre = point((low + high) / 2)
+        let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
+        worldLayer.zRotation = quarterTurn ? .pi / 2 : 0
+        worldLayer.position = CGPoint(x: area.midX - placed.x, y: area.midY - placed.y)
+    }
+
+    /// Where each rail is pressed in by a kicker, for the amber that marks a
+    /// rhythm section before the pilot is on it.
+    private static func kickers(on track: TrackGeometry) -> [[Bool]] {
+        let count = track.samples.count
+        var mask = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
+        guard let blueprint = TrackCatalog.blueprint(id: track.id) else { return mask }
+        for (piece, span) in zip(blueprint.pieces, track.pieceSpans) {
+            guard let warble = piece.warble else { continue }
+            let length = span.upperBound - span.lowerBound
+            for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
+                let kick = TrackGeometry.kick(warble, at: track.samples[index].arcLength - span.lowerBound, along: length)
+                if kick.left > 0.006 { mask[RailSide.left.rawValue][index] = true }
+                if kick.right > 0.006 { mask[RailSide.right.rawValue][index] = true }
+            }
+        }
+        return mask
+    }
+
+    /// A line that keeps its share of the road at any scale, never thinner
+    /// than `floor` points.
+    private func stroke(_ units: CGFloat, atLeast floor: CGFloat) -> CGFloat {
+        max(floor, units * pointsPerUnit)
+    }
+
+    private func style(_ chunk: Chunk) {
+        for node in chunk.all {
+            node.fillColor = .clear
+            node.strokeColor = .clear
+            node.lineJoin = .round
+        }
+        chunk.tarmac.fillColor = Self.tarmac
+        chunk.tarmac.zPosition = 0
+
+        chunk.dashes.strokeColor = SKColor(white: 1, alpha: 0.07)
+        chunk.dashes.lineWidth = stroke(0.008, atLeast: 0.5)
+        chunk.dashes.zPosition = 1
+
+        let kerbWidth = 0.016 * pointsPerUnit
+        chunk.kerbRed.strokeColor = Self.kerbColor.withAlphaComponent(0.85)
+        chunk.kerbRed.lineWidth = kerbWidth
+        chunk.kerbRed.lineCap = .butt
+        chunk.kerbRed.zPosition = 2
+        chunk.kerbWhite.strokeColor = SKColor(white: 1, alpha: 0.8)
+        chunk.kerbWhite.lineWidth = kerbWidth
+        chunk.kerbWhite.lineCap = .butt
+        chunk.kerbWhite.zPosition = 2
+
+        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.14)
+        chunk.halo.lineWidth = stroke(0.036, atLeast: 1.5)
+        chunk.halo.zPosition = 3
+        chunk.core.strokeColor = Self.railColor.withAlphaComponent(0.95)
+        chunk.core.lineWidth = stroke(0.013, atLeast: 0.8)
+        chunk.core.zPosition = 4
+
+        chunk.kickers.strokeColor = Self.kickerColor
+        chunk.kickers.lineWidth = stroke(0.022, atLeast: 1.2)
+        chunk.kickers.lineCap = .round
+        chunk.kickers.zPosition = 5
+
+        chunk.dents.lineWidth = stroke(0.026, atLeast: 1.4)
+        chunk.dents.lineCap = .round
+        chunk.dents.zPosition = 6
+    }
+
+    private func draw(chunk index: Int, deformation: RailDeformation) {
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = index * Self.chunkSize
+        let end = min(count, start + Self.chunkSize)
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+        func rail(_ side: RailSide, _ i: Int) -> CGPoint {
+            point(track.railPoint(side, index: wrap(i), deformation: deformation))
+        }
+
+        // The tarmac overlaps its neighbours by a sample so no seam shows.
+        let tarmac = CGMutablePath()
+        let span = Array((start - 1) ... (end + 1))
+        tarmac.addLines(between: span.map { rail(.left, $0) } + span.reversed().map { rail(.right, $0) })
+        tarmac.closeSubpath()
+        chunk.tarmac.path = tarmac
+
+        let rails = CGMutablePath()
+        rails.addLines(between: (start ... end).map { rail(.left, $0) })
+        rails.addLines(between: (start ... end).map { rail(.right, $0) })
+        chunk.halo.path = rails
+        chunk.core.path = rails
+
+        let dashes = CGMutablePath()
+        for i in start ..< end where (i / 6).isMultiple(of: 2) {
+            dashes.move(to: point(track.samples[i].point))
+            dashes.addLine(to: point(track.samples[wrap(i + 1)].point))
+        }
+        chunk.dashes.path = dashes
+
+        // Kerbs on the inside of the tight stuff only.
+        let red = CGMutablePath()
+        let white = CGMutablePath()
+        for side in RailSide.allCases {
+            for i in start ..< end where track.curvature[i] * side.sign > 1.3 {
+                let next = wrap(i + 1)
+                let inset = side.sign * 0.012
+                let a = track.railPoint(side, index: i, deformation: deformation) - track.samples[i].normal * inset
+                let b = track.railPoint(side, index: next, deformation: deformation) - track.samples[next].normal * inset
+                let stripe = (i / 4).isMultiple(of: 2) ? red : white
+                stripe.move(to: point(a))
+                stripe.addLine(to: point(b))
+            }
+        }
+        chunk.kerbRed.path = red
+        chunk.kerbWhite.path = white
+
+        let kicks = CGMutablePath()
+        for side in RailSide.allCases {
+            let mask = kickerMask[side.rawValue]
+            for i in start ..< end where mask[i] && mask[wrap(i + 1)] {
+                kicks.move(to: rail(side, i))
+                kicks.addLine(to: rail(side, i + 1))
+            }
+        }
+        chunk.kickers.path = kicks
+
+        // Bent rail glows hot, brighter the further it has gone.
+        let dents = CGMutablePath()
+        var deepest = 0.0
+        for side in RailSide.allCases {
+            for i in start ..< end {
+                let depth = max(deformation.amount(side, at: i), deformation.amount(side, at: wrap(i + 1)))
+                guard depth > 0.002 else { continue }
+                deepest = max(deepest, depth)
+                dents.move(to: rail(side, i))
+                dents.addLine(to: rail(side, i + 1))
+            }
+        }
+        chunk.dents.path = dents
+        let heat = CGFloat(min(1, deepest / max(configuration.bendCap, 1e-6)))
+        chunk.dents.strokeColor = Self.dentColor.withAlphaComponent(0.45 + 0.55 * heat)
+    }
+
+    /// Redraws only the chunks a new dent touched, and their neighbours.
+    private func refreshRails(_ deformation: RailDeformation) {
+        let count = track.samples.count
+        guard drawnLeft.count == count, deformation.left.count == count, !chunks.isEmpty else { return }
+        var dirty = Set<Int>()
+        for i in 0 ..< count where deformation.left[i] != drawnLeft[i] || deformation.right[i] != drawnRight[i] {
+            let chunk = i / Self.chunkSize
+            dirty.insert((chunk - 1 + chunks.count) % chunks.count)
+            dirty.insert(chunk)
+            dirty.insert((chunk + 1) % chunks.count)
+        }
+        for chunk in dirty { draw(chunk: chunk, deformation: deformation) }
+        drawnLeft = deformation.left
+        drawnRight = deformation.right
+        drawnRevision = deformation.revision
+    }
+
+    private func buildBackdrop() {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for sample in track.samples {
+            low = simd_min(low, sample.point)
+            high = simd_max(high, sample.point)
+        }
+
+        // A faint dot grid fixed to the ground, out past the glass's edges.
+        let pad = 3.0
+        let step = 0.25
+        let side = max(1, 0.009 * pointsPerUnit)
+        let dots = CGMutablePath()
+        for y in stride(from: ((low.y - pad) / step).rounded(.down) * step, through: high.y + pad, by: step) {
+            for x in stride(from: ((low.x - pad) / step).rounded(.down) * step, through: high.x + pad, by: step) {
+                let p = point(SIMD2(x, y))
+                dots.addRect(CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side))
+            }
+        }
+        let ground = SKShapeNode(path: dots)
+        ground.fillColor = SKColor(white: 1, alpha: 0.06)
+        ground.strokeColor = .clear
+        ground.zPosition = -5
+        trackLayer.addChild(ground)
+
+        // Stars across the glass itself; the view never moves, so neither do they.
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat(Double(seed >> 11) / Double(UInt64(1) << 53))
+        }
+        let stars = CGMutablePath()
+        for _ in 0 ..< 110 {
+            let x = (random() - 0.5) * size.width
+            let y = (random() - 0.5) * size.height
+            let r = 0.4 + random() * 0.7
+            stars.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+        }
+        let field = SKShapeNode(path: stars)
+        field.fillColor = SKColor(white: 1, alpha: 0.32)
+        field.strokeColor = .clear
+        starLayer.addChild(field)
+    }
+
+    private func addStartLine() {
+        let sample = track.samples[0]
+        let left = track.halfWidth(.left, index: 0)
+        let right = track.halfWidth(.right, index: 0)
+        let square = 0.022
+        let checks = CGMutablePath()
+        var lateral = -right
+        var column = 0
+        while lateral < left - 1e-9 {
+            let next = min(left, lateral + square)
+            for row in 0 ..< 2 where (column + row).isMultiple(of: 2) {
+                let back = Double(row) * square - square
+                let corners = [(lateral, back), (next, back), (next, back + square), (lateral, back + square)]
+                checks.addLines(between: corners.map {
+                    point(sample.point + sample.normal * $0.0 + sample.tangent * $0.1)
+                })
+                checks.closeSubpath()
+            }
+            lateral = next
+            column += 1
+        }
+        let line = SKShapeNode(path: checks)
+        line.fillColor = SKColor(white: 1, alpha: 0.9)
+        line.strokeColor = .clear
+        line.zPosition = 1.5
+        trackLayer.addChild(line)
+    }
+
+    private func buildShips() {
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        for car in 0 ..< fieldSize {
+            let tint = ShipPalette.sk(car)
+            let path = Hull.forCar(car).spec.outline.cgPath
+            let box = path.boundingBoxOfPath
+            let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
+            let scale = radius * 1.15 / extent
+
+            let body = SKShapeNode(path: path)
+            body.setScale(scale)
+            body.lineWidth = 0.6 / scale
+            body.fillColor = tint.withAlphaComponent(0.95)
+            body.strokeColor = .white
+            body.zPosition = 3
+
+            let glow = SKShapeNode(circleOfRadius: radius * 1.5)
+            glow.fillColor = tint.withAlphaComponent(0.12)
+            glow.strokeColor = .clear
+            glow.zPosition = 1
+
+            let flamePath = CGMutablePath()
+            flamePath.addLines(between: [
+                CGPoint(x: -radius * 0.7, y: radius * 0.34),
+                CGPoint(x: -radius * 2.3, y: 0),
+                CGPoint(x: -radius * 0.7, y: -radius * 0.34),
+            ])
+            flamePath.closeSubpath()
+            let flame = SKShapeNode(path: flamePath)
+            flame.fillColor = SKColor(red: 1, green: 0.85, blue: 0.55, alpha: 0.9)
+            flame.strokeColor = .clear
+            flame.zPosition = 2
+
+            let retroPath = CGMutablePath()
+            for side in [1.0, -1.0] {
+                retroPath.addLines(between: [
+                    CGPoint(x: radius * 0.6, y: side * radius * 0.45),
+                    CGPoint(x: radius * 1.6, y: side * radius * 0.95),
+                    CGPoint(x: radius * 0.9, y: side * radius * 0.2),
+                ])
+                retroPath.closeSubpath()
+            }
+            let retro = SKShapeNode(path: retroPath)
+            retro.fillColor = Self.arcColor.withAlphaComponent(0.75)
+            retro.strokeColor = .clear
+            retro.zPosition = 2
+
+            // A hairline ring so the pilot can find a nine-point ship in a pack.
+            var ring: SKShapeNode?
+            if car == 0 {
+                let marker = SKShapeNode(circleOfRadius: radius * 1.9)
+                marker.strokeColor = SKColor(white: 1, alpha: 0.5)
+                marker.lineWidth = 1
+                marker.fillColor = .clear
+                marker.zPosition = 0
+                ring = marker
+            }
+
+            for node in [glow, flame, retro, body] + (ring.map { [$0] } ?? []) {
+                actorLayer.addChild(node)
+            }
+            // Rivals sit under the pilot, so the pilot's hull is never lost in a pack.
+            let lift = CGFloat(fieldSize - car) * 0.01
+            for node in [glow, flame, retro, body] { node.zPosition += lift }
+            ships.append(Ship(body: body, glow: glow, flame: flame, retro: retro, ring: ring))
+        }
+    }
+
+    // MARK: - Frame
+
+    private func render() {
+        guard let snapshot else { return }
+        build()
+        guard isBuilt else { return }
+        if snapshot.deformation.revision != drawnRevision {
+            refreshRails(snapshot.deformation)
+        }
+        var dt = 1.0 / 60
+        if let lastTick, snapshot.tick > lastTick {
+            dt = min(0.1, Double(snapshot.tick - lastTick) * configuration.stepDuration)
+        }
+        lastTick = snapshot.tick
+
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        for (index, car) in snapshot.cars.enumerated() where index < ships.count {
+            let ship = ships[index]
+            let position = point(car.position)
+            let heading = CGFloat(car.heading)
+            ship.body.position = position
+            // Hull outlines point up; the engine's heading points right.
+            ship.body.zRotation = heading - .pi / 2
+            ship.glow.position = position
+            ship.ring?.position = position
+            ship.flame.position = position
+            ship.flame.zRotation = heading
+            ship.flame.isHidden = !car.thrusting
+            if car.thrusting { ship.flame.xScale = .random(in: 0.75 ... 1.2) }
+            ship.retro.position = position
+            ship.retro.zRotation = heading
+            ship.retro.isHidden = !car.retroing
+
+            // Damage shows on the hull itself: it darkens, its edge runs hot,
+            // and it arcs more the worse it gets. None of it ever clears.
+            let damage = CGFloat(car.damage)
+            if car.damage != ship.drawnDamage {
+                ship.drawnDamage = car.damage
+                let tint = ShipPalette.sk(index)
+                ship.body.fillColor = Self.blend(tint, .darkGray, damage * 0.55).withAlphaComponent(0.95)
+                ship.body.strokeColor = Self.blend(.white, Self.dentColor, damage)
+                ship.glow.fillColor = Self.blend(tint, Self.dentColor, damage).withAlphaComponent(0.12 + 0.08 * damage)
+            }
+            if damage > 0.05, CGFloat.random(in: 0 ... 1) < damage * 0.22 {
+                arc(at: position, reach: radius * 2.2)
+            }
+            if damage > 0.5, CGFloat.random(in: 0 ... 1) < (damage - 0.5) * 0.35 {
+                smoke(at: position, radius: radius)
+            }
+        }
+        updateShake(dt: dt)
+    }
+
+    /// The view holds still, except to flinch when the pilot hits something.
+    private func updateShake(dt: Double) {
+        shake *= CGFloat(exp(-dt * 14))
+        cameraNode.position = shake > 0.2
+            ? CGPoint(x: .random(in: -shake ... shake), y: .random(in: -shake ... shake))
+            : .zero
+    }
+
+    // MARK: - Effects
+
+    func present(_ events: [TrackEvent]) {
+        for event in events {
+            switch event {
+            case let .railStrike(car, position, severity, _):
+                burst(at: point(position), intensity: severity, colour: Self.kerbColor)
+                if car == 0 { shake = max(shake, 0.8 + 2.4 * CGFloat(severity)) }
+            case let .shipContact(first, second, position, severity):
+                burst(at: point(position), intensity: min(1, severity * 1.3), colour: .white)
+                if first == 0 || second == 0 { shake = max(shake, 1 + 2.6 * CGFloat(severity)) }
+            case .lapCompleted, .carFinished, .raceFinished:
+                break
+            }
+        }
+    }
+
+    private func burst(at position: CGPoint, intensity: Double, colour: SKColor) {
+        let sparks = 4 + Int(8 * intensity)
+        let reach = (0.035 + 0.11 * intensity) * pointsPerUnit
+        let size = max(0.7, 0.007 * pointsPerUnit)
+        for index in 0 ..< sparks {
+            let spark = SKShapeNode(circleOfRadius: size)
+            spark.fillColor = index.isMultiple(of: 3) ? .white : colour
+            spark.strokeColor = .clear
+            spark.position = position
+            effectLayer.addChild(spark)
+            let angle = Double(index) / Double(sparks) * 2 * .pi + .random(in: -0.3 ... 0.3)
+            spark.run(.sequence([
+                .group([
+                    .move(by: CGVector(dx: cos(angle) * reach, dy: sin(angle) * reach), duration: 0.32),
+                    .fadeOut(withDuration: 0.32),
+                ]),
+                .removeFromParent(),
+            ]))
+        }
+    }
+
+    private func arc(at position: CGPoint, reach: CGFloat) {
+        let path = CGMutablePath()
+        let start = Double.random(in: 0 ..< 2 * .pi)
+        path.move(to: position)
+        for step in 1 ... 3 {
+            let angle = start + .random(in: -0.7 ... 0.7)
+            let hop = reach * CGFloat(step) / 3
+            path.addLine(to: CGPoint(x: position.x + cos(angle) * hop, y: position.y + sin(angle) * hop))
+        }
+        let bolt = SKShapeNode(path: path)
+        bolt.strokeColor = Self.arcColor
+        bolt.lineWidth = 0.8
+        effectLayer.addChild(bolt)
+        bolt.run(.sequence([.fadeOut(withDuration: 0.12), .removeFromParent()]))
+    }
+
+    private func smoke(at position: CGPoint, radius: CGFloat) {
+        let puff = SKShapeNode(circleOfRadius: radius * 0.6)
+        puff.fillColor = SKColor(white: 0.55, alpha: 0.35)
+        puff.strokeColor = .clear
+        puff.position = position
+        effectLayer.addChild(puff)
+        puff.run(.sequence([
+            .group([.scale(to: 2.6, duration: 0.7), .fadeOut(withDuration: 0.7)]),
+            .removeFromParent(),
+        ]))
+    }
+
+    // MARK: - Helpers
+
+    private func point(_ world: SIMD2<Double>) -> CGPoint {
+        CGPoint(x: CGFloat(world.x) * pointsPerUnit, y: CGFloat(world.y) * pointsPerUnit)
+    }
+
+    private static func blend(_ a: SKColor, _ b: SKColor, _ t: CGFloat) -> SKColor {
+        var ar: CGFloat = 0, ag: CGFloat = 0, ab: CGFloat = 0, aa: CGFloat = 0
+        var br: CGFloat = 0, bg: CGFloat = 0, bb: CGFloat = 0, ba: CGFloat = 0
+        a.getRed(&ar, green: &ag, blue: &ab, alpha: &aa)
+        b.getRed(&br, green: &bg, blue: &bb, alpha: &ba)
+        let t = max(0, min(1, t))
+        return SKColor(red: ar + (br - ar) * t, green: ag + (bg - ag) * t, blue: ab + (bb - ab) * t, alpha: aa + (ba - aa) * t)
+    }
+}

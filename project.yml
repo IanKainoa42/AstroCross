@@ -1,0 +1,84 @@
+name: WARBLE
+options:
+  bundleIdPrefix: com.iankainoa
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: 5
+    DEVELOPMENT_TEAM: WC46K49VFA
+    CODE_SIGN_STYLE: Automatic
+targets:
+  WARBLECore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: WARBLECore
+        excludes:
+          - ".build/**"
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+        DEFINES_MODULE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.iankainoa.WARBLECore
+  WARBLE:
+    type: application
+    platform: iOS
+    sources:
+      - path: WARBLE
+    dependencies:
+      - target: WARBLECore
+    entitlements:
+      path: WARBLE/WARBLE.entitlements
+      properties:
+        com.apple.developer.game-center: true
+    info:
+      path: WARBLE/Info.plist
+      properties:
+        CFBundleDisplayName: AstroCross
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UIApplicationSupportsMultipleScenes: false
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ianrichardson.ASTRORACER
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+  WARBLECoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WARBLECoreTests
+    dependencies:
+      - target: WARBLECore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.iankainoa.WARBLECoreTests
+schemes:
+  WARBLE:
+    build:
+      targets:
+        WARBLE: all
+        WARBLECore: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - WARBLECoreTests

@@ -1,0 +1,463 @@
+import WARBLECore
+import SpriteKit
+import SwiftUI
+
+/// The race: the scene full screen, the HUD across the top, the pads in the
+/// margins, and the pause and results cards over it all.
+struct TrackView: View {
+    @Bindable var tuning: TrackTuningStore
+    let exit: () -> Void
+    /// Set for a Game Center race: no pause, no restart, and leaving leaves
+    /// the match.
+    let online: OnlineMatchCoordinator?
+    /// A solo race flown while an invite or search is out, like ASTROSPIKE's
+    /// warm-up bay. Leaving it withdraws the invite.
+    let warmup: OnlineMatchCoordinator?
+
+    @State private var session: TrackSession
+    @State private var showLeaveConfirmation = false
+    /// Where the HUD ends, measured from the top of the glass.
+    @State private var hudBottom: CGFloat = 0
+    @AppStorage("largeControls") private var largeControls = false
+    @AppStorage("leftHanded") private var leftHanded = false
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(
+        tuning: TrackTuningStore,
+        online: OnlineMatchCoordinator? = nil,
+        warmup: OnlineMatchCoordinator? = nil,
+        exit: @escaping () -> Void
+    ) {
+        self.tuning = tuning
+        self.online = online
+        self.warmup = warmup
+        self.exit = exit
+        _session = State(initialValue: TrackSession(tuning: tuning.snapshot, online: online))
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                SpriteView(scene: session.scene, options: [.ignoresSiblingOrder])
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                VStack(spacing: 0) {
+                    TrackHUD(
+                        session: session,
+                        pause: { if !session.isPaused { session.togglePause() } },
+                        leave: { showLeaveConfirmation = true }
+                    )
+                    .overlay(alignment: .top) {
+                        if let warmup { WarmupBanner(online: warmup) }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { hudBottom = $0 }
+                    TouchControls(
+                        torque: $session.torque,
+                        thrust: $session.thrust,
+                        fire: .constant(false),
+                        tractor: $session.retro,
+                        largeControls: largeControls,
+                        leftHanded: leftHanded,
+                        arenaFrame: ArenaLayout.arenaFrame(in: geometry),
+                        windowFrame: TouchControls.windowFrame(in: geometry),
+                        loadout: .racer
+                    )
+                }
+                KeyboardControls(
+                    torque: $session.torque,
+                    thrust: $session.thrust,
+                    fire: .constant(false),
+                    tractor: $session.retro,
+                    onCommand: nil
+                )
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+
+                if session.state.phase == .countdown {
+                    CountdownView(value: max(1, Int(session.countdownSecondsRemaining.rounded(.up))))
+                        .allowsHitTesting(false)
+                }
+                if session.state.phase == .finished, warmup == nil {
+                    RaceResultsOverlay(
+                        session: session,
+                        again: online == nil ? { session.restart() } : nil,
+                        exit: leave
+                    )
+                }
+                if let failure = linkFailure, session.state.phase != .finished {
+                    LinkLostOverlay(message: failure, leave: leave)
+                }
+                if session.isPaused, session.state.phase != .finished {
+                    RacePauseOverlay(
+                        tuning: tuning,
+                        resume: applyAndResume,
+                        restart: { session.apply(tuning.snapshot) },
+                        leave: { showLeaveConfirmation = true }
+                    )
+                }
+            }
+            .accessibilityIdentifier("track-screen")
+            .confirmationDialog(
+                online != nil ? "Leave Match?" : warmup != nil ? "Leave Warm-Up?" : "Leave the Race?",
+                isPresented: $showLeaveConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button(
+                    online != nil ? "Leave Match" : warmup != nil ? "Cancel Invite" : "Leave Race",
+                    role: .destructive,
+                    action: leave
+                )
+                Button(warmup != nil ? "Keep Warming Up" : "Keep Racing", role: .cancel) {}
+            } message: {
+                if warmup != nil { Text("Leaving withdraws the invite or search.") }
+            }
+            .onChange(of: warmup?.status) { _, status in
+                // Picker cancelled, invite declined, search failed: nothing is
+                // pending, so there is nothing to warm up for. Home shows why.
+                // Not `== .idle`: a decline passes through idle to failed in
+                // one stretch and only the last value may arrive here.
+                guard let status else { return }
+                switch status {
+                case .matching, .connected: break
+                case .idle, .failed: session.stop(); exit()
+                }
+            }
+            .task(id: session.state.phase) {
+                // The warm-up never ends on a results card: a results exit
+                // would withdraw the invite. Back to the grid instead.
+                guard warmup != nil, session.state.phase == .finished else { return }
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                session.restart()
+            }
+            .onAppear { session.start() }
+            .onDisappear { session.stop() }
+            .onChange(of: playInsets(in: geometry), initial: true) { _, insets in
+                session.scene.playInsets = insets
+            }
+            .accessibilityAction(named: "Pause race") {
+                if !session.isPaused { session.togglePause() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                session.setApplicationActive(phase == .active)
+            }
+        }
+    }
+
+    private func leave() {
+        session.stop()
+        online?.leaveMatch()
+        warmup?.cancelMatchmaking()
+        exit()
+    }
+
+    /// A guest whose host has gone has nothing left to draw.
+    private var linkFailure: String? {
+        guard let online, !online.isAuthoritative, case let .failed(message) = online.status else { return nil }
+        return message
+    }
+
+    /// The lap fills everything below the HUD and inside the rounded corners.
+    /// The pads float over it.
+    private func playInsets(in geometry: GeometryProxy) -> UIEdgeInsets {
+        UIEdgeInsets(
+            top: hudBottom + 6,
+            left: geometry.safeAreaInsets.leading,
+            bottom: 6,
+            right: geometry.safeAreaInsets.trailing
+        )
+    }
+
+    /// Untouched sliders just resume; anything changed takes a fresh grid,
+    /// because the track, the field and the rails are all set at the lights.
+    private func applyAndResume() {
+        if tuning.snapshot == session.tuning {
+            session.resume()
+        } else {
+            session.apply(tuning.snapshot)
+        }
+    }
+}
+
+/// The invite's state over a warm-up race: who was asked and what they said.
+private struct WarmupBanner: View {
+    let online: OnlineMatchCoordinator
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(bannerTitle)
+                .foregroundStyle(isFailed ? .orange : .yellow)
+            if let notice = online.inviteNotice {
+                Text(notice).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.55), in: Capsule())
+        .padding(.top, 8)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("warmup-banner")
+    }
+
+    private var isFailed: Bool {
+        if case .failed = online.status { return true }
+        return false
+    }
+
+    private var bannerTitle: String {
+        switch online.status {
+        case .matching: "WARM-UP · WAITING FOR PILOT"
+        case .connected: "WARM-UP · PILOT JOINED"
+        case let .failed(message): "WARM-UP · \(message.uppercased())"
+        case .idle: "WARM-UP"
+        }
+    }
+}
+
+private struct TrackHUD: View {
+    let session: TrackSession
+    let pause: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        let state = session.state
+        let car = state.player
+        HStack(alignment: .top, spacing: 16) {
+            roundButton("xmark", label: "Leave race", id: "leave-race", action: leave)
+            if !session.isOnline {
+                roundButton("pause.fill", label: "Pause and open race settings", id: "pause-race", action: pause)
+            }
+
+            if session.fieldSize > 1 {
+                stat(
+                    "P\(state.place(of: 0))",
+                    suffix: "/\(session.fieldSize)",
+                    caption: "POSITION",
+                    tint: ShipPalette.color(0)
+                )
+                .accessibilityIdentifier("hud-position")
+            }
+            stat(
+                "\(min(state.lapsToWin, car.lapsCompleted + 1))",
+                suffix: "/\(state.lapsToWin)",
+                caption: "LAP",
+                tint: .white
+            )
+            .accessibilityIdentifier("hud-lap")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(String(format: "%.2f", car.lapClock))
+                    .font(.system(size: 17, weight: .black, design: .monospaced))
+                Text(Self.clock(car.bestLapSeconds))
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            .accessibilityElement(children: .combine)
+            if session.tuning.hullDamage {
+                hull(car.damage)
+            }
+            Spacer(minLength: 0)
+            if let line = session.linkLine {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(line)
+                    if let notice = session.online?.inviteNotice {
+                        Text(notice).foregroundStyle(.orange)
+                    }
+                }
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("hud-link")
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 3)
+    }
+
+    private func roundButton(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .frame(width: 38, height: 38)
+                .background(.black.opacity(0.45), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.25)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func stat(_ value: String, suffix: String, caption: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(value).font(.system(size: 24, weight: .black, design: .rounded))
+                Text(suffix).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+            }
+            .monospacedDigit()
+            Text(caption)
+                .font(.system(size: 9, weight: .heavy, design: .rounded)).tracking(1.2)
+                .foregroundStyle(tint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Hull left, not damage taken: the bar only ever gets shorter.
+    private func hull(_ damage: Double) -> some View {
+        let integrity = max(0, min(1, 1 - damage))
+        let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("HULL \(Int((integrity * 100).rounded()))%")
+                .font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(1)
+                .foregroundStyle(tint)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.15))
+                Capsule().fill(tint).frame(width: 110 * integrity)
+            }
+            .frame(width: 110, height: 7)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("hud-hull")
+    }
+
+    static func clock(_ seconds: Double?) -> String {
+        guard let seconds else { return "BEST --.--" }
+        return String(format: "BEST %.2f", seconds)
+    }
+}
+
+/// Paused mid-race: the sliders, a way back in, and a way out.
+private struct RacePauseOverlay: View {
+    @Bindable var tuning: TrackTuningStore
+    let resume: () -> Void
+    let restart: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.65).ignoresSafeArea()
+            NavigationStack {
+                RaceTuningView(tuning: tuning, restart: restart)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Resume", action: resume)
+                                .accessibilityIdentifier("resume-race")
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Leave", role: .destructive, action: leave)
+                                .accessibilityIdentifier("leave-race-paused")
+                        }
+                    }
+            }
+            .frame(maxWidth: 620, maxHeight: 460)
+            .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+            .padding(20)
+        }
+        .accessibilityIdentifier("race-pause")
+    }
+}
+
+private struct RaceResultsOverlay: View {
+    let session: TrackSession
+    /// Nil online: the grid belongs to the whole table.
+    let again: (() -> Void)?
+    let exit: () -> Void
+
+    var body: some View {
+        let state = session.state
+        let place = state.place(of: 0)
+        let solo = session.fieldSize == 1
+        VStack(spacing: 14) {
+            Text(solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                .foregroundStyle(place == 1 ? Color.cyan : .orange)
+            VStack(spacing: 6) {
+                ForEach(Array(state.standings.enumerated()), id: \.element) { position, car in
+                    row(place: position + 1, car: car, state: state)
+                }
+            }
+            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            HStack(spacing: 12) {
+                if let again {
+                    Button(action: again) {
+                        Text("RACE AGAIN").frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("race-again")
+                }
+                Button(action: exit) {
+                    Text(again == nil ? "LEAVE MATCH" : "LEAVE").frame(minWidth: 90, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .accessibilityIdentifier("results-leave")
+            }
+            .font(.system(size: 14, weight: .bold, design: .rounded))
+        }
+        .padding(24)
+        .frame(maxWidth: 520)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("race-results")
+    }
+
+    private func row(place: Int, car index: Int, state: TrackState) -> some View {
+        let car = state.cars[index]
+        let result = car.finishSeconds.map { String(format: "%.2f", $0) }
+            ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))"
+        return HStack(spacing: 10) {
+            Text("P\(place)").frame(width: 34, alignment: .leading)
+            Circle().fill(ShipPalette.color(index)).frame(width: 10, height: 10)
+            Text(index == 0 ? "YOU" : session.pilotName(ofCar: index)?.uppercased() ?? (session.isOnline ? "BOT \(index)" : "RIVAL \(index)"))
+                .lineLimit(1)
+                .fontWeight(index == 0 ? .black : .semibold)
+            Spacer(minLength: 8)
+            Text(result).frame(width: 70, alignment: .trailing)
+            Text(TrackHUD.clock(car.bestLapSeconds)).frame(width: 96, alignment: .trailing)
+                .foregroundStyle(.white.opacity(0.7))
+            if session.tuning.hullDamage {
+                Text("\(Int((max(0, 1 - car.damage) * 100).rounded()))%").frame(width: 42, alignment: .trailing)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The host has gone: say so, and offer the only way on.
+private struct LinkLostOverlay: View {
+    let message: String
+    let leave: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("LINK LOST")
+                .font(.system(size: 28, weight: .black, design: .rounded)).tracking(2)
+                .foregroundStyle(.orange)
+            Text(message.uppercased())
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .multilineTextAlignment(.center)
+            Button(action: leave) {
+                Text("LEAVE MATCH").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .accessibilityIdentifier("link-lost-leave")
+        }
+        .padding(24)
+        .frame(maxWidth: 460)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("link-lost")
+    }
+}

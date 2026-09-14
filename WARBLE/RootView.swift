@@ -1,0 +1,302 @@
+import GameKit
+import WARBLECore
+import SwiftUI
+
+/// The garage: pick a track, set the field, go.
+struct RootView: View {
+    @Bindable var tuning: TrackTuningStore
+
+    /// `-startRace` on launch goes straight to the grid, for screenshot runs.
+    @State private var racing = ProcessInfo.processInfo.arguments.contains("-startRace")
+    /// A Game Center race is on the grid.
+    @State private var onlineRacing = false
+    /// An invite or search is out: fly a solo race instead of staring at a
+    /// status label, like ASTROSPIKE's warm-up bay.
+    @State private var warmingUp = false
+    @State private var showTuning = false
+    @AppStorage("largeControls") private var largeControls = false
+    @AppStorage("leftHanded") private var leftHanded = false
+    @AppStorage("haptics") private var haptics = true
+    private let gameCenter = GameCenter.shared
+    private let online = OnlineMatchCoordinator.shared
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.015, green: 0.02, blue: 0.055).ignoresSafeArea()
+            if onlineRacing {
+                TrackView(tuning: tuning, online: online) { onlineRacing = false }
+                    .id("online")
+            } else if warmingUp {
+                TrackView(tuning: tuning, warmup: online) { warmingUp = false }
+                    .id("warmup")
+            } else if racing {
+                TrackView(tuning: tuning) { racing = false }
+                    .id("solo")
+            } else {
+                home
+            }
+        }
+        .onChange(of: online.isMatchReady) { _, ready in
+            // An accepted invite takes over whatever was on screen, a solo
+            // race or the warm-up included.
+            if ready {
+                showTuning = false
+                racing = false
+                warmingUp = false
+                onlineRacing = true
+            }
+        }
+        .onChange(of: online.status) { _, status in
+            if case .matching = status, !onlineRacing, !racing {
+                showTuning = false
+                warmingUp = true
+            }
+        }
+        .onChange(of: tuning.snapshot, initial: true) { _, snapshot in
+            online.preferredTuning = snapshot
+        }
+        .onChange(of: haptics, initial: true) { _, enabled in
+            FeedbackCenter.shared.hapticsEnabled = enabled
+        }
+        .task {
+            // Screenshot runs (`-startRace`) skip the sign-in sheet.
+            if !ProcessInfo.processInfo.arguments.contains("-startRace") {
+                gameCenter.authenticate()
+            }
+        }
+    }
+
+    private var gameCenterStatusColor: Color {
+        switch online.status {
+        case .failed: return .orange
+        case .matching: return .yellow
+        case .connected: return .green
+        case .idle: break
+        }
+        switch gameCenter.status {
+        case .signedIn: return .green
+        case .failed: return .orange
+        case .authenticating: return .yellow
+        case .signedOut: return .white.opacity(0.5)
+        }
+    }
+
+    /// Quick Match, Apple's picker, and everyone this pilot can invite
+    /// without leaving the app.
+    private var onlineSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(online.status.label ?? gameCenter.status.label, systemImage: "gamecontroller.fill")
+                .font(.caption2.monospaced().weight(.bold))
+                .foregroundStyle(gameCenterStatusColor)
+                .lineLimit(2)
+                .accessibilityIdentifier("game-center-status")
+            if let notice = online.inviteNotice, online.status != .matching {
+                Text(notice)
+                    .font(.caption2.monospaced().weight(.bold))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+            Button {
+                online.startQuickMatch()
+            } label: {
+                Label("QUICK MATCH", systemImage: "bolt.horizontal.circle.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .accessibilityIdentifier("quick-match")
+            Button {
+                online.presentFriendInvite()
+            } label: {
+                Label("INVITE FRIENDS", systemImage: "person.2.wave.2.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.cyan)
+            .accessibilityIdentifier("invite-friends")
+            if gameCenter.isSignedIn {
+                Text("RECENT PILOTS AND FRIENDS")
+                    .font(.system(size: 9, weight: .heavy)).tracking(1)
+                    .foregroundStyle(.white.opacity(0.5))
+                    .padding(.top, 2)
+                if online.invitees.isEmpty {
+                    Text(online.isLoadingInvitees ? "Loading…" : "Nobody yet · use Invite Friends")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.5))
+                }
+                ForEach(online.invitees, id: \.gamePlayerID) { player in
+                    Button {
+                        online.invite([player])
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "person.crop.circle.fill").foregroundStyle(.cyan)
+                            Text(player.displayName).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text("INVITE")
+                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.cyan.opacity(0.25), in: Capsule())
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 8)
+                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Invite \(player.displayName)")
+                }
+            }
+        }
+        .padding(.bottom, 6)
+        .task(id: gameCenter.isSignedIn) { online.loadInvitees() }
+    }
+
+    private var home: some View {
+        HStack(alignment: .top, spacing: 22) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("ASTRO\nCROSS")
+                        .font(.system(size: 42, weight: .black, design: .rounded))
+                        .tracking(6)
+                        .lineSpacing(-6)
+                        .foregroundStyle(LinearGradient(
+                            colors: [.cyan, Color(red: 1, green: 0.78, blue: 0.25)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        ))
+                    Text("No gravity. No grip. Rails that bend.")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                        .padding(.bottom, 6)
+                    onlineSection
+                    Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+                        .accessibilityIdentifier("home-laps")
+                    Stepper(
+                        tuning.rivalCount == 0 ? "Time trial" : "Rivals: \(tuning.rivalCount)",
+                        value: $tuning.rivalCount,
+                        in: 0 ... TrackEngine.maximumRivals
+                    )
+                    .accessibilityIdentifier("home-rivals")
+                    Toggle("Haptics", isOn: $haptics)
+                    Toggle("Large controls", isOn: $largeControls)
+                    Toggle("Left-handed", isOn: $leftHanded)
+                    Button {
+                        showTuning = true
+                    } label: {
+                        Label("Race Tuning", systemImage: "slider.horizontal.3")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityIdentifier("open-tuning")
+                    Button {
+                        gameCenter.openLeaderboards()
+                    } label: {
+                        Label(gameCenter.isSignedIn ? "Leaderboards" : "Sign in to Game Center", systemImage: "trophy.fill")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .accessibilityIdentifier("open-leaderboards")
+                }
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+            }
+            .frame(width: 240)
+
+            VStack(spacing: 14) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(TrackCatalog.all, id: \.id) { track in
+                            TrackCard(track: track, selected: track.id == tuning.trackID) {
+                                tuning.trackID = track.id
+                            }
+                        }
+                    }
+                    .padding(2)
+                }
+                Button {
+                    racing = true
+                } label: {
+                    Text("RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
+                        .font(.system(size: 20, weight: .black, design: .rounded))
+                        .tracking(2)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .accessibilityIdentifier("start-race")
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("home-screen")
+        .sheet(isPresented: $showTuning) {
+            NavigationStack {
+                RaceTuningView(tuning: tuning)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showTuning = false }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+private struct TrackCard: View {
+    let track: TrackGeometry
+    let selected: Bool
+    let select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 6) {
+                TrackOutlineView(track: track, tint: selected ? .cyan : .white.opacity(0.7))
+                    .frame(height: 112)
+                Text(track.name)
+                    .font(.system(size: 17, weight: .heavy, design: .rounded))
+                Text(track.blurb)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(3, reservesSpace: true)
+                HStack(spacing: 12) {
+                    stat(String(format: "%.1f", track.totalLength), "LAP")
+                    stat(share { $0 < 0.096 }, "SINGLE FILE")
+                    stat(share { $0 >= 0.24 }, "FIVE WIDE")
+                }
+            }
+            .padding(12)
+            .frame(width: 220, alignment: .leading)
+            .background(.white.opacity(selected ? 0.10 : 0.04), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(selected ? Color.cyan : .white.opacity(0.15), lineWidth: selected ? 2 : 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("track-\(track.id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// Share of the lap whose narrower side passes the test, as a percentage.
+    private func share(_ test: (Double) -> Bool) -> String {
+        let count = track.samples.count
+        let hits = (0 ..< count).filter { test(track.minimumHalfWidth(at: $0)) }.count
+        return "\(Int((Double(hits) / Double(max(count, 1)) * 100).rounded()))%"
+    }
+
+    private func stat(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(value).font(.system(size: 13, weight: .black, design: .rounded)).monospacedDigit()
+            Text(label).font(.system(size: 8, weight: .heavy)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
+        }
+    }
+}
