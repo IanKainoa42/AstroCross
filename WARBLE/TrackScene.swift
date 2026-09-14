@@ -66,6 +66,9 @@ final class TrackScene: SKScene {
     private var shake: CGFloat = 0
 
     private static let chunkSize = 24
+    /// How far up the draw order a bridge deck and its ships sit: past the
+    /// ships on the road below (actorLayer, 20-ish), under the effects.
+    private static let deckLift: CGFloat = 30
     private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
     private static let railColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
     private static let kickerColor = SKColor(red: 1.0, green: 0.78, blue: 0.25, alpha: 1)
@@ -93,14 +96,31 @@ final class TrackScene: SKScene {
         let glow: SKShapeNode
         let flame: SKShapeNode
         let retro: SKShapeNode
+        let veerLeft: SKShapeNode
+        let veerRight: SKShapeNode
         let ring: SKShapeNode?
         var drawnDamage = -1.0
+        /// The tick this ship last left heat on a rail.
+        var heatTick: UInt64 = 0
+        /// Up on a bridge, drawn over the road and ships below it.
+        var raised = false
+        var bodyScale: CGFloat = 1
 
-        init(body: SKShapeNode, glow: SKShapeNode, flame: SKShapeNode, retro: SKShapeNode, ring: SKShapeNode?) {
+        init(
+            body: SKShapeNode,
+            glow: SKShapeNode,
+            flame: SKShapeNode,
+            retro: SKShapeNode,
+            veerLeft: SKShapeNode,
+            veerRight: SKShapeNode,
+            ring: SKShapeNode?
+        ) {
             self.body = body
             self.glow = glow
             self.flame = flame
             self.retro = retro
+            self.veerLeft = veerLeft
+            self.veerRight = veerRight
             self.ring = ring
         }
     }
@@ -123,7 +143,8 @@ final class TrackScene: SKScene {
         starLayer.zPosition = -20
         trackLayer.zPosition = 0
         actorLayer.zPosition = 20
-        effectLayer.zPosition = 40
+        // Above a bridge deck (+deckLift) and the ships on it.
+        effectLayer.zPosition = 60
         addChild(starLayer)
         worldLayer.addChild(trackLayer)
         worldLayer.addChild(actorLayer)
@@ -193,6 +214,18 @@ final class TrackScene: SKScene {
             chunk.all.forEach { trackLayer.addChild($0) }
             chunks.append(chunk)
             draw(chunk: index, deformation: deformation)
+            // A chunk mostly up on a bridge draws over the road and ships
+            // beneath it, and throws a shadow down onto them.
+            let span = (index * Self.chunkSize) ..< min(count, (index + 1) * Self.chunkSize)
+            if span.filter(track.isRaised).count * 2 > span.count {
+                chunk.all.forEach { $0.zPosition += Self.deckLift }
+                let shadow = SKShapeNode(path: chunk.tarmac.path ?? CGMutablePath())
+                shadow.fillColor = SKColor(white: 0, alpha: 0.45)
+                shadow.strokeColor = .clear
+                shadow.position = CGPoint(x: 0.03 * pointsPerUnit, y: -0.04 * pointsPerUnit)
+                shadow.zPosition = Self.deckLift - 1
+                trackLayer.addChild(shadow)
+            }
         }
         drawnLeft = deformation.left
         drawnRight = deformation.right
@@ -494,6 +527,22 @@ final class TrackScene: SKScene {
             flame.strokeColor = .clear
             flame.zPosition = 2
 
+            // The angled thrusters: a shorter flame, turned 45 degrees off the nose.
+            let veerPath = CGMutablePath()
+            veerPath.addLines(between: [
+                CGPoint(x: -radius * 0.5, y: radius * 0.22),
+                CGPoint(x: -radius * 1.6, y: 0),
+                CGPoint(x: -radius * 0.5, y: -radius * 0.22),
+            ])
+            veerPath.closeSubpath()
+            let veers = (0 ..< 2).map { _ -> SKShapeNode in
+                let node = SKShapeNode(path: veerPath)
+                node.fillColor = flame.fillColor
+                node.strokeColor = .clear
+                node.zPosition = 2
+                return node
+            }
+
             let retroPath = CGMutablePath()
             for side in [1.0, -1.0] {
                 retroPath.addLines(between: [
@@ -519,13 +568,18 @@ final class TrackScene: SKScene {
                 ring = marker
             }
 
-            for node in [glow, flame, retro, body] + (ring.map { [$0] } ?? []) {
+            for node in [glow, flame, retro, body] + veers + (ring.map { [$0] } ?? []) {
                 actorLayer.addChild(node)
             }
             // Rivals sit under the pilot, so the pilot's hull is never lost in a pack.
             let lift = CGFloat(fieldSize - car) * 0.01
-            for node in [glow, flame, retro, body] { node.zPosition += lift }
-            ships.append(Ship(body: body, glow: glow, flame: flame, retro: retro, ring: ring))
+            for node in [glow, flame, retro, body] + veers { node.zPosition += lift }
+            let ship = Ship(
+                body: body, glow: glow, flame: flame, retro: retro,
+                veerLeft: veers[0], veerRight: veers[1], ring: ring
+            )
+            ship.bodyScale = scale
+            ships.append(ship)
         }
     }
 
@@ -561,6 +615,32 @@ final class TrackScene: SKScene {
             ship.retro.position = position
             ship.retro.zRotation = heading
             ship.retro.isHidden = !car.retroing
+            // Up a ramp the hull grows a touch, and over the crest it moves
+            // above the road it is crossing.
+            let index = min(max(0, car.sampleIndex), track.samples.count - 1)
+            let raised = track.isRaised(index)
+            if raised != ship.raised {
+                ship.raised = raised
+                let shift = raised ? Self.deckLift : -Self.deckLift
+                for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.veerLeft, ship.veerRight] + (ship.ring.map { [$0] } ?? []) {
+                    node.zPosition += shift
+                }
+            }
+            let grow = 1 + 0.2 * CGFloat(track.height[index])
+            ship.body.setScale(ship.bodyScale * grow)
+            ship.glow.setScale(grow)
+            ship.ring?.setScale(grow)
+            // Each angled flame points out opposite the way it pushes.
+            for (node, lit, turn) in [(ship.veerLeft, car.veeringLeft, 3 * CGFloat.pi / 4), (ship.veerRight, car.veeringRight, -3 * CGFloat.pi / 4)] {
+                node.position = position
+                node.zRotation = heading + turn
+                node.isHidden = !lit
+                if lit { node.xScale = .random(in: 0.75 ... 1.2) }
+            }
+            if car.railContact, snapshot.tick >= ship.heatTick &+ 3 {
+                ship.heatTick = snapshot.tick
+                heat(under: car, deformation: snapshot.deformation)
+            }
 
             // Damage shows on the hull itself: it darkens, its edge runs hot,
             // and it arcs more the worse it gets. None of it ever clears.
@@ -596,8 +676,11 @@ final class TrackScene: SKScene {
         for event in events {
             switch event {
             case let .railStrike(car, position, severity, _):
-                burst(at: point(position), intensity: severity, colour: Self.kerbColor)
-                if car == 0 { shake = max(shake, 0.8 + 2.4 * CGFloat(severity)) }
+                // A glance throws hot sparks and leaves the view alone; only
+                // a real hit is red and makes the camera flinch.
+                let impact = severity > FeedbackCenter.impactSeverity
+                burst(at: point(position), intensity: severity, colour: impact ? Self.kerbColor : Self.dentColor)
+                if car == 0, impact { shake = max(shake, 0.8 + 2.4 * CGFloat(severity)) }
             case let .shipContact(first, second, position, severity):
                 burst(at: point(position), intensity: min(1, severity * 1.3), colour: .white)
                 if first == 0 || second == 0 { shake = max(shake, 1 + 2.6 * CGFloat(severity)) }
@@ -626,6 +709,34 @@ final class TrackScene: SKScene {
                 .removeFromParent(),
             ]))
         }
+    }
+
+    /// A ship riding a rail heats it: a short stretch under the hull flashes
+    /// white-hot and cools to orange behind it, brighter the faster it goes.
+    private func heat(under car: CarState, deformation: RailDeformation) {
+        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let side: RailSide = placement.offset >= 0 ? .left : .right
+        let count = track.samples.count
+        let path = CGMutablePath()
+        path.addLines(between: (-3 ... 3).map {
+            point(track.railPoint(side, index: (placement.sampleIndex + $0 + count) % count, deformation: deformation))
+        })
+        let glow = CGFloat(min(1, car.speed / max(configuration.terminalSpeed, 1e-6)))
+        let lift = track.isRaised(placement.sampleIndex) ? Self.deckLift : 0
+        let halo = SKShapeNode(path: path)
+        halo.strokeColor = Self.dentColor.withAlphaComponent(0.3 + 0.35 * glow)
+        halo.lineWidth = stroke(0.045, atLeast: 3)
+        halo.lineCap = .round
+        halo.zPosition = 7 + lift
+        let core = SKShapeNode(path: path)
+        core.strokeColor = SKColor(red: 1, green: 0.94, blue: 0.72, alpha: 0.55 + 0.45 * glow)
+        core.lineWidth = stroke(0.015, atLeast: 1.2)
+        core.lineCap = .round
+        core.zPosition = 7.1 + lift
+        trackLayer.addChild(halo)
+        trackLayer.addChild(core)
+        halo.run(.sequence([.fadeOut(withDuration: 0.9), .removeFromParent()]))
+        core.run(.sequence([.fadeOut(withDuration: 0.3), .removeFromParent()]))
     }
 
     private func arc(at position: CGPoint, reach: CGFloat) {

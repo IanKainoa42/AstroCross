@@ -56,6 +56,8 @@ struct TrackView: View {
                         thrust: $session.thrust,
                         fire: .constant(false),
                         tractor: $session.retro,
+                        veerLeft: $session.veerLeft,
+                        veerRight: $session.veerRight,
                         largeControls: largeControls,
                         leftHanded: leftHanded,
                         arenaFrame: ArenaLayout.arenaFrame(in: geometry),
@@ -68,6 +70,8 @@ struct TrackView: View {
                     thrust: $session.thrust,
                     fire: .constant(false),
                     tractor: $session.retro,
+                    veerLeft: $session.veerLeft,
+                    veerRight: $session.veerRight,
                     onCommand: nil
                 )
                 .frame(width: 0, height: 0)

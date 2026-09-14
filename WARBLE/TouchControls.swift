@@ -12,6 +12,10 @@ struct TouchControls: View {
     @Binding var thrust: Bool
     @Binding var fire: Bool
     @Binding var tractor: Bool
+    /// The angled thrusters. On the circuit they take the two pads above
+    /// thrust; the ship loadout keeps its beam and cannon there.
+    @Binding var veerLeft: Bool
+    @Binding var veerRight: Bool
     let largeControls: Bool
     let leftHanded: Bool
     /// The court's frame in global coordinates. The pads live in the margins
@@ -24,8 +28,8 @@ struct TouchControls: View {
     /// HUD, which put the strip's outer and bottom edges 60-odd points in
     /// from the screen's -- dead space right where a landscape thumb rests.
     let windowFrame: CGRect
-    /// What the pads are flying. Both fly the same ship; the circuit just has
-    /// no cannon, and its beam pad burns out of the tail instead. The same
+    /// What the pads are flying. Both fly the same ship; on the circuit the
+    /// beam and cannon pads fire the angled thrusters instead. The same
     /// four thumb positions serve both, so nobody hunts for a trigger that
     /// does nothing.
     var loadout: Loadout = .ship
@@ -35,6 +39,8 @@ struct TouchControls: View {
     @State private var thrustPressed = false
     @State private var firePressed = false
     @State private var tractorPressed = false
+    @State private var veerLeftPressed = false
+    @State private var veerRightPressed = false
     /// Ian places the pads himself: Settings → Arrange pads, then drag them
     /// in the bay. Offsets from the drawn default, in points, per pad.
     @AppStorage("arrangePads") private var arranging = false
@@ -123,6 +129,8 @@ struct TouchControls: View {
         let engineX = leftHanded ? edge + engineSize.width / 2 : window.maxX - local.minX - edge - engineSize.width / 2
         let engineY = window.maxY - local.minY - edge - engineSize.height / 2
         let retroY = engineY - engineSize.height / 2 - 18 - retroSize.height / 2
+        // The second angled thruster sits beside the first, toward the middle.
+        let innerX = engineX + (leftHanded ? 1 : -1) * (retroSize.width + 14)
 
         return ZStack(alignment: .topLeading) {
             steeringPad(chrome: steeringSize)
@@ -138,6 +146,14 @@ struct TouchControls: View {
             )
             .frame(width: engineSize.width + slop, height: engineSize.height + slop)
             .position(x: engineX, y: engineY)
+            if loadout == .racer {
+                veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
+                    .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                    .position(x: engineX, y: retroY)
+                veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
+                    .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                    .position(x: innerX, y: retroY)
+            } else {
             ControlZone(
                 icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
                 label: loadout == .racer ? "Retro burn" : "Tractor beam",
@@ -156,6 +172,7 @@ struct TouchControls: View {
                 )
                 .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 .position(x: engineX, y: retroY - retroSize.height - 14)
+            }
             }
         }
     }
@@ -220,12 +237,26 @@ struct TouchControls: View {
                     .frame(width: steeringSpan, height: steeringHeight)
             }
             .offset(x: steeringX, y: steeringY)
+            // The pad nearer the wall is the inner one: veer right for a right
+            // thumb, veer left for a left.
             placeable("tractor", scale: bakedScale) {
-                tractorPad(chrome: fire)
-                    .frame(width: fire.width + slop, height: fire.height + slop)
+                Group {
+                    if loadout == .racer {
+                        veerPad(left: leftHanded, chrome: fire, bottomPadding: 12)
+                    } else {
+                        tractorPad(chrome: fire)
+                    }
+                }
+                .frame(width: fire.width + slop, height: fire.height + slop)
             }
             .position(x: tractorX, y: tractorY)
-            if loadout == .ship {
+            if loadout == .racer {
+                placeable("fire", scale: bakedScale) {
+                    veerPad(left: !leftHanded, chrome: fire, bottomPadding: 0)
+                        .frame(width: fire.width + slop, height: fire.height + slop)
+                }
+                .position(x: fireX, y: fireY)
+            } else {
                 placeable("fire", scale: bakedScale) {
                     ControlZone(
                         icon: "bolt.fill", label: "Fire", identifier: "fire-control", tint: .yellow,
@@ -415,6 +446,18 @@ struct TouchControls: View {
         .accessibilityIdentifier("steering-control")
     }
 
+    private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
+        ControlZone(
+            icon: left ? "arrow.down.left" : "arrow.down.right",
+            label: left ? "Veer left" : "Veer right",
+            identifier: left ? "veer-left-control" : "veer-right-control",
+            tint: .orange,
+            active: left ? veerLeftPressed : veerRightPressed,
+            chrome: chrome, bottomPadding: bottomPadding,
+            pressChanged: left ? setVeerLeftPressed : setVeerRightPressed
+        )
+    }
+
     private func tractorPad(chrome: CGSize) -> some View {
         ControlZone(
             icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
@@ -500,8 +543,13 @@ struct TouchControls: View {
     /// Fire over thrust, and the beam over fire, all for the one thumb.
     private var thrustZone: some View {
         VStack(spacing: 0) {
-            tractorPad(chrome: fireChrome)
-            if loadout == .ship {
+            if loadout == .racer {
+                HStack(spacing: 0) {
+                    veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
+                    veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
+                }
+            } else {
+                tractorPad(chrome: fireChrome)
                 ControlZone(
                     icon: "bolt.fill", label: "Fire", identifier: "fire-control", tint: .yellow,
                     active: firePressed, chrome: fireChrome, pressChanged: setFirePressed
@@ -564,16 +612,32 @@ struct TouchControls: View {
         tractor = pressed
     }
 
+    private func setVeerLeftPressed(_ pressed: Bool) {
+        if pressed, !veerLeftPressed { FeedbackCenter.shared.controlPressed() }
+        veerLeftPressed = pressed
+        veerLeft = pressed
+    }
+
+    private func setVeerRightPressed(_ pressed: Bool) {
+        if pressed, !veerRightPressed { FeedbackCenter.shared.controlPressed() }
+        veerRightPressed = pressed
+        veerRight = pressed
+    }
+
     private func clearInput() {
         leftPressed = false
         rightPressed = false
         thrustPressed = false
         firePressed = false
         tractorPressed = false
+        veerLeftPressed = false
+        veerRightPressed = false
         torque = 0
         thrust = false
         fire = false
         tractor = false
+        veerLeft = false
+        veerRight = false
     }
 }
 

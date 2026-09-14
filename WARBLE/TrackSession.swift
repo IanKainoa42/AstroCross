@@ -21,6 +21,9 @@ final class TrackSession {
     var thrust = false
     /// The retro pad: the only brake a rocket has.
     var retro = false
+    /// The angled thrusters, 45 degrees either side of the nose.
+    var veerLeft = false
+    var veerRight = false
 
     let scene: TrackScene
     /// What this grid was built from. Sliders only bite on a fresh grid.
@@ -171,7 +174,7 @@ final class TrackSession {
         }
         SoundBank.shared.driveLoop(
             .thrusterCyan,
-            pressed: thrust && state.phase == .racing,
+            pressed: (thrust || veerLeft || veerRight) && state.phase == .racing,
             positionX: 0,
             dt: elapsed
         )
@@ -187,7 +190,7 @@ final class TrackSession {
         while accumulator >= step {
             accumulator -= step
             var inputs = remote
-            inputs[0] = PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro)
+            inputs[0] = pads
             engine.step(inputs: inputs)
             tick &+= 1
             events += engine.lastEvents
@@ -213,6 +216,10 @@ final class TrackSession {
         }
     }
 
+    private var pads: PlayerInput {
+        PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro, veerLeft: veerLeft, veerRight: veerRight)
+    }
+
     /// A guest: pads out, the host's race in.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
         accumulator += elapsed
@@ -223,7 +230,7 @@ final class TrackSession {
         }
         if tick >= lastInputTick + 2 {
             lastInputTick = tick
-            online?.sendInput(PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro))
+            online?.sendInput(pads)
         }
         guard let hostState else { return }
         smoothing.decay(dt: elapsed)

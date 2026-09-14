@@ -10,13 +10,11 @@ final class FeedbackCenter {
     // tick for whatever the thumb did next.
     private let controlTick = UIImpactFeedbackGenerator(style: .soft)
     private let detentTick = UIImpactFeedbackGenerator(style: .rigid)
-    private let glance = UIImpactFeedbackGenerator(style: .light)
     private let slam = UIImpactFeedbackGenerator(style: .heavy)
 
     private init() {
         controlTick.prepare()
         detentTick.prepare()
-        glance.prepare()
         slam.prepare()
     }
 
@@ -35,21 +33,19 @@ final class FeedbackCenter {
     }
 
     /// The pilot's ship met a rail. `severity` is 0 for a kiss off a warble
-    /// and 1 for nose-first into it: a glance is a light tick and no clip, so
-    /// a rhythm section reads as rhythm rather than as a string of crashes.
+    /// and 1 for nose-first into it. Riding a rail is using it, not crashing:
+    /// a glance is sparks and hot rail on screen and nothing in the hand.
+    /// Only a genuine hit gets the clip and the slam.
     func railHit(severity: Double, positionX: Double) {
-        if severity > 0.25 {
-            SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.45 + 0.55 * severity))
-        }
+        guard severity > Self.impactSeverity else { return }
+        SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.45 + 0.55 * severity))
         guard hapticsEnabled else { return }
-        if severity > 0.25 {
-            slam.impactOccurred(intensity: 0.5 + 0.5 * severity)
-            slam.prepare()
-        } else {
-            glance.impactOccurred(intensity: 0.35 + severity)
-            glance.prepare()
-        }
+        slam.impactOccurred(intensity: 0.5 + 0.5 * severity)
+        slam.prepare()
     }
+
+    /// Rail-strike severity above which it is a crash rather than a ride.
+    static let impactSeverity = 0.5
 
     /// Hull on hull, with the pilot's ship in it.
     func shipContact(severity: Double, positionX: Double) {

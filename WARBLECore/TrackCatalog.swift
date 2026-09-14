@@ -14,6 +14,26 @@ public enum TrackCatalog {
     private static let teethLeft = TrackBlueprint.Warble.teeth(side: .left, spacing: 0.35, depth: 0.06)
     private static let teethRight = TrackBlueprint.Warble.teeth(side: .right, spacing: 0.35, depth: 0.06)
 
+    private static let hairpinLane = 0.33
+
+    /// Three-quarters of a turn: a hairpin, a square corner the other way,
+    /// and a second hairpin, ending ninety degrees round from where it began.
+    private static func lobe(left: Bool) -> [P] {
+        let turn = { (radius: Double, degrees: Double, halfWidth: Double) -> P in
+            left ? .left(radius, degrees, halfWidth) : .right(radius, degrees, halfWidth)
+        }
+        let against = { (radius: Double, degrees: Double, halfWidth: Double) -> P in
+            left ? .right(radius, degrees, halfWidth) : .left(radius, degrees, halfWidth)
+        }
+        return [
+            turn(0.55, 180, hairpinLane),
+            .straight(0.6, hairpinLane),
+            against(0.8, 90, wide),
+            .straight(1.0, hairpinLane),
+            turn(0.55, 180, hairpinLane),
+        ]
+    }
+
     public static let blueprints: [TrackBlueprint] = [
         // Ian's, from the Track Builder: tapered lanes, teeth, 30 pieces.
         TrackBlueprint(
@@ -51,6 +71,102 @@ public enum TrackCatalog {
                 .right(0.81, 50, 0.36),
                 .left(0.99, 75, 0.43, teethLeft),
                 .left(1.03, 90, 0.55, to: 0.6, teethRight),
+            ]
+        ),
+        // Ian's second, from the Track Builder: 54 pieces.
+        TrackBlueprint(
+            id: "omega",
+            name: "Omega",
+            blurb: "Built in the Track Builder.",
+            pieces: [
+                .flex(0.6, to: 0.26, teethLeft),
+                .left(1.21, 90, 0.31, to: 0.48),
+                .straight(0.5, 0.31, teethLeft),
+                .left(0.79, 165, 0.43, to: 0.24),
+                .straight(0.36, 0.43),
+                .right(0.72, 135, 0.43, to: 0.55),
+                .right(0.87, 90, 0.43, to: 0.94, teethRight),
+                .left(1.17, 60, 0.74, to: 0.65),
+                .flex(0.67, to: 0.22),
+                .left(0.72, 90, 0.74, to: 0.86),
+                .straight(0.36, 0.65),
+                .right(0.72, 90, 0.43),
+                .straight(0.36, 0.74, to: 0.43),
+                .right(0.72, 90, 0.43),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 0.94, to: 0.43),
+                .straight(2.16, 0.6, to: 0.72),
+                .left(0.72, 90, 0.98, to: 1.15),
+                .straight(0.36, 0.94, to: 0.89),
+                .left(0.72, 90, 0.67, to: 0.89),
+                .straight(0.36, 0.43),
+                .right(0.72, 90, 0.96),
+                .straight(0.36, 1.06),
+                .right(0.72, 90, 0.94, to: 0.43),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 0.43),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 0.43),
+                .straight(1.85, 0.29, to: 0.19, kickers),
+                .left(0.72, 90, 0.43),
+                .straight(0.36, 0.43),
+                .right(0.72, 90, 0.43, to: 1.15),
+                .straight(0.36, 0.94),
+                .right(0.72, 90, 0.91, to: 0.72),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 0.43),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 0.43),
+                .straight(2.16, 0.19),
+                .right(0.72, 90, 0.86),
+                .straight(0.36, 0.72, to: 0.96),
+                .right(0.72, 90, 1.15),
+                .straight(2.16, 0.89, to: 0.77),
+                .left(0.72, 90, 0.79),
+                .straight(0.36, 0.43, to: 0.19),
+                .left(0.72, 90, 0.72, to: 0.43),
+                .straight(0.36, 0.43),
+                .right(0.61, 90, 0.41, to: 0.24),
+                .straight(0.36, 0.74),
+                .right(0.72, 90, 0.72),
+                .straight(0.36, 0.43),
+                .left(0.72, 90, 1.1, to: 0.43),
+                .straight(0.36, 0.86, to: 0.43),
+                .left(0.72, 90, 0.29),
+            ]
+        ),
+        // A figure eight: the back leg flies over the front one. Each lobe is
+        // two tight hairpins you take by turning the nose and burning.
+        TrackBlueprint(
+            id: "crossover",
+            name: "Crossover",
+            blurb: "A figure eight with a bridge over the middle and four hairpins.",
+            pieces: [.flex(wide, kickers)] + lobe(left: true)
+                + [.flex(wide).bridge] + lobe(left: false)
+        ),
+        // An oval with a loop hanging off the front straight: round the loop
+        // and back over your own road on a bridge.
+        TrackBlueprint(
+            id: "lasso",
+            name: "Lasso",
+            blurb: "An oval with a loop off the front straight that doubles back over itself.",
+            pieces: [
+                .flex(wide, kickers),
+                .straight(0.3, wide),
+                .right(1.0, 45, wide),
+                .straight(2.6, wide),
+                .right(1.0, 135, wide),
+                .right(1.0, 135, wide).bridge,
+                .straight(2.6, wide).bridge,
+                .right(1.0, 45, wide).bridge,
+                .straight(0.6, wide).bridge,
+                .left(1.1, 90, wide),
+                .flex(wide),
+                .left(1.1, 90, wide),
+                .straight(6.0, wide),
+                .left(1.1, 90, wide),
+                .straight(0.4, wide),
+                .left(1.1, 90, wide),
             ]
         ),
         TrackBlueprint(

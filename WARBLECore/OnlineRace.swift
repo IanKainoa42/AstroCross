@@ -101,7 +101,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.lapProgress), Float(car.lapClock),
                 Float(car.bestLapSeconds ?? -1), Float(car.finishSeconds ?? -1),
                 Float(car.lapsCompleted),
-                Float(car.sampleIndex * 4 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)),
+                Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
+                    + (car.veeringLeft ? 4 : 0) + (car.veeringRight ? 8 : 0) + (car.railContact ? 16 : 0)),
             ]
         }
     }
@@ -118,7 +119,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 position: SIMD2(Double(f[0]), Double(f[1])),
                 heading: Double(f[4]),
                 velocity: SIMD2(Double(f[2]), Double(f[3])),
-                sampleIndex: packed >> 2,
+                sampleIndex: packed >> 5,
                 lapProgress: Double(f[6])
             )
             car.damage = Double(f[5])
@@ -128,6 +129,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.lapsCompleted = Int(f[10])
             car.thrusting = packed & 1 != 0
             car.retroing = packed & 2 != 0
+            car.veeringLeft = packed & 4 != 0
+            car.veeringRight = packed & 8 != 0
+            car.railContact = packed & 16 != 0
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation)

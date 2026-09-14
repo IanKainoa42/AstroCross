@@ -71,6 +71,9 @@ import simd
         state.cars[1].finishSeconds = 70.5
         state.cars[3].thrusting = true
         state.cars[3].retroing = true
+        state.cars[2].veeringLeft = true
+        state.cars[3].veeringRight = true
+        state.cars[1].railContact = true
         state.finishOrder = [1]
         let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
         #expect(rebuilt.tick == state.tick)
@@ -88,6 +91,9 @@ import simd
             #expect(built.sampleIndex == car.sampleIndex)
             #expect(built.thrusting == car.thrusting)
             #expect(built.retroing == car.retroing)
+            #expect(built.veeringLeft == car.veeringLeft)
+            #expect(built.veeringRight == car.veeringRight)
+            #expect(built.railContact == car.railContact)
             #expect((built.bestLapSeconds == nil) == (car.bestLapSeconds == nil))
             #expect((built.finishSeconds == nil) == (car.finishSeconds == nil))
         }

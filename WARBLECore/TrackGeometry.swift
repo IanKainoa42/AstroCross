@@ -42,12 +42,23 @@ public struct TrackBlueprint: Equatable, Sendable {
         /// Width where the piece ends; the lane tapers smoothly between. Nil keeps it even.
         public var endHalfWidth: Double?
         public var warble: Warble?
+        /// Up on a bridge. A run of raised pieces ramps up at its start and
+        /// down at its end, and may cross over road on the ground.
+        public var raised: Bool
 
-        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil) {
+        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil, raised: Bool = false) {
             self.shape = shape
             self.halfWidth = halfWidth
             self.endHalfWidth = endHalfWidth
             self.warble = warble
+            self.raised = raised
+        }
+
+        /// The same piece, up on a bridge.
+        public var bridge: Piece {
+            var piece = self
+            piece.raised = true
+            return piece
         }
 
         public static func straight(_ length: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
@@ -190,6 +201,24 @@ public struct TrackGeometry: Equatable, Sendable {
     public let curvature: [Double]
     /// Where each blueprint piece starts and ends, in arc length.
     public let pieceSpans: [ClosedRange<Double>]
+    /// How far up a bridge each sample is: 0 on the ground, 1 on the deck.
+    public let height: [Double]
+
+    /// Arc length a bridge takes to climb up or come back down.
+    public static let rampLength = 0.5
+
+    /// On the deck rather than the ground: past halfway up the ramp.
+    public func isRaised(_ index: Int) -> Bool { height[index] >= 0.5 }
+
+    public var hasBridges: Bool { height.contains { $0 > 0 } && height.contains { $0 < 1 } }
+
+    /// Two spots on the lap can touch: the same level, or so close along the
+    /// lap that they are one stretch of road halfway up a ramp.
+    public func sameLevel(_ a: Int, _ b: Int) -> Bool {
+        if abs(height[a] - height[b]) < 0.5 { return true }
+        let along = abs(samples[a].arcLength - samples[b].arcLength)
+        return min(along, totalLength - along) < Self.rampLength * 1.2
+    }
 
     public static let controlSpacing = 0.2
     public static let samplesPerSegment = 12
@@ -197,7 +226,7 @@ public struct TrackGeometry: Equatable, Sendable {
     public static let widthEase = 0.6
     /// The furthest a rail can be bent out of line.
     /// Small, because passes of a packed track run wall to wall.
-    public static let bendCap = 0.025
+    public static let bendCap = 0.038
 
     /// How far a warble presses each rail in, `u` along a piece `span` long.
     /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
@@ -233,7 +262,10 @@ public struct TrackGeometry: Equatable, Sendable {
         let pieces = blueprint.pieces
         let probe = Self.lay(pieces, flex: [0, 0])
         precondition(probe.flexDirections.count == 2, "\(blueprint.id): needs exactly two flex straights")
-        precondition(abs(probe.heading - 2 * .pi) < 1e-6, "\(blueprint.id): pieces must turn one full lap left")
+        // Whole turns only, so the start line carries no kink. One lap left is
+        // a plain circuit; a figure eight turns none, a loop-back turns two.
+        let turns = (probe.heading / (2 * .pi)).rounded()
+        precondition(abs(probe.heading - turns * 2 * .pi) < 1e-6, "\(blueprint.id): pieces must turn whole laps")
         let first = probe.flexDirections[0]
         let second = probe.flexDirections[1]
         let determinant = first.x * second.y - first.y * second.x
@@ -329,6 +361,30 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
 
+        // Each run of raised pieces ramps up over its first stretch and back
+        // down over its last, wrapping past the line.
+        var height = Array(repeating: 0.0, count: count)
+        let raised = pieces.map(\.raised)
+        if !raised.contains(false) {
+            height = Array(repeating: 1.0, count: count)
+        } else if raised.contains(true) {
+            let n = pieces.count
+            for first in 0 ..< n where raised[first] && !raised[(first - 1 + n) % n] {
+                var last = first
+                while raised[(last + 1) % n] { last += 1 }
+                let start = laid.bounds[first].start
+                let end = laid.bounds[last % n].end + (last >= n ? laid.length : 0)
+                let ramp = min(Self.rampLength, (end - start) / 2)
+                for index in 0 ..< count {
+                    let s = samples[index].arcLength / running * laid.length
+                    for u in [s, s + laid.length] where u >= start && u <= end {
+                        let up = Self.smoothstep(start, start + ramp, u) * (1 - Self.smoothstep(end - ramp, end, u))
+                        height[index] = max(height[index], up)
+                    }
+                }
+            }
+        }
+
         id = blueprint.id
         name = blueprint.name
         blurb = blueprint.blurb
@@ -338,6 +394,7 @@ public struct TrackGeometry: Equatable, Sendable {
         leftWidth = left
         rightWidth = right
         self.curvature = curvature
+        self.height = height
         let scale = running / laid.length
         pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
     }
@@ -487,11 +544,14 @@ public struct TrackGeometry: Equatable, Sendable {
             var drift = ((windowed.sampleIndex - hint) % count + count) % count
             if drift > count / 2 { drift -= count }
             if abs(drift) < window { return windowed }
+            // Lost track of it: look everywhere, but never jump off a bridge
+            // onto the road underneath, or up onto one from below.
+            return nearest(to: position, from: 0, through: count - 1, level: hasBridges ? isRaised(hint) : nil)
         }
         return nearest(to: position, from: 0, through: count - 1)
     }
 
-    private func nearest(to position: SIMD2<Double>, from lower: Int, through upper: Int) -> Placement {
+    func nearest(to position: SIMD2<Double>, from lower: Int, through upper: Int, level: Bool? = nil) -> Placement {
         let count = samples.count
         var bestIndex = 0
         var bestT = 0.0
@@ -499,6 +559,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var bestDistanceSquared = Double.greatestFiniteMagnitude
         for k in lower ... upper {
             let index = (k % count + count) % count
+            if let level, isRaised(index) != level { continue }
             let start = samples[index].point
             let edge = samples[(index + 1) % count].point - start
             let lengthSquared = simd_length_squared(edge)

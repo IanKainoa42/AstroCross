@@ -10,6 +10,8 @@ struct KeyboardControls: UIViewRepresentable {
     @Binding var thrust: Bool
     @Binding var fire: Bool
     @Binding var tractor: Bool
+    @Binding var veerLeft: Bool
+    @Binding var veerRight: Bool
     /// Match commands (pause, confirm). Nil while a sheet is up, so the keys
     /// fall through to the system and Escape still dismisses what is on screen.
     var onCommand: ((FlightControlCommand) -> Void)?
@@ -32,6 +34,8 @@ struct KeyboardControls: UIViewRepresentable {
         thrust = input.thrust
         fire = input.fire
         tractor = input.tractor
+        veerLeft = input.veerLeft
+        veerRight = input.veerRight
     }
 }
 

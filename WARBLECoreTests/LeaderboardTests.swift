@@ -7,6 +7,9 @@ import simd
         #expect(Leaderboards.bestLapID(trackID: "serpent") == "astrocross.bestlap.serpent")
         #expect(TrackCatalog.blueprints.map { Leaderboards.bestLapID(trackID: $0.id) } == [
             "astrocross.bestlap.iansmaze",
+            "astrocross.bestlap.omega",
+            "astrocross.bestlap.crossover",
+            "astrocross.bestlap.lasso",
             "astrocross.bestlap.serpent",
             "astrocross.bestlap.oval",
             "astrocross.bestlap.wedge",

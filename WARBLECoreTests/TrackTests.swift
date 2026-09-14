@@ -62,7 +62,7 @@ private func strikes(_ events: [TrackEvent]) -> [(car: Int, position: SIMD2<Doub
 
 @Suite("Track geometry")
 struct TrackGeometryTests {
-    @Test("Every track closes with no kink and turns exactly one lap", arguments: trackIDs)
+    @Test("Every track closes with no kink and turns whole laps", arguments: trackIDs)
     func closes(id: String) {
         let track = TrackCatalog.track(id: id)
         let count = track.samples.count
@@ -78,7 +78,33 @@ struct TrackGeometryTests {
             #expect(abs(turn) < 0.12, "kink at \(index)")
             turned += turn
         }
-        #expect(abs(turned - 2 * .pi) < 1e-6)
+        let laps = (turned / (2 * .pi)).rounded()
+        #expect(abs(turned - laps * 2 * .pi) < 1e-6)
+        // Only a track with a bridge may cross itself.
+        #expect(laps == 1 || track.hasBridges, "\(id) turns \(laps) laps with no bridge")
+    }
+
+    @Test("A bridge ramps up, stays up over the crossing, and comes back down", arguments: ["crossover", "lasso"])
+    func bridgeRamps(id: String) {
+        let track = TrackCatalog.track(id: id)
+        #expect(track.hasBridges)
+        #expect(track.height[0] == 0)
+        for index in track.samples.indices {
+            let next = (index + 1) % track.samples.count
+            #expect(abs(track.height[next] - track.height[index]) < 0.1, "height steps at \(index)")
+        }
+        // The front leg and the bridge cross: one of each, nowhere in between.
+        var crossings = 0
+        for i in track.samples.indices where !track.isRaised(i) {
+            for j in track.samples.indices where track.isRaised(j) {
+                let along = abs(track.samples[i].arcLength - track.samples[j].arcLength)
+                guard min(along, track.totalLength - along) > 1.2,
+                      simd_distance(track.samples[i].point, track.samples[j].point) < 0.02 else { continue }
+                crossings += 1
+                #expect(track.height[i] == 0 && track.height[j] == 1, "crossing on a ramp at \(i), \(j)")
+            }
+        }
+        #expect(crossings > 0)
     }
 
     @Test("A corner tighter than the lane pinches its inside wall instead of folding")
@@ -143,6 +169,8 @@ struct TrackGeometryTests {
             for j in (i + 1) ..< count {
                 let along = track.samples[j].arcLength - track.samples[i].arcLength
                 guard min(along, track.totalLength - along) > 1.2 else { continue }
+                // A bridge deck over the road below is meant to cross it.
+                guard abs(track.height[i] - track.height[j]) < 0.99 else { continue }
                 let gap = track.samples[j].point - track.samples[i].point
                 guard simd_length(gap) > 1e-9 else { continue }
                 let clearance = simd_dot(wall(j, towards: -gap) - wall(i, towards: gap), simd_normalize(gap))
@@ -279,7 +307,7 @@ struct TrackPhysicsTests {
         #expect(ship.speed > configuration.cruiseSpeed - 1e-9)
     }
 
-    @Test("A glance off a rail bounces lively, keeps its speed and costs no hull")
+    @Test("A glance settles onto the rail, keeps its speed and costs no hull")
     func glance() {
         var race = engine(flatTrack)
         let track = race.track
@@ -394,6 +422,10 @@ struct TrackPhysicsTests {
         #expect(race.state.deformation.deepest == race.configuration.bendCap)
         let revision = race.state.deformation.revision
         let dented = race.state.deformation
+        // Park the ship: a lively head-on bounce would otherwise coast it
+        // back into a rail and dent somewhere new while we wait.
+        let rest = Spot(track, arc: arc, offset: 0)
+        race.place(0, at: rest.point, velocity: .zero)
         for _ in 0 ..< 1200 { race.step(input: .idle(tick: 0)) }
         #expect(race.state.deformation.right == dented.right)
         #expect(race.state.deformation.revision >= revision)
@@ -469,6 +501,78 @@ struct TrackPhysicsTests {
         #expect(thrownOff > 0.6, "tooth did not throw the ship off the wall: \(thrownOff)")
     }
 
+    @Test("Angled thrusters push back and out, 135 degrees off the nose, and never turn it")
+    func veer() {
+        let configuration = TrackConfiguration()
+        let dt = configuration.stepDuration
+        var ship = CarState(position: .zero, heading: 0, sampleIndex: 0)
+        ship = TrackEngine.fly(ship, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true), configuration: configuration)
+        #expect(ship.heading == 0)
+        #expect(abs(atan2(ship.velocity.y, ship.velocity.x) - 3 * .pi / 4) < 1e-9)
+        #expect(abs(ship.speed - configuration.thrustAcceleration * dt) < 1e-9)
+
+        var right = CarState(position: .zero, heading: 0, sampleIndex: 0)
+        right = TrackEngine.fly(right, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerRight: true), configuration: configuration)
+        #expect(abs(atan2(right.velocity.y, right.velocity.x) + 3 * .pi / 4) < 1e-9)
+
+        // Both angled thrusters together are one engine's worth, straight back.
+        var both = CarState(position: .zero, heading: 0, sampleIndex: 0)
+        both = TrackEngine.fly(both, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true, veerRight: true), configuration: configuration)
+        #expect(abs(both.velocity.y) < 1e-12)
+        #expect(both.velocity.x < 0)
+        #expect(abs(both.speed - configuration.thrustAcceleration * dt) < 1e-9)
+    }
+
+    @Test("The tail may hang out further than the nose before the path follows it")
+    func drift() {
+        let configuration = TrackConfiguration()
+        let slip = (configuration.noseSlip + configuration.tailSlip) / 2
+        let sliding = CarState(position: .zero, heading: slip, velocity: SIMD2(1, 0), sampleIndex: 0)
+        func travel(_ ship: CarState) -> Double { atan2(ship.velocity.y, ship.velocity.x) }
+
+        // Nose swung into the turn, tail out: inside the allowance, the path holds.
+        let tailOut = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: 0, thrust: false), configuration: configuration)
+        #expect(abs(travel(tailOut)) < 1e-12)
+        #expect(abs(tailOut.speed - 1) < 1e-12)
+
+        // Steering back against the same slide, the nose's allowance is tighter:
+        // the path is dragged round towards it, speed kept.
+        let noseOut = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false), configuration: configuration)
+        #expect(travel(noseOut) > 1e-3)
+        #expect(abs(noseOut.speed - 1) < 1e-12)
+
+        // No grip is pure ice, and the angled thrusters always slide.
+        var ice = configuration
+        ice.driftGrip = 0
+        #expect(abs(travel(TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false), configuration: ice))) < 1e-12)
+        let veering = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerLeft: true), configuration: configuration)
+        #expect(travel(veering) > 0 && travel(veering) < 0.02)
+    }
+
+    @Test("Riding a rail draws the nose round with it")
+    func railTurnsTheNose() {
+        var race = engine(flatTrack)
+        let track = race.track
+        let arc = flatMiddle(track)
+        let limit = track.halfWidth(.right, index: track.sampleIndex(atArcLength: arc)) - race.configuration.shipRadius
+        let spot = Spot(track, arc: arc, offset: -(limit - 0.002))
+        let along = atan2(spot.tangent.y, spot.tangent.x)
+        // Burning with the nose 20 degrees into the right rail.
+        let start = 0.35
+        race.place(0, at: spot.point, velocity: spot.tangent * 1.5 - spot.normal * 0.2, heading: along - start)
+        let burn = PlayerInput(tick: 0, torque: 0, thrust: true)
+        var contact = 0
+        for _ in 0 ..< 120 {
+            race.step(input: burn)
+            if race.state.player.railContact { contact += 1 }
+        }
+        let off = race.state.player.heading - along
+        let error = abs(atan2(sin(off), cos(off)))
+        print("rail nose: start \(start) end \(error) contact \(contact)/120")
+        #expect(error < start / 2, "rail never turned the nose: \(error)")
+        #expect(race.state.player.damage == 0)
+    }
+
     @Test("A piece can start narrow and finish wide")
     func taperedPiece() {
         let track = TrackGeometry(blueprint: TrackBlueprint(id: "taper", name: "Taper", blurb: "", pieces: [
@@ -481,6 +585,40 @@ struct TrackPhysicsTests {
         #expect(width(at: 0.5) < 0.23, "start is not narrow: \(width(at: 0.5))")
         #expect(width(at: 2.0) > 0.25 && width(at: 2.0) < 0.4, "middle does not taper: \(width(at: 2.0))")
         #expect(width(at: 3.6) > 0.42, "end is not wide: \(width(at: 3.6))")
+    }
+
+    @Test("A ship on the bridge and one underneath pass through each other", arguments: ["crossover", "lasso"])
+    func bridgeCrossing(id: String) {
+        var race = engine(id, rivals: 1)
+        let track = race.track
+        var crossing: (ground: Int, deck: Int)?
+        search: for i in track.samples.indices where track.height[i] == 0 {
+            for j in track.samples.indices where track.height[j] == 1 {
+                if simd_distance(track.samples[i].point, track.samples[j].point) < 0.02 {
+                    crossing = (i, j)
+                    break search
+                }
+            }
+        }
+        guard let crossing else {
+            Issue.record("no crossing")
+            return
+        }
+        let ground = track.samples[crossing.ground]
+        let deck = track.samples[crossing.deck]
+        race.place(0, at: ground.point, velocity: ground.tangent * 1.2)
+        race.state.cars[0].sampleIndex = crossing.ground
+        race.place(1, at: deck.point, velocity: deck.tangent * 1.2)
+        race.state.cars[1].sampleIndex = crossing.deck
+        var touched = false
+        for _ in 0 ..< 30 {
+            race.step(input: PlayerInput(tick: race.state.tick, torque: 0, thrust: false))
+            if race.lastEvents.contains(where: { if case .shipContact = $0 { return true }; return false }) { touched = true }
+            #expect(track.isRaised(race.state.cars[1].sampleIndex), "deck ship fell through")
+            #expect(!track.isRaised(race.state.cars[0].sampleIndex), "ground ship jumped up")
+        }
+        #expect(!touched)
+        #expect(race.state.cars[0].damage == 0 && race.state.cars[1].damage == 0)
     }
 
     @Test("Two hulls meeting bounce apart, both take damage, and it reports once")
@@ -554,7 +692,9 @@ struct TrackRaceTests {
 
             let position = race.state.player.position
             let windowed = race.track.placement(of: position, near: previous)
-            let full = race.track.placement(of: position)
+            // Under a bridge the deck is nearer; only its own level counts.
+            let level = race.track.hasBridges ? race.track.isRaised(windowed.sampleIndex) : nil
+            let full = race.track.nearest(to: position, from: 0, through: race.track.samples.count - 1, level: level)
             worstWindowMiss = max(worstWindowMiss, simd_distance(windowed.closest, position) - simd_distance(full.closest, position))
         }
         let cars = race.state.cars

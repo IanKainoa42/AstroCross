@@ -15,6 +15,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// Cosmetic hull size on screen. Purely visual — collision geometry
     /// always uses `TrackConfiguration.shipRadius`, unaffected by this.
     public var shipScale: Double
+    /// How hard the nose drags the ship's path round, 0 for pure ice. The
+    /// tail may hang out further than the nose before grip catches it.
+    public var drift: Double
     public var glanceBounce: Double
     public var headOnBounce: Double
     public var bendPerHit: Double
@@ -32,9 +35,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         turnRate: Double = 6.5,
         friction: Double = 15.0,
         shipScale: Double = 2.5,
-        glanceBounce: Double = 0.92,
-        headOnBounce: Double = 0.11,
-        bendPerHit: Double = 0.04,
+        drift: Double = 0.5,
+        glanceBounce: Double = 0.03,
+        headOnBounce: Double = 0.8,
+        bendPerHit: Double = 0.03,
         hullDamage: Bool = true,
         damagePerHit: Double = 0.08,
         powerAtWreck: Double = 0.43
@@ -47,6 +51,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.turnRate = turnRate
         self.friction = friction
         self.shipScale = shipScale
+        self.drift = drift
         self.glanceBounce = glanceBounce
         self.headOnBounce = headOnBounce
         self.bendPerHit = bendPerHit
@@ -64,6 +69,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.rivalCount = max(0, min(TrackEngine.maximumRivals, rivalCount))
         configuration.rivalPace = rivalPace
         configuration.terminalSpeed = terminalSpeed
+        configuration.driftGrip = drift
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
         configuration.bendPerHit = bendPerHit
@@ -89,6 +95,7 @@ public final class TrackTuningStore {
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
     public var shipScale: Double { didSet { defaults.set(shipScale, forKey: Keys.shipScale) } }
+    public var drift: Double { didSet { defaults.set(drift, forKey: Keys.drift) } }
     public var glanceBounce: Double { didSet { defaults.set(glanceBounce, forKey: Keys.glanceBounce) } }
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
     public var bendPerHit: Double { didSet { defaults.set(bendPerHit, forKey: Keys.bendPerHit) } }
@@ -106,9 +113,12 @@ public final class TrackTuningStore {
         static let friction = "warble.friction"
         static let shipScale = "warble.shipScale"
         static let hullDamage = "warble.hullDamage"
-        static let glanceBounce = "warble.glanceBounce"
-        static let headOnBounce = "warble.headOnBounce"
-        static let bendPerHit = "warble.bendPerHit"
+        static let drift = "warble.drift"
+        // Suffixed whenever a default moves, so a saved value from before
+        // cannot mask the new one.
+        static let glanceBounce = "warble.glanceBounce3"
+        static let headOnBounce = "warble.headOnBounce3"
+        static let bendPerHit = "warble.bendPerHit2"
         static let damagePerHit = "warble.damagePerHit"
         static let powerAtWreck = "warble.powerAtWreck"
     }
@@ -129,6 +139,7 @@ public final class TrackTuningStore {
         friction = read(Keys.friction, fallback.friction)
         shipScale = read(Keys.shipScale, fallback.shipScale)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
+        drift = read(Keys.drift, fallback.drift)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
         bendPerHit = read(Keys.bendPerHit, fallback.bendPerHit)
@@ -146,6 +157,7 @@ public final class TrackTuningStore {
             turnRate: turnRate,
             friction: friction,
             shipScale: shipScale,
+            drift: drift,
             glanceBounce: glanceBounce,
             headOnBounce: headOnBounce,
             bendPerHit: bendPerHit,
@@ -165,6 +177,7 @@ public final class TrackTuningStore {
         turnRate = fallback.turnRate
         friction = fallback.friction
         shipScale = fallback.shipScale
+        drift = fallback.drift
         glanceBounce = fallback.glanceBounce
         headOnBounce = fallback.headOnBounce
         bendPerHit = fallback.bendPerHit

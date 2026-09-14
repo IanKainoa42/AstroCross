@@ -18,6 +18,8 @@ public struct CarState: Equatable, Sendable {
     public var velocity: SIMD2<Double>
     public var thrusting = false
     public var retroing = false
+    public var veeringLeft = false
+    public var veeringRight = false
     /// Zero for a fresh hull, one for a wreck. Only ever goes up: a derby
     /// hit stays with the ship until the flag.
     public var damage = 0.0
@@ -118,23 +120,39 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var dragRate = 5.0
     public var shipRadius = 0.048
     public var countdownSeconds = 3.0
-    /// Bounce off a rail taken at a shallow angle. High, so a kicker throws
-    /// the ship across the lane instead of swallowing it.
-    public var glanceRestitution = 0.72
-    /// Bounce off a rail taken nose first.
-    public var headOnRestitution = 0.2
+    /// Bounce off a rail taken at a shallow angle. Low, so a glance settles
+    /// the ship onto the rail to ride it; a kicker's ramp throws it back off
+    /// on its own (`kickerBounce`).
+    public var glanceRestitution = 0.03
+    /// Bounce off a rail taken nose first. Lively: a square hit is thrown
+    /// back out into the road.
+    public var headOnRestitution = 0.8
+    /// Bounce off a kicker's ramp, whatever the angle it is taken at.
+    public var kickerBounce = 0.9
+    /// How hard a rail turns a riding ship's nose along itself, per second.
+    /// A pull, not a lock: the nose swings with the rail and the pilot's
+    /// torque still wins.
+    public var railAlignRate = 5.0
     /// Share of the along-rail speed a head-on hit keeps. Glances keep all.
     public var headOnSpeedKept = 0.7
     /// Speed thrown back off a tooth's face, per unit of speed into it.
     public var toothShove = 0.9
-    /// Rail dent per unit of speed into it beyond a light touch.
-    public var bendPerHit = 0.012
+    /// Rail dent per unit of speed into it beyond a light touch, for a
+    /// square hit. A glance dents a tenth of that.
+    public var bendPerHit = 0.03
     public var bendRadius = 0.12
     public var bendCap = TrackGeometry.bendCap
     /// Hull damage per unit of head-on speed beyond a light touch.
     public var damagePerHit = 0.25
     /// Engine and steering left on a fully wrecked hull.
     public var powerAtWreck = 0.6
+    /// How hard the nose drags the ship's path round after it, 0 for pure
+    /// ice. Like a bike backed into a corner, the tail may hang out into the
+    /// turn by `tailSlip` before grip catches it; the nose only by `noseSlip`.
+    public var driftGrip = 0.5
+    public var driftRate = 8.0
+    public var tailSlip = 0.61
+    public var noseSlip = 0.14
     public var shipRestitution = 0.6
     public var paceTopSpeed = 1.6
     public var rivalPace = 0.9
@@ -280,9 +298,16 @@ public struct TrackEngine: Sendable {
         car.heading += control.torque * configuration.torqueRate * power * dt
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         var acceleration = SIMD2<Double>(0, 0)
-        if control.thrust {
-            acceleration += nose * (configuration.thrustAcceleration * power)
-        }
+        // Main and angled thrusters share one engine: together they aim the
+        // push between them, never add up to more than a full burn.
+        var push = SIMD2<Double>(0, 0)
+        if control.thrust { push += nose }
+        // The angled thrusters push back and out, 135 degrees off the nose.
+        if control.veerLeft { push += SIMD2(cos(car.heading + 3 * .pi / 4), sin(car.heading + 3 * .pi / 4)) }
+        if control.veerRight { push += SIMD2(cos(car.heading - 3 * .pi / 4), sin(car.heading - 3 * .pi / 4)) }
+        let pushLength = simd_length(push)
+        if pushLength > 1 { push /= pushLength }
+        acceleration += push * (configuration.thrustAcceleration * power)
         if control.tractor {
             acceleration -= nose * (configuration.retroAcceleration * power)
         }
@@ -295,9 +320,30 @@ public struct TrackEngine: Sendable {
             acceleration -= car.velocity / speed * ((speed - cruise) * configuration.dragRate)
         }
         car.velocity += acceleration * dt
+        // Drift. Left alone while the angled thrusters or retro fire, so a
+        // deliberate sideways slide stays a slide.
+        let travelSpeed = simd_length(car.velocity)
+        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.veerLeft, !control.veerRight, !control.tractor {
+            let travel = atan2(car.velocity.y, car.velocity.x)
+            var slip = car.heading - travel
+            slip = atan2(sin(slip), cos(slip))
+            if abs(slip) < .pi / 2 {
+                // Nose ahead into the turn is the tail stepping out.
+                let turning = control.torque == 0 ? slip : control.torque
+                let allowance = slip * turning >= 0 ? configuration.tailSlip : configuration.noseSlip
+                let excess = abs(slip) - allowance
+                if excess > 0 {
+                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * power * dt)
+                    let turned = travel + (slip > 0 ? swing : -swing)
+                    car.velocity = SIMD2(cos(turned), sin(turned)) * travelSpeed
+                }
+            }
+        }
         car.position += car.velocity * dt
         car.thrusting = control.thrust
         car.retroing = control.tractor
+        car.veeringLeft = control.veerLeft
+        car.veeringRight = control.veerRight
         return car
     }
 
@@ -313,7 +359,8 @@ public struct TrackEngine: Sendable {
                 pair += 1
                 let delta = state.cars[b].position - state.cars[a].position
                 let distance = simd_length(delta)
-                guard distance < reach else {
+                // One on a bridge and one underneath pass straight through.
+                guard distance < reach, track.sameLevel(state.cars[a].sampleIndex, state.cars[b].sampleIndex) else {
                     state.touchingPairs &= ~bit
                     continue
                 }
@@ -363,6 +410,7 @@ public struct TrackEngine: Sendable {
                     car.velocity -= placement.normal * (side.sign * configuration.toothShove * into)
                 }
             }
+            alignAlongRail(&car, outward: outward)
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         } else {
@@ -406,9 +454,23 @@ public struct TrackEngine: Sendable {
         state.cars[index] = car
     }
 
+    /// A ship on a rail has its nose drawn along it, the way it is heading,
+    /// so a rail carries a glancing ship round with it instead of only
+    /// scrubbing speed. A nose pointed more than square into the rail, or
+    /// back against the run, is left to the pilot.
+    private func alignAlongRail(_ car: inout CarState, outward: SIMD2<Double>) {
+        var along = SIMD2(-outward.y, outward.x)
+        if simd_dot(along, car.velocity) < 0 { along = -along }
+        var error = atan2(along.y, along.x) - car.heading
+        error = atan2(sin(error), cos(error))
+        guard abs(error) < .pi / 2 else { return }
+        car.heading += error * min(1, configuration.railAlignRate * configuration.stepDuration)
+    }
+
     /// A ship moving into a rail. How square it hits decides everything: a
-    /// glance bounces lively, dents the rail, and costs no hull — rails are
-    /// there to be used. Only a nose-first hit is dead and hurts the hull.
+    /// glance settles onto the rail, barely bouncing, and costs no hull —
+    /// rails are there to be ridden. A nose-first hit is thrown back out and
+    /// hurts the hull. A kicker's ramp throws the ship off at any angle.
     private mutating func strike(
         car: inout CarState,
         index: Int,
@@ -422,8 +484,15 @@ public struct TrackEngine: Sendable {
         let speed = max(simd_length(car.velocity), 1e-9)
         let angle = into / speed
         let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
-        let restitution = configuration.glanceRestitution
+        var restitution = configuration.glanceRestitution
             + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
+        // A kicker's ramp throws the ship off however gently it is taken:
+        // that is the rhythm section. A tooth's face is steeper still and
+        // is left to the head-on bounce and the tooth shove.
+        let forward = simd_dot(car.velocity, placement.tangent) >= 0
+        let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
+        let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
+        restitution = max(restitution, configuration.kickerBounce * kicker)
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
         let normalPart = outward * into
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
@@ -433,7 +502,9 @@ public struct TrackEngine: Sendable {
         let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
         car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor)
 
-        let bend = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.35 + 0.65 * headOn)
+        // Harder and squarer bends more: a glance nudges the rail, a square
+        // hit at speed reshapes it for everyone's next lap.
+        let bend = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.1 + 0.9 * headOn * headOn)
         if bend > 0.0002 {
             state.deformation.bend(
                 side,
@@ -548,7 +619,7 @@ public struct TrackEngine: Sendable {
         // Traffic: go round on the side with more road, or queue where there
         // is no road to go round on.
         let singleFile = track.minimumHalfWidth(at: targetIndex) < 0.105
-        for other in traffic {
+        for other in traffic where track.sameLevel(car.sampleIndex, other.sampleIndex) {
             let gap = other.position - car.position
             let along = simd_dot(gap, placement.tangent)
             guard along > 0, along < 0.4 else { continue }

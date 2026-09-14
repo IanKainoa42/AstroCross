@@ -37,16 +37,17 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
                         TuningSlider(title: "Friction", value: $tuning.friction, range: 2 ... 15, step: 0.5)
                         TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 2.5, step: 0.05)
+                        TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05)
                     }
                 }
                 GroupBox("Rails") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0.3 ... 0.95, step: 0.01)
-                        TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.6, step: 0.01)
+                        TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0 ... 0.95, step: 0.01)
+                        TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.95, step: 0.01)
                         TuningSlider(
                             title: "Bend per hit",
                             value: $tuning.bendPerHit,
-                            range: 0 ... 0.04,
+                            range: 0 ... 0.15,
                             step: 0.001,
                             readout: { $0.formatted(.number.precision(.fractionLength(3))) }
                         )
@@ -71,11 +72,15 @@ struct RaceTuningView: View {
                     }
                 }
                 Text("""
-                A glance bounces you across the lane for free. With hull damage \
+                Drift grip is how hard your nose pulls your path round a turn: \
+                zero is pure ice, and the tail always hangs out further than \
+                the nose. A glance settles you onto the rail and turns your nose with it, for \
+                free; kickers still throw you across. With hull damage \
                 on, nose-first hits cost hull, and hull never heals before the \
                 flag: each one takes thrust and steering further toward the wreck \
                 floor. Turn rate is how fast every ship swings its nose. Rails \
-                only bend outward, never more than a quarter hull.
+                only bend outward, harder the faster and squarer the hit, never \
+                more than most of a hull.
                 """)
                 .font(.caption)
                 .foregroundStyle(.secondary)

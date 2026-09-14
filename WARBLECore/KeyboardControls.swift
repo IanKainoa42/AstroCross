@@ -8,6 +8,8 @@ public enum FlightControlAction: String, Codable, Hashable, Sendable {
     case thrust
     case fire
     case tractor
+    case veerLeft
+    case veerRight
 }
 
 /// Keys that act on the match rather than the ship. Separate from
@@ -31,6 +33,8 @@ public enum KeyboardControlMapping {
     static let keyD = 7
     static let keyW = 26
     static let keyS = 22
+    static let keyQ = 20
+    static let keyE = 8
     static let downArrow = 81
     static let spacebar = 44
     static let rightArrow = 79
@@ -51,6 +55,8 @@ public enum KeyboardControlMapping {
         case keyW, upArrow: .thrust
         case spacebar: .fire
         case keyS, downArrow: .tractor
+        case keyQ: .veerLeft
+        case keyE: .veerRight
         default: nil
         }
     }
@@ -81,6 +87,8 @@ public enum KeyboardControlMapping {
         case .thrust: [keyW, upArrow]
         case .fire: [spacebar]
         case .tractor: [keyS, downArrow]
+        case .veerLeft: [keyQ]
+        case .veerRight: [keyE]
         }
     }
 
@@ -94,7 +102,9 @@ public enum KeyboardControlMapping {
             rightPressed: held.contains(.right),
             thrustPressed: held.contains(.thrust),
             firePressed: held.contains(.fire),
-            tractorPressed: held.contains(.tractor)
+            tractorPressed: held.contains(.tractor),
+            veerLeftPressed: held.contains(.veerLeft),
+            veerRightPressed: held.contains(.veerRight)
         )
     }
 }

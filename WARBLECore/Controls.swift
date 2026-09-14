@@ -8,13 +8,27 @@ public struct PlayerInput: Codable, Equatable, Sendable {
     public var fire: Bool
     /// The retro burn: pushes out of the tail while held.
     public var tractor: Bool
+    /// Angled thrusters: push 45 degrees to the left or right of the nose,
+    /// so the ship slides sideways without turning.
+    public var veerLeft: Bool
+    public var veerRight: Bool
 
-    public init(tick: UInt64, torque: Double, thrust: Bool, fire: Bool = false, tractor: Bool = false) {
+    public init(
+        tick: UInt64,
+        torque: Double,
+        thrust: Bool,
+        fire: Bool = false,
+        tractor: Bool = false,
+        veerLeft: Bool = false,
+        veerRight: Bool = false
+    ) {
         self.tick = tick
         self.torque = max(-1, min(1, torque))
         self.thrust = thrust
         self.fire = fire
         self.tractor = tractor
+        self.veerLeft = veerLeft
+        self.veerRight = veerRight
     }
 
     public static func idle(tick: UInt64) -> PlayerInput {
@@ -41,11 +55,21 @@ public enum FlightControlMapping {
         rightPressed: Bool,
         thrustPressed: Bool,
         firePressed: Bool = false,
-        tractorPressed: Bool = false
+        tractorPressed: Bool = false,
+        veerLeftPressed: Bool = false,
+        veerRightPressed: Bool = false
     ) -> PlayerInput {
         let torque = (leftPressed ? torque(for: .left) : 0)
             + (rightPressed ? torque(for: .right) : 0)
-        return PlayerInput(tick: tick, torque: torque, thrust: thrustPressed, fire: firePressed, tractor: tractorPressed)
+        return PlayerInput(
+            tick: tick,
+            torque: torque,
+            thrust: thrustPressed,
+            fire: firePressed,
+            tractor: tractorPressed,
+            veerLeft: veerLeftPressed,
+            veerRight: veerRightPressed
+        )
     }
 }
 
