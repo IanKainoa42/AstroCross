@@ -62,6 +62,13 @@ struct TouchControls: View {
     /// split (steer left, engine right) takes over, as on a portrait phone.
     private let minimumMargin: CGFloat = 60
 
+    /// The circuit needs two different grips. An iPhone is held in the hands
+    /// with thumbs close to the lower corners; on iPad, the wider chassis
+    /// lets the steering and engine clusters sit apart without covering the
+    /// racing line. Do not use size classes here: Split View can make an iPad
+    /// compact, but it is still held like an iPad.
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     /// The window a `GeometryReader` sits in, insets added back on.
     static func windowFrame(in geometry: GeometryProxy) -> CGRect {
         let safe = geometry.frame(in: .global)
@@ -81,7 +88,9 @@ struct TouchControls: View {
             let rightMargin = max(0, local.maxX - arenaFrame.maxX)
             let steeringWidth = leftHanded ? rightMargin : leftMargin
             let engineWidth = leftHanded ? leftMargin : rightMargin
-            if steeringWidth >= minimumMargin, engineWidth >= minimumMargin {
+            if isPad {
+                iPadLayout(local: local)
+            } else if steeringWidth >= minimumMargin, engineWidth >= minimumMargin {
                 marginLayout(
                     local: local,
                     steeringWidth: steeringWidth,
@@ -93,6 +102,62 @@ struct TouchControls: View {
         }
         .accessibilityElement(children: .contain)
         .onDisappear { clearInput() }
+    }
+
+    // MARK: iPad layout
+
+    /// iPad gets two explicit lower-corner stations instead of scaled-up
+    /// phone pads. The open space between them keeps the whole lap legible,
+    /// while both stations remain comfortably reachable from the bezel.
+    private func iPadLayout(local: CGRect) -> some View {
+        let window = windowFrame.isEmpty ? local : windowFrame
+        let edge: CGFloat = 26
+        let steeringSize = CGSize(
+            width: min(390, max(300, window.width * 0.24)),
+            height: min(310, max(240, window.height * 0.38))
+        )
+        let engineSize = CGSize(width: 174, height: 178)
+        let retroSize = CGSize(width: 146, height: 118)
+        let slop: CGFloat = 18
+        let steeringX = leftHanded ? window.maxX - local.minX - edge - steeringSize.width : edge
+        let engineX = leftHanded ? edge + engineSize.width / 2 : window.maxX - local.minX - edge - engineSize.width / 2
+        let engineY = window.maxY - local.minY - edge - engineSize.height / 2
+        let retroY = engineY - engineSize.height / 2 - 18 - retroSize.height / 2
+
+        return ZStack(alignment: .topLeading) {
+            steeringPad(chrome: steeringSize)
+                .frame(width: steeringSize.width, height: steeringSize.height)
+                .position(
+                    x: steeringX + steeringSize.width / 2,
+                    y: window.maxY - local.minY - edge - steeringSize.height / 2
+                )
+            ControlZone(
+                icon: "flame.fill", label: "Thrust", identifier: "thrust-control", tint: .orange,
+                active: thrustPressed, chrome: engineSize, bottomPadding: 0,
+                pressChanged: setThrustPressed
+            )
+            .frame(width: engineSize.width + slop, height: engineSize.height + slop)
+            .position(x: engineX, y: engineY)
+            ControlZone(
+                icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
+                label: loadout == .racer ? "Retro burn" : "Tractor beam",
+                identifier: "tractor-control",
+                tint: loadout == .racer ? .red : .purple,
+                active: tractorPressed, chrome: retroSize, bottomPadding: 0,
+                pressChanged: setTractorPressed
+            )
+            .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+            .position(x: engineX, y: retroY)
+            if loadout == .ship {
+                ControlZone(
+                    icon: "bolt.fill", label: "Fire", identifier: "fire-control", tint: .yellow,
+                    active: firePressed, chrome: retroSize, bottomPadding: 0,
+                    pressChanged: setFirePressed
+                )
+                .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                .position(x: engineX, y: retroY - retroSize.height - 14)
+            }
+        }
     }
 
     // MARK: Margin layout
@@ -314,7 +379,8 @@ struct TouchControls: View {
     private let steeringReach: CGFloat = 190
 
     private func steeringPad(chrome: CGSize) -> some View {
-        ZStack {
+        let iconSize: CGFloat = chrome.height >= 200 ? 42 : 34
+        return ZStack {
             RoundedRectangle(cornerRadius: 26)
                 .fill(padWash(tint: .cyan, active: leftPressed || rightPressed))
                 .frame(width: chrome.width, height: chrome.height)
@@ -323,13 +389,13 @@ struct TouchControls: View {
             VStack(spacing: 10) {
                 HStack(spacing: 4) {
                     Image(systemName: "rotate.left")
-                        .font(.system(size: 31, weight: .semibold))
-                        .foregroundStyle(Color.cyan.opacity(leftPressed ? 0.58 : 0.34))
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .foregroundStyle(Color.cyan.opacity(leftPressed ? 0.72 : 0.48))
                         .shadow(color: .cyan.opacity(leftPressed ? 0.5 : 0), radius: 11)
                     Spacer(minLength: 0)
                     Image(systemName: "rotate.right")
-                        .font(.system(size: 31, weight: .semibold))
-                        .foregroundStyle(Color.cyan.opacity(rightPressed ? 0.58 : 0.34))
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .foregroundStyle(Color.cyan.opacity(rightPressed ? 0.72 : 0.48))
                         .shadow(color: .cyan.opacity(rightPressed ? 0.5 : 0), radius: 11)
                 }
                 .padding(.horizontal, 10)
@@ -471,13 +537,13 @@ struct TouchControls: View {
     }
 
     private var steeringChrome: CGSize {
-        largeControls ? CGSize(width: 132, height: 132) : CGSize(width: 104, height: 108)
+        largeControls ? CGSize(width: 144, height: 144) : CGSize(width: 120, height: 124)
     }
     private var thrustChrome: CGSize {
-        largeControls ? CGSize(width: 132, height: 148) : CGSize(width: 108, height: 122)
+        largeControls ? CGSize(width: 148, height: 164) : CGSize(width: 126, height: 142)
     }
     private var fireChrome: CGSize {
-        largeControls ? CGSize(width: 104, height: 118) : CGSize(width: 84, height: 96)
+        largeControls ? CGSize(width: 116, height: 130) : CGSize(width: 98, height: 108)
     }
 
     private func setThrustPressed(_ pressed: Bool) {
@@ -519,8 +585,8 @@ struct TouchControls: View {
 fileprivate func padWash(tint: Color, active: Bool) -> EllipticalGradient {
     EllipticalGradient(
         stops: [
-            .init(color: tint.opacity(active ? 0.115 : 0.05), location: 0),
-            .init(color: tint.opacity(active ? 0.06 : 0.026), location: 0.55),
+            .init(color: tint.opacity(active ? 0.16 : 0.09), location: 0),
+            .init(color: tint.opacity(active ? 0.09 : 0.045), location: 0.55),
             .init(color: .clear, location: 1)
         ],
         center: .center,
@@ -538,6 +604,10 @@ private struct ControlZone: View {
     let chrome: CGSize
     var bottomPadding: CGFloat = 14
     let pressChanged: ((Bool) -> Void)?
+
+    private var iconSize: CGFloat {
+        chrome.height >= 160 ? 42 : chrome.height >= 120 ? 34 : 30
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -561,8 +631,8 @@ private struct ControlZone: View {
                 .fill(padWash(tint: tint, active: active))
                 .overlay(
                     Image(systemName: icon)
-                        .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(tint.opacity(active ? 0.58 : 0.34))
+                        .font(.system(size: iconSize, weight: .semibold))
+                        .foregroundStyle(tint.opacity(active ? 0.72 : 0.5))
                         .shadow(color: tint.opacity(active ? 0.5 : 0), radius: 10)
                 )
                 .frame(width: chrome.width, height: chrome.height)
