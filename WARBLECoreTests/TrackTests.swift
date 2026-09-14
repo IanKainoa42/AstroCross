@@ -296,8 +296,14 @@ struct TrackPhysicsTests {
         var wreck = CarState(position: .zero, heading: 0, sampleIndex: 0)
         wreck.damage = 1
         for _ in 0 ..< 2400 { wreck = TrackEngine.fly(wreck, control: burn, configuration: configuration) }
-        let wreckTerminal = configuration.cruiseSpeed + configuration.thrustAcceleration * configuration.powerAtWreck / configuration.dragRate
+        let wreckTerminal = configuration.terminalSpeed * configuration.powerAtWreck
         #expect(abs(wreck.speed - wreckTerminal) < 0.01)
+
+        // Wrecked at full speed, the ship is down to the wreck's speed within a second.
+        var hit = ship
+        hit.damage = 1
+        for _ in 0 ..< 120 { hit = TrackEngine.fly(hit, control: burn, configuration: configuration) }
+        #expect(abs(hit.speed - wreckTerminal) < 0.02, "still \(hit.speed) against \(wreckTerminal)")
 
         for _ in 0 ..< 2400 { ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: configuration) }
         #expect(abs(ship.speed - configuration.cruiseSpeed) < 0.01)
@@ -501,25 +507,25 @@ struct TrackPhysicsTests {
         #expect(thrownOff > 0.6, "tooth did not throw the ship off the wall: \(thrownOff)")
     }
 
-    @Test("Angled thrusters push back and out, 135 degrees off the nose, and never turn it")
+    @Test("The left thruster sends the ship forward and right, the right one forward and left, never turning it")
     func veer() {
         let configuration = TrackConfiguration()
         let dt = configuration.stepDuration
         var ship = CarState(position: .zero, heading: 0, sampleIndex: 0)
         ship = TrackEngine.fly(ship, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true), configuration: configuration)
         #expect(ship.heading == 0)
-        #expect(abs(atan2(ship.velocity.y, ship.velocity.x) - 3 * .pi / 4) < 1e-9)
+        #expect(abs(atan2(ship.velocity.y, ship.velocity.x) + .pi / 4) < 1e-9)
         #expect(abs(ship.speed - configuration.thrustAcceleration * dt) < 1e-9)
 
         var right = CarState(position: .zero, heading: 0, sampleIndex: 0)
         right = TrackEngine.fly(right, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerRight: true), configuration: configuration)
-        #expect(abs(atan2(right.velocity.y, right.velocity.x) + 3 * .pi / 4) < 1e-9)
+        #expect(abs(atan2(right.velocity.y, right.velocity.x) - .pi / 4) < 1e-9)
 
-        // Both angled thrusters together are one engine's worth, straight back.
+        // Both angled thrusters together are one engine's worth, straight ahead.
         var both = CarState(position: .zero, heading: 0, sampleIndex: 0)
         both = TrackEngine.fly(both, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true, veerRight: true), configuration: configuration)
         #expect(abs(both.velocity.y) < 1e-12)
-        #expect(both.velocity.x < 0)
+        #expect(both.velocity.x > 0)
         #expect(abs(both.speed - configuration.thrustAcceleration * dt) < 1e-9)
     }
 
@@ -545,8 +551,10 @@ struct TrackPhysicsTests {
         var ice = configuration
         ice.driftGrip = 0
         #expect(abs(travel(TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false), configuration: ice))) < 1e-12)
-        let veering = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerLeft: true), configuration: configuration)
-        #expect(travel(veering) > 0 && travel(veering) < 0.02)
+        let veering = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerRight: true), configuration: configuration)
+        let veeringOnIce = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerRight: true), configuration: ice)
+        #expect(travel(veering) > 0)
+        #expect(abs(travel(veering) - travel(veeringOnIce)) < 1e-12, "grip leaves an angled burn alone")
     }
 
     @Test("Riding a rail draws the nose round with it")

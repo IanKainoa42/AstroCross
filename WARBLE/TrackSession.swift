@@ -42,6 +42,15 @@ final class TrackSession {
     private var railsSentAt: CFTimeInterval = 0
     private static let snapshotEveryTicks: UInt64 = 4
     private static let railInterval: CFTimeInterval = 0.25
+    /// Shared lag, like Smash: a guest's pad reaches the race a round trip
+    /// late, so the host's own pads wait the same, and nobody flies a
+    /// snappier ship than anyone else. Its pads, newest last.
+    private var padHistory: [PlayerInput] = []
+    private(set) var sharedDelayTicks = 0
+    private var delayAdjustedAt: CFTimeInterval = 0
+    /// Never more than this, however bad the link: past it the race is
+    /// unflyable for everyone.
+    private static let maximumSharedDelayTicks = 24
 
     // Guest.
     private let seat: Int
@@ -66,7 +75,47 @@ final class TrackSession {
             fieldSize: engine.state.cars.count,
             shipScale: tuning.shipScale
         )
+        scene.colorSeat = seat
         scene.snapshot = state
+    }
+
+    struct RosterEntry: Identifiable {
+        let car: Int
+        let name: String
+        let place: Int
+        var id: Int { car }
+    }
+
+    /// The pilots on the grid, as this board numbers them, leader first.
+    var roster: [RosterEntry] {
+        guard let online else { return [] }
+        return online.pilotNames.map { hostCar, name in
+            let car = OnlineSeating.localCar(hostCar, seat: seat)
+            return RosterEntry(car: car, name: car == 0 ? "YOU" : name.uppercased(), place: state.place(of: car))
+        }
+        .sorted { $0.place < $1.place }
+    }
+
+    /// A ship's colour by this board's car number: the host's colour for it,
+    /// so every phone at the table agrees.
+    func color(ofCar car: Int) -> Color {
+        ShipPalette.color(OnlineSeating.localCar(car, seat: seat))
+    }
+
+    /// Host only: every pilot still at the table has taken the flag.
+    var everyPilotFinished: Bool {
+        guard let online else { return true }
+        return online.pilotNames.keys.allSatisfy { $0 < state.cars.count && state.cars[$0].finishSeconds != nil }
+    }
+
+    private func refreshTags() {
+        guard let online else { return }
+        var tags: [Int: String] = [:]
+        for (hostCar, name) in online.pilotNames {
+            let car = OnlineSeating.localCar(hostCar, seat: seat)
+            tags[car] = car == 0 ? "YOU" : String(name.uppercased().prefix(12))
+        }
+        if scene.tags != tags { scene.tags = tags }
     }
 
     var isOnline: Bool { online != nil }
@@ -91,6 +140,9 @@ final class TrackSession {
         guard let online else { return nil }
         var parts = [online.isAuthoritative ? "HOST" : "GUEST"]
         if let ping = online.pingMilliseconds { parts.append("\(ping) MS") }
+        if online.isAuthoritative, sharedDelayTicks > 0 {
+            parts.append("LAG SHARED \(Int((Double(sharedDelayTicks) * engine.configuration.stepDuration * 1000).rounded())) MS")
+        }
         if let label = online.status.label { parts.append(label) }
         return parts.joined(separator: " · ")
     }
@@ -186,11 +238,12 @@ final class TrackSession {
         var events: [TrackEvent] = []
         var snapshotDue = false
         let remote = online?.remoteInputs ?? [:]
+        adjustSharedDelay(timestamp: timestamp)
         accumulator += elapsed
         while accumulator >= step {
             accumulator -= step
             var inputs = remote
-            inputs[0] = pads
+            inputs[0] = delayedPads()
             engine.step(inputs: inputs)
             tick &+= 1
             events += engine.lastEvents
@@ -204,6 +257,7 @@ final class TrackSession {
             announce(events)
             GameCenter.shared.record(scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count))
         }
+        refreshTags()
         scene.snapshot = state
 
         guard let online else { return }
@@ -214,6 +268,31 @@ final class TrackSession {
             railsSentAt = timestamp
             online.sendRails(RailSnapshot(state.deformation))
         }
+    }
+
+    /// The host's pads as they were `sharedDelayTicks` ago. Solo, right now.
+    private func delayedPads() -> PlayerInput {
+        guard isOnline else { return pads }
+        padHistory.append(pads)
+        let keep = Self.maximumSharedDelayTicks + 1
+        if padHistory.count > keep { padHistory.removeFirst(padHistory.count - keep) }
+        return padHistory[max(0, padHistory.count - 1 - sharedDelayTicks)]
+    }
+
+    /// Walks the host's delay towards what a guest feels: the round trip,
+    /// plus a snapshot and a pad packet's worth of waiting. One tick at a
+    /// time, so a ping spike never jerks the host's ship.
+    private func adjustSharedDelay(timestamp: CFTimeInterval) {
+        guard let online, online.isAuthoritative, timestamp - delayAdjustedAt >= 0.1 else { return }
+        delayAdjustedAt = timestamp
+        let hasGuests = online.pilotNames.count > 1
+        guard !hasGuests || online.pingMilliseconds != nil else { return }
+        let felt = Double(online.pingMilliseconds ?? 0) + 50
+        let target = hasGuests
+            ? min(Self.maximumSharedDelayTicks, Int((felt / 1000 / engine.configuration.stepDuration).rounded()))
+            : 0
+        if target > sharedDelayTicks { sharedDelayTicks += 1 }
+        if target < sharedDelayTicks { sharedDelayTicks -= 1 }
     }
 
     private var pads: PlayerInput {
@@ -235,6 +314,7 @@ final class TrackSession {
         guard let hostState else { return }
         smoothing.decay(dt: elapsed)
         state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt)
+        refreshTags()
         scene.snapshot = state
     }
 

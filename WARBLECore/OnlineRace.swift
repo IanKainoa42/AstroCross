@@ -8,8 +8,10 @@ import simd
 // MARK: - Wire
 
 public enum WirePayload: Codable, Equatable, Sendable {
-    /// A pilot's pads, keyed by the car they fly on the host's grid.
-    case input(seat: Int, value: PlayerInput)
+    /// A pilot's pads, keyed by the car they fly on the host's grid. Pads
+    /// from an earlier race are thrown away: their ticks would block the new
+    /// race's.
+    case input(seat: Int, race: Int, value: PlayerInput)
     /// Unreliable, ~30 Hz: where every ship is.
     case snapshot(RaceSnapshot)
     /// Reliable: laps, finishes, sparks and knocks, in host car indices.
@@ -21,13 +23,24 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// race setup, so every board draws the same track and field.
     case seating(plan: [String: Int], tuning: TrackTuningSnapshot)
     case ping(nanoseconds: UInt64)
+    /// Host to every board, reliable: the track vote so far and the count to
+    /// the lights.
+    case lobby(OnlineLobby)
+    /// A pilot's pick for the next race.
+    case vote(trackID: String)
+    /// Host to every board, reliable: the vote is over, race on this setup.
+    case go(race: Int, tuning: TrackTuningSnapshot)
 }
 
 public struct WireEnvelope: Codable, Equatable, Sendable {
     // 1: first online race.
-    /// 2: guests hook their race in `start()` (build 4). A build-3 phone
-    /// would freeze against it, so the handshake says so instead.
-    public static let currentVersion: UInt16 = 2
+    // 2: guests hook their race in `start()` (build 4). A build-3 phone
+    // would freeze against it, so the handshake says so instead.
+    /// 3: angled thrusters in the pads and the snapshot, the lobby vote, race
+    /// numbers. Build 9 guests' pads could not be read by a newer host, so
+    /// they watched their ship fly itself. Bump this whenever anything on the
+    /// wire changes shape.
+    public static let currentVersion: UInt16 = 3
 
     public var version: UInt16
     public var sequence: UInt64
@@ -80,6 +93,8 @@ public struct WireCodec: Sendable {
 public struct RaceSnapshot: Codable, Equatable, Sendable {
     static let fieldsPerCar = 12
 
+    /// Which race of the match: a late packet from the last one is not drawn.
+    public var race: Int
     public var tick: UInt64
     public var phase: RacePhase
     public var elapsed: Double
@@ -87,7 +102,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     public var finishOrder: [UInt8]
     public var cars: [Float]
 
-    public init(_ state: TrackState) {
+    public init(_ state: TrackState, race: Int = 0) {
+        self.race = race
         tick = state.tick
         phase = state.phase
         elapsed = state.elapsed
@@ -277,6 +293,63 @@ public enum OnlineSeating {
     public static func allPeersReady(seating: [String: Int], localID: String, readyPeers: Set<String>) -> Bool {
         let peers = seating.keys.filter { $0 != localID }
         return !peers.isEmpty && peers.allSatisfy(readyPeers.contains)
+    }
+}
+
+// MARK: - Lobby
+
+/// Between races the table votes on the track. The host keeps the count and
+/// says it to every board once a second; the lights go when the clock runs
+/// out, a few seconds after the last pilot votes, or when the host says go.
+public struct OnlineLobby: Codable, Equatable, Sendable {
+    /// How long the table may take to vote.
+    public static let waitSeconds = 30
+    /// The count left once every pilot has voted.
+    public static let allVotedSeconds = 3
+
+    /// The race this vote is for, counting from one.
+    public var race: Int
+    /// Game Center player ID to the track they picked.
+    public var votes: [String: String]
+    /// Until the lights, on the host's clock.
+    public var secondsLeft: Int
+
+    public init(race: Int, votes: [String: String] = [:], secondsLeft: Int = OnlineLobby.waitSeconds) {
+        self.race = race
+        self.votes = votes
+        self.secondsLeft = secondsLeft
+    }
+
+    /// Votes per track, for tracks this build knows.
+    public var tally: [String: Int] {
+        votes.values.filter(TrackCatalog.contains).reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// The tracks with the most votes, in catalog order. Empty with no votes.
+    public var leaders: [String] {
+        let tally = tally
+        guard let top = tally.values.max() else { return [] }
+        return TrackCatalog.blueprints.map(\.id).filter { tally[$0] == top }
+    }
+
+    /// Most votes wins; a tie is settled by `roll` (the host rolls it at
+    /// random); no votes at all keeps `fallback`.
+    public func winner(fallback: String, roll: Int) -> String {
+        let leaders = leaders
+        guard !leaders.isEmpty else { return fallback }
+        return leaders[((roll % leaders.count) + leaders.count) % leaders.count]
+    }
+
+    public static func everyoneVoted(votes: [String: String], pilots: some Collection<String>) -> Bool {
+        !pilots.isEmpty && pilots.allSatisfy { votes[$0] != nil }
+    }
+
+    /// The count, `elapsed` whole seconds after the lobby opened. Once every
+    /// pilot has voted it is cut to a short count from then, never lengthened.
+    public static func secondsLeft(elapsed: Int, allVotedAt: Int?) -> Int {
+        var left = waitSeconds - elapsed
+        if let allVotedAt { left = min(left, allVotedSeconds - (elapsed - allVotedAt)) }
+        return max(0, left)
     }
 }
 

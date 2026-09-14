@@ -449,7 +449,7 @@ struct TouchControls: View {
     private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
         ControlZone(
             icon: left ? "arrow.down.left" : "arrow.down.right",
-            label: left ? "Veer left" : "Veer right",
+            label: left ? "Left thruster, slides right" : "Right thruster, slides left",
             identifier: left ? "veer-left-control" : "veer-right-control",
             tint: .orange,
             active: left ? veerLeftPressed : veerRightPressed,

@@ -127,6 +127,20 @@ struct TrackView: View {
                 }
             }
             .task(id: session.state.phase) {
+                // Online, the table goes back to the lobby by itself: a few
+                // seconds after every pilot is in, or soon after the host is
+                // if someone is still out there. Nobody re-invites anybody.
+                if let online, online.isAuthoritative, session.state.phase == .finished {
+                    var waited = 0
+                    while !Task.isCancelled, waited < 40, !session.everyPilotFinished {
+                        try? await Task.sleep(for: .seconds(1))
+                        waited += 1
+                    }
+                    try? await Task.sleep(for: .seconds(6))
+                    guard !Task.isCancelled else { return }
+                    online.openLobby()
+                    return
+                }
                 // The warm-up never ends on a results card: a results exit
                 // would withdraw the invite. Back to the grid instead.
                 guard warmup != nil, session.state.phase == .finished else { return }
@@ -240,7 +254,7 @@ private struct TrackHUD: View {
                     "P\(state.place(of: 0))",
                     suffix: "/\(session.fieldSize)",
                     caption: "POSITION",
-                    tint: ShipPalette.color(0)
+                    tint: session.color(ofCar: 0)
                 )
                 .accessibilityIdentifier("hud-position")
             }
@@ -269,11 +283,22 @@ private struct TrackHUD: View {
                     if let notice = session.online?.inviteNotice {
                         Text(notice).foregroundStyle(.orange)
                     }
+                    // Who is who: each pilot in their ship's colour, in race order.
+                    HStack(spacing: 8) {
+                        ForEach(session.roster) { entry in
+                            HStack(spacing: 3) {
+                                Circle().fill(session.color(ofCar: entry.car)).frame(width: 8, height: 8)
+                                Text("P\(entry.place) \(entry.name.prefix(10))")
+                                    .foregroundStyle(session.color(ofCar: entry.car))
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("hud-roster")
                 }
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("hud-link")
             }
         }
@@ -388,7 +413,22 @@ private struct RaceResultsOverlay: View {
                 }
             }
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            if let online = session.online {
+                Text(online.isAuthoritative
+                    ? "SAME TABLE · BACK TO THE VOTE ONCE EVERY PILOT IS IN"
+                    : "SAME TABLE · BACK TO THE VOTE WHEN THE HOST IS IN")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
             HStack(spacing: 12) {
+                if let online = session.online, online.isAuthoritative {
+                    Button { online.openLobby() } label: {
+                        Text("VOTE NEXT TRACK").frame(minWidth: 150, minHeight: 34).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("results-next-vote")
+                }
                 if let again {
                     Button(action: again) {
                         Text("RACE AGAIN").frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
@@ -420,7 +460,7 @@ private struct RaceResultsOverlay: View {
             ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))"
         return HStack(spacing: 10) {
             Text("P\(place)").frame(width: 34, alignment: .leading)
-            Circle().fill(ShipPalette.color(index)).frame(width: 10, height: 10)
+            Circle().fill(session.color(ofCar: index)).frame(width: 10, height: 10)
             Text(index == 0 ? "YOU" : session.pilotName(ofCar: index)?.uppercased() ?? (session.isOnline ? "BOT \(index)" : "RIVAL \(index)"))
                 .lineLimit(1)
                 .fontWeight(index == 0 ? .black : .semibold)

@@ -31,6 +31,12 @@ enum ShipPalette {
 final class TrackScene: SKScene {
     var snapshot: TrackState? { didSet { render() } }
 
+    /// Online, the seat this board flies. Colours and hulls follow the host's
+    /// car numbers, so a ship is the same colour on every phone at the table.
+    var colorSeat = 0
+    /// Names over the ships that have pilots, by this board's car numbers.
+    var tags: [Int: String] = [:]
+
     /// Points from each edge of the view the lap must stay clear of: the HUD
     /// and the rounded corners. The pads float over the track.
     var playInsets: UIEdgeInsets = .zero {
@@ -99,6 +105,7 @@ final class TrackScene: SKScene {
         let veerLeft: SKShapeNode
         let veerRight: SKShapeNode
         let ring: SKShapeNode?
+        let tag: SKLabelNode
         var drawnDamage = -1.0
         /// The tick this ship last left heat on a rail.
         var heatTick: UInt64 = 0
@@ -113,8 +120,10 @@ final class TrackScene: SKScene {
             retro: SKShapeNode,
             veerLeft: SKShapeNode,
             veerRight: SKShapeNode,
-            ring: SKShapeNode?
+            ring: SKShapeNode?,
+            tag: SKLabelNode
         ) {
+            self.tag = tag
             self.body = body
             self.glow = glow
             self.flame = flame
@@ -497,8 +506,9 @@ final class TrackScene: SKScene {
     private func buildShips() {
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         for car in 0 ..< fieldSize {
-            let tint = ShipPalette.sk(car)
-            let path = Hull.forCar(car).spec.outline.cgPath
+            let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
+            let tint = ShipPalette.sk(hostCar)
+            let path = Hull.forCar(hostCar).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             let scale = radius * shipScale / extent
@@ -527,12 +537,13 @@ final class TrackScene: SKScene {
             flame.strokeColor = .clear
             flame.zPosition = 2
 
-            // The angled thrusters: a shorter flame, turned 45 degrees off the nose.
+            // The angled thrusters: a flame nearly as long as the main one,
+            // blowing out 45 degrees either side of it.
             let veerPath = CGMutablePath()
             veerPath.addLines(between: [
-                CGPoint(x: -radius * 0.5, y: radius * 0.22),
-                CGPoint(x: -radius * 1.6, y: 0),
-                CGPoint(x: -radius * 0.5, y: -radius * 0.22),
+                CGPoint(x: -radius * 0.6, y: radius * 0.3),
+                CGPoint(x: -radius * 2.1, y: 0),
+                CGPoint(x: -radius * 0.6, y: -radius * 0.3),
             ])
             veerPath.closeSubpath()
             let veers = (0 ..< 2).map { _ -> SKShapeNode in
@@ -568,6 +579,16 @@ final class TrackScene: SKScene {
                 ring = marker
             }
 
+            // The pilot's name, in the ship's colour, over everything on track.
+            let tag = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+            tag.fontSize = 9
+            tag.fontColor = tint
+            tag.verticalAlignmentMode = .center
+            tag.horizontalAlignmentMode = .center
+            tag.zPosition = 55
+            tag.isHidden = true
+            actorLayer.addChild(tag)
+
             for node in [glow, flame, retro, body] + veers + (ring.map { [$0] } ?? []) {
                 actorLayer.addChild(node)
             }
@@ -576,7 +597,7 @@ final class TrackScene: SKScene {
             for node in [glow, flame, retro, body] + veers { node.zPosition += lift }
             let ship = Ship(
                 body: body, glow: glow, flame: flame, retro: retro,
-                veerLeft: veers[0], veerRight: veers[1], ring: ring
+                veerLeft: veers[0], veerRight: veers[1], ring: ring, tag: tag
             )
             ship.bodyScale = scale
             ships.append(ship)
@@ -615,6 +636,17 @@ final class TrackScene: SKScene {
             ship.retro.position = position
             ship.retro.zRotation = heading
             ship.retro.isHidden = !car.retroing
+            // The name sits under the ship on the glass whichever way the lap
+            // is turned, and always reads upright.
+            let name = tags[index]
+            ship.tag.isHidden = name == nil
+            if let name {
+                if ship.tag.text != name { ship.tag.text = name }
+                let turn = worldLayer.zRotation
+                let drop = radius * shipScale * 1.3 + 5
+                ship.tag.position = CGPoint(x: position.x - drop * sin(turn), y: position.y - drop * cos(turn))
+                ship.tag.zRotation = -turn
+            }
             // Up a ramp the hull grows a touch, and over the crest it moves
             // above the road it is crossing.
             let index = min(max(0, car.sampleIndex), track.samples.count - 1)
@@ -630,12 +662,17 @@ final class TrackScene: SKScene {
             ship.body.setScale(ship.bodyScale * grow)
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
-            // Each angled flame points out opposite the way it pushes.
-            for (node, lit, turn) in [(ship.veerLeft, car.veeringLeft, 3 * CGFloat.pi / 4), (ship.veerRight, car.veeringRight, -3 * CGFloat.pi / 4)] {
+            // Each angled flame blows out opposite the way it pushes. The flame
+            // path already points straight back, so a quarter-eighth turn aims
+            // the left one back-left and the right one back-right.
+            for (node, lit, turn) in [(ship.veerLeft, car.veeringLeft, -CGFloat.pi / 4), (ship.veerRight, car.veeringRight, CGFloat.pi / 4)] {
                 node.position = position
                 node.zRotation = heading + turn
                 node.isHidden = !lit
-                if lit { node.xScale = .random(in: 0.75 ... 1.2) }
+                if lit {
+                    node.xScale = .random(in: 0.7 ... 1.25)
+                    node.yScale = .random(in: 0.85 ... 1.1)
+                }
             }
             if car.railContact, snapshot.tick >= ship.heatTick &+ 3 {
                 ship.heatTick = snapshot.tick
@@ -647,7 +684,7 @@ final class TrackScene: SKScene {
             let damage = CGFloat(car.damage)
             if car.damage != ship.drawnDamage {
                 ship.drawnDamage = car.damage
-                let tint = ShipPalette.sk(index)
+                let tint = ShipPalette.sk(OnlineSeating.localCar(index, seat: colorSeat))
                 ship.body.fillColor = Self.blend(tint, .darkGray, damage * 0.55).withAlphaComponent(0.95)
                 ship.body.strokeColor = Self.blend(.white, Self.dentColor, damage)
                 ship.glow.fillColor = Self.blend(tint, Self.dentColor, damage).withAlphaComponent(0.12 + 0.08 * damage)

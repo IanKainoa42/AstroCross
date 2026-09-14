@@ -1,0 +1,230 @@
+import WARBLECore
+import SwiftUI
+
+/// Between races at an online table: who is here, which ship is whose, and a
+/// vote on the next track. The match stays up, so nobody re-invites anybody.
+struct LobbyView: View {
+    let online: OnlineMatchCoordinator
+    let leave: () -> Void
+
+    @State private var showLog = false
+    @State private var confirmLeave = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            ScrollView(showsIndicators: false) {
+                pilotColumn
+            }
+            .frame(width: 250)
+
+            VStack(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(TrackCatalog.all, id: \.id) { track in
+                            TrackCard(track: track, selected: myVote == track.id, voters: voters(for: track.id)) {
+                                online.vote(for: track.id)
+                            }
+                            .disabled(online.stage != .lobby)
+                        }
+                    }
+                    .padding(2)
+                }
+                footer
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("online-lobby")
+        .confirmationDialog("Leave Match?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave Match", role: .destructive, action: leave)
+            Button("Stay", role: .cancel) {}
+        } message: {
+            Text("Everyone else keeps the table. Getting back in takes a new invite.")
+        }
+    }
+
+    // MARK: Pilots
+
+    private var pilotColumn: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(online.stage == .lobby ? "RACE \(online.lobby.race) · TRACK VOTE" : "JOINING THE TABLE")
+                .font(.system(size: 20, weight: .black, design: .rounded))
+                .tracking(1.5)
+                .foregroundStyle(.cyan)
+            Text(statusLine)
+                .font(.caption2.monospaced().weight(.bold))
+                .foregroundStyle(isFailed ? .orange : .white.opacity(0.7))
+                .lineLimit(2)
+            if let notice = online.inviteNotice {
+                Text(notice)
+                    .font(.caption2.monospaced().weight(.bold))
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+            }
+
+            Text("PILOTS")
+                .font(.system(size: 9, weight: .heavy)).tracking(1)
+                .foregroundStyle(.white.opacity(0.5))
+                .padding(.top, 4)
+            ForEach(online.pilots) { pilot in
+                pilotRow(pilot)
+            }
+            if online.pilots.isEmpty {
+                Text("Waiting for the seating plan…")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            Text("Your ship wears your colour on every phone, with your name under it on track.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 8) {
+                Button { confirmLeave = true } label: {
+                    Text("LEAVE MATCH").frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .accessibilityIdentifier("lobby-leave")
+                Button { showLog.toggle() } label: {
+                    Text(showLog ? "HIDE LOG" : "LOG").frame(minWidth: 56, minHeight: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.white.opacity(0.6))
+                .accessibilityIdentifier("lobby-log")
+            }
+            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .padding(.top, 4)
+
+            if showLog {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(online.eventLog.suffix(12).enumerated()), id: \.offset) { _, line in
+                        Text(line)
+                    }
+                }
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.6))
+                .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func pilotRow(_ pilot: OnlineMatchCoordinator.Pilot) -> some View {
+        let tint = ShipPalette.color(pilot.car)
+        return HStack(spacing: 8) {
+            HullBadge(hull: Hull.forCar(pilot.car), tint: tint, glow: false)
+                .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(pilot.name.uppercased())
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .foregroundStyle(tint)
+                        .lineLimit(1)
+                    if pilot.isLocal { badge("YOU", .cyan) }
+                    if pilot.isHost { badge("HOST", .yellow) }
+                }
+                Text(voteLine(pilot))
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(pilot.hasLeft ? .orange : .white.opacity(0.65))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 5)
+        .padding(.horizontal, 8)
+        .background(.white.opacity(pilot.isLocal ? 0.10 : 0.05), in: RoundedRectangle(cornerRadius: 10))
+        .opacity(pilot.hasLeft ? 0.5 : 1)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badge(_ text: String, _ tint: Color) -> some View {
+        Text(text)
+            .font(.system(size: 8, weight: .black, design: .rounded))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.25), in: Capsule())
+            .foregroundStyle(tint)
+    }
+
+    private func voteLine(_ pilot: OnlineMatchCoordinator.Pilot) -> String {
+        if pilot.hasLeft { return "LEFT · A BOT FLIES THEIR SHIP" }
+        guard online.stage == .lobby else { return "CAR \(pilot.car + 1)" }
+        guard let vote = pilot.vote else { return "VOTING…" }
+        return "VOTED \(TrackCatalog.track(id: vote).name.uppercased())"
+    }
+
+    // MARK: Vote
+
+    private var footer: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(online.stage == .lobby ? "STARTS IN \(online.lobby.secondsLeft)s" : "WAITING FOR THE HOST")
+                    .font(.system(size: 18, weight: .black, design: .rounded))
+                    .monospacedDigit()
+                Text(leaderLine)
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                    .lineLimit(1)
+                Text("TAP A TRACK TO VOTE · MOST VOTES WINS · A TIE IS A COIN TOSS")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 8)
+            if online.isAuthoritative {
+                Button { online.startRace() } label: {
+                    Text("START NOW")
+                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .frame(minWidth: 150, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .disabled(online.stage != .lobby)
+                .accessibilityIdentifier("lobby-start")
+            } else {
+                Text("THE HOST CAN START EARLY")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+    }
+
+    private var myVote: String? {
+        online.pilots.first(where: \.isLocal)?.vote
+    }
+
+    private func voters(for trackID: String) -> [Color] {
+        online.pilots.filter { !$0.hasLeft && $0.vote == trackID }.map { ShipPalette.color($0.car) }
+    }
+
+    private var leaderLine: String {
+        guard online.stage == .lobby else { return " " }
+        // Tally and leaders only count the host's copy; show this pilot's
+        // own pick straight away.
+        var lobby = online.lobby
+        if let local = online.pilots.first(where: \.isLocal), let vote = local.vote {
+            lobby.votes[local.id] = vote
+        }
+        let leaders = lobby.leaders
+        switch leaders.count {
+        case 0: return "NO VOTES YET · HOST'S TRACK IF NOBODY PICKS"
+        case 1: return "LEADING · \(TrackCatalog.track(id: leaders[0]).name.uppercased())"
+        default: return "TIED · " + leaders.map { TrackCatalog.track(id: $0).name.uppercased() }.joined(separator: " / ")
+        }
+    }
+
+    private var isFailed: Bool {
+        if case .failed = online.status { return true }
+        return false
+    }
+
+    private var statusLine: String {
+        var parts = [online.isAuthoritative ? "YOU HOST" : "GUEST"]
+        if let ping = online.pingMilliseconds { parts.append("\(ping) MS") }
+        if let label = online.status.label { parts.append(label) }
+        return parts.joined(separator: " · ")
+    }
+}

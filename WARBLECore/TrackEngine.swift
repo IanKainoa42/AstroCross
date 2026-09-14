@@ -302,9 +302,11 @@ public struct TrackEngine: Sendable {
         // push between them, never add up to more than a full burn.
         var push = SIMD2<Double>(0, 0)
         if control.thrust { push += nose }
-        // The angled thrusters push back and out, 135 degrees off the nose.
-        if control.veerLeft { push += SIMD2(cos(car.heading + 3 * .pi / 4), sin(car.heading + 3 * .pi / 4)) }
-        if control.veerRight { push += SIMD2(cos(car.heading - 3 * .pi / 4), sin(car.heading - 3 * .pi / 4)) }
+        // The angled thrusters blow back and out, 135 degrees off the nose,
+        // so they push the ship forward and across: the left one to the
+        // right, the right one to the left. Both together are a straight burn.
+        if control.veerLeft { push += SIMD2(cos(car.heading - .pi / 4), sin(car.heading - .pi / 4)) }
+        if control.veerRight { push += SIMD2(cos(car.heading + .pi / 4), sin(car.heading + .pi / 4)) }
         let pushLength = simd_length(push)
         if pushLength > 1 { push /= pushLength }
         acceleration += push * (configuration.thrustAcceleration * power)
@@ -312,10 +314,11 @@ public struct TrackEngine: Sendable {
             acceleration -= nose * (configuration.retroAcceleration * power)
         }
         // The soft ceiling. Nothing touches a ship under cruise; over it,
-        // drag grows with the excess, so full burn settles at terminal speed
-        // and a damaged engine settles lower.
+        // drag grows with the excess, so full burn settles at terminal speed.
+        // Both scale with the hull: a hit drags the ship down to its share of
+        // terminal speed at once, not just its share of thrust.
         let speed = simd_length(car.velocity)
-        let cruise = configuration.cruiseSpeed
+        let cruise = configuration.cruiseSpeed * power
         if speed > cruise {
             acceleration -= car.velocity / speed * ((speed - cruise) * configuration.dragRate)
         }
@@ -572,7 +575,7 @@ public struct TrackEngine: Sendable {
         // A damaged ship plans on the engine it has, or it takes corners it
         // can no longer hold and wrecks itself further.
         let thrust = configuration.thrustAcceleration * power
-        let terminal = configuration.cruiseSpeed + thrust / configuration.dragRate
+        let terminal = configuration.cruiseSpeed * power + thrust / configuration.dragRate
         let topSpeed = min(configuration.paceTopSpeed * pace, terminal * 0.96)
         // Cornering speed goes as the root of the sideways push, so squaring
         // pace makes the corners `pace` times slower too.

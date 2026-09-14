@@ -20,8 +20,8 @@ import simd
         tuning.trackID = "oval"
         let engine = raced(tuning, seconds: 5)
         let payloads: [WirePayload] = [
-            .input(seat: 2, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, tractor: true)),
-            .snapshot(RaceSnapshot(engine.state)),
+            .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, tractor: true, veerRight: true)),
+            .snapshot(RaceSnapshot(engine.state, race: 3)),
             .events([
                 .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, impactSpeed: 0.9),
                 .shipContact(first: 0, second: 3, position: SIMD2(1, 2), severity: 0.2),
@@ -33,6 +33,9 @@ import simd
             .ready,
             .seating(plan: ["G:a": 0, "G:b": 1], tuning: tuning),
             .ping(nanoseconds: 123_456_789),
+            .lobby(OnlineLobby(race: 2, votes: ["G:a": "oval", "G:b": "serpent"], secondsLeft: 17)),
+            .vote(trackID: "serpent"),
+            .go(race: 2, tuning: tuning),
         ]
         for (sequence, payload) in payloads.enumerated() {
             let envelope = WireEnvelope(sequence: UInt64(sequence), payload: payload)
@@ -75,6 +78,7 @@ import simd
         state.cars[3].veeringRight = true
         state.cars[1].railContact = true
         state.finishOrder = [1]
+        #expect(RaceSnapshot(state, race: 4).race == 4)
         let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
         #expect(rebuilt.tick == state.tick)
         #expect(rebuilt.phase == state.phase)
@@ -113,6 +117,38 @@ import simd
             #expect(abs(back.left[index] - deformation.left[index]) < 1e-6)
             #expect(abs(back.right[index] - deformation.right[index]) < 1e-6)
         }
+    }
+
+    // MARK: Lobby
+
+    @Test func mostVotesWinsAndATieIsRolled() {
+        var lobby = OnlineLobby(race: 1)
+        #expect(lobby.winner(fallback: "oval", roll: 7) == "oval")
+
+        lobby.votes = ["A": "serpent", "B": "serpent", "C": "oval", "D": "no-such-track"]
+        #expect(lobby.tally == ["serpent": 2, "oval": 1])
+        #expect(lobby.winner(fallback: "oval", roll: 0) == "serpent")
+        #expect(lobby.winner(fallback: "oval", roll: 5) == "serpent")
+
+        lobby.votes = ["A": "serpent", "B": "oval"]
+        #expect(Set(lobby.leaders) == ["serpent", "oval"])
+        let picks = Set((0 ..< 4).map { lobby.winner(fallback: "iansmaze", roll: $0) })
+        #expect(picks == ["serpent", "oval"], "both tied tracks can win a roll")
+        #expect(lobby.winner(fallback: "iansmaze", roll: -3) != "iansmaze")
+    }
+
+    @Test func theLightsGoWhenTheClockRunsOutOrSoonAfterTheLastVote() {
+        #expect(OnlineLobby.secondsLeft(elapsed: 0, allVotedAt: nil) == OnlineLobby.waitSeconds)
+        #expect(OnlineLobby.secondsLeft(elapsed: 12, allVotedAt: nil) == OnlineLobby.waitSeconds - 12)
+        #expect(OnlineLobby.secondsLeft(elapsed: 99, allVotedAt: nil) == 0)
+        #expect(OnlineLobby.secondsLeft(elapsed: 10, allVotedAt: 10) == OnlineLobby.allVotedSeconds)
+        #expect(OnlineLobby.secondsLeft(elapsed: 13, allVotedAt: 10) == 0)
+        // Voting late never buys more time than the clock had.
+        #expect(OnlineLobby.secondsLeft(elapsed: 29, allVotedAt: 29) == 1)
+
+        #expect(!OnlineLobby.everyoneVoted(votes: [:], pilots: [String]()))
+        #expect(!OnlineLobby.everyoneVoted(votes: ["A": "oval"], pilots: ["A", "B"]))
+        #expect(OnlineLobby.everyoneVoted(votes: ["A": "oval", "B": "oval"], pilots: ["A", "B"]))
     }
 
     // MARK: Seating

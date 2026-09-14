@@ -62,6 +62,53 @@ final class OnlineMatchCoordinator: NSObject,
     /// Rolling on-device log of Game Center events, oldest first.
     private(set) var eventLog: [String] = []
 
+    enum Stage: Equatable {
+        /// No table yet, or still shaking hands.
+        case none
+        /// Voting on the next track.
+        case lobby
+        /// On the grid.
+        case racing
+    }
+
+    /// Where the whole table is. The host moves it; guests follow.
+    private(set) var stage: Stage = .none
+    /// The vote for the next race, as the host last said it.
+    private(set) var lobby = OnlineLobby(race: 1)
+    /// The race on the grid, counting from one; zero before the first.
+    private(set) var race = 0
+    /// This board's own pick, shown at once while the host hears about it.
+    private(set) var localVote: String?
+
+    struct Pilot: Identifiable, Equatable {
+        let id: String
+        /// On the host's grid: also the ship's colour and hull on every board.
+        let car: Int
+        let name: String
+        let isLocal: Bool
+        let isHost: Bool
+        let hasLeft: Bool
+        let vote: String?
+    }
+
+    /// Everyone seated, in car order.
+    var pilots: [Pilot] {
+        let localID = GKLocalPlayer.local.gamePlayerID
+        var names: [String: String] = [localID: GKLocalPlayer.local.displayName]
+        for player in match?.players ?? [] { names[player.gamePlayerID] = player.displayName }
+        return seating.sorted { $0.value < $1.value }.map { id, car in
+            Pilot(
+                id: id,
+                car: car,
+                name: names[id] ?? "PILOT",
+                isLocal: id == localID,
+                isHost: id == hostID,
+                hasLeft: droppedCars.contains(car),
+                vote: id == localID ? localVote ?? lobby.votes[id] : lobby.votes[id]
+            )
+        }
+    }
+
     /// Snapshots, events and rails for a guest's race.
     var onSnapshot: ((RaceSnapshot) -> Void)?
     /// Events and rails that beat the race onto the screen are delivered the
@@ -133,9 +180,12 @@ final class OnlineMatchCoordinator: NSObject,
     private var matchmakingGeneration = 0
     private var declinedInvites = 0
     private var mismatchedPeers: Set<String> = []
+    /// Pilots whose packets could not be read, each said once.
+    private var unreadablePeers: Set<String> = []
     private var sendFailureNoted = false
     private var heartbeatTask: Task<Void, Never>?
     private var handshakeTask: Task<Void, Never>?
+    private var lobbyTask: Task<Void, Never>?
     private var pendingPing: UInt64?
     private var ownPings: [UInt64] = []
     private var isListenerRegistered = false
@@ -426,6 +476,7 @@ final class OnlineMatchCoordinator: NSObject,
         readyPeers = []
         seating = [:]
         mismatchedPeers = []
+        unreadablePeers = []
         inputBuffers = [:]
         droppedCars = []
         pendingEvents = []
@@ -433,6 +484,12 @@ final class OnlineMatchCoordinator: NSObject,
         liveness.reset()
         snapshotGate.reset()
         eventGate.reset()
+        lobbyTask?.cancel()
+        lobbyTask = nil
+        stage = .none
+        lobby = OnlineLobby(race: 1)
+        race = 0
+        localVote = nil
         isMatchReady = false
         isAuthoritative = false
         localCar = 0
@@ -488,6 +545,7 @@ final class OnlineMatchCoordinator: NSObject,
         sendHandshake()
         beginHandshake()
         beginHeartbeat()
+        if isMatchReady, isAuthoritative { openLobby() }
     }
 
     private var allPeersReady: Bool {
@@ -572,6 +630,9 @@ final class OnlineMatchCoordinator: NSObject,
         guard let car = seating[playerID], car != 0, !droppedCars.contains(car) else { return }
         droppedCars.insert(car)
         inputBuffers[car] = nil
+        if lobby.votes.removeValue(forKey: playerID) != nil, stage == .lobby {
+            send(.lobby(lobby), mode: .reliable)
+        }
         inviteNotice = "\(name.uppercased()) DROPPED · BOT FLYING"
         note("\(name) DROPPED · CAR \(car) TO A BOT")
         if droppedCars.count >= seating.count - 1 {
@@ -579,25 +640,113 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
+    // MARK: - Lobby
+
+    /// The host opens the vote: once every pilot has shaken hands, and again
+    /// after each race.
+    func openLobby() {
+        guard isAuthoritative, lifecycle.acceptsGameplayData, stage != .lobby else { return }
+        lobby = OnlineLobby(race: race + 1)
+        localVote = nil
+        stage = .lobby
+        note("LOBBY OPEN · VOTING FOR RACE \(lobby.race)")
+        send(.lobby(lobby), mode: .reliable)
+        beginLobbyClock()
+    }
+
+    /// Once a second: count down, say the vote to the table (which also
+    /// covers a guest that missed the last one), and go at zero.
+    private func beginLobbyClock() {
+        lobbyTask?.cancel()
+        let matchIdentifier = match.map(ObjectIdentifier.init)
+        let votingFor = lobby.race
+        lobbyTask = Task { @MainActor [weak self] in
+            var elapsed = 0
+            var allVotedAt: Int?
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.match.map(ObjectIdentifier.init) == matchIdentifier,
+                      self.stage == .lobby, self.lobby.race == votingFor else { return }
+                elapsed += 1
+                if allVotedAt == nil, OnlineLobby.everyoneVoted(votes: self.lobby.votes, pilots: self.seatedPilotIDs) {
+                    allVotedAt = elapsed
+                }
+                self.lobby.secondsLeft = OnlineLobby.secondsLeft(elapsed: elapsed, allVotedAt: allVotedAt)
+                if self.lobby.secondsLeft == 0 {
+                    self.startRace()
+                    return
+                }
+                self.send(.lobby(self.lobby), mode: .reliable)
+            }
+        }
+    }
+
+    /// Pilots still at the table.
+    private var seatedPilotIDs: [String] {
+        seating.filter { !droppedCars.contains($0.value) }.map(\.key)
+    }
+
+    func vote(for trackID: String) {
+        guard stage == .lobby, lifecycle.acceptsGameplayData, TrackCatalog.contains(trackID) else { return }
+        localVote = trackID
+        if isAuthoritative {
+            lobby.votes[GKLocalPlayer.local.gamePlayerID] = trackID
+            send(.lobby(lobby), mode: .reliable)
+        } else {
+            send(.vote(trackID: trackID), mode: .reliable)
+        }
+    }
+
+    /// The host ends the vote: the winning track, the host's own laps and
+    /// field, to every board.
+    func startRace() {
+        guard isAuthoritative, stage == .lobby, lifecycle.acceptsGameplayData else { return }
+        lobbyTask?.cancel()
+        lobbyTask = nil
+        var setup = preferredTuning
+        setup.trackID = lobby.winner(fallback: preferredTuning.trackID, roll: Int.random(in: 0 ..< 1_000_000))
+        hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
+        note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
+        send(.go(race: lobby.race, tuning: hostTuning), mode: .reliable)
+        beginRace(lobby.race)
+    }
+
+    private func beginRace(_ number: Int) {
+        race = number
+        inputBuffers = [:]
+        snapshotGate.reset()
+        eventGate.reset()
+        pendingEvents = []
+        pendingRails = nil
+        // The last race's session is gone; the next one hooks itself on start.
+        onSnapshot = nil
+        onEvents = nil
+        onRails = nil
+        localVote = nil
+        stage = .racing
+    }
+
     // MARK: - Sending
 
     func sendInput(_ input: PlayerInput) {
-        guard lifecycle.acceptsGameplayData, !isAuthoritative else { return }
-        sendQuietly(.input(seat: localCar, value: input), mode: .unreliable)
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
+        sendQuietly(.input(seat: localCar, race: race, value: input), mode: .unreliable)
     }
 
     func sendSnapshot(_ snapshot: RaceSnapshot) {
-        guard lifecycle.acceptsGameplayData, isAuthoritative else { return }
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
+        var snapshot = snapshot
+        snapshot.race = race
         sendQuietly(.snapshot(snapshot), mode: .unreliable)
     }
 
     func sendEvents(_ events: [TrackEvent]) {
-        guard lifecycle.acceptsGameplayData, isAuthoritative else { return }
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
         send(.events(events), mode: .reliable)
     }
 
     func sendRails(_ rails: RailSnapshot) {
-        guard lifecycle.acceptsGameplayData, isAuthoritative else { return }
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
         send(.rails(rails), mode: .reliable)
     }
 
@@ -663,14 +812,46 @@ final class OnlineMatchCoordinator: NSObject,
             }
             return
         } catch {
+            // Said, not swallowed: an unreadable pad is a ship that flies itself.
+            if unreadablePeers.insert(playerID).inserted {
+                let name = nameOf(playerID)
+                note("UNREADABLE PACKET FROM \(name)")
+                inviteNotice = "CAN'T READ \(name.uppercased()) · UPDATE BOTH PHONES"
+            }
             return
         }
         switch envelope.payload {
-        case let .input(seat, value):
-            guard lifecycle.acceptsGameplayData, isAuthoritative, seat != 0,
-                  seating[playerID] == seat, !droppedCars.contains(seat) else { return }
+        case let .input(seat, raceNumber, value):
+            guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
+                  seat != 0, seating[playerID] == seat else { return }
+            if droppedCars.contains(seat) {
+                // Went quiet long enough to be handed to a bot, and is back.
+                guard match?.players.contains(where: { $0.gamePlayerID == playerID }) == true else { return }
+                droppedCars.remove(seat)
+                note("\(nameOf(playerID)) BACK · CAR \(seat)")
+                inviteNotice = "\(nameOf(playerID).uppercased()) IS BACK"
+                if case .failed = status { status = .connected }
+            }
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
             if buffer.accept(value, at: Self.now) { inputBuffers[seat] = buffer }
+        case let .vote(trackID):
+            guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
+                  let car = seating[playerID], !droppedCars.contains(car), TrackCatalog.contains(trackID) else { return }
+            lobby.votes[playerID] = trackID
+            send(.lobby(lobby), mode: .reliable)
+        case let .lobby(update):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, update.race > race else { return }
+            if stage != .lobby || lobby.race != update.race {
+                localVote = nil
+                note("LOBBY · VOTING FOR RACE \(update.race)")
+            }
+            lobby = update
+            stage = .lobby
+        case let .go(number, tuning):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race else { return }
+            hostTuning = tuning
+            note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
+            beginRace(number)
         case let .seating(plan, tuning):
             guard lifecycle.phase == .configuring, plan[GKLocalPlayer.local.gamePlayerID] != nil else { return }
             seating = plan
@@ -679,15 +860,15 @@ final class OnlineMatchCoordinator: NSObject,
             isAuthoritative = false
             startConfiguredMatch()
         case let .snapshot(snapshot):
-            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID,
-                  snapshotGate.accept(tick: snapshot.tick) else { return }
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
+                  snapshot.race == race, snapshotGate.accept(tick: snapshot.tick) else { return }
             onSnapshot?(snapshot)
         case let .events(events):
-            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID,
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   eventGate.accept(sequence: envelope.sequence) else { return }
             if let onEvents { onEvents(events) } else { pendingEvents += events }
         case let .rails(rails):
-            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID else { return }
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
             if let onRails { onRails(rails) } else { pendingRails = rails }
         case .ready:
             guard lifecycle.acceptsNetworkMessages else { return }
@@ -698,7 +879,10 @@ final class OnlineMatchCoordinator: NSObject,
                 sendHandshake()
             }
             guard allPeersReady else { return }
-            if !isMatchReady { isMatchReady = true }
+            if !isMatchReady {
+                isMatchReady = true
+                if isAuthoritative { openLobby() }
+            }
             if status != .connected, droppedCars.isEmpty { status = .connected }
         case let .ping(sentAt):
             guard lifecycle.acceptsNetworkMessages else { return }

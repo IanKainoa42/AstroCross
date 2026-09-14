@@ -24,8 +24,17 @@ struct RootView: View {
         ZStack {
             Color(red: 0.015, green: 0.02, blue: 0.055).ignoresSafeArea()
             if onlineRacing {
-                TrackView(tuning: tuning, online: online) { onlineRacing = false }
-                    .id("online")
+                // The match outlives every race: grid, results, back to the
+                // vote, grid again, until someone leaves.
+                if online.stage == .racing {
+                    TrackView(tuning: tuning, online: online) { onlineRacing = false }
+                        .id("online-\(online.race)")
+                } else {
+                    LobbyView(online: online) {
+                        online.leaveMatch()
+                        onlineRacing = false
+                    }
+                }
             } else if warmingUp {
                 TrackView(tuning: tuning, warmup: online) { warmingUp = false }
                     .id("warmup")
@@ -40,6 +49,14 @@ struct RootView: View {
             // An accepted invite takes over whatever was on screen, a solo
             // race or the warm-up included.
             if ready {
+                showTuning = false
+                racing = false
+                warmingUp = false
+                onlineRacing = true
+            }
+        }
+        .onChange(of: online.stage) { _, stage in
+            if stage != .none, !onlineRacing {
                 showTuning = false
                 racing = false
                 warmingUp = false
@@ -250,9 +267,11 @@ struct RootView: View {
     }
 }
 
-private struct TrackCard: View {
+struct TrackCard: View {
     let track: TrackGeometry
     let selected: Bool
+    /// In an online lobby: one dot per pilot voting for it, in their ship's colour.
+    var voters: [Color] = []
     let select: () -> Void
 
     var body: some View {
@@ -279,6 +298,18 @@ private struct TrackCard: View {
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(selected ? Color.cyan : .white.opacity(0.15), lineWidth: selected ? 2 : 1)
             )
+            .overlay(alignment: .topTrailing) {
+                if !voters.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(voters.indices, id: \.self) { index in
+                            Circle().fill(voters[index]).frame(width: 13, height: 13)
+                                .overlay(Circle().stroke(.black.opacity(0.6), lineWidth: 1))
+                        }
+                    }
+                    .padding(10)
+                    .accessibilityLabel("\(voters.count) votes")
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
