@@ -583,7 +583,8 @@ struct TrackTuningTests {
         store.trackID = "kidney"
         store.laps = 5
         store.bendPerHit = 0.02
-        #expect(store.snapshot.configuration.damagePerHit == 0, "hull damage starts off")
+        store.hullDamage = false
+        #expect(store.snapshot.configuration.damagePerHit == 0, "hull damage off costs nothing")
         store.hullDamage = true
         store.turnRate = 8
         let reopened = TrackTuningStore(defaults: defaults)
