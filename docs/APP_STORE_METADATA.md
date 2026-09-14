@@ -66,17 +66,17 @@ Cartoon/Fantasy Violence may apply for ship-to-rail contact; confirm in ASC ques
 
 ## Support URL
 ```
-https://iankainoa42.github.io/AstroCross/support.html
+https://iankainoa42.github.io/AstroCross-support/support.html
 ```
 
 ## Privacy Policy URL
 ```
-https://iankainoa42.github.io/AstroCross/privacy-policy.html
+https://iankainoa42.github.io/AstroCross-support/privacy-policy.html
 ```
 
 ## Marketing URL (optional)
 ```
-https://iankainoa42.github.io/AstroCross/
+https://iankainoa42.github.io/AstroCross-support/
 ```
 
 ## App Store Connect — Privacy Nutrition Label
