@@ -231,18 +231,20 @@ struct TouchControls: View {
         if loadout == .racer {
             // The whole triangle lives in the side column the map leaves free:
             // the outer pad against the glass, the inner one a pad over.
+            // Thrust is the main button, low in the middle; the small veer pads
+            // spread to the column's two bottom corners either side of it.
             let glassOut = engineWidth + (leftHanded ? local.minX - window.minX : window.maxX - local.maxX)
-            let outerOut = glassOut - 14 - fire.width / 2
-            let innerOut = outerOut - fire.width - 8
+            let outerOut = glassOut - 10 - fire.width / 2
+            let innerOut = 10 + fire.width / 2
             // "tractor" draws the left thruster, "fire" the right: the inner pad
             // is on the left for a right thumb, on the right for a left.
             tractorX = wall + sign * (leftHanded ? outerOut : innerOut)
             fireX = wall + sign * (leftHanded ? innerOut : outerOut)
             thrustX = wall + sign * (innerOut + outerOut) / 2
-            let veerY = window.maxY - local.minY - 14 - (fire.height + slop) / 2
+            let veerY = window.maxY - local.minY - 10 - (fire.height + slop) / 2
             tractorY = veerY
             fireY = veerY
-            thrustY = veerY - (fire.height + slop) / 2 - 6 - (thrust.height + slop) / 2
+            thrustY = veerY - fire.height / 2 - 2 - thrust.height / 2
         }
 
         // Steering owns the screen's outer bottom corner, from the glass to the
@@ -265,7 +267,7 @@ struct TouchControls: View {
             placeable("tractor", scale: bakedScale) {
                 Group {
                     if loadout == .racer {
-                        veerPad(left: !leftHanded, chrome: fire, bottomPadding: 12)
+                        veerPad(left: !leftHanded, chrome: fire, bottomPadding: 0)
                     } else {
                         tractorPad(chrome: fire)
                     }
@@ -293,10 +295,11 @@ struct TouchControls: View {
             placeable("thrust", scale: bakedScale) {
                 ControlZone(
                     icon: "flame.fill", label: "Thrust", identifier: "thrust-control", tint: .orange,
-                    active: thrustPressed, chrome: thrust, bottomPadding: thrustFloor,
+                    active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
                     pressChanged: setThrustPressed
                 )
-                .frame(width: thrust.width + slop, height: thrust.height + slop + thrustFloor)
+                // The racer's veer pads own the floor under thrust.
+                .frame(width: thrust.width + slop, height: thrust.height + slop + (loadout == .racer ? 0 : thrustFloor))
             }
             .position(x: thrustX, y: thrustY)
             if arranging {
@@ -618,13 +621,13 @@ struct TouchControls: View {
     /// side column; the ship loadout keeps its big stacked pads.
     private var thrustChrome: CGSize {
         if loadout == .racer {
-            return largeControls ? CGSize(width: 96, height: 96) : CGSize(width: 84, height: 84)
+            return largeControls ? CGSize(width: 112, height: 112) : CGSize(width: 100, height: 100)
         }
         return largeControls ? CGSize(width: 148, height: 164) : CGSize(width: 126, height: 142)
     }
     private var fireChrome: CGSize {
         if loadout == .racer {
-            return largeControls ? CGSize(width: 76, height: 80) : CGSize(width: 68, height: 70)
+            return largeControls ? CGSize(width: 62, height: 64) : CGSize(width: 54, height: 56)
         }
         return largeControls ? CGSize(width: 116, height: 130) : CGSize(width: 98, height: 108)
     }
