@@ -209,19 +209,39 @@ struct TouchControls: View {
             tractorOut = min(tractorOut, fireOut - fire.width - gap)
         }
         let sign: CGFloat = leftHanded ? -1 : 1
-        let thrustX = wall + sign * thrustOut
-        let tractorX = wall + sign * tractorOut
-        let fireX = wall + sign * fireOut
+        var thrustX = wall + sign * thrustOut
+        var tractorX = wall + sign * tractorOut
+        var fireX = wall + sign * fireOut
 
         // The safe area stops short of the glass. Thrust's zone runs on down to
         // it, the drawn pad staying put, so a thumb in the corner under the
         // pad still burns -- steering already reaches the glass.
         let window = windowFrame.isEmpty ? local : windowFrame
         let thrustFloor = max(0, window.maxY - local.maxY) + edge
-        let thrustY = bottom - (thrust.height + slop) / 2 + thrustFloor / 2
+        var thrustY = bottom - (thrust.height + slop) / 2 + thrustFloor / 2
         let thrustTop = bottom - thrust.height
-        let tractorY = thrustTop - gap - (fire.height + slop) / 2
-        let fireY = thrustTop + 12 - (fire.height + slop) / 2
+        var tractorY = thrustTop - gap - (fire.height + slop) / 2
+        var fireY = thrustTop + 12 - (fire.height + slop) / 2
+
+        // The racer: the angled thrusters on the floor, one down and left of
+        // thrust and one down and right, the way each one blows. Thrust sits
+        // over the gap between them.
+        if loadout == .racer {
+            // The outer pad hugs the screen edge; the inner one sits a pad over,
+            // reaching past the wall when the margin is narrow, as the old
+            // tractor pad did.
+            let outerOut = engineWidth - edge - fire.width / 2
+            let innerOut = outerOut - fire.width - gap
+            // "tractor" draws the left thruster, "fire" the right: the inner pad
+            // is on the left for a right thumb, on the right for a left.
+            tractorX = wall + sign * (leftHanded ? outerOut : innerOut)
+            fireX = wall + sign * (leftHanded ? innerOut : outerOut)
+            thrustX = wall + sign * (innerOut + outerOut) / 2
+            let veerY = bottom - (fire.height + slop) / 2
+            tractorY = veerY
+            fireY = veerY
+            thrustY = bottom - fire.height - gap - (thrust.height + slop) / 2
+        }
 
         // Steering owns the screen's outer bottom corner. A third of the screen
         // wide is the floor whatever the margin happens to be, and it stands
@@ -316,7 +336,11 @@ struct TouchControls: View {
     /// edge stops at the edge instead of disappearing off it -- the layout is
     /// shipped to everyone, and a stranger who loses a pad has no way back.
     private func placeable<Pad: View>(_ id: String, scale: CGSize, @ViewBuilder _ pad: () -> Pad) -> some View {
-        let raw = Self.bakedOffsets[id] ?? .zero
+        // The racer's three pads are one triangle: they share a lift and take
+        // no sideways bake, or the thrusters slide out from under thrust.
+        let raw = Self.bakedOffsets[id].map {
+            loadout == .racer ? CGSize(width: 0, height: Self.bakedOffsets["thrust"]?.height ?? $0.height) : $0
+        } ?? .zero
         let baked = CGSize(width: raw.width * scale.width, height: raw.height * scale.height)
         let saved = padOffsets[id] ?? .zero
         let live = dragging[id] ?? .zero
