@@ -44,7 +44,9 @@ struct TouchControls: View {
     /// Ian places the pads himself: Settings → Arrange pads, then drag them
     /// in the bay. Offsets from the drawn default, in points, per pad.
     @AppStorage("arrangePads") private var arranging = false
-    @AppStorage("padOffsets2") private var padOffsetsData = Data()
+    /// Bumped whenever the default layout changes shape, so old drags do not
+    /// stack on pads that have moved.
+    @AppStorage("padOffsets3") private var padOffsetsData = Data()
 
     /// Where Ian dragged the pads on the Mac window (build 34, ~1323x1000 pt, 262 pt engine
     /// margin); the layout math below is the anchor, these ride on top after scaling to the
@@ -227,28 +229,28 @@ struct TouchControls: View {
         // thrust and one down and right, the way each one blows. Thrust sits
         // over the gap between them.
         if loadout == .racer {
-            // The outer pad hugs the screen edge; the inner one sits a pad over,
-            // reaching past the wall when the margin is narrow, as the old
-            // tractor pad did.
-            let outerOut = engineWidth - edge - fire.width / 2
-            let innerOut = outerOut - fire.width - gap
+            // The whole triangle lives in the side column the map leaves free:
+            // the outer pad against the glass, the inner one a pad over.
+            let glassOut = engineWidth + (leftHanded ? local.minX - window.minX : window.maxX - local.maxX)
+            let outerOut = glassOut - 14 - fire.width / 2
+            let innerOut = outerOut - fire.width - 8
             // "tractor" draws the left thruster, "fire" the right: the inner pad
             // is on the left for a right thumb, on the right for a left.
             tractorX = wall + sign * (leftHanded ? outerOut : innerOut)
             fireX = wall + sign * (leftHanded ? innerOut : outerOut)
             thrustX = wall + sign * (innerOut + outerOut) / 2
-            let veerY = bottom - (fire.height + slop) / 2
+            let veerY = window.maxY - local.minY - 14 - (fire.height + slop) / 2
             tractorY = veerY
             fireY = veerY
-            thrustY = bottom - fire.height - gap - (thrust.height + slop) / 2
+            thrustY = veerY - (fire.height + slop) / 2 - 6 - (thrust.height + slop) / 2
         }
 
-        // Steering owns the screen's outer bottom corner. A third of the screen
-        // wide is the floor whatever the margin happens to be, and it stands
-        // better than half the screen tall, with its outer and bottom edges on
-        // the screen's own edges -- not on the safe area's.
-        let steeringSpan = max(steeringWidth + steeringReach, window.width / 3)
-        let steeringHeight = max(190, window.height * 0.60)
+        // Steering owns the screen's outer bottom corner, from the glass to the
+        // wall of the map's column and a little over half the screen tall, with
+        // its outer and bottom edges on the screen's own edges -- not the safe
+        // area's. It stops at the wall so the lap is never under it.
+        let steeringSpan = steeringWidth + (leftHanded ? window.maxX - local.maxX : local.minX - window.minX)
+        let steeringHeight = max(170, window.height * 0.55)
         let steeringX = (leftHanded ? window.maxX - steeringSpan : window.minX) - local.minX
         let steeringY = window.maxY - local.minY - steeringHeight
 
@@ -338,9 +340,9 @@ struct TouchControls: View {
     private func placeable<Pad: View>(_ id: String, scale: CGSize, @ViewBuilder _ pad: () -> Pad) -> some View {
         // The racer's three pads are one triangle: they share a lift and take
         // no sideways bake, or the thrusters slide out from under thrust.
-        let raw = Self.bakedOffsets[id].map {
-            loadout == .racer ? CGSize(width: 0, height: Self.bakedOffsets["thrust"]?.height ?? $0.height) : $0
-        } ?? .zero
+        // The racer's pads sit in the map's side column by the layout math
+        // alone; the Mac bake belongs to the old floating cluster.
+        let raw = loadout == .racer ? .zero : Self.bakedOffsets[id] ?? .zero
         let baked = CGSize(width: raw.width * scale.width, height: raw.height * scale.height)
         let saved = padOffsets[id] ?? .zero
         let live = dragging[id] ?? .zero
@@ -612,11 +614,19 @@ struct TouchControls: View {
     private var steeringChrome: CGSize {
         largeControls ? CGSize(width: 144, height: 144) : CGSize(width: 120, height: 124)
     }
+    /// The racer's pads are small enough that the triangle fits in the map's
+    /// side column; the ship loadout keeps its big stacked pads.
     private var thrustChrome: CGSize {
-        largeControls ? CGSize(width: 148, height: 164) : CGSize(width: 126, height: 142)
+        if loadout == .racer {
+            return largeControls ? CGSize(width: 96, height: 96) : CGSize(width: 84, height: 84)
+        }
+        return largeControls ? CGSize(width: 148, height: 164) : CGSize(width: 126, height: 142)
     }
     private var fireChrome: CGSize {
-        largeControls ? CGSize(width: 116, height: 130) : CGSize(width: 98, height: 108)
+        if loadout == .racer {
+            return largeControls ? CGSize(width: 76, height: 80) : CGSize(width: 68, height: 70)
+        }
+        return largeControls ? CGSize(width: 116, height: 130) : CGSize(width: 98, height: 108)
     }
 
     private func setThrustPressed(_ pressed: Bool) {
@@ -695,7 +705,7 @@ private struct ControlZone: View {
     let pressChanged: ((Bool) -> Void)?
 
     private var iconSize: CGFloat {
-        chrome.height >= 160 ? 42 : chrome.height >= 120 ? 34 : 30
+        chrome.height >= 160 ? 42 : chrome.height >= 120 ? 34 : chrome.height >= 90 ? 30 : 24
     }
 
     var body: some View {
@@ -716,7 +726,7 @@ private struct ControlZone: View {
                         endRadiusFraction: 0.72
                     )
                 )
-            RoundedRectangle(cornerRadius: 26)
+            RoundedRectangle(cornerRadius: min(26, chrome.height * 0.3))
                 .fill(padWash(tint: tint, active: active))
                 .overlay(
                     Image(systemName: icon)

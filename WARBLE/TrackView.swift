@@ -175,14 +175,18 @@ struct TrackView: View {
         return message
     }
 
-    /// The lap fills everything below the HUD and inside the rounded corners.
-    /// The pads float over it.
+    /// The lap fills everything below the HUD and between the pad columns:
+    /// on a phone the pads own a column down each side and the map shrinks
+    /// to stay out from under them. iPad pads float in the lower corners.
     private func playInsets(in geometry: GeometryProxy) -> UIEdgeInsets {
-        UIEdgeInsets(
+        let window = TouchControls.windowFrame(in: geometry)
+        let arena = ArenaLayout.arenaFrame(in: geometry)
+        let phone = UIDevice.current.userInterfaceIdiom != .pad
+        return UIEdgeInsets(
             top: hudBottom + 6,
-            left: geometry.safeAreaInsets.leading,
+            left: phone ? max(geometry.safeAreaInsets.leading, arena.minX - window.minX) : geometry.safeAreaInsets.leading,
             bottom: 6,
-            right: geometry.safeAreaInsets.trailing
+            right: phone ? max(geometry.safeAreaInsets.trailing, window.maxX - arena.maxX) : geometry.safeAreaInsets.trailing
         )
     }
 
