@@ -35,7 +35,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         turnRate: Double = 6.5,
         friction: Double = 15.0,
         shipScale: Double = 2.5,
-        drift: Double = 0.5,
+        drift: Double = 0.15,
         glanceBounce: Double = 0.03,
         headOnBounce: Double = 0.8,
         bendPerHit: Double = 0.03,
@@ -113,7 +113,7 @@ public final class TrackTuningStore {
         static let friction = "warble.friction"
         static let shipScale = "warble.shipScale"
         static let hullDamage = "warble.hullDamage"
-        static let drift = "warble.drift"
+        static let drift = "warble.drift.v2"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce3"

@@ -149,10 +149,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How hard the nose drags the ship's path round after it, 0 for pure
     /// ice. Like a bike backed into a corner, the tail may hang out into the
     /// turn by `tailSlip` before grip catches it; the nose only by `noseSlip`.
-    public var driftGrip = 0.5
+    public var driftGrip = 0.15
     public var driftRate = 8.0
     public var tailSlip = 0.61
-    public var noseSlip = 0.14
+    public var noseSlip = 0.3
     public var shipRestitution = 0.6
     public var paceTopSpeed = 1.6
     public var rivalPace = 0.9

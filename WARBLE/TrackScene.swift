@@ -679,16 +679,9 @@ final class TrackScene: SKScene {
                 heat(under: car, deformation: snapshot.deformation)
             }
 
-            // Damage shows on the hull itself: it darkens, its edge runs hot,
-            // and it arcs more the worse it gets. None of it ever clears.
+            // Damage never recolours the ship -- its colour is who flies it.
+            // It arcs more the worse it gets, and smokes past half.
             let damage = CGFloat(car.damage)
-            if car.damage != ship.drawnDamage {
-                ship.drawnDamage = car.damage
-                let tint = ShipPalette.sk(OnlineSeating.localCar(index, seat: colorSeat))
-                ship.body.fillColor = Self.blend(tint, .darkGray, damage * 0.55).withAlphaComponent(0.95)
-                ship.body.strokeColor = Self.blend(.white, Self.dentColor, damage)
-                ship.glow.fillColor = Self.blend(tint, Self.dentColor, damage).withAlphaComponent(0.12 + 0.08 * damage)
-            }
             if damage > 0.05, CGFloat.random(in: 0 ... 1) < damage * 0.22 {
                 arc(at: position, reach: radius * 2.2)
             }

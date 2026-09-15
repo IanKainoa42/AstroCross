@@ -147,10 +147,11 @@ struct TouchControls: View {
             .frame(width: engineSize.width + slop, height: engineSize.height + slop)
             .position(x: engineX, y: engineY)
             if loadout == .racer {
-                veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
+                // Each thruster pad on its own side: the left one to the left.
+                veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
                     .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                     .position(x: engineX, y: retroY)
-                veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
+                veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
                     .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                     .position(x: innerX, y: retroY)
             } else {
@@ -237,12 +238,12 @@ struct TouchControls: View {
                     .frame(width: steeringSpan, height: steeringHeight)
             }
             .offset(x: steeringX, y: steeringY)
-            // The pad nearer the wall is the inner one: veer right for a right
-            // thumb, veer left for a left.
+            // Each thruster pad on its own side of the screen: the inner pad
+            // is the left thruster for a right thumb, the right for a left.
             placeable("tractor", scale: bakedScale) {
                 Group {
                     if loadout == .racer {
-                        veerPad(left: leftHanded, chrome: fire, bottomPadding: 12)
+                        veerPad(left: !leftHanded, chrome: fire, bottomPadding: 12)
                     } else {
                         tractorPad(chrome: fire)
                     }
@@ -252,7 +253,7 @@ struct TouchControls: View {
             .position(x: tractorX, y: tractorY)
             if loadout == .racer {
                 placeable("fire", scale: bakedScale) {
-                    veerPad(left: !leftHanded, chrome: fire, bottomPadding: 0)
+                    veerPad(left: leftHanded, chrome: fire, bottomPadding: 0)
                         .frame(width: fire.width + slop, height: fire.height + slop)
                 }
                 .position(x: fireX, y: fireY)
