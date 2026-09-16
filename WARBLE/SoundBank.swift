@@ -72,10 +72,6 @@ final class SoundBank {
             else { continue }
             buffers[cue] = buffer
         }
-        // Replace generic thruster hiss with prominent synthesized 2-stroke motocross engine sound
-        if let twoStroke = Self.generateTwoStrokeEngineBuffer(into: format) {
-            buffers[.thrusterCyan] = twoStroke
-        }
         for _ in 0..<6 {
             voices.append(SpatialAudioCenter.shared.makeVoice(format: format))
         }
@@ -128,7 +124,7 @@ final class SoundBank {
         // Set ahead of `play()`, never after: a fresh node sits at full volume
         // and the render thread can pull a quantum before the assignment
         // lands, which is a bang on the very first press.
-        voice.volume = Self.loopPeakVolume * pow(level, 0.45) * Float(masterVolume * engineVolume)
+        voice.volume = Self.loopPeakVolume * pow(level, 0.50) * Float(masterVolume * engineVolume)
         loopSpeeds[cue]?.rate = Self.loopBaseRate + Self.loopRateClimb * level
         if !voice.isPlaying {
             SpatialAudioCenter.shared.ensureRunning()
@@ -154,67 +150,13 @@ final class SoundBank {
         }
     }
 
-    /// Seconds from the pad going down to the engine sitting at full song.
-    /// Snappy 2-stroke throttle response instead of slow hissing spool.
-    private static let spoolUp: Float = 0.16
-    /// Seconds from full song to silence once released. Sharp, clean cut-off.
+    /// Throttle response timing for authentic rasp without lag.
+    private static let spoolUp: Float = 0.14
     private static let spoolDown: Float = 0.12
-    private static let loopPeakVolume: Float = 0.85
-    /// Rev climb through the 2-stroke powerband.
-    private static let loopBaseRate: Float = 0.85
-    private static let loopRateClimb: Float = 0.85
-
-    /// Generates a rich, raspy 2-stroke motocross engine loop with expansion chamber resonance.
-    private static func generateTwoStrokeEngineBuffer(into format: AVAudioFormat, seconds: Double = 1.6) -> AVAudioPCMBuffer? {
-        let rate = format.sampleRate
-        let frameCount = AVAudioFrameCount(rate * seconds)
-        guard frameCount > 0,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
-              let samples = buffer.floatChannelData?[0] else { return nil }
-        buffer.frameLength = frameCount
-
-        let f0 = 74.0 // 2-stroke cylinder firing fundamental (~4440 RPM base pulse)
-        let twoPi = 2.0 * Double.pi
-        let fadeFrames = Int(rate * 0.04)
-
-        for i in 0 ..< Int(frameCount) {
-            let t = Double(i) / rate
-            let cyclePhase = (t * f0).truncatingRemainder(dividingBy: 1.0)
-            
-            // 2-stroke expansion chamber combustion pulse (sawtooth with exponential decay)
-            var pulse = 0.0
-            for h in 1 ... 18 {
-                let freq = Double(h) * f0
-                // Resonant peak around 850 Hz (expansion chamber tuned pipe)
-                let resonanceDist = abs(freq - 850.0) / 320.0
-                let pipeResonance = 1.0 + 2.8 / (1.0 + resonanceDist * resonanceDist)
-                let weight = (1.0 / pow(Double(h), 0.72)) * pipeResonance
-                pulse += sin(twoPi * freq * t) * weight
-            }
-
-            // Cylinder combustion rasp & stroke-to-stroke flutter
-            let strokeFlutter = sin(twoPi * (f0 * 0.5) * t) * 0.22
-            let metallicRasp = (sin(twoPi * 1850.0 * t) * exp(-cyclePhase * 12.0)) * 0.35
-            
-            var sampleVal = (pulse * 0.38 + strokeFlutter + metallicRasp)
-            // Soft clipping (tanh saturation for authentic gritty 2-stroke bite)
-            sampleVal = tanh(sampleVal * 1.45) * 0.65
-
-            samples[i] = Float(sampleVal)
-        }
-
-        // Seamless equal-power loop crossfade
-        for i in 0 ..< fadeFrames {
-            let progress = Float(i) / Float(fadeFrames)
-            let fadeIn = sin(progress * .pi * 0.5)
-            let fadeOut = cos(progress * .pi * 0.5)
-            let tailIndex = Int(frameCount) - fadeFrames + i
-            let blended = samples[i] * fadeIn + samples[tailIndex] * fadeOut
-            samples[i] = blended
-        }
-
-        return buffer
-    }
+    private static let loopPeakVolume: Float = 0.88
+    /// Loop pitch and playback speed climb for the two-stroke engine sound.
+    private static let loopBaseRate: Float = 0.95
+    private static let loopRateClimb: Float = 0.45
 
     private static let loopSeconds = 2.0
     private static let loopFadeSeconds = 0.03
@@ -326,6 +268,23 @@ final class SoundBank {
             out[i] = samples[start + body + i] * (1 - t).squareRoot()
                 + samples[start + i] * t.squareRoot()
         }
+
+        // Apply a gentle high-pass filter (cutoff ~160 Hz) to eliminate any low-end
+        // booming/mud while preserving the raspy 2-stroke combustion pop texture.
+        let cutoffFreq: Float = 160.0
+        let rc = 1.0 / (2.0 * Float.pi * cutoffFreq)
+        let dt = Float(1.0 / rate)
+        let alpha = rc / (rc + dt)
+        var prevIn: Float = out[0]
+        var prevOut: Float = out[0]
+        for i in 0 ..< body {
+            let currentIn = out[i]
+            let currentOut = alpha * (prevOut + currentIn - prevIn)
+            prevIn = currentIn
+            prevOut = currentOut
+            out[i] = currentOut
+        }
+
         return loop
     }
 

@@ -101,11 +101,11 @@ final class TrackScene: SKScene {
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
-    private static let bermLipColor = SKColor(red: 0.90, green: 0.45, blue: 1.0, alpha: 0.95)
-    private static let bermShelfColor = SKColor(red: 0.78, green: 0.28, blue: 1.0, alpha: 0.45)
-    private static let bermRibColor = SKColor(red: 0.95, green: 0.65, blue: 1.0, alpha: 0.65)
-    private static let centerBermColor = SKColor(red: 0.30, green: 0.88, blue: 1.0, alpha: 0.95)
-    private static let centerBermGlow = SKColor(red: 0.20, green: 0.80, blue: 1.0, alpha: 0.35)
+    private static let bermLipColor = SKColor(red: 0.95, green: 0.50, blue: 1.0, alpha: 1.0)
+    private static let bermShelfColor = SKColor(red: 0.85, green: 0.35, blue: 1.0, alpha: 0.80)
+    private static let bermRibColor = SKColor(red: 1.0, green: 0.75, blue: 1.0, alpha: 0.85)
+    private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
+    private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
 
     @MainActor
     private final class Chunk {
@@ -380,12 +380,12 @@ final class TrackScene: SKScene {
 
         // Motocross center berm ridges for inside banking
         chunk.centerBermGlow.strokeColor = Self.centerBermGlow
-        chunk.centerBermGlow.lineWidth = stroke(0.045, atLeast: 3.5)
+        chunk.centerBermGlow.lineWidth = stroke(0.055, atLeast: 4.5)
         chunk.centerBermGlow.lineCap = .round
         chunk.centerBermGlow.zPosition = 1.5
 
         chunk.centerBerm.strokeColor = Self.centerBermColor
-        chunk.centerBerm.lineWidth = stroke(0.018, atLeast: 1.6)
+        chunk.centerBerm.lineWidth = stroke(0.024, atLeast: 2.2)
         chunk.centerBerm.lineCap = .round
         chunk.centerBerm.zPosition = 1.6
 
@@ -405,17 +405,17 @@ final class TrackScene: SKScene {
 
         // Motocross banked berms on outside rail
         chunk.bermShelf.strokeColor = Self.bermShelfColor
-        chunk.bermShelf.lineWidth = stroke(0.055, atLeast: 4.5)
+        chunk.bermShelf.lineWidth = stroke(0.065, atLeast: 5.5)
         chunk.bermShelf.lineCap = .round
-        chunk.bermShelf.zPosition = 2.4
+        chunk.bermShelf.zPosition = 2.5
 
         chunk.bermRibs.strokeColor = Self.bermRibColor
-        chunk.bermRibs.lineWidth = stroke(0.012, atLeast: 1.2)
+        chunk.bermRibs.lineWidth = stroke(0.015, atLeast: 1.5)
         chunk.bermRibs.lineCap = .round
-        chunk.bermRibs.zPosition = 2.6
+        chunk.bermRibs.zPosition = 2.7
 
         chunk.bermLip.strokeColor = Self.bermLipColor
-        chunk.bermLip.lineWidth = stroke(0.026, atLeast: 2.2)
+        chunk.bermLip.lineWidth = stroke(0.032, atLeast: 2.8)
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
 

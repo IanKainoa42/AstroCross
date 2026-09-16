@@ -8,3 +8,4 @@ build/
 WARBLE.xcodeproj/
 *.profraw
 previews/resized/
+fastlane/AuthKey.json

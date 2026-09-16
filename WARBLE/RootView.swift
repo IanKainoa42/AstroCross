@@ -46,7 +46,7 @@ struct RootView: View {
                     .id("warmup")
             } else if racing {
                 TrackView(tuning: tuning) { racing = false }
-                    .id("solo")
+                    .id("solo-\(tuning.trackID)-\(tuning.laps)-\(TrackCatalog.track(id: tuning.trackID).totalLength)")
             } else {
                 home
             }
