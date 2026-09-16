@@ -33,6 +33,8 @@ public struct TrackBlueprint: Equatable, Sendable {
         /// then a ramp back out. Cut the corner onto them and the face is a
         /// nose-first hit that throws the ship back off that wall.
         case teeth(side: RailSide, spacing: Double, depth: Double)
+        /// A Gravity Berm carries a ship along one continuous inside bank.
+        case berm(side: RailSide, depth: Double)
     }
 
     public struct Piece: Equatable, Sendable {
@@ -203,6 +205,14 @@ public struct TrackGeometry: Equatable, Sendable {
     public let pieceSpans: [ClosedRange<Double>]
     /// How far up a bridge each sample is: 0 on the ground, 1 on the deck.
     public let height: [Double]
+    /// Bank strength on each rail, independent of the inset depth.
+    public let bermLeft: [Double]
+    public let bermRight: [Double]
+
+    public func berm(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermLeft : bermRight
+        return values.indices.contains(index) ? values[index] : 0
+    }
 
     /// Arc length a bridge takes to climb up or come back down.
     public static let rampLength = 0.5
@@ -232,6 +242,9 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
     public static func kick(_ warble: TrackBlueprint.Warble, at u: Double, along span: Double) -> (left: Double, right: Double) {
         switch warble {
+        case let .berm(side, depth):
+            let inset = max(0, depth) * bermEnvelope(at: u, along: span)
+            return side == .left ? (inset, 0) : (0, inset)
         case let .alternating(wavelength, depth):
             let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
             let wave = sin(2 * .pi * u / wavelength)
@@ -251,6 +264,11 @@ public struct TrackGeometry: Equatable, Sendable {
             let inset = depth * shape * smoothstep(0, spacing, span - u)
             return side == .left ? (inset, 0) : (0, inset)
         }
+    }
+
+    private static func bermEnvelope(at u: Double, along span: Double) -> Double {
+        guard span > 0 else { return 0 }
+        return smoothstep(0, span * 0.2, u) * smoothstep(0, span * 0.2, span - u)
     }
 
     /// Arc length a tooth's square face spans.
@@ -331,9 +349,13 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         var left: [Double] = []
         var right: [Double] = []
+        var bermLeft = Array(repeating: 0.0, count: count)
+        var bermRight = bermLeft
+        var bankLeft = bermLeft
+        var bankRight = bermLeft
         left.reserveCapacity(count)
         right.reserveCapacity(count)
-        for sample in samples {
+        for (index, sample) in samples.enumerated() {
             let s = sample.arcLength / running * laid.length
             let base = Self.baseWidth(at: s, keys: keys, length: laid.length)
             var inLeft = 0.0
@@ -341,7 +363,17 @@ public struct TrackGeometry: Equatable, Sendable {
             if let slot = laid.bounds.firstIndex(where: { s >= $0.start && s < $0.end }),
                let warble = pieces[slot].warble {
                 let bounds = laid.bounds[slot]
+                if case let .berm(side, depth) = warble, depth > 0 {
+                    let strength = Self.bermEnvelope(at: s - bounds.start, along: bounds.end - bounds.start)
+                    if side == .left { bermLeft[index] = strength } else { bermRight[index] = strength }
+                }
                 (inLeft, inRight) = Self.kick(warble, at: s - bounds.start, along: bounds.end - bounds.start)
+                if case .berm = warble {
+                    bankLeft[index] = inLeft
+                    bankRight[index] = inRight
+                    inLeft = 0
+                    inRight = 0
+                }
             }
             left.append(base - inLeft)
             right.append(base - inRight)
@@ -360,6 +392,23 @@ public struct TrackGeometry: Equatable, Sendable {
             curvature[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(walked, 1e-9)
         }
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
+        // Smooth only banked furniture, always inside the safe rail. A local
+        // minimum followed by a smaller averaging window stays below the cap
+        // while removing the spline's tiny curvature ripples from the bank.
+        func banked(_ widths: [Double], inset: [Double], strength: [Double]) -> [Double] {
+            guard strength.contains(where: { $0 > 0 }) else { return widths }
+            let radius = 12
+            let low = widths.indices.map { i in
+                (-radius ... radius).map { widths[(i + $0 + count) % count] }.min()!
+            }
+            return widths.indices.map { i in
+                guard strength[i] > 0 else { return widths[i] }
+                let smooth = (-6 ... 6).reduce(0.0) { $0 + low[(i + $1 + count) % count] } / 13
+                return max(Self.pinchFloor, widths[i] * (1 - strength[i]) + smooth * strength[i] - inset[i])
+            }
+        }
+        left = banked(left, inset: bankLeft, strength: bermLeft)
+        right = banked(right, inset: bankRight, strength: bermRight)
 
         // Each run of raised pieces ramps up over its first stretch and back
         // down over its last, wrapping past the line.
@@ -395,6 +444,8 @@ public struct TrackGeometry: Equatable, Sendable {
         rightWidth = right
         self.curvature = curvature
         self.height = height
+        self.bermLeft = bermLeft
+        self.bermRight = bermRight
         let scale = running / laid.length
         pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
     }

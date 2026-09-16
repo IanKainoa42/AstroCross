@@ -92,9 +92,10 @@ final class TrackScene: SKScene {
         let halo = SKShapeNode()
         let core = SKShapeNode()
         let kickers = SKShapeNode()
+        let berms = SKShapeNode()
         let dents = SKShapeNode()
 
-        var all: [SKShapeNode] { [tarmac, dashes, kerbRed, kerbWhite, halo, core, kickers, dents] }
+        var all: [SKShapeNode] { [tarmac, dashes, kerbRed, kerbWhite, halo, core, kickers, berms, dents] }
     }
 
     @MainActor
@@ -285,6 +286,7 @@ final class TrackScene: SKScene {
         guard let blueprint = TrackCatalog.blueprint(id: track.id) else { return mask }
         for (piece, span) in zip(blueprint.pieces, track.pieceSpans) {
             guard let warble = piece.warble else { continue }
+            if case .berm = warble { continue }
             let length = span.upperBound - span.lowerBound
             for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
                 let kick = TrackGeometry.kick(warble, at: track.samples[index].arcLength - span.lowerBound, along: length)
@@ -335,6 +337,11 @@ final class TrackScene: SKScene {
         chunk.kickers.lineWidth = stroke(0.022, atLeast: 1.2)
         chunk.kickers.lineCap = .round
         chunk.kickers.zPosition = 5
+
+        chunk.berms.strokeColor = .cyan
+        chunk.berms.lineWidth = stroke(0.032, atLeast: 1.8)
+        chunk.berms.lineCap = .round
+        chunk.berms.zPosition = 5
 
         chunk.dents.lineWidth = stroke(0.026, atLeast: 1.4)
         chunk.dents.lineCap = .round
@@ -397,6 +404,15 @@ final class TrackScene: SKScene {
             }
         }
         chunk.kickers.path = kicks
+
+        let banks = CGMutablePath()
+        for side in RailSide.allCases {
+            for i in start ..< end where track.berm(side, at: i) > 0.05 {
+                banks.move(to: rail(side, i))
+                banks.addLine(to: rail(side, i + 1))
+            }
+        }
+        chunk.berms.path = banks
 
         // Bent rail glows hot, brighter the further it has gone.
         let dents = CGMutablePath()

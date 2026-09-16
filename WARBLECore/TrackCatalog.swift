@@ -35,11 +35,11 @@ public enum TrackCatalog {
     }
 
     public static let blueprints: [TrackBlueprint] = [
-        // Ian's, from the Track Builder: tapered lanes, teeth, 30 pieces.
+        // Ian's, from the Track Builder: tapered lanes, teeth, and a Gravity Berm.
         TrackBlueprint(
             id: "iansmaze",
             name: "Ian's Maze",
-            blurb: "Built in the Track Builder.",
+            blurb: "Sweep wide or ride the inside Gravity Berm.",
             pieces: [
                 .flex(0.7, to: 0.43, kickers),
                 .left(2.11, 105, 0.62, to: 0.48, teethLeft),
@@ -52,7 +52,8 @@ public enum TrackCatalog {
                 .straight(3.1, 0.62, to: 0.34, kickers),
                 .left(1.17, 45, 0.38),
                 .straight(4.95, 0.43, to: 0.65),
-                .left(1.13, 90, 0.6),
+                .left(1.13, 40, 0.72),
+                .left(1.13, 50, 0.72, .berm(side: .left, depth: 0.08)),
                 .straight(0.45, 0.6),
                 .left(0.95, 115, 0.46, to: 0.53),
                 .straight(1.1, 0.62),

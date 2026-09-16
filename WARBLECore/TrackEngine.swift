@@ -129,6 +129,14 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var headOnRestitution = 0.8
     /// Bounce off a kicker's ramp, whatever the angle it is taken at.
     public var kickerBounce = 0.9
+    /// Share of rebound absorbed by a fully banked rail.
+    public var bermGrab = 1.0
+    /// Extra along-rail speed a shallow bank contact carries forward.
+    public var bermDrive = 0.12
+    /// Extra nose alignment on a fully banked rail.
+    public var bermAlign = 3.0
+    /// Maximum speed above terminal that a bank may carry.
+    public var bermSpeedCap = 0.2
     /// How hard a rail turns a riding ship's nose along itself, per second.
     /// A pull, not a lock: the nose swings with the rail and the pilot's
     /// torque still wins.
@@ -404,16 +412,21 @@ public struct TrackEngine: Sendable {
         if abs(placement.offset) > limit {
             let outward = track.railOutward(side, at: placement, deformation: state.deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
+            let b = track.berm(side, at: placement.sampleIndex)
             let into = simd_dot(car.velocity, outward)
             if into > 0 {
                 strike(car: &car, index: index, side: side, placement: placement, width: width, outward: outward, into: into, events: &events)
                 // A rail face turned back against the run is a tooth: the
                 // penalty for cutting in is a hard shove back off that wall.
                 if simd_dot(outward, placement.tangent) < -0.5 {
-                    car.velocity -= placement.normal * (side.sign * configuration.toothShove * into)
+                    car.velocity -= placement.normal * (side.sign * configuration.toothShove * into * (1 - b))
                 }
             }
-            alignAlongRail(&car, outward: outward)
+            if b > 0 {
+                let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+                if car.speed > cap { car.velocity *= cap / car.speed }
+            }
+            alignAlongRail(&car, outward: outward, berm: b)
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         } else {
@@ -461,13 +474,13 @@ public struct TrackEngine: Sendable {
     /// so a rail carries a glancing ship round with it instead of only
     /// scrubbing speed. A nose pointed more than square into the rail, or
     /// back against the run, is left to the pilot.
-    private func alignAlongRail(_ car: inout CarState, outward: SIMD2<Double>) {
+    private func alignAlongRail(_ car: inout CarState, outward: SIMD2<Double>, berm: Double) {
         var along = SIMD2(-outward.y, outward.x)
         if simd_dot(along, car.velocity) < 0 { along = -along }
         var error = atan2(along.y, along.x) - car.heading
         error = atan2(sin(error), cos(error))
         guard abs(error) < .pi / 2 else { return }
-        car.heading += error * min(1, configuration.railAlignRate * configuration.stepDuration)
+        car.heading += error * min(1, configuration.railAlignRate * (1 + berm * configuration.bermAlign) * configuration.stepDuration)
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
@@ -484,6 +497,7 @@ public struct TrackEngine: Sendable {
         into: Double,
         events: inout [TrackEvent]
     ) {
+        let b = track.berm(side, at: placement.sampleIndex)
         let speed = max(simd_length(car.velocity), 1e-9)
         let angle = into / speed
         let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
@@ -495,8 +509,10 @@ public struct TrackEngine: Sendable {
         let forward = simd_dot(car.velocity, placement.tangent) >= 0
         let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
         let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
-        restitution = max(restitution, configuration.kickerBounce * kicker)
+        restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
+        restitution *= 1 - b * configuration.bermGrab
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
+            + b * configuration.bermDrive * (1 - headOn)
         let normalPart = outward * into
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
 
