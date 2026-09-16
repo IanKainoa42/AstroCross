@@ -440,30 +440,15 @@ struct TouchControls: View {
     private let steeringReach: CGFloat = 190
 
     private func steeringPad(chrome: CGSize) -> some View {
-        let iconSize: CGFloat = chrome.height >= 200 ? 42 : 34
         return ZStack {
             RoundedRectangle(cornerRadius: 26)
                 .fill(padWash(tint: .cyan, active: leftPressed || rightPressed))
                 .frame(width: chrome.width, height: chrome.height)
             steeringSeam
                 .frame(width: seamWidth, height: max(0, chrome.height - 48))
-            VStack(spacing: 10) {
-                HStack(spacing: 4) {
-                    Image(systemName: "rotate.left")
-                        .font(.system(size: iconSize, weight: .semibold))
-                        .foregroundStyle(Color.cyan.opacity(leftPressed ? 0.72 : 0.48))
-                        .shadow(color: .cyan.opacity(leftPressed ? 0.5 : 0), radius: 11)
-                    Spacer(minLength: 0)
-                    Image(systemName: "rotate.right")
-                        .font(.system(size: iconSize, weight: .semibold))
-                        .foregroundStyle(Color.cyan.opacity(rightPressed ? 0.72 : 0.48))
-                        .shadow(color: .cyan.opacity(rightPressed ? 0.5 : 0), radius: 11)
-                }
-                .padding(.horizontal, 10)
-                trimSliderIndicator(width: chrome.width - 24)
-            }
-            .frame(width: chrome.width, height: chrome.height)
-            .allowsHitTesting(false)
+            steeringSlider(width: max(120, chrome.width - 28))
+                .frame(width: chrome.width, height: chrome.height)
+                .allowsHitTesting(false)
             SteeringCapture(
                 onTorque: { torque = $0 },
                 onActive: { left, right in leftPressed = left; rightPressed = right }
@@ -545,22 +530,15 @@ struct TouchControls: View {
     }
 
     private var steeringZones: some View {
-        ZStack(alignment: .bottom) {
-            HStack(spacing: 0) {
-                ControlZone(
-                    icon: "rotate.left", label: "Rotate left", identifier: "rotate-left-control",
-                    tint: .cyan, active: leftPressed, chrome: steeringChrome, pressChanged: nil
-                )
-                ControlZone(
-                    icon: "rotate.right", label: "Rotate right", identifier: "rotate-right-control",
-                    tint: .cyan, active: rightPressed, chrome: steeringChrome, pressChanged: nil
-                )
-            }
+        ZStack(alignment: .center) {
+            RoundedRectangle(cornerRadius: 24)
+                .fill(padWash(tint: .cyan, active: leftPressed || rightPressed))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(12)
             steeringSeam
                 .frame(width: seamWidth)
-                .padding(.vertical, 22)
-            trimSliderIndicator(width: steeringChrome.width * 2 - 36)
-                .padding(.bottom, 16)
+                .padding(.vertical, 32)
+            steeringSlider(width: min(340, steeringChrome.width * 2 - 24))
                 .allowsHitTesting(false)
             SteeringCapture(
                 onTorque: { torque = $0 },
@@ -568,6 +546,10 @@ struct TouchControls: View {
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Steer")
+        .accessibilityValue(leftPressed ? "Rotating left" : rightPressed ? "Rotating right" : "Idle")
+        .accessibilityIdentifier("steering-control")
     }
 
     /// Fire over thrust, and the beam over fire, all for the one thumb.
@@ -595,20 +577,43 @@ struct TouchControls: View {
 
     // MARK: Shared
 
-    private func trimSliderIndicator(width totalWidth: CGFloat) -> some View {
-        let maxOffset: CGFloat = totalWidth / 2 - 12
+    private func steeringSlider(width totalWidth: CGFloat) -> some View {
+        let maxOffset: CGFloat = totalWidth / 2 - 16
         // Torque: +1 is left, -1 is right
         let currentOffset: CGFloat = CGFloat(-torque) * maxOffset
         let isPegged = abs(torque) >= 0.98
+        let active = abs(torque) > 0.02
 
         return ZStack {
             Capsule()
-                .fill(Color.white.opacity(0.08))
-                .frame(width: totalWidth, height: 4)
+                .fill(Color.white.opacity(0.12))
+                .frame(width: totalWidth, height: 6)
+
+            Rectangle()
+                .fill(Color.white.opacity(0.35))
+                .frame(width: 2, height: 16)
+
+            HStack {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.cyan.opacity(leftPressed ? 0.95 : 0.4))
+                Spacer()
+                Text("STEER")
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .tracking(2.5)
+                    .foregroundStyle(Color.cyan.opacity(active ? 0.85 : 0.35))
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color.cyan.opacity(rightPressed ? 0.95 : 0.4))
+            }
+            .frame(width: totalWidth)
+            .offset(y: -24)
+
             Capsule()
-                .fill(Color.cyan.opacity(abs(torque) > 0 ? (isPegged ? 1.0 : 0.85) : 0.25))
-                .frame(width: isPegged ? 24 : 16, height: 6)
-                .shadow(color: .cyan.opacity(abs(torque) > 0 ? 0.8 : 0), radius: isPegged ? 6 : 3)
+                .fill(Color.cyan.opacity(active ? (isPegged ? 1.0 : 0.9) : 0.3))
+                .frame(width: isPegged ? 30 : 22, height: 12)
+                .shadow(color: Color.cyan.opacity(active ? 0.85 : 0), radius: isPegged ? 8 : 4)
                 .offset(x: currentOffset)
                 .animation(.easeOut(duration: 0.08), value: torque)
         }

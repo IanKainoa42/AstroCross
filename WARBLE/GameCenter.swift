@@ -69,12 +69,46 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         }
     }
 
+    private(set) var isRaceActive = false
+    private var queuedSubmissions: [LeaderboardSubmission] = []
+    private var pendingWinsSync = false
+
+    func setRaceActive(_ active: Bool) {
+        isRaceActive = active
+        if !active {
+            flushQueuedSubmissions()
+        }
+    }
+
+    private func flushQueuedSubmissions() {
+        if pendingWinsSync, wins > 0 {
+            pendingWinsSync = false
+            submit(wins, to: Leaderboards.winsID)
+        }
+        let pending = queuedSubmissions
+        queuedSubmissions.removeAll()
+        for submission in pending {
+            switch submission {
+            case let .lap(leaderboardID, hundredths):
+                submit(hundredths, to: leaderboardID)
+            case .raceWon:
+                submit(wins, to: Leaderboards.winsID)
+            }
+        }
+    }
+
     private func signedIn() {
         let name = GKLocalPlayer.local.displayName
         logger.info("Signed in: \(name, privacy: .private)")
         status = .signedIn(playerName: name)
-        // Wins earned while signed out land on the board now.
-        if wins > 0 { submit(wins, to: Leaderboards.winsID) }
+        // Wins earned while signed out land on the board now, but never mid-race.
+        if wins > 0 {
+            if isRaceActive {
+                pendingWinsSync = true
+            } else {
+                submit(wins, to: Leaderboards.winsID)
+            }
+        }
         OnlineMatchCoordinator.shared.signedIn()
     }
 
@@ -101,11 +135,19 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         for submission in submissions {
             switch submission {
             case let .lap(leaderboardID, hundredths):
-                submit(hundredths, to: leaderboardID)
+                if isRaceActive {
+                    queuedSubmissions.append(.lap(leaderboardID: leaderboardID, hundredths: hundredths))
+                } else {
+                    submit(hundredths, to: leaderboardID)
+                }
             case .raceWon:
                 wins += 1
                 UserDefaults.standard.set(wins, forKey: Self.winsKey)
-                submit(wins, to: Leaderboards.winsID)
+                if isRaceActive {
+                    queuedSubmissions.append(.raceWon)
+                } else {
+                    submit(wins, to: Leaderboards.winsID)
+                }
             }
         }
     }

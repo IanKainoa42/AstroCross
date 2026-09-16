@@ -77,6 +77,14 @@ struct TrackView: View {
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
 
+                if session.tuning.hullDamage {
+                    ThinEdgeHullMeter(damage: session.state.player.damage)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .padding(.leading, max(geometry.safeAreaInsets.leading, 10))
+                        .padding(.top, hudBottom + 10)
+                        .allowsHitTesting(false)
+                }
+
                 if session.state.phase == .countdown {
                     CountdownView(value: max(1, Int(session.countdownSecondsRemaining.rounded(.up))))
                         .allowsHitTesting(false)
@@ -248,10 +256,12 @@ private struct TrackHUD: View {
         let state = session.state
         let car = state.player
         HStack(alignment: .top, spacing: 16) {
-            roundButton("xmark", label: "Leave race", id: "leave-race", action: leave)
-            if !session.isOnline {
-                roundButton("pause.fill", label: "Pause and open race settings", id: "pause-race", action: pause)
-            }
+            roundButton(
+                "pause.fill",
+                label: session.isOnline ? "Leave match" : "Pause and open race settings",
+                id: "pause-race",
+                action: session.isOnline ? leave : pause
+            )
 
             if session.fieldSize > 1 {
                 stat(
@@ -270,16 +280,18 @@ private struct TrackHUD: View {
             )
             .accessibilityIdentifier("hud-lap")
             VStack(alignment: .leading, spacing: 1) {
-                Text(String(format: "%.2f", car.lapClock))
-                    .font(.system(size: 17, weight: .black, design: .monospaced))
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(String(format: "%.2f", car.lapClock))
+                        .font(.system(size: 18, weight: .black, design: .monospaced))
+                    Text("s")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
                 Text(Self.clock(car.bestLapSeconds))
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(car.bestLapSeconds != nil ? Color.cyan : .white.opacity(0.6))
             }
             .accessibilityElement(children: .combine)
-            if session.tuning.hullDamage {
-                hull(car.damage)
-            }
             Spacer(minLength: 0)
             if let line = session.linkLine {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -340,27 +352,43 @@ private struct TrackHUD: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Hull left, not damage taken: the bar only ever gets shorter.
-    private func hull(_ damage: Double) -> some View {
+    static func clock(_ seconds: Double?) -> String {
+        guard let seconds else { return "BEST LAP --.--s" }
+        return String(format: "BEST LAP %.2fs", seconds)
+    }
+}
+
+/// Thin vertical edge meter: keeps top center clear while tracking hull damage.
+private struct ThinEdgeHullMeter: View {
+    let damage: Double
+
+    var body: some View {
         let integrity = max(0, min(1, 1 - damage))
         let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("HULL \(Int((integrity * 100).rounded()))%")
-                .font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(1)
+        VStack(spacing: 5) {
+            Text("HULL")
+                .font(.system(size: 8, weight: .black, design: .rounded)).tracking(1)
                 .foregroundStyle(tint)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.15))
-                Capsule().fill(tint).frame(width: 110 * integrity)
+            Text("\(Int((integrity * 100).rounded()))%")
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(.white.opacity(0.15))
+                    .frame(width: 4, height: 110)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 4, height: 110 * integrity)
+                    .shadow(color: tint.opacity(0.7), radius: 3)
             }
-            .frame(width: 110, height: 7)
         }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 5)
+        .background(.black.opacity(0.4), in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.8))
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("Hull \(Int((integrity * 100).rounded())) percent")
         .accessibilityIdentifier("hud-hull")
-    }
-
-    static func clock(_ seconds: Double?) -> String {
-        guard let seconds else { return "BEST --.--" }
-        return String(format: "BEST %.2f", seconds)
     }
 }
 

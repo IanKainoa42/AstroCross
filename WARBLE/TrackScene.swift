@@ -69,6 +69,7 @@ final class TrackScene: SKScene {
     private var pointsPerUnit: CGFloat = 90
     private var isBuilt = false
     private var lastTick: UInt64?
+    private var lastPlayerTrailTick: UInt64 = 0
     private var shake: CGFloat = 0
 
     private static let chunkSize = 24
@@ -77,7 +78,7 @@ final class TrackScene: SKScene {
     private static let deckLift: CGFloat = 30
     private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
     private static let railColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
-    private static let kickerColor = SKColor(red: 1.0, green: 0.78, blue: 0.25, alpha: 1)
+    private static let kickerColor = SKColor(red: 1.0, green: 0.92, blue: 0.10, alpha: 1)
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
@@ -511,7 +512,8 @@ final class TrackScene: SKScene {
             let path = Hull.forCar(hostCar).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scale = radius * shipScale / extent
+            let scaleMultiplier: CGFloat = car == 0 ? 1.25 : 1.0
+            let scale = radius * shipScale * scaleMultiplier / extent
 
             let body = SKShapeNode(path: path)
             body.setScale(scale)
@@ -520,8 +522,8 @@ final class TrackScene: SKScene {
             body.strokeColor = .white
             body.zPosition = 3
 
-            let glow = SKShapeNode(circleOfRadius: radius * 1.5)
-            glow.fillColor = tint.withAlphaComponent(0.12)
+            let glow = SKShapeNode(circleOfRadius: radius * (car == 0 ? 1.8 : 1.5))
+            glow.fillColor = tint.withAlphaComponent(car == 0 ? 0.22 : 0.12)
             glow.strokeColor = .clear
             glow.zPosition = 1
 
@@ -533,7 +535,7 @@ final class TrackScene: SKScene {
             ])
             flamePath.closeSubpath()
             let flame = SKShapeNode(path: flamePath)
-            flame.fillColor = SKColor(red: 1, green: 0.85, blue: 0.55, alpha: 0.9)
+            flame.fillColor = SKColor(red: 1.0, green: 0.46, blue: 0.08, alpha: 0.95)
             flame.strokeColor = .clear
             flame.zPosition = 2
 
@@ -568,14 +570,20 @@ final class TrackScene: SKScene {
             retro.strokeColor = .clear
             retro.zPosition = 2
 
-            // A hairline ring so the pilot can find a nine-point ship in a pack.
+            // A prominent pulsing beacon ring so the pilot immediately recognizes their craft.
             var ring: SKShapeNode?
             if car == 0 {
-                let marker = SKShapeNode(circleOfRadius: radius * 1.9)
-                marker.strokeColor = SKColor(white: 1, alpha: 0.5)
-                marker.lineWidth = 1
-                marker.fillColor = .clear
-                marker.zPosition = 0
+                let marker = SKShapeNode(circleOfRadius: radius * 2.3)
+                marker.strokeColor = SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: 0.9)
+                marker.lineWidth = 1.8
+                marker.fillColor = SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: 0.08)
+                marker.zPosition = 0.5
+
+                let pulseUp = SKAction.scale(to: 1.15, duration: 0.65)
+                pulseUp.timingMode = .easeInEaseOut
+                let pulseDown = SKAction.scale(to: 0.95, duration: 0.65)
+                pulseDown.timingMode = .easeInEaseOut
+                marker.run(SKAction.repeatForever(SKAction.sequence([pulseUp, pulseDown])))
                 ring = marker
             }
 
@@ -638,7 +646,7 @@ final class TrackScene: SKScene {
             ship.retro.isHidden = !car.retroing
             // The name sits under the ship on the glass whichever way the lap
             // is turned, and always reads upright.
-            let name = tags[index]
+            let name = tags[index] ?? (index == 0 ? "YOU" : nil)
             ship.tag.isHidden = name == nil
             if let name {
                 if ship.tag.text != name { ship.tag.text = name }
@@ -677,6 +685,10 @@ final class TrackScene: SKScene {
             if car.railContact, snapshot.tick >= ship.heatTick &+ 3 {
                 ship.heatTick = snapshot.tick
                 heat(under: car, deformation: snapshot.deformation)
+            }
+            if index == 0, car.speed > 0.08, snapshot.tick >= lastPlayerTrailTick &+ 2 {
+                lastPlayerTrailTick = snapshot.tick
+                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting)
             }
 
             // Damage never recolours the ship -- its colour is who flies it.
@@ -718,6 +730,24 @@ final class TrackScene: SKScene {
                 break
             }
         }
+    }
+
+    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool) {
+        let size = radius * (thrusting ? 0.45 : 0.28)
+        let trail = SKShapeNode(circleOfRadius: size)
+        trail.fillColor = SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: thrusting ? 0.65 : 0.35)
+        trail.strokeColor = .clear
+        let offset = radius * 0.95
+        trail.position = CGPoint(x: position.x - offset * cos(heading), y: position.y - offset * sin(heading))
+        trail.zPosition = 15
+        effectLayer.addChild(trail)
+        trail.run(.sequence([
+            .group([
+                .scale(to: thrusting ? 0.2 : 0.1, duration: 0.36),
+                .fadeOut(withDuration: 0.36),
+            ]),
+            .removeFromParent(),
+        ]))
     }
 
     private func burst(at position: CGPoint, intensity: Double, colour: SKColor) {

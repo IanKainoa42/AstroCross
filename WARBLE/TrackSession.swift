@@ -160,6 +160,7 @@ final class TrackSession {
             online.onRails = { [weak self] in self?.receive($0) }
         }
         SoundBank.shared.warm()
+        GameCenter.shared.setRaceActive(true)
         let driver = FrameDriver { [weak self] timestamp in
             self?.frame(timestamp: timestamp)
         }
@@ -172,6 +173,7 @@ final class TrackSession {
         frameDriver = nil
         previousTimestamp = nil
         SoundBank.shared.stopEverything()
+        GameCenter.shared.setRaceActive(false)
     }
 
     func togglePause() {
