@@ -13,7 +13,13 @@ struct RootView: View {
     /// An invite or search is out: fly a solo race instead of staring at a
     /// status label, like ASTROSPIKE's warm-up bay.
     @State private var warmingUp = false
-    @State private var showTuning = false
+    private enum HomeModal: String, Identifiable {
+        case settings
+        case tuning
+        var id: String { rawValue }
+    }
+    @State private var activeModal: HomeModal?
+    @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("haptics") private var haptics = true
@@ -49,7 +55,7 @@ struct RootView: View {
             // An accepted invite takes over whatever was on screen, a solo
             // race or the warm-up included.
             if ready {
-                showTuning = false
+                activeModal = nil
                 racing = false
                 warmingUp = false
                 onlineRacing = true
@@ -57,7 +63,7 @@ struct RootView: View {
         }
         .onChange(of: online.stage) { _, stage in
             if stage != .none, !onlineRacing {
-                showTuning = false
+                activeModal = nil
                 racing = false
                 warmingUp = false
                 onlineRacing = true
@@ -65,7 +71,7 @@ struct RootView: View {
         }
         .onChange(of: online.status) { _, status in
             if case .matching = status, !onlineRacing, !racing {
-                showTuning = false
+                activeModal = nil
                 warmingUp = true
             }
         }
@@ -143,28 +149,33 @@ struct RootView: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.5))
                 }
-                ForEach(online.invitees, id: \.gamePlayerID) { player in
-                    Button {
-                        online.invite([player])
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "person.crop.circle.fill").foregroundStyle(.cyan)
-                            Text(player.displayName).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text("INVITE")
-                                .font(.system(size: 10, weight: .heavy, design: .rounded))
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(online.invitees, id: \.gamePlayerID) { player in
+                            Button {
+                                online.invite([player])
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "person.crop.circle.fill").foregroundStyle(.cyan)
+                                    Text(player.displayName).lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text("INVITE")
+                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(.cyan.opacity(0.25), in: Capsule())
+                                }
+                                .padding(.vertical, 6)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(.cyan.opacity(0.25), in: Capsule())
+                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Invite \(player.displayName)")
                         }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 8)
-                        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Invite \(player.displayName)")
                 }
+                .frame(maxHeight: 130)
             }
         }
         .padding(.bottom, 6)
@@ -201,7 +212,17 @@ struct RootView: View {
                     Toggle("Large controls", isOn: $largeControls)
                     Toggle("Left-handed", isOn: $leftHanded)
                     Button {
-                        showTuning = true
+                        activeModal = .settings
+                    } label: {
+                        Label("Player & Sound Settings", systemImage: "gearshape.fill")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("open-settings")
+                    Button {
+                        activeModal = .tuning
                     } label: {
                         Label("Race Tuning", systemImage: "slider.horizontal.3")
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -210,6 +231,16 @@ struct RootView: View {
                     .buttonStyle(.bordered)
                     .tint(.white)
                     .accessibilityIdentifier("open-tuning")
+                    Button {
+                        showTrackBuilder = true
+                    } label: {
+                        Label("Track Builder", systemImage: "road.lanes.curved.right")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.purple)
+                    .accessibilityIdentifier("open-track-builder")
                     Button {
                         gameCenter.openLeaderboards()
                     } label: {
@@ -248,20 +279,36 @@ struct RootView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.cyan)
                 .accessibilityIdentifier("start-race")
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .foregroundStyle(.white)
         .accessibilityIdentifier("home-screen")
-        .sheet(isPresented: $showTuning) {
+        .sheet(item: $activeModal) { modal in
             NavigationStack {
-                RaceTuningView(tuning: tuning)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { showTuning = false }
+                switch modal {
+                case .settings:
+                    PlayerSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeModal = nil }
+                            }
                         }
-                    }
+                case .tuning:
+                    RaceTuningView(tuning: tuning)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeModal = nil }
+                            }
+                        }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $showTrackBuilder) {
+            TrackBuilderView(tuning: tuning) {
+                racing = true
             }
         }
     }

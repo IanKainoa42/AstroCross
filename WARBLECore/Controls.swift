@@ -90,7 +90,7 @@ public struct SteeringCurve: Sendable, Equatable {
     /// Shapes the ramp. 1 is linear; above 1 stretches the slow-turn end.
     public let gamma: Double
 
-    public init(sharpenTravel: Double = 30, initialTorque: Double = 0.5, gamma: Double = 2) {
+    public init(sharpenTravel: Double = 44, initialTorque: Double = 0.5, gamma: Double = 2) {
         self.sharpenTravel = sharpenTravel
         self.initialTorque = min(0.99, max(0.01, initialTorque))
         self.gamma = gamma

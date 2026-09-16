@@ -1,0 +1,270 @@
+import SwiftUI
+import WARBLECore
+
+/// Player preferences and sound controls.
+struct PlayerSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    // Audio & Sound
+    @AppStorage("soundEnabled") private var soundEnabled = true
+    @AppStorage("masterVolume") private var masterVolume = 1.0
+    @AppStorage("engineVolume") private var engineVolume = 0.85
+    @AppStorage("sfxVolume") private var sfxVolume = 1.0
+    @AppStorage("uiVolume") private var uiVolume = 0.90
+    @AppStorage("haptics") private var haptics = true
+
+    // Pilot & Customization
+    @AppStorage("pilotCallsign") private var pilotCallsign = ""
+    @AppStorage("playerShipColor") private var playerShipColor = 0
+
+    // Display & FX
+    @AppStorage("speedUnit") private var speedUnit = "KM/H"
+    @AppStorage("screenShake") private var screenShake = true
+    @AppStorage("speedStreaks") private var speedStreaks = true
+
+    // Controls & Handling
+    @AppStorage("steeringSensitivity") private var steeringSensitivity = 1.0
+    @AppStorage("invertSteering") private var invertSteering = false
+    @AppStorage("largeControls") private var largeControls = false
+    @AppStorage("leftHanded") private var leftHanded = false
+    @AppStorage("padOffsets3") private var padOffsetsData = Data()
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                // Sound Controls Section
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle("Master Audio", isOn: $soundEnabled)
+                            .font(.headline)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("sound-enabled-toggle")
+
+                        VStack(spacing: 12) {
+                            TuningSlider(
+                                title: "Master Volume",
+                                value: $masterVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+
+                            TuningSlider(
+                                title: "Two-Stroke Engine (Braap)",
+                                value: $engineVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+
+                            TuningSlider(
+                                title: "Impact & Collision SFX",
+                                value: $sfxVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+
+                            TuningSlider(
+                                title: "UI & Chimes",
+                                value: $uiVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+
+                            HStack {
+                                Button {
+                                    SoundBank.shared.testTwoStrokeBraap()
+                                } label: {
+                                    Label("Test 2-Stroke", systemImage: "flame.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.cyan)
+
+                                Button {
+                                    SoundBank.shared.play(.goal)
+                                } label: {
+                                    Label("Chime", systemImage: "speaker.wave.3.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.white)
+
+                                Button {
+                                    SoundBank.shared.play(.offsideCyan, positionX: 0, volume: 0.8)
+                                } label: {
+                                    Label("Crash SFX", systemImage: "burst.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.orange)
+                            }
+                            .padding(.top, 4)
+                        }
+
+                        Toggle("Haptic Feedback", isOn: $haptics)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("haptics-toggle")
+                    }
+                    .padding(4)
+                } label: {
+                    Label("Sound & Audio Controls", systemImage: "speaker.wave.2.fill")
+                        .foregroundStyle(.cyan)
+                        .font(.headline)
+                }
+
+                // Pilot & Ship Customization Section
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Pilot Callsign")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            HStack {
+                                TextField("Enter Callsign (e.g. MAVERICK)", text: $pilotCallsign)
+                                    .textFieldStyle(.roundedBorder)
+                                    .autocorrectionDisabled()
+                                    .textInputAutocapitalization(.characters)
+                                    .accessibilityIdentifier("pilot-callsign-input")
+                                if !pilotCallsign.isEmpty {
+                                    Button {
+                                        pilotCallsign = ""
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Ship Hull Paint")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 12) {
+                                ForEach(0 ..< ShipPalette.rgb.count, id: \.self) { idx in
+                                    let c = ShipPalette.rgb[idx]
+                                    let color = Color(red: c.red, green: c.green, blue: c.blue)
+                                    Circle()
+                                        .fill(color)
+                                        .frame(width: 32, height: 32)
+                                        .overlay(
+                                            Circle()
+                                                .stroke(.white, lineWidth: playerShipColor == idx ? 3.5 : 0)
+                                        )
+                                        .shadow(color: playerShipColor == idx ? color.opacity(0.8) : .clear, radius: 6)
+                                        .onTapGesture {
+                                            playerShipColor = idx
+                                            FeedbackCenter.shared.tap()
+                                        }
+                                        .accessibilityLabel("Color \(idx + 1)")
+                                }
+                            }
+                            Text(ShipPalette.names.indices.contains(playerShipColor) ? ShipPalette.names[playerShipColor] : "Custom")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.cyan)
+                        }
+                    }
+                    .padding(4)
+                } label: {
+                    Label("Pilot & Ship Customization", systemImage: "person.crop.square.fill")
+                        .foregroundStyle(.cyan)
+                        .font(.headline)
+                }
+
+                // Display & FX Section
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack {
+                            Text("Speedometer Units")
+                            Spacer()
+                            Picker("Speed Unit", selection: $speedUnit) {
+                                Text("KM/H").tag("KM/H")
+                                Text("MPH").tag("MPH")
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 160)
+                            .accessibilityIdentifier("speed-unit-picker")
+                        }
+
+                        Toggle("Screen Shake on Impact", isOn: $screenShake)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("screen-shake-toggle")
+
+                        Toggle("Mach Speed Wind Streaks", isOn: $speedStreaks)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("speed-streaks-toggle")
+                    }
+                    .padding(4)
+                } label: {
+                    Label("Display & Visual FX", systemImage: "sparkles.tv.fill")
+                        .foregroundStyle(.cyan)
+                        .font(.headline)
+                }
+
+                // Controls & Handling Section
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 14) {
+                        TuningSlider(
+                            title: "Steering Sensitivity",
+                            value: $steeringSensitivity,
+                            range: 0.5 ... 2.0,
+                            step: 0.1,
+                            readout: { String(format: "%.1fx", $0) }
+                        )
+
+                        Toggle("Invert Steering", isOn: $invertSteering)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("invert-steering-toggle")
+
+                        Toggle("Large Touch Controls", isOn: $largeControls)
+                            .tint(.cyan)
+
+                        Toggle("Left-Handed Touch Layout", isOn: $leftHanded)
+                            .tint(.cyan)
+
+                        if !padOffsetsData.isEmpty {
+                            Button("Reset Touch Pad Positions") {
+                                padOffsetsData = Data()
+                                FeedbackCenter.shared.tap()
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.orange)
+                        }
+                    }
+                    .padding(4)
+                } label: {
+                    Label("Controls & Handling", systemImage: "gamecontroller.fill")
+                        .foregroundStyle(.cyan)
+                        .font(.headline)
+                }
+
+                // Reset Defaults
+                Button("Reset All Preferences to Default", role: .destructive) {
+                    soundEnabled = true
+                    masterVolume = 1.0
+                    engineVolume = 0.85
+                    sfxVolume = 1.0
+                    uiVolume = 0.90
+                    haptics = true
+                    pilotCallsign = ""
+                    playerShipColor = 0
+                    speedUnit = "KM/H"
+                    screenShake = true
+                    speedStreaks = true
+                    steeringSensitivity = 1.0
+                    invertSteering = false
+                    largeControls = false
+                    leftHanded = false
+                    padOffsetsData = Data()
+                    FeedbackCenter.shared.tap()
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 8)
+            }
+            .padding(20)
+        }
+        .navigationTitle("Player & Sound Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

@@ -1,9 +1,10 @@
 import WARBLECore
 import SpriteKit
 import UIKit
+import SwiftUI
 import simd
 
-/// One colour per ship. The pilot is always cyan.
+/// Ship colours. Pilot (car 0) customisable via player settings.
 enum ShipPalette {
     static let rgb: [(red: CGFloat, green: CGFloat, blue: CGFloat)] = [
         (0.30, 0.86, 1.00),
@@ -14,9 +15,25 @@ enum ShipPalette {
         (0.66, 0.52, 1.00),
     ]
 
+    static let names = [
+        "Astro Cyan",
+        "Solar Orange",
+        "Neon Magenta",
+        "Acid Lime",
+        "Golden Sun",
+        "Electric Violet"
+    ]
+
     static func sk(_ car: Int) -> SKColor {
-        let c = rgb[car % rgb.count]
+        let index = car == 0 ? (UserDefaults.standard.object(forKey: "playerShipColor") as? Int ?? 0) : car
+        let c = rgb[index % rgb.count]
         return SKColor(red: c.red, green: c.green, blue: c.blue, alpha: 1)
+    }
+
+    static func color(_ car: Int) -> Color {
+        let index = car == 0 ? (UserDefaults.standard.object(forKey: "playerShipColor") as? Int ?? 0) : car
+        let c = rgb[index % rgb.count]
+        return Color(red: c.red, green: c.green, blue: c.blue)
     }
 }
 
@@ -66,6 +83,7 @@ final class TrackScene: SKScene {
     private var drawnLeft: [Double] = []
     private var drawnRight: [Double] = []
     private var drawnRevision: UInt64 = 0
+    private var drawnRutRevision: UInt64 = 0
     private var pointsPerUnit: CGFloat = 90
     private var isBuilt = false
     private var lastTick: UInt64?
@@ -78,24 +96,40 @@ final class TrackScene: SKScene {
     private static let deckLift: CGFloat = 30
     private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
     private static let railColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
+    private static let guideLineColor = SKColor(red: 0.35, green: 0.85, blue: 0.95, alpha: 0.22)
     private static let kickerColor = SKColor(red: 1.0, green: 0.92, blue: 0.10, alpha: 1)
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
+    private static let bermLipColor = SKColor(red: 0.90, green: 0.45, blue: 1.0, alpha: 0.95)
+    private static let bermShelfColor = SKColor(red: 0.78, green: 0.28, blue: 1.0, alpha: 0.45)
+    private static let bermRibColor = SKColor(red: 0.95, green: 0.65, blue: 1.0, alpha: 0.65)
+    private static let centerBermColor = SKColor(red: 0.30, green: 0.88, blue: 1.0, alpha: 0.95)
+    private static let centerBermGlow = SKColor(red: 0.20, green: 0.80, blue: 1.0, alpha: 0.35)
 
     @MainActor
     private final class Chunk {
         let tarmac = SKShapeNode()
         let dashes = SKShapeNode()
+        let guideLines = SKShapeNode()
+        let laneDividers = SKShapeNode()
+        let centerBermGlow = SKShapeNode()
+        let centerBerm = SKShapeNode()
+        let rutLips = SKShapeNode()
+        let ruts = SKShapeNode()
+        let bermShelf = SKShapeNode()
+        let bermRibs = SKShapeNode()
+        let bermLip = SKShapeNode()
         let kerbRed = SKShapeNode()
         let kerbWhite = SKShapeNode()
         let halo = SKShapeNode()
         let core = SKShapeNode()
         let kickers = SKShapeNode()
-        let berms = SKShapeNode()
         let dents = SKShapeNode()
 
-        var all: [SKShapeNode] { [tarmac, dashes, kerbRed, kerbWhite, halo, core, kickers, berms, dents] }
+        var all: [SKShapeNode] {
+            [tarmac, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts, bermShelf, bermRibs, bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
+        }
     }
 
     @MainActor
@@ -179,8 +213,24 @@ final class TrackScene: SKScene {
         isBuilt = false
         lastTick = nil
         shake = 0
+        drawnRutRevision = 0
         effectLayer.removeAllChildren()
         snapshot = state
+    }
+
+    /// Live update of physics configuration without tearing down the track.
+    func updateConfiguration(_ configuration: TrackConfiguration, shipScale: Double) {
+        self.configuration = configuration
+        self.shipScale = CGFloat(shipScale)
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        for (index, ship) in ships.enumerated() {
+            let hostCar = OnlineSeating.localCar(index, seat: colorSeat)
+            let path = Hull.forCar(hostCar).spec.outline.cgPath
+            let box = path.boundingBoxOfPath
+            let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
+            let scaleMultiplier: CGFloat = index == 0 ? 1.25 : 1.0
+            ship.bodyScale = radius * CGFloat(shipScale) * scaleMultiplier / extent
+        }
     }
 
     /// Where a world point sits across the glass: -1 at the left edge, 1 at
@@ -312,9 +362,62 @@ final class TrackScene: SKScene {
         chunk.tarmac.fillColor = Self.tarmac
         chunk.tarmac.zPosition = 0
 
-        chunk.dashes.strokeColor = SKColor(white: 1, alpha: 0.07)
-        chunk.dashes.lineWidth = stroke(0.008, atLeast: 0.5)
-        chunk.dashes.zPosition = 1
+        // Guide lines along lane boundaries
+        chunk.guideLines.strokeColor = Self.guideLineColor
+        chunk.guideLines.lineWidth = stroke(0.008, atLeast: 0.6)
+        chunk.guideLines.zPosition = 1
+
+        // Centerline dashes - distinct, high-visibility track dashes
+        chunk.dashes.strokeColor = SKColor(white: 1, alpha: 0.35)
+        chunk.dashes.lineWidth = stroke(0.012, atLeast: 1.0)
+        chunk.dashes.zPosition = 1.2
+
+        // Motocross split-lane center dividers
+        chunk.laneDividers.strokeColor = SKColor(white: 1.0, alpha: 0.35)
+        chunk.laneDividers.lineWidth = stroke(0.012, atLeast: 1.1)
+        chunk.laneDividers.lineCap = .round
+        chunk.laneDividers.zPosition = 1.1
+
+        // Motocross center berm ridges for inside banking
+        chunk.centerBermGlow.strokeColor = Self.centerBermGlow
+        chunk.centerBermGlow.lineWidth = stroke(0.045, atLeast: 3.5)
+        chunk.centerBermGlow.lineCap = .round
+        chunk.centerBermGlow.zPosition = 1.5
+
+        chunk.centerBerm.strokeColor = Self.centerBermColor
+        chunk.centerBerm.lineWidth = stroke(0.018, atLeast: 1.6)
+        chunk.centerBerm.lineCap = .round
+        chunk.centerBerm.zPosition = 1.6
+
+        // Dynamic Gravity Ruts: dark charcoal tarmac grooves that get darker and darker
+        chunk.ruts.strokeColor = SKColor(red: 0.012, green: 0.016, blue: 0.028, alpha: 0.85)
+        chunk.ruts.lineWidth = stroke(0.022, atLeast: 2.0)
+        chunk.ruts.lineCap = .round
+        chunk.ruts.lineJoin = .round
+        chunk.ruts.zPosition = 1.4
+
+        // 3D rut trench lip highlights
+        chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: 0.22)
+        chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
+        chunk.rutLips.lineCap = .round
+        chunk.rutLips.lineJoin = .round
+        chunk.rutLips.zPosition = 1.3
+
+        // Motocross banked berms on outside rail
+        chunk.bermShelf.strokeColor = Self.bermShelfColor
+        chunk.bermShelf.lineWidth = stroke(0.055, atLeast: 4.5)
+        chunk.bermShelf.lineCap = .round
+        chunk.bermShelf.zPosition = 2.4
+
+        chunk.bermRibs.strokeColor = Self.bermRibColor
+        chunk.bermRibs.lineWidth = stroke(0.012, atLeast: 1.2)
+        chunk.bermRibs.lineCap = .round
+        chunk.bermRibs.zPosition = 2.6
+
+        chunk.bermLip.strokeColor = Self.bermLipColor
+        chunk.bermLip.lineWidth = stroke(0.026, atLeast: 2.2)
+        chunk.bermLip.lineCap = .round
+        chunk.bermLip.zPosition = 4.2
 
         let kerbWidth = 0.016 * pointsPerUnit
         chunk.kerbRed.strokeColor = Self.kerbColor.withAlphaComponent(0.85)
@@ -337,11 +440,6 @@ final class TrackScene: SKScene {
         chunk.kickers.lineWidth = stroke(0.022, atLeast: 1.2)
         chunk.kickers.lineCap = .round
         chunk.kickers.zPosition = 5
-
-        chunk.berms.strokeColor = .cyan
-        chunk.berms.lineWidth = stroke(0.032, atLeast: 1.8)
-        chunk.berms.lineCap = .round
-        chunk.berms.zPosition = 5
 
         chunk.dents.lineWidth = stroke(0.026, atLeast: 1.4)
         chunk.dents.lineCap = .round
@@ -370,6 +468,85 @@ final class TrackScene: SKScene {
         rails.addLines(between: (start ... end).map { rail(.right, $0) })
         chunk.halo.path = rails
         chunk.core.path = rails
+
+        // Guide lines and motocross split-lane center dividers
+        let guidePath = CGMutablePath()
+        let dividerPath = CGMutablePath()
+
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+            let gL1 = point(s1.point + s1.normal * (track.leftWidth[i] * 0.50))
+            let gL2 = point(s2.point + s2.normal * (track.leftWidth[next] * 0.50))
+            guidePath.move(to: gL1)
+            guidePath.addLine(to: gL2)
+
+            let gR1 = point(s1.point - s1.normal * (track.rightWidth[i] * 0.50))
+            let gR2 = point(s2.point - s2.normal * (track.rightWidth[next] * 0.50))
+            guidePath.move(to: gR1)
+            guidePath.addLine(to: gR2)
+
+            // Motocross split-lane center divider on wide corners / hairpins
+            let totalWidth = track.leftWidth[i] + track.rightWidth[i]
+            if totalWidth > 0.72 || abs(track.curvature[i]) > 0.75 {
+                if (i / 3).isMultiple(of: 2) {
+                    dividerPath.move(to: point(s1.point))
+                    dividerPath.addLine(to: point(s2.point))
+                }
+            }
+        }
+        chunk.guideLines.path = guidePath
+        chunk.laneDividers.path = dividerPath
+
+        // Motocross outside wall berms: banked purple shelf, camber ribs, and glowing lip cap
+        let bermLipPath = CGMutablePath()
+        let bermShelfPath = CGMutablePath()
+        let bermRibPath = CGMutablePath()
+        for side in RailSide.allCases {
+            for i in start ..< end {
+                let next = wrap(i + 1)
+                let b = track.berm(side, at: i)
+                guard b > 0.05 else { continue }
+                let r1 = rail(side, i)
+                let r2 = rail(side, next)
+                bermLipPath.move(to: r1)
+                bermLipPath.addLine(to: r2)
+
+                let s1 = track.samples[i]
+                let s2 = track.samples[next]
+                let shelfInset = 0.038 * b
+                let sh1 = point(track.railPoint(side, index: i, deformation: deformation) - s1.normal * (side.sign * shelfInset))
+                let sh2 = point(track.railPoint(side, index: next, deformation: deformation) - s2.normal * (side.sign * shelfInset))
+                bermShelfPath.move(to: sh1)
+                bermShelfPath.addLine(to: sh2)
+
+                if i % 4 == 0 {
+                    bermRibPath.move(to: r1)
+                    bermRibPath.addLine(to: sh1)
+                }
+            }
+        }
+        chunk.bermLip.path = bermLipPath
+        chunk.bermShelf.path = bermShelfPath
+        chunk.bermRibs.path = bermRibPath
+
+        // Motocross center berm ridges for inside lines
+        let centerGlowPath = CGMutablePath()
+        let centerLinePath = CGMutablePath()
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let cb = track.centerBerm(at: i)
+            guard cb > 0.05 else { continue }
+            let p1 = point(track.samples[i].point)
+            let p2 = point(track.samples[next].point)
+            centerGlowPath.move(to: p1)
+            centerGlowPath.addLine(to: p2)
+            centerLinePath.move(to: p1)
+            centerLinePath.addLine(to: p2)
+        }
+        chunk.centerBermGlow.path = centerGlowPath
+        chunk.centerBerm.path = centerLinePath
 
         let dashes = CGMutablePath()
         for i in start ..< end where (i / 6).isMultiple(of: 2) {
@@ -405,14 +582,9 @@ final class TrackScene: SKScene {
         }
         chunk.kickers.path = kicks
 
-        let banks = CGMutablePath()
-        for side in RailSide.allCases {
-            for i in start ..< end where track.berm(side, at: i) > 0.05 {
-                banks.move(to: rail(side, i))
-                banks.addLine(to: rail(side, i + 1))
-            }
-        }
-        chunk.berms.path = banks
+        // Render dynamic gravity ruts into tarmac
+        let rutMap = snapshot?.rutMap ?? TrackRutMap(sampleCount: track.samples.count)
+        drawRuts(chunk: index, rutMap: rutMap)
 
         // Bent rail glows hot, brighter the further it has gone.
         let dents = CGMutablePath()
@@ -446,6 +618,70 @@ final class TrackScene: SKScene {
         drawnLeft = deformation.left
         drawnRight = deformation.right
         drawnRevision = deformation.revision
+    }
+
+    /// Draws dynamic gravity ruts that get progressively darker and deeper from ship traffic.
+    private func drawRuts(chunk index: Int, rutMap: TrackRutMap) {
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = index * Self.chunkSize
+        let end = min(count, start + Self.chunkSize)
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+
+        let rutPath = CGMutablePath()
+        let lipPath = CGMutablePath()
+        var maxWearInChunk = 0.0
+
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+
+            for b in 0 ..< TrackRutMap.binCount {
+                let w1 = rutMap.wear(at: i, bin: b)
+                let w2 = rutMap.wear(at: next, bin: b)
+                let avgWear = (w1 + w2) * 0.5
+                guard avgWear > 0.025 else { continue }
+                maxWearInChunk = max(maxWearInChunk, avgWear)
+
+                let normU = TrackRutMap.normalizedOffset(forBin: b)
+                let laneWidth1 = normU >= 0 ? track.leftWidth[i] : track.rightWidth[i]
+                let laneWidth2 = normU >= 0 ? track.leftWidth[next] : track.rightWidth[next]
+
+                let p1 = point(s1.point + s1.normal * (normU * laneWidth1))
+                let p2 = point(s2.point + s2.normal * (normU * laneWidth2))
+
+                rutPath.move(to: p1)
+                rutPath.addLine(to: p2)
+
+                // 3D rut trench lip highlights on the groove edges
+                if avgWear > 0.12 {
+                    let lip1 = CGPoint(x: p1.x + CGFloat(s1.normal.x) * 1.6, y: p1.y + CGFloat(s1.normal.y) * 1.6)
+                    let lip2 = CGPoint(x: p2.x + CGFloat(s2.normal.x) * 1.6, y: p2.y + CGFloat(s2.normal.y) * 1.6)
+                    lipPath.move(to: lip1)
+                    lipPath.addLine(to: lip2)
+                }
+            }
+        }
+
+        chunk.ruts.path = rutPath
+        chunk.rutLips.path = lipPath
+
+        // Dynamic darkening: as ships cross over repeatedly, lines turn darker and darker, ruttier and ruttier!
+        let wearFactor = CGFloat(min(1.0, maxWearInChunk))
+        chunk.ruts.lineWidth = stroke(0.016 + 0.024 * wearFactor, atLeast: 2.0)
+        let alpha = min(0.96, 0.25 + 0.70 * wearFactor)
+        chunk.ruts.strokeColor = SKColor(red: 0.010, green: 0.014, blue: 0.024, alpha: alpha)
+        chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
+        chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: min(0.35, 0.10 + 0.25 * wearFactor))
+    }
+
+    /// Redraws gravity ruts across chunks when ships carve new wear.
+    private func refreshRuts(_ rutMap: TrackRutMap) {
+        for index in chunks.indices {
+            drawRuts(chunk: index, rutMap: rutMap)
+        }
+        drawnRutRevision = rutMap.revision
     }
 
     private func buildBackdrop() {
@@ -637,6 +873,9 @@ final class TrackScene: SKScene {
         if snapshot.deformation.revision != drawnRevision {
             refreshRails(snapshot.deformation)
         }
+        if snapshot.rutMap.revision != drawnRutRevision {
+            refreshRuts(snapshot.rutMap)
+        }
         var dt = 1.0 / 60
         if let lastTick, snapshot.tick > lastTick {
             dt = min(0.1, Double(snapshot.tick - lastTick) * configuration.stepDuration)
@@ -662,7 +901,9 @@ final class TrackScene: SKScene {
             ship.retro.isHidden = !car.retroing
             // The name sits under the ship on the glass whichever way the lap
             // is turned, and always reads upright.
-            let name = tags[index] ?? (index == 0 ? "YOU" : nil)
+            let defaultName = (UserDefaults.standard.string(forKey: "pilotCallsign") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let playerName = defaultName.isEmpty ? "YOU" : defaultName.uppercased()
+            let name = tags[index] ?? (index == 0 ? playerName : nil)
             ship.tag.isHidden = name == nil
             if let name {
                 if ship.tag.text != name { ship.tag.text = name }
@@ -686,9 +927,6 @@ final class TrackScene: SKScene {
             ship.body.setScale(ship.bodyScale * grow)
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
-            // Each angled flame blows out opposite the way it pushes. The flame
-            // path already points straight back, so a quarter-eighth turn aims
-            // the left one back-left and the right one back-right.
             for (node, lit, turn) in [(ship.veerLeft, car.veeringLeft, -CGFloat.pi / 4), (ship.veerRight, car.veeringRight, CGFloat.pi / 4)] {
                 node.position = position
                 node.zRotation = heading + turn
@@ -704,7 +942,12 @@ final class TrackScene: SKScene {
             }
             if index == 0, car.speed > 0.08, snapshot.tick >= lastPlayerTrailTick &+ 2 {
                 lastPlayerTrailTick = snapshot.tick
-                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting)
+                let speedRatio = CGFloat(car.speed / max(configuration.terminalSpeed, 0.1))
+                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting, speedRatio: speedRatio)
+                let streaksEnabled = UserDefaults.standard.object(forKey: "speedStreaks") as? Bool ?? true
+                if streaksEnabled && car.speed > 1.25 {
+                    speedStreak(at: position, heading: heading, speedRatio: speedRatio)
+                }
             }
 
             // Damage never recolours the ship -- its colour is who flies it.
@@ -733,25 +976,80 @@ final class TrackScene: SKScene {
     func present(_ events: [TrackEvent]) {
         for event in events {
             switch event {
-            case let .railStrike(car, position, severity, _):
+            case let .railStrike(car, position, severity, impactSpeed):
+                if severity < 0.35 && impactSpeed > 0.4 {
+                    kickerLaunchRing(at: point(position), heading: 0)
+                }
                 // A glance throws hot sparks and leaves the view alone; only
                 // a real hit is red and makes the camera flinch.
                 let impact = severity > FeedbackCenter.impactSeverity
                 burst(at: point(position), intensity: severity, colour: impact ? Self.kerbColor : Self.dentColor)
-                if car == 0, impact { shake = max(shake, 0.8 + 2.4 * CGFloat(severity)) }
+                let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
+                if car == 0, impact, shakeEnabled { shake = max(shake, 0.8 + 2.4 * CGFloat(severity)) }
             case let .shipContact(first, second, position, severity):
                 burst(at: point(position), intensity: min(1, severity * 1.3), colour: .white)
-                if first == 0 || second == 0 { shake = max(shake, 1 + 2.6 * CGFloat(severity)) }
+                let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
+                if (first == 0 || second == 0), shakeEnabled { shake = max(shake, 1 + 2.6 * CGFloat(severity)) }
             case .lapCompleted, .carFinished, .raceFinished:
                 break
             }
         }
     }
 
-    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool) {
-        let size = radius * (thrusting ? 0.45 : 0.28)
+    private func kickerLaunchRing(at position: CGPoint, heading: CGFloat) {
+        let ring = SKShapeNode(circleOfRadius: 10)
+        ring.strokeColor = SKColor(red: 1.0, green: 0.92, blue: 0.15, alpha: 0.9)
+        ring.lineWidth = 2.5
+        ring.fillColor = SKColor(red: 1.0, green: 0.85, blue: 0.1, alpha: 0.25)
+        ring.position = position
+        ring.zPosition = 18
+        effectLayer.addChild(ring)
+        ring.run(.sequence([
+            .group([
+                .scale(to: 3.2, duration: 0.32),
+                .fadeOut(withDuration: 0.32)
+            ]),
+            .removeFromParent()
+        ]))
+    }
+
+    private func speedStreak(at position: CGPoint, heading: CGFloat, speedRatio: CGFloat) {
+        let streak = SKShapeNode()
+        let length = (0.09 + 0.18 * speedRatio) * pointsPerUnit
+        let lateral = CGFloat.random(in: -0.07 ... 0.07) * pointsPerUnit
+        let normal = heading + .pi / 2
+        let startPt = CGPoint(
+            x: position.x + cos(normal) * lateral,
+            y: position.y + sin(normal) * lateral
+        )
+        let path = CGMutablePath()
+        path.move(to: startPt)
+        path.addLine(to: CGPoint(
+            x: startPt.x - cos(heading) * length,
+            y: startPt.y - sin(heading) * length
+        ))
+        streak.path = path
+        streak.strokeColor = SKColor(white: 1.0, alpha: min(0.85, 0.25 + 0.5 * speedRatio))
+        streak.lineWidth = max(1.0, 0.003 * pointsPerUnit)
+        streak.lineCap = .round
+        streak.zPosition = 16
+        effectLayer.addChild(streak)
+        streak.run(.sequence([
+            .group([
+                .fadeOut(withDuration: 0.18),
+                .move(by: CGVector(dx: -cos(heading) * length * 0.4, dy: -sin(heading) * length * 0.4), duration: 0.18)
+            ]),
+            .removeFromParent()
+        ]))
+    }
+
+    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool, speedRatio: CGFloat) {
+        let size = radius * (thrusting ? 0.45 : 0.28) * (1.0 + 0.4 * speedRatio)
         let trail = SKShapeNode(circleOfRadius: size)
-        trail.fillColor = SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: thrusting ? 0.65 : 0.35)
+        let alpha = min(0.9, (thrusting ? 0.65 : 0.35) + 0.25 * speedRatio)
+        trail.fillColor = speedRatio > 0.95
+            ? SKColor(red: 1.0, green: 0.55, blue: 0.15, alpha: alpha)
+            : SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: alpha)
         trail.strokeColor = .clear
         let offset = radius * 0.95
         trail.position = CGPoint(x: position.x - offset * cos(heading), y: position.y - offset * sin(heading))

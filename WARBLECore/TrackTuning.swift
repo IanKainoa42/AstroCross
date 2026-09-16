@@ -25,6 +25,20 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var hullDamage: Bool
     public var damagePerHit: Double
     public var powerAtWreck: Double
+    /// How fast lines get carved and darkened into the tarmac per lap.
+    public var rutWearRate: Double
+    /// Lateral magnetic groove stability when flying in a carved rut.
+    public var rutGrip: Double
+    /// Speed and drive boost carried when locked into a carved rut.
+    public var rutDrive: Double
+    /// Share of rebound absorbed by a fully banked rail.
+    public var bermGrab: Double
+    /// Extra along-rail speed a shallow bank contact carries forward.
+    public var bermDrive: Double
+    /// Cross-track launch impulse velocity when hitting a kicker ramp.
+    public var kickerLaunch: Double
+    /// Forward drive boost gained when taking an alternating kicker in rhythm.
+    public var kickerDrive: Double
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -33,7 +47,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rivalPace: Double = 1.1,
         terminalSpeed: Double = 2.4,
         turnRate: Double = 6.5,
-        friction: Double = 15.0,
+        friction: Double = 0.35,
         shipScale: Double = 2.5,
         drift: Double = 0.15,
         glanceBounce: Double = 0.03,
@@ -41,7 +55,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bendPerHit: Double = 0.03,
         hullDamage: Bool = true,
         damagePerHit: Double = 0.08,
-        powerAtWreck: Double = 0.43
+        powerAtWreck: Double = 0.43,
+        rutWearRate: Double = 0.006,
+        rutGrip: Double = 0.45,
+        rutDrive: Double = 0.12,
+        bermGrab: Double = 1.0,
+        bermDrive: Double = 0.12,
+        kickerLaunch: Double = 0.55,
+        kickerDrive: Double = 0.16
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -58,6 +79,13 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.hullDamage = hullDamage
         self.damagePerHit = damagePerHit
         self.powerAtWreck = powerAtWreck
+        self.rutWearRate = rutWearRate
+        self.rutGrip = rutGrip
+        self.rutDrive = rutDrive
+        self.bermGrab = bermGrab
+        self.bermDrive = bermDrive
+        self.kickerLaunch = kickerLaunch
+        self.kickerDrive = kickerDrive
     }
 
     public static let defaults = TrackTuningSnapshot()
@@ -77,6 +105,13 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.dragRate = friction
         configuration.damagePerHit = hullDamage ? damagePerHit : 0
         configuration.powerAtWreck = powerAtWreck
+        configuration.rutWearRate = rutWearRate
+        configuration.rutGrip = rutGrip
+        configuration.rutDrive = rutDrive
+        configuration.bermGrab = bermGrab
+        configuration.bermDrive = bermDrive
+        configuration.kickerLaunch = kickerLaunch
+        configuration.kickerDrive = kickerDrive
         return configuration
     }
 }
@@ -102,6 +137,13 @@ public final class TrackTuningStore {
     public var hullDamage: Bool { didSet { defaults.set(hullDamage, forKey: Keys.hullDamage) } }
     public var damagePerHit: Double { didSet { defaults.set(damagePerHit, forKey: Keys.damagePerHit) } }
     public var powerAtWreck: Double { didSet { defaults.set(powerAtWreck, forKey: Keys.powerAtWreck) } }
+    public var rutWearRate: Double { didSet { defaults.set(rutWearRate, forKey: Keys.rutWearRate) } }
+    public var rutGrip: Double { didSet { defaults.set(rutGrip, forKey: Keys.rutGrip) } }
+    public var rutDrive: Double { didSet { defaults.set(rutDrive, forKey: Keys.rutDrive) } }
+    public var bermGrab: Double { didSet { defaults.set(bermGrab, forKey: Keys.bermGrab) } }
+    public var bermDrive: Double { didSet { defaults.set(bermDrive, forKey: Keys.bermDrive) } }
+    public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
+    public var kickerDrive: Double { didSet { defaults.set(kickerDrive, forKey: Keys.kickerDrive) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -121,6 +163,13 @@ public final class TrackTuningStore {
         static let bendPerHit = "warble.bendPerHit2"
         static let damagePerHit = "warble.damagePerHit"
         static let powerAtWreck = "warble.powerAtWreck"
+        static let rutWearRate = "warble.rutWearRate"
+        static let rutGrip = "warble.rutGrip"
+        static let rutDrive = "warble.rutDrive"
+        static let bermGrab = "warble.bermGrab"
+        static let bermDrive = "warble.bermDrive"
+        static let kickerLaunch = "warble.kickerLaunch"
+        static let kickerDrive = "warble.kickerDrive"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -145,6 +194,13 @@ public final class TrackTuningStore {
         bendPerHit = read(Keys.bendPerHit, fallback.bendPerHit)
         damagePerHit = read(Keys.damagePerHit, fallback.damagePerHit)
         powerAtWreck = read(Keys.powerAtWreck, fallback.powerAtWreck)
+        rutWearRate = read(Keys.rutWearRate, fallback.rutWearRate)
+        rutGrip = read(Keys.rutGrip, fallback.rutGrip)
+        rutDrive = read(Keys.rutDrive, fallback.rutDrive)
+        bermGrab = read(Keys.bermGrab, fallback.bermGrab)
+        bermDrive = read(Keys.bermDrive, fallback.bermDrive)
+        kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
+        kickerDrive = read(Keys.kickerDrive, fallback.kickerDrive)
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -163,7 +219,14 @@ public final class TrackTuningStore {
             bendPerHit: bendPerHit,
             hullDamage: hullDamage,
             damagePerHit: damagePerHit,
-            powerAtWreck: powerAtWreck
+            powerAtWreck: powerAtWreck,
+            rutWearRate: rutWearRate,
+            rutGrip: rutGrip,
+            rutDrive: rutDrive,
+            bermGrab: bermGrab,
+            bermDrive: bermDrive,
+            kickerLaunch: kickerLaunch,
+            kickerDrive: kickerDrive
         )
     }
 
@@ -184,5 +247,12 @@ public final class TrackTuningStore {
         hullDamage = fallback.hullDamage
         damagePerHit = fallback.damagePerHit
         powerAtWreck = fallback.powerAtWreck
+        rutWearRate = fallback.rutWearRate
+        rutGrip = fallback.rutGrip
+        rutDrive = fallback.rutDrive
+        bermGrab = fallback.bermGrab
+        bermDrive = fallback.bermDrive
+        kickerLaunch = fallback.kickerLaunch
+        kickerDrive = fallback.kickerDrive
     }
 }

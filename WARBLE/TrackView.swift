@@ -198,13 +198,12 @@ struct TrackView: View {
         )
     }
 
-    /// Untouched sliders just resume; anything changed takes a fresh grid,
-    /// because the track, the field and the rails are all set at the lights.
+    /// Untouched sliders just resume; changing physics updates live; changing track or grid restarts.
     private func applyAndResume() {
         if tuning.snapshot == session.tuning {
             session.resume()
         } else {
-            session.apply(tuning.snapshot)
+            session.updateLiveTuning(tuning.snapshot)
         }
     }
 }
@@ -279,6 +278,23 @@ private struct TrackHUD: View {
                 tint: .white
             )
             .accessibilityIdentifier("hud-lap")
+
+            let speedUnit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
+            let displaySpeed = speedUnit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
+            let terminal = session.tuning.terminalSpeed
+            let speedRatio = car.speed / max(terminal, 0.1)
+            let speedTint: Color = speedRatio >= 1.0
+                ? Color(red: 1.0, green: 0.35, blue: 0.1)
+                : speedRatio >= 0.75
+                ? .yellow
+                : .cyan
+            stat(
+                "\(displaySpeed)",
+                suffix: speedUnit,
+                caption: "SPEED",
+                tint: speedTint
+            )
+            .accessibilityIdentifier("hud-speed")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(String(format: "%.2f", car.lapClock))

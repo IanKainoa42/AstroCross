@@ -34,44 +34,44 @@ public enum TrackCatalog {
         ]
     }
 
-    public static let blueprints: [TrackBlueprint] = [
+    public static let builtInBlueprints: [TrackBlueprint] = [
         // Ian's, from the Track Builder: tapered lanes, teeth, and a Gravity Berm.
         TrackBlueprint(
             id: "iansmaze",
             name: "Ian's Maze",
-            blurb: "Sweep wide or ride the inside Gravity Berm.",
+            blurb: "Banked Gravity Berms and racing lines the entire course.",
             pieces: [
                 .flex(0.7, to: 0.43, kickers),
-                .left(2.11, 105, 0.62, to: 0.48, teethLeft),
-                .right(0.99, 130, 0.5, to: 0.46),
-                .right(0.71, 55, 0.46),
-                .flex(0.38, to: 0.53, teethLeft),
-                .left(0.99, 80, 0.55, to: 0.5, teethLeft),
+                .left(2.11, 105, 0.62, to: 0.48, .berm(side: .right, depth: 0.08)),
+                .right(0.99, 130, 0.5, to: 0.46, .berm(side: .left, depth: 0.08)),
+                .right(0.71, 55, 0.46, .berm(side: .left, depth: 0.08)),
+                .flex(0.38, to: 0.53),
+                .left(0.99, 80, 0.55, to: 0.5, .berm(side: .right, depth: 0.08)),
                 .straight(0.15, 0.48),
-                .left(1.05, 125, 0.48),
+                .left(1.05, 125, 0.48, .berm(side: .right, depth: 0.08)),
                 .straight(3.1, 0.62, to: 0.34, kickers),
-                .left(1.17, 45, 0.38),
+                .left(1.17, 45, 0.38, .berm(side: .right, depth: 0.08)),
                 .straight(4.95, 0.43, to: 0.65),
                 .left(1.13, 40, 0.72),
-                .left(1.13, 50, 0.72, .berm(side: .left, depth: 0.08)),
+                .left(1.13, 50, 0.72, .berm(side: .right, depth: 0.08)),
                 .straight(0.45, 0.6),
-                .left(0.95, 115, 0.46, to: 0.53),
+                .left(0.95, 115, 0.46, to: 0.53, .berm(side: .right, depth: 0.08)),
                 .straight(1.1, 0.62),
-                .right(0.97, 105, 0.5, to: 0.38),
+                .right(0.97, 105, 0.5, to: 0.38, .berm(side: .left, depth: 0.08)),
                 .straight(0.3, 0.43),
-                .right(0.83, 90, 0.46, to: 0.48),
+                .right(0.83, 90, 0.46, to: 0.48, .berm(side: .left, depth: 0.08)),
                 .straight(2.2, 0.58),
-                .right(1.25, 65, 0.43),
+                .right(1.25, 65, 0.43, .berm(side: .left, depth: 0.08)),
                 .straight(2.5, 0.43, to: 0.29, kickers),
-                .left(1.19, 65, 0.43),
+                .left(1.19, 65, 0.43, .berm(side: .right, depth: 0.08)),
                 .straight(0.3, 0.41),
-                .left(0.93, 105, 0.46),
+                .left(0.93, 105, 0.46, .berm(side: .right, depth: 0.08)),
                 .straight(0.4, 0.43),
-                .left(1.07, 75, 0.43),
-                .right(1.03, 115, 0.5, teethRight),
-                .right(0.81, 50, 0.36),
-                .left(0.99, 75, 0.43, teethLeft),
-                .left(1.03, 90, 0.55, to: 0.6, teethRight),
+                .left(1.07, 75, 0.43, .berm(side: .right, depth: 0.08)),
+                .right(1.03, 115, 0.5, .berm(side: .left, depth: 0.08)),
+                .right(0.81, 50, 0.36, .berm(side: .left, depth: 0.08)),
+                .left(0.99, 75, 0.43, .berm(side: .right, depth: 0.08)),
+                .left(1.03, 90, 0.55, to: 0.6, .berm(side: .right, depth: 0.08)),
             ]
         ),
         // Ian's second, from the Track Builder: 54 pieces.
@@ -243,8 +243,22 @@ public enum TrackCatalog {
             ]
         ),
     ]
+ 
+    nonisolated(unsafe) public static var customBlueprints: [TrackBlueprint] = []
 
-    public static let all: [TrackGeometry] = blueprints.map(TrackGeometry.init(blueprint:))
+    public static var blueprints: [TrackBlueprint] {
+        builtInBlueprints + customBlueprints
+    }
+
+    private static let builtInTracks: [TrackGeometry] = builtInBlueprints.map(TrackGeometry.init(blueprint:))
+
+    public static var all: [TrackGeometry] {
+        let customTracks = customBlueprints.compactMap { bp -> TrackGeometry? in
+            guard TrackGeometry.canSolve(blueprint: bp) else { return nil }
+            return TrackGeometry(blueprint: bp)
+        }
+        return builtInTracks + customTracks
+    }
 
     public static let defaultID = "iansmaze"
 
@@ -257,6 +271,6 @@ public enum TrackCatalog {
     }
 
     public static func track(id: String) -> TrackGeometry {
-        all.first { $0.id == id } ?? all[0]
+        all.first { $0.id == id } ?? builtInTracks[0]
     }
 }

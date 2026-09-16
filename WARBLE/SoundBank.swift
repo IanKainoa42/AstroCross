@@ -15,7 +15,33 @@ final class SoundBank {
         case thrusterCyan
     }
 
-    var enabled = true
+    var enabled: Bool {
+        get { UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "soundEnabled")
+            if !newValue { stopEverything() }
+        }
+    }
+
+    var masterVolume: Double {
+        get { UserDefaults.standard.object(forKey: "masterVolume") as? Double ?? 1.0 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "masterVolume") }
+    }
+
+    var engineVolume: Double {
+        get { UserDefaults.standard.object(forKey: "engineVolume") as? Double ?? 0.85 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "engineVolume") }
+    }
+
+    var sfxVolume: Double {
+        get { UserDefaults.standard.object(forKey: "sfxVolume") as? Double ?? 1.0 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "sfxVolume") }
+    }
+
+    var uiVolume: Double {
+        get { UserDefaults.standard.object(forKey: "uiVolume") as? Double ?? 0.90 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "uiVolume") }
+    }
 
     private var buffers: [Cue: AVAudioPCMBuffer] = [:]
     /// A small ring of voices, so a second cue does not cut the first off.
@@ -46,6 +72,10 @@ final class SoundBank {
             else { continue }
             buffers[cue] = buffer
         }
+        // Replace generic thruster hiss with prominent synthesized 2-stroke motocross engine sound
+        if let twoStroke = Self.generateTwoStrokeEngineBuffer(into: format) {
+            buffers[.thrusterCyan] = twoStroke
+        }
         for _ in 0..<6 {
             voices.append(SpatialAudioCenter.shared.makeVoice(format: format))
         }
@@ -63,7 +93,8 @@ final class SoundBank {
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         voice.stop()
-        voice.volume = volume
+        let categoryVol = Float(cue == .goal ? uiVolume : sfxVolume)
+        voice.volume = volume * Float(masterVolume) * categoryVol
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
         voice.play()
@@ -97,7 +128,7 @@ final class SoundBank {
         // Set ahead of `play()`, never after: a fresh node sits at full volume
         // and the render thread can pull a quantum before the assignment
         // lands, which is a bang on the very first press.
-        voice.volume = Self.loopPeakVolume * pow(level, 0.45)
+        voice.volume = Self.loopPeakVolume * pow(level, 0.45) * Float(masterVolume * engineVolume)
         loopSpeeds[cue]?.rate = Self.loopBaseRate + Self.loopRateClimb * level
         if !voice.isPlaying {
             SpatialAudioCenter.shared.ensureRunning()
@@ -112,27 +143,79 @@ final class SoundBank {
         spools.removeAll()
     }
 
+    /// Blip the two-stroke engine to test the volume mix and braap.
+    func testTwoStrokeBraap() {
+        guard enabled else { return }
+        SpatialAudioCenter.shared.ensureRunning()
+        driveLoop(.thrusterCyan, pressed: true, positionX: 0, dt: 0.1)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            self.driveLoop(.thrusterCyan, pressed: false, positionX: 0, dt: 0.1)
+        }
+    }
+
     /// Seconds from the pad going down to the engine sitting at full song.
-    private static let spoolUp: Float = 0.85
-    /// Seconds from full song to silence once it is released. Short enough to
-    /// feel like a cut-off, long enough not to click.
-    private static let spoolDown: Float = 0.3
-    private static let loopPeakVolume: Float = 0.72
-    /// The clip plays flat and slightly slow at ignition and passes its
-    /// recorded pitch near the top, so the burn climbs through the note.
-    private static let loopBaseRate: Float = 0.82
-    private static let loopRateClimb: Float = 0.3
-    /// How much of a held clip survives the trim, and how long the two ends
-    /// take to hand over at the seam.
-    ///
-    /// Two seconds rather than one because the cycle is what gives a loop
-    /// away, and at full throttle the varispeed runs at `loopBaseRate +
-    /// loopRateClimb`, so a one-second window came back round every 0.89s --
-    /// a 1.1 Hz pulse sitting right where hearing is most alert to rhythm.
-    /// Two seconds halves that to 0.56 Hz, slow enough to read as texture.
-    /// The cost is paid in flatness: the longer window has to take in more of
-    /// the clip's own shape (0.32 to 0.58 on cyan), so each pass is less even.
-    /// Fewer, less uniform cycles beat more, more uniform ones.
+    /// Snappy 2-stroke throttle response instead of slow hissing spool.
+    private static let spoolUp: Float = 0.16
+    /// Seconds from full song to silence once released. Sharp, clean cut-off.
+    private static let spoolDown: Float = 0.12
+    private static let loopPeakVolume: Float = 0.85
+    /// Rev climb through the 2-stroke powerband.
+    private static let loopBaseRate: Float = 0.85
+    private static let loopRateClimb: Float = 0.85
+
+    /// Generates a rich, raspy 2-stroke motocross engine loop with expansion chamber resonance.
+    private static func generateTwoStrokeEngineBuffer(into format: AVAudioFormat, seconds: Double = 1.6) -> AVAudioPCMBuffer? {
+        let rate = format.sampleRate
+        let frameCount = AVAudioFrameCount(rate * seconds)
+        guard frameCount > 0,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+              let samples = buffer.floatChannelData?[0] else { return nil }
+        buffer.frameLength = frameCount
+
+        let f0 = 74.0 // 2-stroke cylinder firing fundamental (~4440 RPM base pulse)
+        let twoPi = 2.0 * Double.pi
+        let fadeFrames = Int(rate * 0.04)
+
+        for i in 0 ..< Int(frameCount) {
+            let t = Double(i) / rate
+            let cyclePhase = (t * f0).truncatingRemainder(dividingBy: 1.0)
+            
+            // 2-stroke expansion chamber combustion pulse (sawtooth with exponential decay)
+            var pulse = 0.0
+            for h in 1 ... 18 {
+                let freq = Double(h) * f0
+                // Resonant peak around 850 Hz (expansion chamber tuned pipe)
+                let resonanceDist = abs(freq - 850.0) / 320.0
+                let pipeResonance = 1.0 + 2.8 / (1.0 + resonanceDist * resonanceDist)
+                let weight = (1.0 / pow(Double(h), 0.72)) * pipeResonance
+                pulse += sin(twoPi * freq * t) * weight
+            }
+
+            // Cylinder combustion rasp & stroke-to-stroke flutter
+            let strokeFlutter = sin(twoPi * (f0 * 0.5) * t) * 0.22
+            let metallicRasp = (sin(twoPi * 1850.0 * t) * exp(-cyclePhase * 12.0)) * 0.35
+            
+            var sampleVal = (pulse * 0.38 + strokeFlutter + metallicRasp)
+            // Soft clipping (tanh saturation for authentic gritty 2-stroke bite)
+            sampleVal = tanh(sampleVal * 1.45) * 0.65
+
+            samples[i] = Float(sampleVal)
+        }
+
+        // Seamless equal-power loop crossfade
+        for i in 0 ..< fadeFrames {
+            let progress = Float(i) / Float(fadeFrames)
+            let fadeIn = sin(progress * .pi * 0.5)
+            let fadeOut = cos(progress * .pi * 0.5)
+            let tailIndex = Int(frameCount) - fadeFrames + i
+            let blended = samples[i] * fadeIn + samples[tailIndex] * fadeOut
+            samples[i] = blended
+        }
+
+        return buffer
+    }
+
     private static let loopSeconds = 2.0
     private static let loopFadeSeconds = 0.03
 

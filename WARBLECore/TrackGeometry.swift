@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Which rail. Left is the side the centreline's normal points to.
-public enum RailSide: Int, CaseIterable, Sendable {
+public enum RailSide: Int, CaseIterable, Codable, Sendable {
     case left = 0
     case right = 1
 
@@ -12,8 +12,8 @@ public enum RailSide: Int, CaseIterable, Sendable {
 /// A track as it is authored: a turtle walk of straights and arcs, each with
 /// its own width. Two of the straights are left open and solved for, so a
 /// blueprint closes exactly however its corners add up.
-public struct TrackBlueprint: Equatable, Sendable {
-    public enum Shape: Equatable, Sendable {
+public struct TrackBlueprint: Codable, Equatable, Sendable {
+    public enum Shape: Codable, Equatable, Sendable {
         case straight(Double)
         /// A straight whose length is solved so the loop closes. Every
         /// blueprint has exactly two, pointing different ways.
@@ -23,7 +23,7 @@ public struct TrackBlueprint: Equatable, Sendable {
     }
 
     /// Kickers pressed into the rails. Depth is how far the rail comes in.
-    public enum Warble: Equatable, Sendable {
+    public enum Warble: Codable, Equatable, Sendable {
         /// Left, then right, then left: the rhythm section. Riding one rail
         /// into a kicker throws the ship across to the next.
         case alternating(wavelength: Double, depth: Double)
@@ -37,7 +37,8 @@ public struct TrackBlueprint: Equatable, Sendable {
         case berm(side: RailSide, depth: Double)
     }
 
-    public struct Piece: Equatable, Sendable {
+    public struct Piece: Codable, Equatable, Sendable, Identifiable {
+        public var id: UUID = UUID()
         public var shape: Shape
         /// Width where the piece starts.
         public var halfWidth: Double
@@ -48,12 +49,25 @@ public struct TrackBlueprint: Equatable, Sendable {
         /// down at its end, and may cross over road on the ground.
         public var raised: Bool
 
+        private enum CodingKeys: String, CodingKey {
+            case shape, halfWidth, endHalfWidth, warble, raised
+        }
+
         public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil, raised: Bool = false) {
+            self.id = UUID()
             self.shape = shape
             self.halfWidth = halfWidth
             self.endHalfWidth = endHalfWidth
             self.warble = warble
             self.raised = raised
+        }
+
+        public static func == (lhs: Piece, rhs: Piece) -> Bool {
+            lhs.shape == rhs.shape &&
+            lhs.halfWidth == rhs.halfWidth &&
+            lhs.endHalfWidth == rhs.endHalfWidth &&
+            lhs.warble == rhs.warble &&
+            lhs.raised == rhs.raised
         }
 
         /// The same piece, up on a bridge.
@@ -140,43 +154,129 @@ public struct RailDeformation: Equatable, Sendable {
     }
 
     private static func spread(
-        _ values: inout [Double],
+        _ rail: inout [Double],
         centre: Int,
         depth: Double,
         radius: Double,
         cap: Double,
         track: TrackGeometry
     ) {
-        let count = values.count
-        func push(_ index: Int, _ distance: Double) {
-            let weight = 0.5 * (1 + cos(.pi * distance / radius))
-            values[index] = min(cap, values[index] + depth * weight)
-        }
-        push(centre, 0)
-        var index = centre
-        var walked = 0.0
-        while true {
-            walked += track.segmentLength[index]
-            index = (index + 1) % count
-            guard walked < radius else { break }
-            push(index, walked)
-        }
-        index = centre
-        walked = 0
-        while true {
-            index = (index - 1 + count) % count
-            walked += track.segmentLength[index]
-            guard walked < radius else { break }
-            push(index, walked)
+        let count = rail.count
+        let samples = track.samples
+        let centreArc = samples[centre].arcLength
+        let total = track.totalLength
+        let span = Int((radius / (track.segmentLength.first ?? 0.05)).rounded(.up)) + 2
+        for step in -span ... span {
+            let index = (centre + step % count + count) % count
+            let direct = abs(samples[index].arcLength - centreArc)
+            let distance = min(direct, total - direct)
+            guard distance < radius else { continue }
+            let t = distance / radius
+            let falloff = 1 - t * t * (3 - 2 * t)
+            let target = min(cap, rail[index] + depth * falloff)
+            rail[index] = max(rail[index], target)
         }
     }
 }
 
-/// A closed ribbon of track. The centreline is fixed for the race -- laps and
-/// progress key off it -- and each rail sits its own distance off it, so a
-/// lane can be single file on one straight and five wide on the next.
+/// Dynamic gravity ruts cut into the tarmac by ships racing over multiple laps.
+/// Discretized into lateral bins across each sample's width.
+public struct TrackRutMap: Equatable, Sendable {
+    public static let binCount = 21
+    public static let centerBin = 10
+
+    public let sampleCount: Int
+    /// Wear level per sample and bin, stored as a flat array of size `sampleCount * binCount`.
+    public private(set) var wear: [Float]
+    public private(set) var revision: UInt64 = 0
+
+    public init(sampleCount: Int) {
+        self.sampleCount = max(1, sampleCount)
+        self.wear = Array(repeating: 0, count: max(1, sampleCount * Self.binCount))
+    }
+
+    public init(sampleCount: Int, wear: [Float], revision: UInt64) {
+        self.sampleCount = max(1, sampleCount)
+        self.wear = wear
+        self.revision = revision
+    }
+
+    public func wear(at sampleIndex: Int, bin: Int) -> Double {
+        guard sampleIndex >= 0, sampleIndex < sampleCount, bin >= 0, bin < Self.binCount else { return 0 }
+        return Double(wear[sampleIndex * Self.binCount + bin])
+    }
+
+    /// Lateral normalized offset u in [-1, 1] to bin index in [0, 20]
+    public static func binIndex(forNormalizedOffset u: Double) -> Int {
+        let clamped = max(-1.0, min(1.0, u))
+        let bin = Int(((clamped + 1.0) / 2.0 * Double(binCount - 1)).rounded())
+        return max(0, min(binCount - 1, bin))
+    }
+
+    /// Normalized offset u in [-1, 1] for bin index
+    public static func normalizedOffset(forBin bin: Int) -> Double {
+        Double(bin) / Double(binCount - 1) * 2.0 - 1.0
+    }
+
+    /// Deposit wear at a sample index and normalized lateral offset u in [-1, 1].
+    public mutating func deposit(
+        around sampleIndex: Int,
+        normalizedOffset u: Double,
+        amount: Double
+    ) {
+        guard sampleIndex >= 0, sampleIndex < sampleCount, amount > 0 else { return }
+        let center = Self.binIndex(forNormalizedOffset: u)
+        let baseIndex = sampleIndex * Self.binCount
+
+        // Deposit with smooth falloff across 3 adjacent bins
+        let kernel: [(offset: Int, weight: Float)] = [(-1, 0.45), (0, 1.0), (1, 0.45)]
+        var changed = false
+        for (off, weight) in kernel {
+            let b = center + off
+            guard b >= 0, b < Self.binCount else { continue }
+            let idx = baseIndex + b
+            let current = wear[idx]
+            let added = Float(amount) * weight
+            let updated = min(1.5, current + added)
+            if updated > current {
+                wear[idx] = updated
+                changed = true
+            }
+        }
+        if changed {
+            revision &+= 1
+        }
+    }
+
+    /// Evaluates the rut channel near a ship's position: returns the local wear intensity
+    /// and the normalized lateral offset of the groove center.
+    public func rutChannel(at sampleIndex: Int, normalizedOffset u: Double) -> (wear: Double, centerOffset: Double)? {
+        guard sampleIndex >= 0, sampleIndex < sampleCount else { return nil }
+        let current = Self.binIndex(forNormalizedOffset: u)
+        let baseIndex = sampleIndex * Self.binCount
+
+        // Search local neighborhood (+/- 2 bins) for the peak wear
+        var maxWear: Float = 0
+        var peakBin = current
+        let searchMin = max(0, current - 2)
+        let searchMax = min(Self.binCount - 1, current + 2)
+        for b in searchMin ... searchMax {
+            let w = wear[baseIndex + b]
+            if w > maxWear {
+                maxWear = w
+                peakBin = b
+            }
+        }
+        guard maxWear > 0.05 else { return nil }
+        return (wear: Double(maxWear), centerOffset: Self.normalizedOffset(forBin: peakBin))
+    }
+}
+
+/// The track as a line down the middle with width to each rail, solved into
+/// points at evenly spaced arc lengths. All the physics runs against this.
 ///
-/// The drawn rail and the collided rail are the same numbers: both come from
+/// Rails start out parallel at `leftWidth` and `rightWidth`. Mid-race collisions
+/// push them outward via `RailDeformation`, which is added to base width via
 /// `halfWidth(_:index:deformation:)`.
 public struct TrackGeometry: Equatable, Sendable {
     public struct Sample: Equatable, Sendable {
@@ -208,10 +308,16 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Bank strength on each rail, independent of the inset depth.
     public let bermLeft: [Double]
     public let bermRight: [Double]
+    /// Raised center berm ridge strength along the inside line of corners.
+    public let centerBerm: [Double]
 
     public func berm(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermLeft : bermRight
         return values.indices.contains(index) ? values[index] : 0
+    }
+
+    public func centerBerm(at index: Int) -> Double {
+        centerBerm.indices.contains(index) ? centerBerm[index] : 0
     }
 
     /// Arc length a bridge takes to climb up or come back down.
@@ -271,10 +377,58 @@ public struct TrackGeometry: Equatable, Sendable {
         return smoothstep(0, span * 0.2, u) * smoothstep(0, span * 0.2, span - u)
     }
 
+    /// The cyan center berm is shorter than the outer rail berm, concentrated on the apex middle 60%
+    /// of the turn so pilots have room to dive in, transfer across ruts, or skip the corner.
+    private static func centerBermEnvelope(at u: Double, along span: Double) -> Double {
+        guard span > 0 else { return 0 }
+        let start = span * 0.20
+        let end = span * 0.80
+        guard u >= start && u <= end else { return 0 }
+        let trimmedSpan = end - start
+        let localU = u - start
+        return smoothstep(0, trimmedSpan * 0.25, localU) * smoothstep(0, trimmedSpan * 0.25, trimmedSpan - localU)
+    }
+
     /// Arc length a tooth's square face spans.
     public static let toothFace = 0.05
     /// Samples either side of the last known one that placement searches.
     public static let placementWindow = 32
+
+    /// Validates whether a blueprint satisfies all mathematical constraints to form a closed loop.
+    /// Returns nil if valid, or a descriptive message if invalid.
+    public static func validate(blueprint: TrackBlueprint) -> String? {
+        let pieces = blueprint.pieces
+        guard pieces.count >= 3 else {
+            return "Track needs at least 3 pieces"
+        }
+        let probe = Self.lay(pieces, flex: [0, 0])
+        guard probe.flexDirections.count == 2 else {
+            return "Needs exactly 2 flex straights to close (currently \(probe.flexDirections.count))"
+        }
+        let turns = (probe.heading / (2 * .pi)).rounded()
+        let deg = (probe.heading * 180 / .pi).rounded()
+        guard abs(probe.heading - turns * 2 * .pi) < 1e-4 else {
+            return "Pieces must turn whole laps (currently \(Int(deg))°, needs \(Int(turns * 360))°)"
+        }
+        let first = probe.flexDirections[0]
+        let second = probe.flexDirections[1]
+        let determinant = first.x * second.y - first.y * second.x
+        guard abs(determinant) > 0.2 else {
+            return "Flex straights are too close to parallel"
+        }
+        let gap = -probe.end
+        let a = (gap.x * second.y - gap.y * second.x) / determinant
+        let b = (first.x * gap.y - first.y * gap.x) / determinant
+        guard a > 0.05 && b > 0.05 else {
+            return String(format: "Loop cannot close with positive lengths (flex A: %.2f, B: %.2f)", a, b)
+        }
+        return nil
+    }
+
+    /// Returns whether the blueprint can be solved into valid closed track geometry.
+    public static func canSolve(blueprint: TrackBlueprint) -> Bool {
+        validate(blueprint: blueprint) == nil
+    }
 
     public init(blueprint: TrackBlueprint) {
         let pieces = blueprint.pieces
@@ -446,6 +600,17 @@ public struct TrackGeometry: Equatable, Sendable {
         self.height = height
         self.bermLeft = bermLeft
         self.bermRight = bermRight
+        var centerBerm = Array(repeating: 0.0, count: count)
+        for (index, sample) in samples.enumerated() {
+            let s = sample.arcLength / running * laid.length
+            if let slot = laid.bounds.firstIndex(where: { s >= $0.start && s < $0.end }),
+               let warble = pieces[slot].warble,
+               case let .berm(_, depth) = warble, depth > 0 {
+                let bounds = laid.bounds[slot]
+                centerBerm[index] = Self.centerBermEnvelope(at: s - bounds.start, along: bounds.end - bounds.start)
+            }
+        }
+        self.centerBerm = centerBerm
         let scale = running / laid.length
         pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
     }

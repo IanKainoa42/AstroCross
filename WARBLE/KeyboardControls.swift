@@ -30,7 +30,10 @@ struct KeyboardControls: UIViewRepresentable {
 
     private func apply(_ held: Set<FlightControlAction>) {
         let input = KeyboardControlMapping.input(tick: 0, held: held)
-        torque = input.torque
+        let invert = UserDefaults.standard.bool(forKey: "invertSteering")
+        let sensitivity = UserDefaults.standard.object(forKey: "steeringSensitivity") as? Double ?? 1.0
+        let effectiveTorque = (invert ? -input.torque : input.torque) * sensitivity
+        torque = max(-1.0, min(1.0, effectiveTorque))
         thrust = input.thrust
         fire = input.fire
         tractor = input.tractor

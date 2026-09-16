@@ -8,6 +8,11 @@ struct RaceTuningView: View {
     /// Present while a race is running, so a change can be taken.
     var restart: (() -> Void)?
 
+    @AppStorage("soundEnabled") private var soundEnabled = true
+    @AppStorage("masterVolume") private var masterVolume = 1.0
+    @AppStorage("engineVolume") private var engineVolume = 0.85
+    @AppStorage("sfxVolume") private var sfxVolume = 1.0
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -35,9 +40,55 @@ struct RaceTuningView: View {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.3 ... 2.4, step: 0.05)
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
-                        TuningSlider(title: "Friction", value: $tuning.friction, range: 2 ... 15, step: 0.5)
+                        TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05)
                         TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 2.5, step: 0.05)
                         TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05)
+                    }
+                }
+                GroupBox("Sound & Two-Stroke Audio") {
+                    VStack(spacing: 14) {
+                        Toggle("Audio Enabled", isOn: $soundEnabled)
+                            .tint(.cyan)
+                        VStack(spacing: 12) {
+                            TuningSlider(
+                                title: "Master Volume",
+                                value: $masterVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                            TuningSlider(
+                                title: "Two-Stroke Engine Volume",
+                                value: $engineVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                            TuningSlider(
+                                title: "SFX Volume",
+                                value: $sfxVolume,
+                                range: 0 ... 1,
+                                step: 0.05,
+                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                            )
+                            HStack {
+                                Button {
+                                    SoundBank.shared.testTwoStrokeBraap()
+                                } label: {
+                                    Label("Test 2-Stroke Braap", systemImage: "flame.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.cyan)
+
+                                Button {
+                                    SoundBank.shared.play(.offsideCyan, positionX: 0, volume: 0.8)
+                                } label: {
+                                    Label("Test Impact SFX", systemImage: "burst.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.orange)
+                            }
+                        }
                     }
                 }
                 GroupBox("Rails") {
@@ -51,6 +102,23 @@ struct RaceTuningView: View {
                             step: 0.001,
                             readout: { $0.formatted(.number.precision(.fractionLength(3))) }
                         )
+                    }
+                }
+                GroupBox("Gravity Ruts, Berms & Kickers") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Rut wear rate",
+                            value: $tuning.rutWearRate,
+                            range: 0.001 ... 0.02,
+                            step: 0.001,
+                            readout: { $0.formatted(.number.precision(.fractionLength(3))) }
+                        )
+                        TuningSlider(title: "Rut groove grip", value: $tuning.rutGrip, range: 0 ... 1, step: 0.05)
+                        TuningSlider(title: "Rut drive boost", value: $tuning.rutDrive, range: 0 ... 0.3, step: 0.02)
+                        TuningSlider(title: "Berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05)
+                        TuningSlider(title: "Berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02)
+                        TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05)
+                        TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02)
                     }
                 }
                 GroupBox("Derby") {

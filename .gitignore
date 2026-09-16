@@ -6,3 +6,5 @@ xcuserdata/
 build/
 .learnings/
 WARBLE.xcodeproj/
+*.profraw
+previews/resized/

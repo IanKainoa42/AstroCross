@@ -191,6 +191,19 @@ final class TrackSession {
         restart()
     }
 
+    /// Updates live race tuning without resetting the race grid if track and field size are unchanged.
+    func updateLiveTuning(_ newTuning: TrackTuningSnapshot) {
+        guard !isOnline else { return }
+        if newTuning.trackID != tuning.trackID || newTuning.laps != tuning.laps || newTuning.rivalCount != tuning.rivalCount {
+            apply(newTuning)
+        } else {
+            tuning = newTuning
+            engine.updateConfiguration(newTuning.configuration)
+            scene.updateConfiguration(newTuning.configuration, shipScale: newTuning.shipScale)
+            resume()
+        }
+    }
+
     func restart() {
         guard !isOnline else { return }
         engine = Self.engine(for: tuning, pilots: 1)
@@ -228,7 +241,7 @@ final class TrackSession {
         }
         SoundBank.shared.driveLoop(
             .thrusterCyan,
-            pressed: (thrust || veerLeft || veerRight) && state.phase == .racing,
+            pressed: thrust && state.phase == .racing,
             positionX: 0,
             dt: elapsed
         )
@@ -298,7 +311,11 @@ final class TrackSession {
     }
 
     private var pads: PlayerInput {
-        PlayerInput(tick: tick, torque: torque, thrust: thrust, tractor: retro, veerLeft: veerLeft, veerRight: veerRight)
+        let invert = UserDefaults.standard.bool(forKey: "invertSteering")
+        let sensitivity = UserDefaults.standard.object(forKey: "steeringSensitivity") as? Double ?? 1.0
+        let effectiveTorque = (invert ? -torque : torque) * sensitivity
+        let clampedTorque = max(-1.0, min(1.0, effectiveTorque))
+        return PlayerInput(tick: tick, torque: clampedTorque, thrust: thrust, tractor: retro, veerLeft: veerLeft, veerRight: veerRight)
     }
 
     /// A guest: pads out, the host's race in.

@@ -2,12 +2,6 @@ import WARBLECore
 import SwiftUI
 import simd
 
-extension ShipPalette {
-    static func color(_ car: Int) -> Color {
-        let c = rgb[car % rgb.count]
-        return Color(red: c.red, green: c.green, blue: c.blue)
-    }
-}
 
 /// Fits world points into a view, y up.
 struct MapFit {
@@ -75,6 +69,28 @@ struct TrackOutlineView: View {
                 rails.addLines(run.map { fit.map(right[$0]) })
                 context.stroke(rails, with: .color(tint.opacity(0.85)), lineWidth: 1)
             }
+            // Draw outside wall berms in neon violet
+            for i in stride(from: 0, to: count, by: 4) {
+                let next = (i + 4) % count
+                for side in RailSide.allCases where track.berm(side, at: i) > 0.05 {
+                    var bermPath = Path()
+                    bermPath.move(to: fit.map(track.railPoint(side, index: i)))
+                    bermPath.addLine(to: fit.map(track.railPoint(side, index: next)))
+                    context.stroke(bermPath, with: .color(Color(red: 0.82, green: 0.35, blue: 1.0).opacity(0.95)), lineWidth: 2.5)
+                }
+            }
+
+            // Draw center berm ridges along inside lines
+            for i in stride(from: 0, to: count, by: 4) {
+                let next = (i + 4) % count
+                if track.centerBerm(at: i) > 0.05 {
+                    var centerPath = Path()
+                    centerPath.move(to: fit.map(track.samples[i].point))
+                    centerPath.addLine(to: fit.map(track.samples[next].point))
+                    context.stroke(centerPath, with: .color(Color(red: 0.35, green: 0.85, blue: 1.0).opacity(0.85)), lineWidth: 1.8)
+                }
+            }
+
             var start = Path()
             start.move(to: fit.map(line.0))
             start.addLine(to: fit.map(line.1))

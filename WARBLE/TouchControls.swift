@@ -121,7 +121,7 @@ struct TouchControls: View {
         let window = windowFrame.isEmpty ? local : windowFrame
         let edge: CGFloat = 26
         let steeringSize = CGSize(
-            width: min(390, max(300, window.width * 0.24)),
+            width: min(460, max(350, window.width * 0.30)),
             height: min(310, max(240, window.height * 0.38))
         )
         let engineSize = CGSize(width: 174, height: 178)
@@ -251,7 +251,8 @@ struct TouchControls: View {
         // wall of the map's column and a little over half the screen tall, with
         // its outer and bottom edges on the screen's own edges -- not the safe
         // area's. It stops at the wall so the lap is never under it.
-        let steeringSpan = steeringWidth + (leftHanded ? window.maxX - local.maxX : local.minX - window.minX)
+        let naturalSpan = steeringWidth + (leftHanded ? window.maxX - local.maxX : local.minX - window.minX)
+        let steeringSpan = max(naturalSpan, min(260, window.width * 0.30))
         let steeringHeight = max(170, window.height * 0.55)
         let steeringX = (leftHanded ? window.maxX - steeringSpan : window.minX) - local.minX
         let steeringY = window.maxY - local.minY - steeringHeight

@@ -38,6 +38,12 @@ public struct CarState: Equatable, Sendable {
     public var railContact = false
     /// Ticks before a grind along the same rail can report another strike.
     public var strikeCooldown = 0
+    /// In a gravity rut groove.
+    public var inRut = false
+    /// High-speed rut entry/exit instability: wobble, loss of grip, and snap.
+    public var rutWobbleTicks = 0
+    public var rutWobbleIntensity = 0.0
+    public var rutWobbleSign = 1.0
 
     public init(
         position: SIMD2<Double>,
@@ -67,15 +73,18 @@ public struct TrackState: Equatable, Sendable {
     public var lapsToWin: Int
     /// Every dent in every rail, kept for the whole race.
     public var deformation: RailDeformation
+    /// Dynamic gravity ruts cut into the tarmac by ships across laps.
+    public var rutMap: TrackRutMap
     /// Car indices in the order they took the flag.
     public var finishOrder: [Int] = []
     /// Bit per pair of ships, set while that pair is touching.
     public var touchingPairs: UInt64 = 0
 
-    public init(cars: [CarState], lapsToWin: Int, deformation: RailDeformation) {
+    public init(cars: [CarState], lapsToWin: Int, deformation: RailDeformation, rutMap: TrackRutMap? = nil) {
         self.cars = cars
         self.lapsToWin = lapsToWin
         self.deformation = deformation
+        self.rutMap = rutMap ?? TrackRutMap(sampleCount: deformation.left.count)
     }
 
     public var player: CarState { cars[0] }
@@ -129,6 +138,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var headOnRestitution = 0.8
     /// Bounce off a kicker's ramp, whatever the angle it is taken at.
     public var kickerBounce = 0.9
+    /// Cross-track launch impulse velocity when hitting an alternating kicker ramp.
+    public var kickerLaunch = 0.55
+    /// Forward drive boost gained when taking an alternating kicker in rhythm.
+    public var kickerDrive = 0.16
     /// Share of rebound absorbed by a fully banked rail.
     public var bermGrab = 1.0
     /// Extra along-rail speed a shallow bank contact carries forward.
@@ -137,6 +150,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bermAlign = 3.0
     /// Maximum speed above terminal that a bank may carry.
     public var bermSpeedCap = 0.2
+    /// How fast lines get carved and darkened into the track per lap.
+    public var rutWearRate = 0.006
+    /// Lateral magnetic groove stability when flying in a carved rut.
+    public var rutGrip = 0.45
+    /// Speed and drive boost carried when locked into a carved rut.
+    public var rutDrive = 0.12
     /// How hard a rail turns a riding ship's nose along itself, per second.
     /// A pull, not a lock: the nose swings with the rail and the pilot's
     /// torque still wins.
@@ -169,7 +188,14 @@ public struct TrackConfiguration: Equatable, Sendable {
     public init() {}
 
     /// The speed below which a ship coasts forever.
-    public var cruiseSpeed: Double { max(0.2, terminalSpeed - thrustAcceleration / dragRate) }
+    /// Under zero gravity (low drag rate), coasting preserves full speed.
+    public var cruiseSpeed: Double {
+        if dragRate < 2.0 {
+            return max(0.2, terminalSpeed - 0.02 * dragRate)
+        } else {
+            return max(0.2, terminalSpeed - thrustAcceleration / dragRate)
+        }
+    }
 
     /// Share of thrust, retro and steering a hull with this damage keeps.
     public func power(damage: Double) -> Double {
@@ -180,7 +206,7 @@ public struct TrackConfiguration: Equatable, Sendable {
 /// The race. Fixed step, deterministic, and every ship on the same rules.
 public struct TrackEngine: Sendable {
     public let track: TrackGeometry
-    public let configuration: TrackConfiguration
+    public internal(set) var configuration: TrackConfiguration
     public internal(set) var state: TrackState
     public private(set) var lastEvents: [TrackEvent] = []
     private var countdownRemaining: Double
@@ -233,8 +259,13 @@ public struct TrackEngine: Sendable {
         state = TrackState(
             cars: cars,
             lapsToWin: max(1, laps),
-            deformation: RailDeformation(sampleCount: track.samples.count)
+            deformation: RailDeformation(sampleCount: track.samples.count),
+            rutMap: TrackRutMap(sampleCount: track.samples.count)
         )
+    }
+
+    public mutating func updateConfiguration(_ newConfig: TrackConfiguration) {
+        self.configuration = newConfig
     }
 
     public var countdownSecondsRemaining: Double { max(0, countdownRemaining) }
@@ -436,6 +467,140 @@ public struct TrackEngine: Sendable {
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
+        // Gravity Ruts: wear accumulation and channeling
+        let halfWidth = max(1e-6, placement.offset >= 0 ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
+        let normU = max(-1.0, min(1.0, placement.offset / halfWidth))
+        let dt = configuration.stepDuration
+
+        let wasInRut = car.inRut
+        var currentlyInRut = false
+
+        if !car.railContact, state.phase == .racing || state.phase == .finished {
+            // Apply rut channeling physics if on developed groove
+            if let rut = state.rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU) {
+                currentlyInRut = true
+                let rutWorldOffset = rut.centerOffset * halfWidth
+                let deltaOffset = rutWorldOffset - placement.offset
+
+                // High-speed entry detection: hitting rut fast or at sharp angle triggers wobble/slip/snap
+                if !wasInRut {
+                    let crossV = abs(simd_dot(car.velocity, placement.normal))
+                    let entrySpeed = car.speed
+                    let speedThreshold = configuration.terminalSpeed * 0.76
+                    if entrySpeed > speedThreshold || crossV > 0.35 {
+                        let excess = max(entrySpeed - speedThreshold, crossV * 0.8)
+                        car.rutWobbleIntensity = min(1.0, excess / (configuration.terminalSpeed * 0.4))
+                        car.rutWobbleTicks = Int(16 + 14 * car.rutWobbleIntensity)
+                        car.rutWobbleSign = deltaOffset >= 0 ? 1.0 : -1.0
+                    }
+                }
+
+                var grip = configuration.rutGrip * rut.wear
+                if car.rutWobbleTicks > 0 {
+                    car.rutWobbleTicks -= 1
+                    if car.rutWobbleTicks % 4 == 0 { car.rutWobbleSign = -car.rutWobbleSign }
+                    // 1. Wobble: rapid yaw oscillations shaking the ship
+                    let wobbleAngle = car.rutWobbleSign * car.rutWobbleIntensity * 0.08
+                    car.heading += wobbleAngle
+
+                    // 2. Slip: temporary loss of grip sliding across the rut lips
+                    grip *= max(0.15, 1.0 - 0.75 * car.rutWobbleIntensity)
+
+                    // 3. Snap: on final recovery tick, chassis snaps firmly into alignment
+                    if car.rutWobbleTicks == 0 {
+                        car.velocity += placement.normal * (deltaOffset * 4.0 * dt)
+                        let trackDir = atan2(placement.tangent.y, placement.tangent.x)
+                        let snapHeading = trackDir + (simd_dot(car.velocity, placement.tangent) >= 0 ? 0 : .pi)
+                        car.heading = snapHeading
+                    }
+                }
+
+                // Lateral magnetic stabilization towards rut center
+                car.velocity += placement.normal * (deltaOffset * grip * 12.0 * dt)
+
+                // Groove alignment: reduces slip angle along the track tangent
+                let speed = simd_length(car.velocity)
+                if speed > 0.1 {
+                    let travel = atan2(car.velocity.y, car.velocity.x)
+                    let trackDir = atan2(placement.tangent.y, placement.tangent.x)
+                    var error = trackDir - travel
+                    error = atan2(sin(error), cos(error))
+                    if abs(error) < .pi / 2 {
+                        let correction = error * min(1.0, grip * 5.0 * dt)
+                        let newTravel = travel + correction
+                        car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * speed
+                    }
+                }
+
+                // Along-groove forward drive boost
+                if abs(deltaOffset) < 0.05 * halfWidth {
+                    let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+                    if car.speed < cap {
+                        let boost = configuration.rutDrive * rut.wear * configuration.thrustAcceleration * dt
+                        let newSpeed = min(cap, car.speed + boost)
+                        if car.speed > 1e-6 {
+                            car.velocity *= newSpeed / car.speed
+                        } else {
+                            car.velocity = placement.tangent * newSpeed
+                        }
+                    }
+                }
+            } else if wasInRut && car.speed > configuration.terminalSpeed * 0.82 {
+                // Popping out of a rut or skip at high speed causes a momentary chassis twitch/slip
+                car.rutWobbleTicks = 8
+                car.rutWobbleIntensity = 0.45
+                car.rutWobbleSign = (car.railOffset >= 0 ? 1.0 : -1.0)
+                car.heading += car.rutWobbleSign * 0.06
+            }
+
+            // Decay any remaining twitch outside of ruts
+            if !currentlyInRut, car.rutWobbleTicks > 0 {
+                car.rutWobbleTicks -= 1
+                if car.rutWobbleTicks % 4 == 0 { car.rutWobbleSign = -car.rutWobbleSign }
+                car.heading += car.rutWobbleSign * car.rutWobbleIntensity * 0.04
+            }
+            car.inRut = currentlyInRut
+
+            // Carve wear into the tarmac
+            let thrustFactor = car.thrusting ? 2.2 : 1.0
+            let slipFactor = 1.0 + min(2.0, abs(car.heading - atan2(car.velocity.y, car.velocity.x)))
+            let wearAmount = configuration.rutWearRate * (dt / (1.0 / 120.0)) * thrustFactor * slipFactor
+            state.rutMap.deposit(around: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount)
+        }
+
+        // Center Berm Ridge: provides banking grip and drive along the inside line of corners
+        let cb = track.centerBerm(at: placement.sampleIndex)
+        if cb > 0.05, !car.railContact, abs(normU) < 0.35 {
+            let curv = track.curvature[placement.sampleIndex]
+            if abs(curv) > 0.08 {
+                let isInsideLine = (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
+                if isInsideLine {
+                    let outwardVelocity = simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0)
+                    if outwardVelocity > 0 {
+                        car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * 8.0 * dt))
+                    }
+                    let travel = atan2(car.velocity.y, car.velocity.x)
+                    let trackDir = atan2(placement.tangent.y, placement.tangent.x)
+                    var error = trackDir - travel
+                    error = atan2(sin(error), cos(error))
+                    if abs(error) < .pi / 2 {
+                        let correction = error * min(1.0, cb * 4.0 * dt)
+                        let newTravel = travel + correction
+                        let spd = simd_length(car.velocity)
+                        car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * spd
+                    }
+                    let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+                    if car.speed < cap {
+                        let boost = configuration.bermDrive * cb * configuration.thrustAcceleration * dt * 0.85
+                        let newSpeed = min(cap, car.speed + boost)
+                        if car.speed > 1e-6 {
+                            car.velocity *= newSpeed / car.speed
+                        }
+                    }
+                }
+            }
+        }
+
         // Laps off the distance actually flown, wrapped short, so drifting
         // back over the line unwinds progress instead of banking a lap.
         var delta = placement.progress - car.lastProgress
@@ -466,6 +631,10 @@ public struct TrackEngine: Sendable {
                 state.phase = .finished
                 events.append(.raceFinished(place: place))
             }
+        }
+        if track.berm(side, at: placement.sampleIndex) > 0 {
+            let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+            if car.speed > cap { car.velocity *= cap / car.speed }
         }
         state.cars[index] = car
     }
@@ -515,6 +684,38 @@ public struct TrackEngine: Sendable {
             + b * configuration.bermDrive * (1 - headOn)
         let normalPart = outward * into
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
+
+        if forward && kicker > 0.05 && b < 0.5 {
+            // Motocross rhythm section kicker: throws the ship smoothly across to the opposite rail
+            let crossDir = -outward // Points inward across the track towards the opposite rail
+            let currentFwdSpeed = max(0.2, simd_dot(car.velocity, placement.tangent))
+            let launchSpeed = max(0.52, speed * configuration.kickerLaunch)
+            let driveBoost = 1.0 + configuration.kickerDrive * kicker
+            var newVel = (placement.tangent * currentFwdSpeed * driveBoost) + (crossDir * launchSpeed * kicker)
+            let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap * 1.5)
+            let newSpd = simd_length(newVel)
+            if newSpd > cap { newVel *= cap / newSpd }
+            car.velocity = newVel
+
+            // Smoothly curve the heading along the launch trajectory
+            let targetHeading = atan2(newVel.y, newVel.x)
+            var hDiff = targetHeading - car.heading
+            hDiff = atan2(sin(hDiff), cos(hDiff))
+            car.heading += hDiff * min(1.0, 0.85 * kicker)
+
+            // Break rail contact so the ship flies across cleanly
+            car.railContact = false
+
+            if car.strikeCooldown == 0 {
+                events.append(.railStrike(
+                    car: index,
+                    position: placement.closest + placement.normal * (side.sign * width),
+                    severity: 0.25 * kicker,
+                    impactSpeed: launchSpeed
+                ))
+                car.strikeCooldown = 8
+            }
+        }
 
         // Only a genuinely nose-first hit costs hull. Anything oblique enough
         // to still be called a glance dents the rail (below) but is free.

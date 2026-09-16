@@ -756,7 +756,11 @@ struct BermTests {
     private func ride(bank: Bool, noseFirst: Bool = false, steps: Int = 1) -> (TrackEngine, Double, Double) {
         var blueprint = TrackCatalog.blueprint(id: "iansmaze")!
         let piece = blueprint.pieces.firstIndex { if case .berm = $0.warble { return true }; return false }!
-        if !bank { blueprint.pieces[piece].warble = nil }
+        if !bank {
+            for i in blueprint.pieces.indices {
+                if case .berm = blueprint.pieces[i].warble { blueprint.pieces[i].warble = nil }
+            }
+        }
         let track = TrackGeometry(blueprint: blueprint)
         var config = TrackConfiguration()
         config.rivalCount = 0
@@ -764,11 +768,14 @@ struct BermTests {
         let span = track.pieceSpans[piece]
         let i = track.sampleIndex(atArcLength: span.lowerBound + (span.upperBound - span.lowerBound) * 0.35)
         let sample = track.samples[i]
-        let position = track.railPoint(.left, index: i) - sample.normal * (config.shipRadius - 0.001)
+        let side: RailSide = track.berm(.right, at: i) > 0 ? .right : .left
+        let sign = side.sign
+        let position = track.railPoint(side, index: i) - sample.normal * (sign * (config.shipRadius - 0.001))
         let placement = track.placement(of: position, near: i)
-        let outward = track.railOutward(.left, at: placement)
-        let tangent = SIMD2(outward.y, -outward.x)
-        let velocity = noseFirst ? outward * 1.2 : tangent * 1.0 + outward * 0.2
+        let outward = track.railOutward(side, at: placement)
+        let tangent = SIMD2(-outward.y * sign, outward.x * sign)
+        let forwardTangent = simd_dot(tangent, sample.tangent) >= 0 ? tangent : -tangent
+        let velocity = noseFirst ? outward * 1.2 : forwardTangent * 1.0 + outward * 0.2
         let heading = atan2(velocity.y, velocity.x)
         race.place(0, at: position, velocity: velocity, heading: heading)
         for step in 0 ..< steps {
@@ -776,9 +783,10 @@ struct BermTests {
             if step > 0 && !race.state.player.railContact { break }
         }
         let exitPlacement = track.placement(of: race.state.player.position, near: race.state.player.sampleIndex)
-        let exitOutward = track.railOutward(.left, at: exitPlacement)
-        let exitTangent = SIMD2(exitOutward.y, -exitOutward.x)
-        return (race, simd_dot(race.state.player.velocity, exitTangent), abs(race.state.player.heading - heading))
+        let exitOutward = track.railOutward(side, at: exitPlacement)
+        let exitTangent = SIMD2(-exitOutward.y * sign, exitOutward.x * sign)
+        let forwardExitTangent = simd_dot(exitTangent, sample.tangent) >= 0 ? exitTangent : -exitTangent
+        return (race, simd_dot(race.state.player.velocity, forwardExitTangent), abs(race.state.player.heading - heading))
     }
 
     @Test("A shallow berm ride gains along-rail speed and turns the nose further than a plain rail")
@@ -809,26 +817,31 @@ struct BermTests {
         #expect(abs(bank.state.player.damage - plain.state.player.damage) < 0.01)
         #expect(bank.state.deformation.deepest > 0)
         #expect(bank.state.deformation.revision > 0)
-        let contact = bank.state.deformation.left.firstIndex(where: { $0 > 0 })!
-        #expect(simd_distance(bank.track.railPoint(.left, index: contact), bank.track.railPoint(.left, index: contact, deformation: bank.state.deformation)) > 0)
+        let hasLeft = bank.state.deformation.left.contains(where: { $0 > 0 })
+        let side: RailSide = hasLeft ? .left : .right
+        let contact = (hasLeft ? bank.state.deformation.left.firstIndex(where: { $0 > 0 }) : bank.state.deformation.right.firstIndex(where: { $0 > 0 }))!
+        #expect(simd_distance(bank.track.railPoint(side, index: contact), bank.track.railPoint(side, index: contact, deformation: bank.state.deformation)) > 0)
     }
 
     @Test("Repeated berm grinding cannot compound past the speed cap")
     func grindingIsBounded() {
         var (race, _, _) = ride(bank: true)
         let track = race.track
-        let i = track.bermLeft.firstIndex(of: 1)!
+        let i = (track.bermRight.firstIndex(where: { $0 > 0.9 }) ?? track.bermLeft.firstIndex(where: { $0 > 0.9 }))!
+        let side: RailSide = track.berm(.right, at: i) > 0 ? .right : .left
+        let sign = side.sign
         let sample = track.samples[i]
-        let position = track.railPoint(.left, index: i) - sample.normal * (race.configuration.shipRadius - 0.001)
+        let position = track.railPoint(side, index: i) - sample.normal * (sign * (race.configuration.shipRadius - 0.001))
         let placement = track.placement(of: position, near: i)
-        let outward = track.railOutward(.left, at: placement)
-        let tangent = SIMD2(outward.y, -outward.x)
+        let outward = track.railOutward(side, at: placement)
+        let tangent = SIMD2(-outward.y * sign, outward.x * sign)
+        let forwardTangent = simd_dot(tangent, sample.tangent) >= 0 ? tangent : -tangent
         let cap = race.configuration.terminalSpeed * (1 + race.configuration.bermSpeedCap)
         var peak = 0.0
         for _ in 0 ..< 1200 {
             // Keep grinding the same bank, preserving every previous gain.
             let speed = race.state.player.speed
-            race.place(0, at: position, velocity: tangent * speed + outward * 0.1)
+            race.place(0, at: position, velocity: forwardTangent * speed + outward * 0.1)
             race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true))
             peak = max(peak, race.state.player.speed)
             #expect(race.state.player.speed <= cap + 1e-10)
@@ -839,22 +852,29 @@ struct BermTests {
         #expect(race.state.deformation.deepest <= race.configuration.bendCap)
     }
 
-    @Test("The bank presses only the inside of Ian's widened left corner")
-    func insideBank() {
+    @Test("The bank presses the outside rail of corner sequences")
+    func outsideBank() {
         let blueprint = TrackCatalog.blueprint(id: "iansmaze")!
         let track = TrackGeometry(blueprint: blueprint)
         var plain = blueprint
-        let piece = plain.pieces.firstIndex { if case .berm = $0.warble { return true }; return false }!
-        plain.pieces[piece].warble = nil
+        for i in plain.pieces.indices {
+            if case .berm = plain.pieces[i].warble { plain.pieces[i].warble = nil }
+        }
         let unbanked = TrackGeometry(blueprint: plain)
-        let indices = track.samples.indices.filter { track.berm(.left, at: $0) == 1 }
-        #expect(!indices.isEmpty)
-        for i in indices {
+        // Left turns have outside berm on .right
+        let rightIndices = track.samples.indices.filter { track.berm(.right, at: $0) == 1 }
+        #expect(!rightIndices.isEmpty)
+        for i in rightIndices {
             #expect(track.curvature[i] > 0)
-            let centre = track.samples[i].point + track.samples[i].normal * 1.13
-            #expect(simd_distance(track.railPoint(.left, index: i), centre) < simd_distance(track.railPoint(.right, index: i), centre))
+            #expect(unbanked.rightWidth[i] - track.rightWidth[i] >= 0.08 - 1e-8)
+            #expect(track.berm(.left, at: i) == 0)
+        }
+        // Right turns have outside berm on .left
+        let leftIndices = track.samples.indices.filter { track.berm(.left, at: $0) == 1 }
+        #expect(!leftIndices.isEmpty)
+        for i in leftIndices {
+            #expect(track.curvature[i] < 0)
             #expect(unbanked.leftWidth[i] - track.leftWidth[i] >= 0.08 - 1e-8)
-            #expect(unbanked.rightWidth[i] == track.rightWidth[i])
             #expect(track.berm(.right, at: i) == 0)
         }
         for side in RailSide.allCases {
@@ -864,5 +884,94 @@ struct BermTests {
             let middle = TrackGeometry.kick(bank, at: 0.5, along: 1)
             #expect(side == .left ? middle.left == 0.08 && middle.right == 0 : middle.right == 0.08 && middle.left == 0)
         }
+    }
+}
+
+@Suite("Gravity ruts and lines")
+struct GravityRutTests {
+    @Test("Depositing wear deepens the rut and records revision")
+    func depositWear() {
+        var map = TrackRutMap(sampleCount: 100)
+        #expect(map.wear(at: 10, bin: TrackRutMap.centerBin) == 0)
+        #expect(map.revision == 0)
+
+        map.deposit(around: 10, normalizedOffset: 0, amount: 0.1)
+        #expect(map.wear(at: 10, bin: TrackRutMap.centerBin) > 0)
+        #expect(map.revision > 0)
+
+        let channel = map.rutChannel(at: 10, normalizedOffset: 0.05)
+        #expect(channel != nil)
+        #expect(abs(channel!.centerOffset) < 0.15)
+        #expect(channel!.wear > 0.05)
+    }
+
+    @Test("Ships racing across laps carve dynamic ruts into the track")
+    func shipsCarveRuts() {
+        let track = TrackCatalog.track(id: "iansmaze")
+        var engine = TrackEngine(track: track, laps: 1, pilots: 1)
+        // Advance past countdown
+        while engine.state.phase == .countdown {
+            engine.step(input: PlayerInput(tick: engine.state.tick, torque: 0, thrust: true))
+        }
+        #expect(engine.state.phase == .racing)
+
+        // Step 120 ticks (1 second) of racing
+        for _ in 0 ..< 120 {
+            engine.step(input: PlayerInput(tick: engine.state.tick, torque: 0, thrust: true))
+        }
+
+        #expect(engine.state.rutMap.revision > 0)
+        let anyWear = (0 ..< track.samples.count).contains { sample in
+            (0 ..< TrackRutMap.binCount).contains { bin in
+                engine.state.rutMap.wear(at: sample, bin: bin) > 0
+            }
+        }
+        #expect(anyWear)
+    }
+
+    @Test("Low friction allows zero-gravity coasting with near-zero deceleration")
+    func zeroGravityCoasting() {
+        var config = TrackConfiguration()
+        config.dragRate = 0.35
+        let initialSpeed = 1.6
+        var ship = CarState(position: .zero, heading: 0, velocity: SIMD2(initialSpeed, 0), sampleIndex: 0)
+        // Coast for 240 ticks (2 seconds)
+        for _ in 0 ..< 240 {
+            ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: config)
+        }
+        // Speed drops less than 2% over 2 full seconds of zero-gravity coasting
+        #expect(ship.speed > initialSpeed * 0.98)
+    }
+
+    @Test("High-speed rut entry triggers wobble, loss of grip, and snap stabilization")
+    func highSpeedRutWobbleAndSnap() {
+        let track = TrackCatalog.track(id: "iansmaze")
+        var engine = TrackEngine(track: track, laps: 1, pilots: 1)
+        // Set up an established rut
+        for _ in 0 ..< 5 {
+            engine.state.rutMap.deposit(around: 20, normalizedOffset: 0.0, amount: 0.8)
+        }
+        while engine.state.phase == .countdown {
+            engine.step(input: .idle(tick: engine.state.tick))
+        }
+        // Place ship entering at high speed
+        let spot = Spot(track, arc: track.samples[20].arcLength - 0.01, offset: 0.0)
+        engine.place(0, at: spot.point, velocity: spot.tangent * (engine.configuration.terminalSpeed * 0.95))
+        engine.step(input: .idle(tick: engine.state.tick))
+        let playerCar = engine.state.player
+        #expect(playerCar.inRut)
+        #expect(playerCar.rutWobbleTicks > 0)
+        #expect(playerCar.rutWobbleIntensity > 0)
+    }
+
+    @Test("Cyan center berm is shorter than outer rail berm, concentrated around corner apex")
+    func shorterCyanCenterBerm() {
+        let track = TrackCatalog.track(id: "iansmaze")
+        let totalCenterBermCount = track.centerBerm.filter { $0 > 0.05 }.count
+        let totalOuterBermCount = (0 ..< track.samples.count).filter {
+            track.bermLeft[$0] > 0.05 || track.bermRight[$0] > 0.05
+        }.count
+        #expect(totalCenterBermCount > 0)
+        #expect(totalCenterBermCount < totalOuterBermCount)
     }
 }

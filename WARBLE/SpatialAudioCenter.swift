@@ -64,6 +64,7 @@ final class SpatialAudioCenter {
     }
 
     func play(frequency: Double, duration: Double, positionX: Float) {
+        guard SoundBank.shared.enabled else { return }
         if !engine.isRunning { try? engine.start() }
         guard engine.isRunning else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
@@ -78,6 +79,7 @@ final class SpatialAudioCenter {
             samples[frame] = sin(Float(frame) * Float(2 * Double.pi * frequency / sampleRate)) * envelope
         }
         player.stop()
+        player.volume = Float(SoundBank.shared.masterVolume * SoundBank.shared.uiVolume)
         player.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         player.scheduleBuffer(buffer, at: nil, options: .interrupts)
         player.play()
