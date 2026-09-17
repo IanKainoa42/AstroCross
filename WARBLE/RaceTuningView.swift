@@ -9,9 +9,9 @@ struct RaceTuningView: View {
     var restart: (() -> Void)?
 
     @AppStorage("soundEnabled") private var soundEnabled = true
-    @AppStorage("masterVolume") private var masterVolume = 1.0
-    @AppStorage("engineVolume") private var engineVolume = 0.85
-    @AppStorage("sfxVolume") private var sfxVolume = 1.0
+    @AppStorage("masterVolume2") private var masterVolume = 0.6
+    @AppStorage("engineVolume2") private var engineVolume = 0.15
+    @AppStorage("sfxVolume2") private var sfxVolume = 0.55
 
     var body: some View {
         ScrollView {
@@ -58,7 +58,7 @@ struct RaceTuningView: View {
                                 readout: { "\(Int(($0 * 100).rounded()))%" }
                             )
                             TuningSlider(
-                                title: "Two-Stroke Engine Volume",
+                                title: "Thrusters & Engine FX",
                                 value: $engineVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
@@ -73,9 +73,9 @@ struct RaceTuningView: View {
                             )
                             HStack {
                                 Button {
-                                    SoundBank.shared.testTwoStrokeBraap()
+                                    SoundBank.shared.testThrustersBlip()
                                 } label: {
-                                    Label("Test 2-Stroke Braap", systemImage: "flame.fill")
+                                    Label("Test Thrusters FX", systemImage: "flame.fill")
                                 }
                                 .buttonStyle(.bordered)
                                 .tint(.cyan)

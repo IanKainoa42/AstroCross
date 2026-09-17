@@ -13,6 +13,9 @@ final class SoundBank {
         case offsideCyan
         case offsideOrange
         case thrusterCyan
+        case thrustersBackgroundLayer = "thrustersbackgroundlayer"
+        case thrustersRevAlt = "thrustersrevalt"
+        case releaseThrottle = "releasethrottle"
     }
 
     var enabled: Bool {
@@ -24,18 +27,18 @@ final class SoundBank {
     }
 
     var masterVolume: Double {
-        get { UserDefaults.standard.object(forKey: "masterVolume") as? Double ?? 1.0 }
-        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "masterVolume") }
+        get { UserDefaults.standard.object(forKey: "masterVolume2") as? Double ?? 0.6 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "masterVolume2") }
     }
 
     var engineVolume: Double {
-        get { UserDefaults.standard.object(forKey: "engineVolume") as? Double ?? 0.85 }
-        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "engineVolume") }
+        get { UserDefaults.standard.object(forKey: "engineVolume2") as? Double ?? 0.35 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "engineVolume2") }
     }
 
     var sfxVolume: Double {
-        get { UserDefaults.standard.object(forKey: "sfxVolume") as? Double ?? 1.0 }
-        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "sfxVolume") }
+        get { UserDefaults.standard.object(forKey: "sfxVolume2") as? Double ?? 0.55 }
+        set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "sfxVolume2") }
     }
 
     var uiVolume: Double {
@@ -47,15 +50,13 @@ final class SoundBank {
     /// A small ring of voices, so a second cue does not cut the first off.
     private var voices: [AVAudioPlayerNode] = []
     private var nextVoice = 0
-    /// Held sounds get a node of their own -- they have to be stoppable -- and
-    /// a speed control, so the note can climb while the pad stays down.
-    private var loops: [Cue: AVAudioPlayerNode] = [:]
-    private var loopSpeeds: [Cue: AVAudioUnitVarispeed] = [:]
-    /// How far each held cue has spooled up, 0 to 1. This is the whole reason
-    /// the thruster stops sounding like a clip: the physics thrust is a step
-    /// (`FlightTuning` runs initial == maximum with no ramp), so the sense of
-    /// an engine winding up has to be kept here, in wall-clock time.
-    private var spools: [Cue: Float] = [:]
+    /// Dedicated loops for propulsion layers.
+    private var bgVoice: AVAudioPlayerNode?
+    private var revVoice: AVAudioPlayerNode?
+    private var revSpeed: AVAudioUnitVarispeed?
+    private var revSpool: Float = 0
+    private var bgSpool: Float = 0
+    private var revSustainTime: Float = 0
     private var loaded = false
 
     private init() {}
@@ -66,20 +67,23 @@ final class SoundBank {
         guard !loaded else { return }
         loaded = true
         let format = SpatialAudioCenter.shared.mixFormat
-        let held: Set<Cue> = [.thrusterCyan]
+        let loopingCues: Set<Cue> = [.thrusterCyan, .thrustersBackgroundLayer, .thrustersRevAlt]
         for cue in Cue.allCases {
-            guard let buffer = Self.load(cue.rawValue, into: format, looping: held.contains(cue))
+            guard let buffer = Self.load(cue.rawValue, into: format, looping: loopingCues.contains(cue))
             else { continue }
             buffers[cue] = buffer
         }
-        for _ in 0..<6 {
+        for _ in 0..<8 {
             voices.append(SpatialAudioCenter.shared.makeVoice(format: format))
         }
-        for cue in [Cue.thrusterCyan] {
-            let (voice, speed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
-            loops[cue] = voice
-            loopSpeeds[cue] = speed
-        }
+
+        // Dedicated background torch layer loop (clean mono ambient bed)
+        bgVoice = SpatialAudioCenter.shared.makeVoice(format: format)
+
+        // Dedicated rev burst layer with pitch/speed modulation
+        let (rVoice, rSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
+        revVoice = rVoice
+        revSpeed = rSpeed
     }
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
@@ -96,57 +100,101 @@ final class SoundBank {
         voice.play()
     }
 
-    /// Drive a held cue for one frame. Safe -- expected, in fact -- to call
-    /// every frame whether or not the pad is down: the cue swells while it is
-    /// held, coasts down when it is let go, and only stops once it has
-    /// actually reached silence. A stab and a long burn are different sounds
-    /// because a stab never gets far up the swell.
-    func driveLoop(_ cue: Cue, pressed: Bool, positionX: Float, dt: Double) {
-        guard let voice = loops[cue] else { return }
-        let step = Float(max(0, min(dt, 0.1)))
-        var level = spools[cue] ?? 0
-        if pressed && enabled {
-            level = min(1, level + step / Self.spoolUp)
-        } else {
-            level = max(0, level - step / Self.spoolDown)
-        }
-        spools[cue] = level
-
-        guard level > 0 else {
-            if voice.isPlaying { voice.stop() }
+    /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
+    func driveThrusters(pressed: Bool, positionX: Float, dt: Double) {
+        guard enabled else {
+            stopThrusters()
             return
         }
-        guard let buffer = buffers[cue] else { return }
-        voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        // The curve is deliberately steep at the bottom: a tap has to make a
-        // noise on the frame it happens, or the pad reads as dead. The last
-        // two thirds of the swell are the part you only hear on a long burn.
-        // Set ahead of `play()`, never after: a fresh node sits at full volume
-        // and the render thread can pull a quantum before the assignment
-        // lands, which is a bang on the very first press.
-        voice.volume = Self.loopPeakVolume * pow(level, 0.50) * Float(masterVolume * engineVolume)
-        loopSpeeds[cue]?.rate = Self.loopBaseRate + Self.loopRateClimb * level
-        if !voice.isPlaying {
-            SpatialAudioCenter.shared.ensureRunning()
-            voice.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-            voice.play()
+        SpatialAudioCenter.shared.ensureRunning()
+        let step = Float(max(0, min(dt, 0.1)))
+
+        // 1. Subtle background torch layer
+        // Spools up quickly when throttle is pressed; gently coasts down on release
+        if pressed {
+            bgSpool = min(1.0, bgSpool + step / 0.10)
+        } else {
+            bgSpool = max(0.0, bgSpool - step / 0.16)
         }
+
+        if let bg = bgVoice, let buffer = buffers[.thrustersBackgroundLayer] {
+            if bgSpool > 0.001 {
+                bg.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+                // Subtle torch layer volume underneath everything
+                bg.volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
+                if !bg.isPlaying {
+                    bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+                    bg.play()
+                }
+            } else if bg.isPlaying {
+                bg.stop()
+            }
+        }
+
+        // 2. Rev burst layer (punchy initial attack over the top, naturally tapering over long burns)
+        if pressed {
+            revSpool = min(1.0, revSpool + step / 0.08)
+            revSustainTime += step
+        } else {
+            revSpool = max(0.0, revSpool - step / 0.12)
+            revSustainTime = 0
+        }
+
+        if let rev = revVoice, let buffer = buffers[.thrustersRevAlt] {
+            if revSpool > 0.001 {
+                rev.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+                // Punchy initial burst that settles into sustained drone over ~3.5 seconds
+                let sustainDecay = max(0.40, 1.0 - (revSustainTime / 4.0) * 0.60)
+                let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
+                rev.volume = revVol
+                // Pitch rises slightly with spool up
+                revSpeed?.rate = 0.96 + 0.18 * revSpool
+                if !rev.isPlaying {
+                    rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+                    rev.play()
+                }
+            } else if rev.isPlaying {
+                rev.stop()
+            }
+        }
+    }
+
+    /// Immediately fires the release throttle sound on gas cutoff.
+    func triggerThrottleRelease(positionX: Float = 0) {
+        guard enabled, let buffer = buffers[.releaseThrottle] else { return }
+        SpatialAudioCenter.shared.ensureRunning()
+        let voice = voices[nextVoice % voices.count]
+        nextVoice += 1
+        voice.stop()
+        // Release throttle sound: clean blow-off / exhaust cut
+        voice.volume = 0.65 * Float(masterVolume * engineVolume)
+        voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+        voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
+        voice.play()
+    }
+
+    func stopThrusters() {
+        bgVoice?.stop()
+        revVoice?.stop()
+        bgSpool = 0
+        revSpool = 0
+        revSustainTime = 0
     }
 
     func stopEverything() {
         for voice in voices { voice.stop() }
-        for voice in loops.values { voice.stop() }
-        spools.removeAll()
+        stopThrusters()
     }
 
-    /// Blip the two-stroke engine to test the volume mix and braap.
-    func testTwoStrokeBraap() {
+    /// Blip the thruster FX to test the dual-layer burst and throttle release.
+    func testThrustersBlip() {
         guard enabled else { return }
         SpatialAudioCenter.shared.ensureRunning()
-        driveLoop(.thrusterCyan, pressed: true, positionX: 0, dt: 0.1)
+        driveThrusters(pressed: true, positionX: 0, dt: 0.1)
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            self.driveLoop(.thrusterCyan, pressed: false, positionX: 0, dt: 0.1)
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            self.driveThrusters(pressed: false, positionX: 0, dt: 0.1)
+            self.triggerThrottleRelease(positionX: 0)
         }
     }
 
@@ -165,13 +213,16 @@ final class SoundBank {
     /// silence in front of it. Every one of these files starts with about four
     /// tenths of a second of nothing, and a sound effect that arrives four
     /// tenths of a second after the thing it describes reads as a bug.
+    /// Decode a bundled clip, convert it to the engine's format, and drop any
+    /// empty silence in front of it. Checks for .wav first, then falls back to .mp3.
     private static func load(
         _ name: String,
         into format: AVAudioFormat,
         looping: Bool = false
     ) -> AVAudioPCMBuffer? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "mp3"),
-              let file = try? AVAudioFile(forReading: url) else { return nil }
+        let url = Bundle.main.url(forResource: name, withExtension: "wav")
+            ?? Bundle.main.url(forResource: name, withExtension: "mp3")
+        guard let url, let file = try? AVAudioFile(forReading: url) else { return nil }
         let frames = AVAudioFrameCount(file.length)
         guard frames > 0,
               let source = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: frames),
@@ -193,19 +244,95 @@ final class SoundBank {
             return source
         }
         guard error == nil, converted.frameLength > 0 else { return nil }
+
+        // Specific processing for the custom Thrust FX
+        if name == "thrustersbackgroundlayer" {
+            return prepareBackgroundLoop(converted)
+        } else if name == "thrustersrevalt" {
+            return prepareRevAltLoop(converted)
+        } else if name == "releasethrottle" {
+            return prepareReleaseThrottle(converted)
+        }
+
         let trimmed = trimmingLeadIn(converted)
         return looping ? sustainWindow(trimmed) : trimmed
     }
 
-    /// Cut a held clip down to a single loopable second. These recordings have
-    /// a shape of their own -- attack, body, then a long fade -- and looping
-    /// the whole of one replays that arc on a fixed cycle, which is the part
-    /// that still reads as a clip however the envelope is driven. A second of
-    /// the steadiest stretch has no arc left to hear.
-    ///
-    /// The window is found rather than dialled in. The two thrusters settle at
-    /// different times, and an offset measured off the files as they are today
-    /// would be wrong the moment either one is re-recorded.
+    /// Prepare a smooth, seamless loop for the subtle background torch layer.
+    private static func prepareBackgroundLoop(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        guard let samples = buffer.floatChannelData?[0] else { return buffer }
+        let rate = buffer.format.sampleRate
+        let totalFrames = Int(buffer.frameLength)
+        let fadeFrames = Int(rate * 0.15) // 150ms crossfade
+        guard totalFrames > fadeFrames * 2 else { return buffer }
+
+        let loopFrames = totalFrames - fadeFrames
+        guard let loop = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(loopFrames)),
+              let out = loop.floatChannelData?[0] else { return buffer }
+        loop.frameLength = AVAudioFrameCount(loopFrames)
+        out.update(from: samples, count: loopFrames)
+
+        // Equal-power crossfade between the tail and head
+        for i in 0 ..< fadeFrames {
+            let t = Float(i) / Float(fadeFrames)
+            out[i] = samples[loopFrames + i] * (1.0 - t).squareRoot() + samples[i] * t.squareRoot()
+        }
+        return loop
+    }
+
+    /// Prepare the rev burst layer with a gentle low-pass filter to retain bass warmth
+    /// without harsh high frequencies or boominess.
+    private static func prepareRevAltLoop(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        guard let samples = buffer.floatChannelData?[0] else { return buffer }
+        let rate = buffer.format.sampleRate
+        let totalFrames = Int(buffer.frameLength)
+        let fadeFrames = Int(rate * 0.15) // 150ms crossfade
+        guard totalFrames > fadeFrames * 2 else { return buffer }
+
+        let loopFrames = totalFrames - fadeFrames
+        guard let loop = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(loopFrames)),
+              let out = loop.floatChannelData?[0] else { return buffer }
+        loop.frameLength = AVAudioFrameCount(loopFrames)
+        out.update(from: samples, count: loopFrames)
+
+        for i in 0 ..< fadeFrames {
+            let t = Float(i) / Float(fadeFrames)
+            out[i] = samples[loopFrames + i] * (1.0 - t).squareRoot() + samples[i] * t.squareRoot()
+        }
+
+        // Gentle single-pole low-pass filter (cutoff ~1400 Hz) to tame harsh top-end
+        // while preserving the punchy mid/bass body.
+        let cutoffFreq: Float = 1400.0
+        let rc = 1.0 / (2.0 * Float.pi * cutoffFreq)
+        let dt = Float(1.0 / rate)
+        let alpha = dt / (rc + dt)
+        var prevOut: Float = out[0]
+        for i in 0 ..< loopFrames {
+            let current = out[i]
+            let filtered = prevOut + alpha * (current - prevOut)
+            prevOut = filtered
+            out[i] = filtered
+        }
+
+        return loop
+    }
+
+    /// Prepare the release throttle sound with a clean attack and quick lead-in trim.
+    private static func prepareReleaseThrottle(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
+        guard let samples = buffer.floatChannelData?[0] else { return buffer }
+        let length = Int(buffer.frameLength)
+        var start = 0
+        while start < length, abs(samples[start]) < 0.005 { start += 1 }
+        start = max(0, start - Int(buffer.format.sampleRate * 0.002))
+        guard start > 0, start < length,
+              let trimmed = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: AVAudioFrameCount(length - start)),
+              let destination = trimmed.floatChannelData?[0] else { return buffer }
+        trimmed.frameLength = AVAudioFrameCount(length - start)
+        destination.update(from: samples + start, count: length - start)
+        return trimmed
+    }
+
+    /// Cut a held clip down to a single loopable second.
     private static func sustainWindow(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer {
         guard buffer.format.channelCount == 1,
               let samples = buffer.floatChannelData?[0] else { return buffer }
@@ -225,15 +352,9 @@ final class SoundBank {
         guard let peak = energy.max(), peak > 0 else { return buffer }
 
         let span = Int(rate * loopSeconds) / bin
-        // Reserve the crossfade's worth of bins past the window as well: the
-        // seam reads samples from beyond the body, so a window allowed to end
-        // on the last bin would read off the end of the buffer.
         let tail = (fade + bin - 1) / bin
         guard span > 0, energy.count > span + tail else { return buffer }
 
-        // Only bins carrying real signal are eligible, which is what keeps the
-        // search out of the silent lead-in and the fade -- both are flat, and
-        // both would otherwise win outright.
         let floorLevel = peak * 0.35
         var bestStart = -1
         var bestFlatness = Float.greatestFiniteMagnitude
@@ -259,30 +380,10 @@ final class SoundBank {
               let out = loop.floatChannelData?[0] else { return buffer }
         loop.frameLength = AVAudioFrameCount(body)
         out.update(from: samples + start, count: body)
-        // The seam is already continuous -- the sample that opens the loop is
-        // the one that followed its last -- so the fade is only there to stop
-        // the waveform kinking. Equal power (a^2 + b^2 = 1) rather than a
-        // straight blend, or the level dips through the middle of it.
         for i in 0 ..< fade {
             let t = Float(i) / Float(fade)
             out[i] = samples[start + body + i] * (1 - t).squareRoot()
                 + samples[start + i] * t.squareRoot()
-        }
-
-        // Apply a gentle high-pass filter (cutoff ~160 Hz) to eliminate any low-end
-        // booming/mud while preserving the raspy 2-stroke combustion pop texture.
-        let cutoffFreq: Float = 160.0
-        let rc = 1.0 / (2.0 * Float.pi * cutoffFreq)
-        let dt = Float(1.0 / rate)
-        let alpha = rc / (rc + dt)
-        var prevIn: Float = out[0]
-        var prevOut: Float = out[0]
-        for i in 0 ..< body {
-            let currentIn = out[i]
-            let currentOut = alpha * (prevOut + currentIn - prevIn)
-            prevIn = currentIn
-            prevOut = currentOut
-            out[i] = currentOut
         }
 
         return loop
@@ -293,7 +394,6 @@ final class SoundBank {
         let length = Int(buffer.frameLength)
         var start = 0
         while start < length, abs(samples[start]) < 0.004 { start += 1 }
-        // Back off a couple of milliseconds so the attack is not clipped.
         start = max(0, start - Int(buffer.format.sampleRate * 0.002))
         guard start > 0, start < length,
               let trimmed = AVAudioPCMBuffer(

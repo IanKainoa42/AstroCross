@@ -24,6 +24,7 @@ final class TrackSession {
     /// The angled thrusters, 45 degrees either side of the nose.
     var veerLeft = false
     var veerRight = false
+    private var previousThrust = false
 
     let scene: TrackScene
     /// What this grid was built from. Sliders only bite on a fresh grid.
@@ -40,7 +41,7 @@ final class TrackSession {
     // Host.
     private var sentRailRevision: UInt64 = 0
     private var railsSentAt: CFTimeInterval = 0
-    private static let snapshotEveryTicks: UInt64 = 4
+    private static let snapshotEveryTicks: UInt64 = 2
     private static let railInterval: CFTimeInterval = 0.25
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
     /// late, so the host's own pads wait the same, and nobody flies a
@@ -239,9 +240,15 @@ final class TrackSession {
         } else {
             hostFrame(timestamp: timestamp, elapsed: elapsed)
         }
-        SoundBank.shared.driveLoop(
-            .thrusterCyan,
-            pressed: thrust && state.phase == .racing,
+
+        let isThrusting = thrust && state.phase == .racing
+        if previousThrust && !isThrusting {
+            SoundBank.shared.triggerThrottleRelease(positionX: 0)
+        }
+        previousThrust = isThrusting
+
+        SoundBank.shared.driveThrusters(
+            pressed: isThrusting,
             positionX: 0,
             dt: elapsed
         )
@@ -326,13 +333,17 @@ final class TrackSession {
             accumulator -= step
             tick &+= 1
         }
-        if tick >= lastInputTick + 2 {
+        if tick >= lastInputTick + 1 {
             lastInputTick = tick
             online?.sendInput(pads)
         }
         guard let hostState else { return }
         smoothing.decay(dt: elapsed)
-        state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt)
+        // The snapshot already describes a host that was this stale when it
+        // was sent -- extrapolating only from arrival time renders the race
+        // a constant one-way trip behind "now".
+        let transit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
+        state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt + transit)
         refreshTags()
         scene.snapshot = state
     }
