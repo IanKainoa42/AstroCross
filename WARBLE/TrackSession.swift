@@ -41,7 +41,7 @@ final class TrackSession {
     // Host.
     private var sentRailRevision: UInt64 = 0
     private var railsSentAt: CFTimeInterval = 0
-    private static let snapshotEveryTicks: UInt64 = 2
+    private static let snapshotEveryTicks: UInt64 = 4
     private static let railInterval: CFTimeInterval = 0.25
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
     /// late, so the host's own pads wait the same, and nobody flies a
@@ -60,6 +60,9 @@ final class TrackSession {
     private var hostStateArrivedAt: CFTimeInterval = 0
     private var smoothing = RaceSmoothing()
     private var lastInputTick: UInt64 = 0
+    /// Half the ping, in seconds, eased so a ping spike never jerks the field.
+    private var transit = 0.0
+    private static let transitSlewPerSecond = 0.02
 
     init(tuning: TrackTuningSnapshot = .defaults, online: OnlineMatchCoordinator? = nil) {
         self.online = online
@@ -333,7 +336,7 @@ final class TrackSession {
             accumulator -= step
             tick &+= 1
         }
-        if tick >= lastInputTick + 1 {
+        if tick >= lastInputTick + 2 {
             lastInputTick = tick
             online?.sendInput(pads)
         }
@@ -341,8 +344,12 @@ final class TrackSession {
         smoothing.decay(dt: elapsed)
         // The snapshot already describes a host that was this stale when it
         // was sent -- extrapolating only from arrival time renders the race
-        // a constant one-way trip behind "now".
-        let transit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
+        // a constant one-way trip behind "now". The ping is one raw sample a
+        // second, so walk towards it: fed in raw, every ping jump moved
+        // every ship on screen.
+        let targetTransit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
+        let slew = Self.transitSlewPerSecond * elapsed
+        transit += max(-slew, min(slew, targetTransit - transit))
         state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt + transit)
         refreshTags()
         scene.snapshot = state

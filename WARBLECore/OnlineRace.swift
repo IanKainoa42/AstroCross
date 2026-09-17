@@ -280,10 +280,14 @@ public enum OnlineSeating {
         return plan
     }
 
-    /// The host's own setup, with the field grown if needed so every pilot
-    /// has a ship. Bots fill whatever seats the pilots leave.
+    /// Every online race flies on the standard feel, not whatever the host's
+    /// solo sliders happen to be set to -- only the format (track, laps,
+    /// field size) and the host's cosmetic hull scale are theirs to choose.
     public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
-        var race = tuning
+        var race = TrackTuningSnapshot.defaults
+        race.trackID = tuning.trackID
+        race.laps = tuning.laps
+        race.shipScale = tuning.shipScale
         race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
         return race
     }

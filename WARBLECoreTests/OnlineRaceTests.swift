@@ -173,6 +173,34 @@ import simd
         #expect(OnlineSeating.raceTuning(solo, pilots: 2).rivalCount == 5)
     }
 
+    @Test func raceTuningIgnoresTheHostsPersonalFeelSliders() {
+        var solo = TrackTuningSnapshot.defaults
+        solo.trackID = "loop-de-loop"
+        solo.laps = 7
+        solo.shipScale = 4.2
+        solo.drift = 0.9
+        solo.turnRate = 12
+        solo.friction = 0.01
+        solo.hullDamage = false
+        solo.bermGrab = 3.5
+
+        let race = OnlineSeating.raceTuning(solo, pilots: 3)
+
+        // Race format and the host's cosmetic hull scale still come along.
+        #expect(race.trackID == "loop-de-loop")
+        #expect(race.laps == 7)
+        #expect(race.shipScale == 4.2)
+        #expect(race.rivalCount == 3)
+
+        // Every feel/physics field is pinned to the standard, not the host's.
+        let defaults = TrackTuningSnapshot.defaults
+        #expect(race.drift == defaults.drift)
+        #expect(race.turnRate == defaults.turnRate)
+        #expect(race.friction == defaults.friction)
+        #expect(race.hullDamage == defaults.hullDamage)
+        #expect(race.bermGrab == defaults.bermGrab)
+    }
+
     @Test func pilotsStartBehindEveryBot() {
         let tuning = TrackTuningSnapshot.defaults
         let track = tuning.track
