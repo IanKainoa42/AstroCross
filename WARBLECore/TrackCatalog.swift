@@ -13,24 +13,35 @@ public enum TrackCatalog {
     private static let kickers = TrackBlueprint.Warble.alternating(wavelength: 0.9, depth: 0.04)
     private static let teethLeft = TrackBlueprint.Warble.teeth(side: .left, spacing: 0.35, depth: 0.06)
     private static let teethRight = TrackBlueprint.Warble.teeth(side: .right, spacing: 0.35, depth: 0.06)
+    private static let rollers = TrackBlueprint.Warble.whoops(wavelength: 0.8, depth: 0.05)
+    /// A corner is banked on its outside wall, so a left turn berms the right
+    /// rail and a right turn the left. Bunkers go on the straights instead:
+    /// a piece carries one warble, so a bermed corner has no room for teeth.
+    private static let bermLeft = TrackBlueprint.Warble.berm(side: .left, depth: 0.08)
+    private static let bermRight = TrackBlueprint.Warble.berm(side: .right, depth: 0.08)
 
     private static let hairpinLane = 0.33
 
     /// Three-quarters of a turn: a hairpin, a square corner the other way,
     /// and a second hairpin, ending ninety degrees round from where it began.
     private static func lobe(left: Bool) -> [P] {
-        let turn = { (radius: Double, degrees: Double, halfWidth: Double) -> P in
-            left ? .left(radius, degrees, halfWidth) : .right(radius, degrees, halfWidth)
+        let turn = { (radius: Double, degrees: Double, halfWidth: Double, warble: TrackBlueprint.Warble?) -> P in
+            left ? .left(radius, degrees, halfWidth, warble) : .right(radius, degrees, halfWidth, warble)
         }
-        let against = { (radius: Double, degrees: Double, halfWidth: Double) -> P in
-            left ? .right(radius, degrees, halfWidth) : .left(radius, degrees, halfWidth)
+        let against = { (radius: Double, degrees: Double, halfWidth: Double, warble: TrackBlueprint.Warble?) -> P in
+            left ? .right(radius, degrees, halfWidth, warble) : .left(radius, degrees, halfWidth, warble)
         }
+        // The lobe mirrors, so its furniture mirrors with it: the bank is
+        // always on the outside of the corner and the teeth on the inside.
+        let turnBerm = left ? bermRight : bermLeft
+        let againstBerm = left ? bermLeft : bermRight
+        let insideTeeth = left ? teethLeft : teethRight
         return [
-            turn(0.55, 180, hairpinLane),
-            .straight(0.6, hairpinLane),
-            against(0.8, 90, wide),
-            .straight(1.0, hairpinLane),
-            turn(0.55, 180, hairpinLane),
+            turn(0.55, 180, hairpinLane, turnBerm),
+            .straight(0.6, hairpinLane, insideTeeth),
+            against(0.8, 90, wide, againstBerm),
+            .straight(1.0, hairpinLane, rollers),
+            turn(0.55, 180, hairpinLane, turnBerm),
         ]
     }
 
@@ -51,16 +62,16 @@ public enum TrackCatalog {
                 .left(1.05, 125, 0.48, .berm(side: .right, depth: 0.08)),
                 .straight(3.1, 0.62, to: 0.34, kickers),
                 .left(1.17, 45, 0.38, .berm(side: .right, depth: 0.08)),
-                .straight(4.95, 0.43, to: 0.65),
-                .left(1.13, 40, 0.72),
+                .straight(4.95, 0.43, to: 0.65, teethLeft),
+                .left(1.13, 40, 0.72, bermRight),
                 .left(1.13, 50, 0.72, .berm(side: .right, depth: 0.08)),
                 .straight(0.45, 0.6),
                 .left(0.95, 115, 0.46, to: 0.53, .berm(side: .right, depth: 0.08)),
-                .straight(1.1, 0.62),
+                .straight(1.1, 0.62, rollers),
                 .right(0.97, 105, 0.5, to: 0.38, .berm(side: .left, depth: 0.08)),
                 .straight(0.3, 0.43),
                 .right(0.83, 90, 0.46, to: 0.48, .berm(side: .left, depth: 0.08)),
-                .straight(2.2, 0.58),
+                .straight(2.2, 0.58, teethRight),
                 .right(1.25, 65, 0.43, .berm(side: .left, depth: 0.08)),
                 .straight(2.5, 0.43, to: 0.29, kickers),
                 .left(1.19, 65, 0.43, .berm(side: .right, depth: 0.08)),
@@ -81,57 +92,57 @@ public enum TrackCatalog {
             blurb: "Built in the Track Builder.",
             pieces: [
                 .flex(0.6, to: 0.26, teethLeft),
-                .left(1.21, 90, 0.31, to: 0.48),
+                .left(1.21, 90, 0.31, to: 0.48, bermRight),
                 .straight(0.5, 0.31, teethLeft),
-                .left(0.79, 165, 0.43, to: 0.24),
+                .left(0.79, 165, 0.43, to: 0.24, bermRight),
                 .straight(0.36, 0.43),
-                .right(0.72, 135, 0.43, to: 0.55),
+                .right(0.72, 135, 0.43, to: 0.55, bermLeft),
                 .right(0.87, 90, 0.43, to: 0.94, teethRight),
-                .left(1.17, 60, 0.74, to: 0.65),
+                .left(1.17, 60, 0.74, to: 0.65, bermRight),
                 .flex(0.67, to: 0.22),
-                .left(0.72, 90, 0.74, to: 0.86),
+                .left(0.72, 90, 0.74, to: 0.86, bermRight),
                 .straight(0.36, 0.65),
-                .right(0.72, 90, 0.43),
+                .right(0.72, 90, 0.43, bermLeft),
                 .straight(0.36, 0.74, to: 0.43),
-                .right(0.72, 90, 0.43),
+                .right(0.72, 90, 0.43, bermLeft),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 0.94, to: 0.43),
-                .straight(2.16, 0.6, to: 0.72),
-                .left(0.72, 90, 0.98, to: 1.15),
+                .left(0.72, 90, 0.94, to: 0.43, bermRight),
+                .straight(2.16, 0.6, to: 0.72, rollers),
+                .left(0.72, 90, 0.98, to: 1.15, bermRight),
                 .straight(0.36, 0.94, to: 0.89),
-                .left(0.72, 90, 0.67, to: 0.89),
+                .left(0.72, 90, 0.67, to: 0.89, bermRight),
                 .straight(0.36, 0.43),
-                .right(0.72, 90, 0.96),
+                .right(0.72, 90, 0.96, bermLeft),
                 .straight(0.36, 1.06),
-                .right(0.72, 90, 0.94, to: 0.43),
+                .right(0.72, 90, 0.94, to: 0.43, bermLeft),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 0.43),
+                .left(0.72, 90, 0.43, bermRight),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 0.43),
+                .left(0.72, 90, 0.43, bermRight),
                 .straight(1.85, 0.29, to: 0.19, kickers),
-                .left(0.72, 90, 0.43),
+                .left(0.72, 90, 0.43, bermRight),
                 .straight(0.36, 0.43),
-                .right(0.72, 90, 0.43, to: 1.15),
+                .right(0.72, 90, 0.43, to: 1.15, bermLeft),
                 .straight(0.36, 0.94),
-                .right(0.72, 90, 0.91, to: 0.72),
+                .right(0.72, 90, 0.91, to: 0.72, bermLeft),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 0.43),
+                .left(0.72, 90, 0.43, bermRight),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 0.43),
+                .left(0.72, 90, 0.43, bermRight),
                 .straight(2.16, 0.19),
-                .right(0.72, 90, 0.86),
+                .right(0.72, 90, 0.86, bermLeft),
                 .straight(0.36, 0.72, to: 0.96),
-                .right(0.72, 90, 1.15),
-                .straight(2.16, 0.89, to: 0.77),
-                .left(0.72, 90, 0.79),
+                .right(0.72, 90, 1.15, bermLeft),
+                .straight(2.16, 0.89, to: 0.77, teethLeft),
+                .left(0.72, 90, 0.79, bermRight),
                 .straight(0.36, 0.43, to: 0.19),
-                .left(0.72, 90, 0.72, to: 0.43),
+                .left(0.72, 90, 0.72, to: 0.43, bermRight),
                 .straight(0.36, 0.43),
-                .right(0.61, 90, 0.41, to: 0.24),
+                .right(0.61, 90, 0.41, to: 0.24, bermLeft),
                 .straight(0.36, 0.74),
-                .right(0.72, 90, 0.72),
+                .right(0.72, 90, 0.72, bermLeft),
                 .straight(0.36, 0.43),
-                .left(0.72, 90, 1.1, to: 0.43),
+                .left(0.72, 90, 1.1, to: 0.43, bermRight),
                 .straight(0.36, 0.86, to: 0.43),
                 .left(0.72, 90, 0.29),
             ]
@@ -154,20 +165,20 @@ public enum TrackCatalog {
             pieces: [
                 .flex(wide, kickers),
                 .straight(0.3, wide),
-                .right(1.0, 45, wide),
-                .straight(2.6, wide),
-                .right(1.0, 135, wide),
-                .right(1.0, 135, wide).bridge,
-                .straight(2.6, wide).bridge,
-                .right(1.0, 45, wide).bridge,
+                .right(1.0, 45, wide, bermLeft),
+                .straight(2.6, wide, teethRight),
+                .right(1.0, 135, wide, bermLeft),
+                .right(1.0, 135, wide, bermLeft).bridge,
+                .straight(2.6, wide, rollers).bridge,
+                .right(1.0, 45, wide, bermLeft).bridge,
                 .straight(0.6, wide).bridge,
-                .left(1.1, 90, wide),
+                .left(1.1, 90, wide, bermRight),
                 .flex(wide),
-                .left(1.1, 90, wide),
-                .straight(6.0, wide),
-                .left(1.1, 90, wide),
+                .left(1.1, 90, wide, bermRight),
+                .straight(6.0, wide, kickers),
+                .left(1.1, 90, wide, bermRight),
                 .straight(0.4, wide),
-                .left(1.1, 90, wide),
+                .left(1.1, 90, wide, bermRight),
             ]
         ),
         TrackBlueprint(
@@ -176,38 +187,43 @@ public enum TrackCatalog {
             blurb: "Seven hairpins snaking wall to wall, then one long drag home.",
             pieces: [
                 .flex(wide, kickers),
-                .left(0.72, 90, wide),
+                .left(0.72, 90, wide, bermRight),
                 .flex(wide),
-                .left(0.72, 180, wide),
-                .straight(0.36, wide),
-                .right(0.72, 180, wide),
-                .straight(0.36, wide),
-                .left(0.72, 180, wide),
-                .straight(0.36, wide),
-                .right(0.72, 180, wide),
-                .straight(0.36, wide),
-                .left(0.72, 180, wide),
-                .straight(0.36, wide),
-                .right(0.72, 180, wide),
-                .straight(0.36, wide),
-                .left(0.72, 180, wide),
-                .straight(2.16, wide),
-                .left(0.72, 90, wide),
+                .left(0.72, 180, wide, bermRight),
+                .straight(0.36, wide, teethLeft),
+                .right(0.72, 180, wide, bermLeft),
+                .straight(0.36, wide, teethRight),
+                .left(0.72, 180, wide, bermRight),
+                .straight(0.36, wide, teethLeft),
+                .right(0.72, 180, wide, bermLeft),
+                .straight(0.36, wide, teethRight),
+                .left(0.72, 180, wide, bermRight),
+                .straight(0.36, wide, teethLeft),
+                .right(0.72, 180, wide, bermLeft),
+                .straight(0.36, wide, teethRight),
+                .left(0.72, 180, wide, bermRight),
+                .straight(2.16, wide, rollers),
+                .left(0.72, 90, wide, bermRight),
             ]
         ),
         TrackBlueprint(
             id: "oval",
             name: "Oval",
             blurb: "Two long straights and two big bends. Flat out, all lines.",
+            // Two pieces here are measuring instruments as much as track: the
+            // opening straight's bare rhythm section is what the kicker test
+            // reads its rail dips from, and the second flex is the dead-flat
+            // stretch nine physics tests set their ships down on. Leave both
+            // exactly as they are when adding furniture.
             pieces: [
                 .straight(4.0, wide, kickers),
-                .left(1.25, 90, wide),
+                .left(1.25, 90, wide, bermRight),
+                .flex(wide, teethRight),
+                .left(1.25, 90, wide, bermRight),
                 .flex(wide),
-                .left(1.25, 90, wide),
-                .flex(wide),
-                .left(1.25, 90, wide),
+                .left(1.25, 90, wide, bermRight),
                 .straight(0.3, wide),
-                .left(1.25, 90, wide),
+                .left(1.25, 90, wide, bermRight),
             ]
         ),
         TrackBlueprint(
@@ -216,11 +232,11 @@ public enum TrackCatalog {
             blurb: "Three turns: a square corner, a sweeper and a hairpin.",
             pieces: [
                 .straight(4.6, wide, kickers),
-                .left(1.0, 90, wide),
+                .left(1.0, 90, wide, bermRight),
+                .flex(wide, teethLeft),
+                .left(1.0, 106, wide, bermRight),
                 .flex(wide),
-                .left(1.0, 106, wide),
-                .flex(wide),
-                .left(1.0, 164, wide),
+                .left(1.0, 164, wide, bermRight),
             ]
         ),
         TrackBlueprint(
@@ -229,17 +245,17 @@ public enum TrackCatalog {
             blurb: "An oval with a dip in the back straight to fight over.",
             pieces: [
                 .straight(3.8, wide, kickers),
-                .left(1.2, 90, wide),
+                .left(1.2, 90, wide, bermRight),
                 .flex(wide),
-                .left(1.2, 90, wide),
-                .straight(0.5, wide),
-                .left(1.0, 40, wide),
-                .right(1.0, 80, wide),
-                .left(1.0, 40, wide),
+                .left(1.2, 90, wide, bermRight),
+                .straight(0.5, wide, teethLeft),
+                .left(1.0, 40, wide, bermRight),
+                .right(1.0, 80, wide, bermLeft),
+                .left(1.0, 40, wide, bermRight),
                 .flex(wide),
-                .left(1.2, 90, wide),
+                .left(1.2, 90, wide, bermRight),
                 .straight(0.3, wide),
-                .left(1.2, 90, wide),
+                .left(1.2, 90, wide, bermRight),
             ]
         ),
     ]
