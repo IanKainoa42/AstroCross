@@ -176,10 +176,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How hard the nose drags the ship's path round after it, 0 for pure
     /// ice. Like a bike backed into a corner, the tail may hang out into the
     /// turn by `tailSlip` before grip catches it; the nose only by `noseSlip`.
-    public var driftGrip = 0.15
-    public var driftRate = 8.0
-    public var tailSlip = 0.61
-    public var noseSlip = 0.3
+    public var driftGrip = 0.40
+    public var driftRate = 10.0
+    public var tailSlip = 0.40
+    public var noseSlip = 0.05
     public var shipRestitution = 0.6
     public var paceTopSpeed = 1.6
     public var rivalPace = 0.9
@@ -433,20 +433,118 @@ public struct TrackEngine: Sendable {
         }
     }
 
-    /// Rails, then laps.
+    /// Rails, then laps. The per-ship work is `Self.settle`, pure; this
+    /// applies what that tick did to the things every ship shares -- the rail
+    /// it dented, the rut it wore, the flag it took -- before the next ship
+    /// on the grid is settled against them.
     private mutating func settle(car index: Int, events: inout [TrackEvent]) {
-        var car = state.cars[index]
+        let settled = Self.settle(
+            state.cars[index],
+            index: index,
+            track: track,
+            configuration: configuration,
+            deformation: state.deformation,
+            rutMap: state.rutMap,
+            phase: state.phase,
+            lapsToWin: state.lapsToWin,
+            elapsed: state.elapsed
+        )
+        events += settled.events
+        if let bend = settled.bend {
+            state.deformation.bend(
+                bend.side,
+                around: bend.sampleIndex,
+                by: bend.amount,
+                radius: configuration.bendRadius,
+                cap: configuration.bendCap,
+                track: track
+            )
+        }
+        if let wear = settled.wear {
+            state.rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount)
+        }
+        if settled.finished {
+            state.finishOrder.append(index)
+            let place = state.finishOrder.count
+            events.append(.carFinished(car: index, place: place))
+            if index == 0 {
+                state.phase = .finished
+                events.append(.raceFinished(place: place))
+            }
+        }
+        state.cars[index] = settled.car
+    }
+
+    /// A dent one ship's tick would put in a rail.
+    struct RailBend: Equatable, Sendable {
+        var side: RailSide
+        var sampleIndex: Int
+        var amount: Double
+    }
+
+    /// The wear one ship's tick would carve into the tarmac.
+    struct RutWear: Equatable, Sendable {
+        var sampleIndex: Int
+        var normalizedOffset: Double
+        var amount: Double
+    }
+
+    /// One ship after its tick against the rails, and what that tick would
+    /// have done to the shared track. Nothing shared is written here: the
+    /// host applies these in grid order, and a guest predicting its own
+    /// ship (`ShipPredictor`) presses them into its own copy of the track
+    /// until the host's copy catches up.
+    struct SettledShip: Sendable {
+        var car: CarState
+        var events: [TrackEvent] = []
+        var bend: RailBend?
+        var wear: RutWear?
+        /// Took the flag this tick: the host seats it in the finish order.
+        var finished = false
+    }
+
+    /// One ship's tick against the rails, then its laps: a pure function of
+    /// the ship, the track and the shared state as it stands, so the host
+    /// and a predicting guest fly a ship by the very same arithmetic.
+    static func settle(
+        _ ship: CarState,
+        index: Int,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        rutMap: TrackRutMap,
+        phase: RacePhase,
+        lapsToWin: Int,
+        elapsed: Double
+    ) -> SettledShip {
+        var car = ship
+        var events: [TrackEvent] = []
+        var bend: RailBend?
+        var wear: RutWear?
+        var finished = false
         var placement = track.placement(of: car.position, near: car.sampleIndex)
         let side: RailSide = placement.offset >= 0 ? .left : .right
-        let width = track.halfWidth(side, at: placement, deformation: state.deformation)
+        let width = track.halfWidth(side, at: placement, deformation: deformation)
         let limit = width - configuration.shipRadius
         if abs(placement.offset) > limit {
-            let outward = track.railOutward(side, at: placement, deformation: state.deformation)
+            let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
             let b = track.berm(side, at: placement.sampleIndex)
             let into = simd_dot(car.velocity, outward)
             if into > 0 {
-                strike(car: &car, index: index, side: side, placement: placement, width: width, outward: outward, into: into, events: &events)
+                strike(
+                    car: &car,
+                    index: index,
+                    side: side,
+                    placement: placement,
+                    width: width,
+                    outward: outward,
+                    into: into,
+                    track: track,
+                    configuration: configuration,
+                    bend: &bend,
+                    events: &events
+                )
                 // A rail face turned back against the run is a tooth: the
                 // penalty for cutting in is a hard shove back off that wall.
                 if simd_dot(outward, placement.tangent) < -0.5 {
@@ -457,7 +555,7 @@ public struct TrackEngine: Sendable {
                 let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
                 if car.speed > cap { car.velocity *= cap / car.speed }
             }
-            alignAlongRail(&car, outward: outward, berm: b)
+            alignAlongRail(&car, outward: outward, berm: b, configuration: configuration)
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         } else {
@@ -475,9 +573,9 @@ public struct TrackEngine: Sendable {
         let wasInRut = car.inRut
         var currentlyInRut = false
 
-        if !car.railContact, state.phase == .racing || state.phase == .finished {
+        if !car.railContact, phase == .racing || phase == .finished {
             // Apply rut channeling physics if on developed groove
-            if let rut = state.rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU) {
+            if let rut = rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU) {
                 currentlyInRut = true
                 let rutWorldOffset = rut.centerOffset * halfWidth
                 let deltaOffset = rutWorldOffset - placement.offset
@@ -565,7 +663,7 @@ public struct TrackEngine: Sendable {
             let thrustFactor = car.thrusting ? 2.2 : 1.0
             let slipFactor = 1.0 + min(2.0, abs(car.heading - atan2(car.velocity.y, car.velocity.x)))
             let wearAmount = configuration.rutWearRate * (dt / (1.0 / 120.0)) * thrustFactor * slipFactor
-            state.rutMap.deposit(around: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount)
+            wear = RutWear(sampleIndex: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount)
         }
 
         // Center Berm Ridge: provides banking grip and drive along the inside line of corners
@@ -622,28 +720,22 @@ public struct TrackEngine: Sendable {
             events.append(.lapCompleted(car: index, lap: car.lapsCompleted, seconds: lapTime))
             car.lapClock = 0
         }
-        if car.finishSeconds == nil, car.lapsCompleted >= state.lapsToWin {
-            car.finishSeconds = state.elapsed
-            state.finishOrder.append(index)
-            let place = state.finishOrder.count
-            events.append(.carFinished(car: index, place: place))
-            if index == 0 {
-                state.phase = .finished
-                events.append(.raceFinished(place: place))
-            }
+        if car.finishSeconds == nil, car.lapsCompleted >= lapsToWin {
+            car.finishSeconds = elapsed
+            finished = true
         }
         if track.berm(side, at: placement.sampleIndex) > 0 {
             let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
             if car.speed > cap { car.velocity *= cap / car.speed }
         }
-        state.cars[index] = car
+        return SettledShip(car: car, events: events, bend: bend, wear: wear, finished: finished)
     }
 
     /// A ship on a rail has its nose drawn along it, the way it is heading,
     /// so a rail carries a glancing ship round with it instead of only
     /// scrubbing speed. A nose pointed more than square into the rail, or
     /// back against the run, is left to the pilot.
-    private func alignAlongRail(_ car: inout CarState, outward: SIMD2<Double>, berm: Double) {
+    private static func alignAlongRail(_ car: inout CarState, outward: SIMD2<Double>, berm: Double, configuration: TrackConfiguration) {
         var along = SIMD2(-outward.y, outward.x)
         if simd_dot(along, car.velocity) < 0 { along = -along }
         var error = atan2(along.y, along.x) - car.heading
@@ -656,7 +748,12 @@ public struct TrackEngine: Sendable {
     /// glance settles onto the rail, barely bouncing, and costs no hull —
     /// rails are there to be ridden. A nose-first hit is thrown back out and
     /// hurts the hull. A kicker's ramp throws the ship off at any angle.
-    private mutating func strike(
+    ///
+    /// The reflection: the velocity is split into the part into the rail
+    /// (`normalPart`, along `outward`) and the part along it. The along part
+    /// is kept -- all of it for a glance, `headOnSpeedKept` of it nose-first
+    /// -- and the into part is thrown back out scaled by the restitution.
+    private static func strike(
         car: inout CarState,
         index: Int,
         side: RailSide,
@@ -664,6 +761,9 @@ public struct TrackEngine: Sendable {
         width: Double,
         outward: SIMD2<Double>,
         into: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        bend: inout RailBend?,
         events: inout [TrackEvent]
     ) {
         let b = track.berm(side, at: placement.sampleIndex)
@@ -724,16 +824,9 @@ public struct TrackEngine: Sendable {
 
         // Harder and squarer bends more: a glance nudges the rail, a square
         // hit at speed reshapes it for everyone's next lap.
-        let bend = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.1 + 0.9 * headOn * headOn)
-        if bend > 0.0002 {
-            state.deformation.bend(
-                side,
-                around: placement.sampleIndex,
-                by: bend,
-                radius: configuration.bendRadius,
-                cap: configuration.bendCap,
-                track: track
-            )
+        let dent = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.1 + 0.9 * headOn * headOn)
+        if dent > 0.0002 {
+            bend = RailBend(side: side, sampleIndex: placement.sampleIndex, amount: dent)
         }
 
         // One report per contact, plus one per fresh kick while grinding
@@ -885,4 +978,46 @@ public struct TrackEngine: Sendable {
     private static let brakingHorizon = 0.9
     private static let velocityGain = 3.2
     private static let thrustDeadband = 0.34
+}
+
+// MARK: - One ship alone
+
+public extension TrackEngine {
+    /// One tick for one ship flown by hand, on its own: the same flight and
+    /// rail step the host runs for that car -- steering, burn, drag, drift,
+    /// the clamp onto the rail and the reflection off it, kickers, berms --
+    /// with nothing shared touched. The dent and the wear the tick would
+    /// leave come back in the result for the caller to press into its own
+    /// copy of the track; no flag is taken, that is the host's to say. A
+    /// guest predicting its own ship (`ShipPredictor`) flies it through
+    /// here, so it obeys the host's rules to the last bit until the host's
+    /// word arrives.
+    ///
+    /// Other ships are not here: a knock from one of them reaches the guest
+    /// in the host's snapshot and is folded in by reconciliation.
+    internal static func stepShip(
+        _ ship: CarState,
+        control: PlayerInput,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        rutMap: TrackRutMap,
+        phase: RacePhase
+    ) -> SettledShip {
+        // On the grid nothing moves; the host's step does not integrate either.
+        guard phase != .countdown else { return SettledShip(car: ship) }
+        let flown = fly(ship, control: control, configuration: configuration)
+        return settle(
+            flown,
+            index: 0,
+            track: track,
+            configuration: configuration,
+            deformation: deformation,
+            rutMap: rutMap,
+            phase: phase,
+            // A guest never takes the flag on its own say-so.
+            lapsToWin: .max,
+            elapsed: 0
+        )
+    }
 }

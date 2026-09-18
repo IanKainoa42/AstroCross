@@ -29,7 +29,8 @@ import simd
                 .carFinished(car: 2, place: 1),
                 .raceFinished(place: 3),
             ]),
-            .rails(RailSnapshot(engine.state.deformation)),
+            .rails(RailSnapshot(engine.state.deformation, inputTicks: [1: 5, 2: 9_000_000])),
+            .ruts(RutSnapshot(engine.state.rutMap, inputTicks: [1: 7])),
             .ready,
             .seating(plan: ["G:a": 0, "G:b": 1], tuning: tuning),
             .ping(nanoseconds: 123_456_789),
@@ -62,7 +63,10 @@ import simd
             state.cars[index].bestLapSeconds = 30.123
             state.cars[index].finishSeconds = 91.87
         }
-        let data = try WireCodec().encode(WireEnvelope(sequence: .max, payload: .snapshot(RaceSnapshot(state))))
+        // Three guests deep into a long race, so the acknowledged ticks are
+        // as wide as they get.
+        let snapshot = RaceSnapshot(state, inputTicks: [1: 3_000_000, 2: 3_000_000, 3: 3_000_000])
+        let data = try WireCodec().encode(WireEnvelope(sequence: .max, payload: .snapshot(snapshot)))
         #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
     }
 

@@ -43,6 +43,16 @@ final class TrackSession {
     private var railsSentAt: CFTimeInterval = 0
     private static let snapshotEveryTicks: UInt64 = 4
     private static let railInterval: CFTimeInterval = 0.25
+    /// Ruts go as deltas against the map as last sent, about once a second:
+    /// a guest's own ship is channelled by them on the host, so its
+    /// prediction should be too, and it gets to see them.
+    private var sentRutRevision: UInt64 = 0
+    private var rutsSentAt: CFTimeInterval = 0
+    private var sentRuts: TrackRutMap?
+    private static let rutInterval: CFTimeInterval = 1
+    /// Which tick of each guest's pads the engine has flown, sent in every
+    /// snapshot so the guest can reconcile its predicted ship against it.
+    private var acknowledger = InputAcknowledger()
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
     /// late, so the host's own pads wait the same, and nobody flies a
     /// snappier ship than anyone else. Its pads, newest last.
@@ -52,17 +62,37 @@ final class TrackSession {
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
+    /// Off since guests predict their own ship (build 21): they feel their
+    /// pads at once, so the host waiting for them would make the host the
+    /// laggy one. The delay machinery stays, should prediction ever be
+    /// turned off.
+    private static let sharesLag = false
 
     // Guest.
     private let seat: Int
     private var rails: RailDeformation
+    private var ruts: TrackRutMap
+    /// Our acknowledged tick when the host sent each: which of our own
+    /// dents and wear its copies already show.
+    private var railsTick: UInt64 = 0
+    private var rutsTick: UInt64 = 0
     private var hostState: TrackState?
     private var hostStateArrivedAt: CFTimeInterval = 0
     private var smoothing = RaceSmoothing()
+    /// The host's race as last drawn, before the predicted ship replaced
+    /// car zero: what the smoothing measures its corrections against.
+    private var hostView: TrackState?
     private var lastInputTick: UInt64 = 0
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     private var transit = 0.0
     private static let transitSlewPerSecond = 0.02
+    /// This guest's own ship, flown here the instant the pads move and
+    /// reconciled against every snapshot. Nil when hosting or solo.
+    private var predictor: ShipPredictor?
+    /// The pads as last put on the wire. A guest sends every other tick and
+    /// the host flies what it last heard between packets, so the prediction
+    /// flies the same held pads on the ticks in between.
+    private var heldPads = PlayerInput.idle(tick: 0)
 
     init(tuning: TrackTuningSnapshot = .defaults, online: OnlineMatchCoordinator? = nil) {
         self.online = online
@@ -72,7 +102,12 @@ final class TrackSession {
         let engine = Self.engine(for: tuning, pilots: online?.seating.count ?? 1)
         self.engine = engine
         rails = engine.state.deformation
-        state = engine.state.localized(for: seat)
+        ruts = engine.state.rutMap
+        let localized = engine.state.localized(for: seat)
+        state = localized
+        if let online, !online.isAuthoritative {
+            predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: localized.cars[0])
+        }
         scene = TrackScene(
             track: tuning.track,
             configuration: tuning.configuration,
@@ -162,6 +197,7 @@ final class TrackSession {
             online.onSnapshot = { [weak self] in self?.receive($0) }
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
+            online.onRuts = { [weak self] in self?.receive($0) }
         }
         SoundBank.shared.warm()
         GameCenter.shared.setRaceActive(true)
@@ -270,6 +306,7 @@ final class TrackSession {
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
+            acknowledger.step(inputs: remote)
             tick &+= 1
             events += engine.lastEvents
             if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
@@ -286,12 +323,19 @@ final class TrackSession {
         scene.snapshot = state
 
         guard let online else { return }
-        if snapshotDue { online.sendSnapshot(RaceSnapshot(state)) }
+        if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
         if !events.isEmpty { online.sendEvents(events) }
         if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval {
             sentRailRevision = state.deformation.revision
             railsSentAt = timestamp
-            online.sendRails(RailSnapshot(state.deformation))
+            online.sendRails(RailSnapshot(state.deformation, inputTicks: acknowledger.applied))
+        }
+        if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval {
+            let carved = RutSnapshot(state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)
+            sentRutRevision = state.rutMap.revision
+            rutsSentAt = timestamp
+            sentRuts = state.rutMap
+            if !carved.isEmpty { online.sendRuts(carved) }
         }
     }
 
@@ -310,7 +354,7 @@ final class TrackSession {
     private func adjustSharedDelay(timestamp: CFTimeInterval) {
         guard let online, online.isAuthoritative, timestamp - delayAdjustedAt >= 0.1 else { return }
         delayAdjustedAt = timestamp
-        let hasGuests = online.pilotNames.count > 1
+        let hasGuests = Self.sharesLag && online.pilotNames.count > 1
         guard !hasGuests || online.pingMilliseconds != nil else { return }
         let felt = Double(online.pingMilliseconds ?? 0) + 50
         let target = hasGuests
@@ -328,17 +372,37 @@ final class TrackSession {
         return PlayerInput(tick: tick, torque: clampedTorque, thrust: thrust, tractor: retro, veerLeft: veerLeft, veerRight: veerRight)
     }
 
-    /// A guest: pads out, the host's race in.
+    /// A guest: pads out and into its own predicted ship at once, the host's
+    /// race in for everything else.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
         accumulator += elapsed
         let step = engine.configuration.stepDuration
+        let phase = hostState?.phase ?? .countdown
+        var predicted: [TrackEvent] = []
         while accumulator >= step {
             accumulator -= step
             tick &+= 1
+            if tick >= lastInputTick + 2 {
+                lastInputTick = tick
+                heldPads = pads
+                online?.sendInput(heldPads)
+            }
+            // The same held pads the host will fly for this tick, applied
+            // here now instead of a round trip from now.
+            var flown = heldPads
+            flown.tick = tick
+            if let strikes = predictor?.advance(flown, phase: phase) {
+                predicted += strikes
+            }
         }
-        if tick >= lastInputTick + 2 {
-            lastInputTick = tick
-            online?.sendInput(pads)
+        predictor?.decay(dt: elapsed)
+        // The ship hits the rail on this screen the moment it happens here;
+        // the host's own word on that strike is dropped in `receive(_:)`.
+        // Laps and the flag stay the host's call.
+        let strikes = predicted.filter { if case .railStrike = $0 { true } else { false } }
+        if !strikes.isEmpty {
+            scene.present(strikes)
+            announce(strikes)
         }
         guard let hostState else { return }
         smoothing.decay(dt: elapsed)
@@ -350,7 +414,16 @@ final class TrackSession {
         let targetTransit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
         let slew = Self.transitSlewPerSecond * elapsed
         transit += max(-slew, min(slew, targetTransit - transit))
-        state = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt + transit)
+        var shown = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt + transit)
+        hostView = shown
+        // Our own ship is ours to draw until the flag, on rails with the
+        // dents it just made; after it the host's autopilot flies it, like
+        // every other finished car.
+        if let predictor, shown.cars[0].finishSeconds == nil {
+            shown.cars[0] = predictor.displayed
+            shown.deformation = predictor.deformation
+        }
+        state = shown
         refreshTags()
         scene.snapshot = state
     }
@@ -360,14 +433,35 @@ final class TrackSession {
             online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
             return
         }
-        let corrected = snapshot.state(deformation: rails).localized(for: seat)
-        smoothing.capture(displayed: hostState == nil ? nil : state, corrected: corrected)
+        let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
+        smoothing.capture(displayed: hostView, corrected: corrected)
         hostState = corrected
         hostStateArrivedAt = CACurrentMediaTime()
+        // Rewind our ship to the host's word and fly the pads it has not
+        // seen yet through again. `inputTicks` is in the host's numbering.
+        predictor?.reconcile(
+            authoritative: corrected.cars[0],
+            acknowledgedTick: snapshot.inputTick(forCar: seat) ?? 0,
+            phase: corrected.phase,
+            rails: rails,
+            railsTick: railsTick,
+            ruts: ruts,
+            rutsTick: rutsTick
+        )
+        if let predicted = predictor?.tick, predicted > tick {
+            // A stall here let the host get ahead of our count: pick up
+            // from where it is, so the next pads carry a tick it can use.
+            tick = predicted
+        }
     }
 
     private func receive(_ events: [TrackEvent]) {
-        let local = events.localized(for: seat)
+        var local = events.localized(for: seat)
+        if predictor != nil {
+            // Our own rail strikes already sparked when the prediction hit;
+            // the host's, a round trip later, would spark them twice.
+            local.removeAll { if case .railStrike(car: 0, _, _, _) = $0 { true } else { false } }
+        }
         guard !local.isEmpty else { return }
         scene.present(local)
         announce(local)
@@ -377,7 +471,15 @@ final class TrackSession {
     private func receive(_ wire: RailSnapshot) {
         guard wire.revision > rails.revision, wire.sampleCount == rails.left.count else { return }
         rails = wire.deformation
+        railsTick = wire.inputTick(forCar: seat) ?? 0
         hostState?.deformation = rails
+    }
+
+    private func receive(_ wire: RutSnapshot) {
+        guard wire.revision > ruts.revision, wire.sampleCount == ruts.sampleCount else { return }
+        ruts = wire.applied(to: ruts)
+        rutsTick = wire.inputTick(forCar: seat) ?? 0
+        hostState?.rutMap = ruts
     }
 
     private func announce(_ events: [TrackEvent]) {

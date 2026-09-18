@@ -18,6 +18,8 @@ public enum WirePayload: Codable, Equatable, Sendable {
     case events([TrackEvent])
     /// Reliable, only when a rail has bent since the last one.
     case rails(RailSnapshot)
+    /// Reliable, about once a second: the ruts carved since the last one.
+    case ruts(RutSnapshot)
     case ready
     /// The host's seating plan, Game Center player ID to car, and the whole
     /// race setup, so every board draws the same track and field.
@@ -40,7 +42,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// numbers. Build 9 guests' pads could not be read by a newer host, so
     /// they watched their ship fly itself. Bump this whenever anything on the
     /// wire changes shape.
-    public static let currentVersion: UInt16 = 3
+    /// 4: the snapshot, the rails and the ruts carry, per car, the tick of
+    /// that pilot's pads the host had flown when they were sent, so guests
+    /// can predict their own ship and reconcile; the ruts go on the wire at
+    /// all (build 21).
+    public static let currentVersion: UInt16 = 4
 
     public var version: UInt16
     public var sequence: UInt64
@@ -86,12 +92,13 @@ public struct WireCodec: Sendable {
 
 // MARK: - Snapshots
 
-/// Everything the scene, the HUD and the results card read, and nothing
-/// else: no rails (they go separately, reliably) and no contact bookkeeping.
-/// Cars are packed flat as Float32 so a full six-ship field stays well under
-/// Game Center's unreliable packet ceiling.
+/// Everything the scene, the HUD and the results card read, plus the little
+/// bookkeeping a guest needs to fly its own ship on from it (the strike
+/// cooldown, the rut it is in); no rails or ruts, which go separately,
+/// reliably. Cars are packed flat as Float32 so a full six-ship field stays
+/// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 12
+    static let fieldsPerCar = 14
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -101,14 +108,19 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     public var lapsToWin: Int
     public var finishOrder: [UInt8]
     public var cars: [Float]
+    /// Per car, the tick of that pilot's own pads the host had flown by
+    /// `tick`: what a guest's `ShipPredictor` reconciles against. Zero for
+    /// the host's car and for bots, whose pads never cross the wire.
+    public var inputTicks: [UInt32]
 
-    public init(_ state: TrackState, race: Int = 0) {
+    public init(_ state: TrackState, race: Int = 0, inputTicks: [Int: UInt64] = [:]) {
         self.race = race
         tick = state.tick
         phase = state.phase
         elapsed = state.elapsed
         lapsToWin = state.lapsToWin
         finishOrder = state.finishOrder.map { UInt8(clamping: $0) }
+        self.inputTicks = AcknowledgedTicks.packed(inputTicks, cars: state.cars.count)
         cars = state.cars.flatMap { car -> [Float] in
             [
                 Float(car.position.x), Float(car.position.y),
@@ -119,18 +131,32 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.lapsCompleted),
                 Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
                     + (car.veeringLeft ? 4 : 0) + (car.veeringRight ? 8 : 0) + (car.railContact ? 16 : 0)),
+                // What the next tick's physics reads besides the motion: the
+                // strike cooldown (under 16), the rut wobble left (under 64),
+                // whether the ship is in a rut and which way it wobbles.
+                Float(min(15, car.strikeCooldown) + 16 * min(63, car.rutWobbleTicks)
+                    + (car.inRut ? 1024 : 0) + (car.rutWobbleSign >= 0 ? 2048 : 0)),
+                Float(car.rutWobbleIntensity),
             ]
         }
     }
 
     public var carCount: Int { cars.count / Self.fieldsPerCar }
 
-    /// The host's race rebuilt around the rails this guest last heard about.
-    public func state(deformation: RailDeformation) -> TrackState {
+    /// The tick of `car`'s own pads the host had flown, in the host's
+    /// numbering; nil when the host had none of them yet.
+    public func inputTick(forCar car: Int) -> UInt64? {
+        AcknowledgedTicks.tick(inputTicks, forCar: car)
+    }
+
+    /// The host's race rebuilt around the rails and ruts this guest last
+    /// heard about.
+    public func state(deformation: RailDeformation, rutMap: TrackRutMap? = nil) -> TrackState {
         var built: [CarState] = []
         for index in 0 ..< carCount {
             let f = Array(cars[(index * Self.fieldsPerCar) ..< ((index + 1) * Self.fieldsPerCar)])
             let packed = Int(f[11])
+            let bookkeeping = Int(f[12])
             var car = CarState(
                 position: SIMD2(Double(f[0]), Double(f[1])),
                 heading: Double(f[4]),
@@ -148,9 +174,14 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.veeringLeft = packed & 4 != 0
             car.veeringRight = packed & 8 != 0
             car.railContact = packed & 16 != 0
+            car.strikeCooldown = bookkeeping & 15
+            car.rutWobbleTicks = (bookkeeping >> 4) & 63
+            car.inRut = bookkeeping & 1024 != 0
+            car.rutWobbleSign = bookkeeping & 2048 != 0 ? 1 : -1
+            car.rutWobbleIntensity = Double(f[13])
             built.append(car)
         }
-        var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation)
+        var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)
         state.tick = tick
         state.phase = phase
         state.elapsed = elapsed
@@ -160,16 +191,35 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
 }
 
 /// Every dent in both rails, sparse: only samples that have moved.
+/// Per host car, the tick of that pilot's own pads the host had flown when
+/// a packet went out, packed for the wire: zero for the host's car and for
+/// bots, whose pads never cross it. A guest's `ShipPredictor` reads its own
+/// car's to know which of its ticks the packet already reflects.
+enum AcknowledgedTicks {
+    static func packed(_ ticks: [Int: UInt64], cars: Int? = nil) -> [UInt32] {
+        let count = cars ?? ((ticks.keys.max() ?? -1) + 1)
+        return (0 ..< max(0, count)).map { UInt32(clamping: ticks[$0] ?? 0) }
+    }
+
+    static func tick(_ packed: [UInt32], forCar car: Int) -> UInt64? {
+        guard packed.indices.contains(car), packed[car] > 0 else { return nil }
+        return UInt64(packed[car])
+    }
+}
+
 public struct RailSnapshot: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var sampleCount: Int
     public var indices: [UInt16]
     public var left: [Float]
     public var right: [Float]
+    /// Per host car, the tick of that pilot's pads whose dents are in here.
+    public var inputTicks: [UInt32]
 
-    public init(_ deformation: RailDeformation) {
+    public init(_ deformation: RailDeformation, inputTicks: [Int: UInt64] = [:]) {
         revision = deformation.revision
         sampleCount = deformation.left.count
+        self.inputTicks = AcknowledgedTicks.packed(inputTicks)
         var indices: [UInt16] = []
         var left: [Float] = []
         var right: [Float] = []
@@ -183,6 +233,12 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
         self.right = right
     }
 
+    /// The tick of `car`'s own pads the host had flown when it sent these
+    /// rails, in the host's numbering; nil when it had none of them yet.
+    public func inputTick(forCar car: Int) -> UInt64? {
+        AcknowledgedTicks.tick(inputTicks, forCar: car)
+    }
+
     public var deformation: RailDeformation {
         var l = Array(repeating: 0.0, count: sampleCount)
         var r = Array(repeating: 0.0, count: sampleCount)
@@ -191,6 +247,69 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
             r[Int(index)] = Double(right[slot])
         }
         return RailDeformation(left: l, right: r, revision: revision)
+    }
+}
+
+/// The ruts carved since the last one of these: only the bins whose wear
+/// changed, each in sixteen bits. Reliable and in order, so a guest's map
+/// is the sum of them. A guest flies its predicted ship over this copy and
+/// draws it; the host's own map stays exact. Sixteen bits, not eight: a
+/// groove starts to steer past a fixed depth, and a coarser copy could sit
+/// on the other side of that line from the host's while the guest carves
+/// its own wear on top.
+public struct RutSnapshot: Codable, Equatable, Sendable {
+    /// Wear tops out here in the map; the full sixteen bits span it.
+    static let fullWear: Float = 1.5
+    static let fullLevel = Float(UInt16.max)
+
+    public var revision: UInt64
+    public var sampleCount: Int
+    public var indices: [UInt32]
+    public var wear: [UInt16]
+    /// Per host car, the tick of that pilot's pads whose wear is in here.
+    public var inputTicks: [UInt32]
+
+    /// The bins of `rutMap` that read differently from `previous`; every
+    /// worn bin when there is no previous.
+    public init(_ rutMap: TrackRutMap, since previous: TrackRutMap? = nil, inputTicks: [Int: UInt64] = [:]) {
+        revision = rutMap.revision
+        sampleCount = rutMap.sampleCount
+        self.inputTicks = AcknowledgedTicks.packed(inputTicks)
+        let before = previous?.sampleCount == rutMap.sampleCount ? previous?.wear : nil
+        var indices: [UInt32] = []
+        var wear: [UInt16] = []
+        for (index, level) in rutMap.wear.enumerated() {
+            let quantized = Self.level(level)
+            let sent = before.map { index < $0.count ? Self.level($0[index]) : 0 } ?? 0
+            guard quantized != sent else { continue }
+            indices.append(UInt32(clamping: index))
+            wear.append(quantized)
+        }
+        self.indices = indices
+        self.wear = wear
+    }
+
+    public var isEmpty: Bool { indices.isEmpty }
+
+    /// The tick of `car`'s own pads the host had flown when it sent these
+    /// ruts, in the host's numbering; nil when it had none of them yet.
+    public func inputTick(forCar car: Int) -> UInt64? {
+        AcknowledgedTicks.tick(inputTicks, forCar: car)
+    }
+
+    static func level(_ wear: Float) -> UInt16 {
+        UInt16(clamping: Int((max(0, min(wear, fullWear)) / fullWear * fullLevel).rounded()))
+    }
+
+    /// `rutMap` with these bins written over it, at this revision.
+    public func applied(to rutMap: TrackRutMap) -> TrackRutMap {
+        var levels = rutMap.sampleCount == sampleCount
+            ? rutMap.wear
+            : Array(repeating: Float(0), count: max(1, sampleCount * TrackRutMap.binCount))
+        for (slot, index) in indices.enumerated() where Int(index) < levels.count && slot < wear.count {
+            levels[Int(index)] = Float(wear[slot]) / Self.fullLevel * Self.fullWear
+        }
+        return TrackRutMap(sampleCount: sampleCount, wear: levels, revision: revision)
     }
 }
 

@@ -131,8 +131,19 @@ final class OnlineMatchCoordinator: NSObject,
             }
         }
     }
+    /// Ruts come as deltas, so every one that beat the race is kept, in order.
+    var onRuts: ((RutSnapshot) -> Void)? {
+        didSet {
+            if let onRuts, !pendingRuts.isEmpty {
+                let ruts = pendingRuts
+                pendingRuts = []
+                ruts.forEach(onRuts)
+            }
+        }
+    }
     private var pendingEvents: [TrackEvent] = []
     private var pendingRails: RailSnapshot?
+    private var pendingRuts: [RutSnapshot] = []
 
     /// Names by car on the host's grid, for pilots still at the table.
     var pilotNames: [Int: String] {
@@ -481,6 +492,7 @@ final class OnlineMatchCoordinator: NSObject,
         droppedCars = []
         pendingEvents = []
         pendingRails = nil
+        pendingRuts = []
         liveness.reset()
         snapshotGate.reset()
         eventGate.reset()
@@ -718,10 +730,12 @@ final class OnlineMatchCoordinator: NSObject,
         eventGate.reset()
         pendingEvents = []
         pendingRails = nil
+        pendingRuts = []
         // The last race's session is gone; the next one hooks itself on start.
         onSnapshot = nil
         onEvents = nil
         onRails = nil
+        onRuts = nil
         localVote = nil
         stage = .racing
     }
@@ -748,6 +762,11 @@ final class OnlineMatchCoordinator: NSObject,
     func sendRails(_ rails: RailSnapshot) {
         guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
         send(.rails(rails), mode: .reliable)
+    }
+
+    func sendRuts(_ ruts: RutSnapshot) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
+        send(.ruts(ruts), mode: .reliable)
     }
 
     private func sendPing() {
@@ -870,6 +889,9 @@ final class OnlineMatchCoordinator: NSObject,
         case let .rails(rails):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
             if let onRails { onRails(rails) } else { pendingRails = rails }
+        case let .ruts(ruts):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
+            if let onRuts { onRuts(ruts) } else { pendingRuts.append(ruts) }
         case .ready:
             guard lifecycle.acceptsNetworkMessages else { return }
             let firstHearing = readyPeers.insert(playerID).inserted
@@ -1045,6 +1067,7 @@ final class OnlineMatchCoordinator: NSObject,
         onSnapshot = nil
         onEvents = nil
         onRails = nil
+        onRuts = nil
         if case .failed = status { return }
         status = .idle
     }

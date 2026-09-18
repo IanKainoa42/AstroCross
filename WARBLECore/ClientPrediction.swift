@@ -1,0 +1,345 @@
+import Foundation
+import simd
+
+// Client-side prediction for a guest's own ship, and reconciliation against
+// the host's word. GameKit-free, like everything in the core, so all of it
+// runs under `swift test`.
+//
+// The problem: a guest's pads take half a round trip to reach the host, and
+// the host's snapshot of the result takes the other half to come back. Drawn
+// straight from snapshots, the guest's own ship answers the stick a round
+// trip late -- 70 to 180 ms in the field, which reads as "laggy".
+//
+// The shape of the fix is the usual one:
+//
+//   1. The guest applies its own pads at once, flying its ship through the
+//      very same per-ship step the host uses (`TrackEngine.stepShip`), and
+//      keeps every input it applied, by tick (`InputHistory`).
+//   2. The host, in every snapshot, says which of the guest's input ticks it
+//      had flown by then (`RaceSnapshot.inputTicks`, kept by
+//      `InputAcknowledger`).
+//   3. When a snapshot lands the guest rewinds its ship to the host's
+//      authoritative copy, then flies every input the host had not yet seen
+//      through the step again (`ShipPredictor.reconcile`). The result is where
+//      the host will put the ship once those inputs arrive -- which, barring a
+//      knock from another ship or a lost packet, is where the guest already
+//      had it.
+//   4. Whatever difference is left is not shown as a jump: it is kept as an
+//      offset that eases out over a few frames, and snaps only when it is
+//      too big to be anything but a real correction.
+//
+// The track is part of the ship's state here: a ship that hits a rail rides
+// the dent it just made, and one that grinds a line rides the groove it is
+// wearing. Those are the host's to write, but they reach a guest a rail
+// packet (a quarter second) or a rut packet (a second) late, so the
+// predictor presses its own ship's dents and wear into its copy of the
+// track as it flies, and drops each one once the host's copy shows it.
+
+// MARK: - The host's side
+
+/// Which tick of each pilot's pads the host has flown, as of the last
+/// engine step, for the snapshot to carry.
+///
+/// A guest sends its pads every other tick and the host flies the latest it
+/// has until the next arrives, so the acknowledged tick is not just the last
+/// packet's: it walks up one per tick held, the way the guest's own count
+/// did while it flew those same pads. A newer packet moves it on; a packet
+/// that lags the walk (the link hiccupped, the host held longer than the
+/// guest's cadence) never moves it back.
+public struct InputAcknowledger: Equatable, Sendable {
+    /// By car on the host's grid.
+    public private(set) var applied: [Int: UInt64] = [:]
+
+    public init() {}
+
+    /// Once per engine tick, with the remote pads that tick flew. A seat
+    /// missing from `inputs` (its link went quiet, its car is a bot's) starts
+    /// again from its next packet.
+    public mutating func step(inputs: [Int: PlayerInput]) {
+        var next: [Int: UInt64] = [:]
+        for (seat, input) in inputs {
+            next[seat] = applied[seat].map { max($0 + 1, input.tick) } ?? input.tick
+        }
+        applied = next
+    }
+
+    public mutating func reset() {
+        applied = [:]
+    }
+}
+
+// MARK: - The guest's side
+
+/// The pads a guest has flown its own ship by, tick by tick, until the host
+/// says it has flown them too.
+public struct InputHistory: Equatable, Sendable {
+    /// Ticks kept past the newest. Two seconds at 120 Hz is far more than
+    /// any playable round trip; past it the oldest go, and a reconciliation
+    /// that reaches back further than this replays what is left and lets the
+    /// next snapshot correct the rest.
+    public let capacity: Int
+    private var entries: [PlayerInput] = []
+
+    public init(capacity: Int = 240) {
+        self.capacity = max(1, capacity)
+    }
+
+    public var count: Int { entries.count }
+    public var isEmpty: Bool { entries.isEmpty }
+    public var oldestTick: UInt64? { entries.first?.tick }
+    public var newestTick: UInt64? { entries.last?.tick }
+
+    /// Appends. Ticks only ever go up: a repeat or an older tick is dropped.
+    @discardableResult
+    public mutating func record(_ input: PlayerInput) -> Bool {
+        if let newest = entries.last, input.tick <= newest.tick { return false }
+        entries.append(input)
+        if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+        return true
+    }
+
+    /// Forgets every input the host has flown.
+    public mutating func acknowledge(through tick: UInt64) {
+        let flown = entries.prefix { $0.tick <= tick }.count
+        if flown > 0 { entries.removeFirst(flown) }
+    }
+
+    /// Everything flown after `tick`, oldest first.
+    public func unacknowledged(after tick: UInt64) -> ArraySlice<PlayerInput> {
+        entries.drop { $0.tick <= tick }
+    }
+
+    public mutating func removeAll() {
+        entries.removeAll()
+    }
+}
+
+/// A guest's own ship, flown at once by its own pads and corrected by the
+/// host's snapshots as they land.
+public struct ShipPredictor: Sendable {
+    public let track: TrackGeometry
+    public let configuration: TrackConfiguration
+    /// How fast what is left of a correction eases out, per second.
+    public var decayRate: Double
+    /// A correction past this is not eased but snapped: the ship was knocked
+    /// somewhere else entirely, and easing it there would look like a slide.
+    public var snapDistance: Double
+
+    /// The ship as the guest's own flying has it, at `tick`, before any
+    /// easing. Read `displayed` to draw it.
+    public private(set) var car: CarState
+    /// The tick of the last pads flown into `car`.
+    public private(set) var tick: UInt64
+    /// The last tick of the guest's pads the host has said it flew.
+    public private(set) var acknowledgedTick: UInt64 = 0
+    /// How far the last reconciliation moved the ship, in track units: the
+    /// prediction error, for the HUD or the log.
+    public private(set) var lastCorrection = 0.0
+    /// How many reconciliations snapped rather than eased.
+    public private(set) var snapCount = 0
+
+    /// The rails and ruts the ship is flown against: the host's, as last
+    /// heard, plus every dent and groove this ship's own ticks have made
+    /// since the tick those copies reflect. The host presses the very same
+    /// ones in as it flies those ticks, so the prediction rides the rail it
+    /// just bent instead of the one it will have bent a rail packet from
+    /// now. Drawn as the guest's rails, a dent lands with its sparks.
+    public private(set) var deformation: RailDeformation
+    public private(set) var rutMap: TrackRutMap
+    /// The last of this ship's ticks the host's copies already contain: its
+    /// acknowledged tick when the host sent them.
+    private var railsTick: UInt64 = 0
+    private var rutsTick: UInt64 = 0
+    /// What this ship's ticks did to the track, by tick, kept until the
+    /// host's copy shows it. Bends come only from strikes; wear comes every
+    /// tick on the tarmac, so it is bounded like the input history.
+    private var ownBends: [(tick: UInt64, bend: TrackEngine.RailBend)] = []
+    private var ownWear: [(tick: UInt64, wear: TrackEngine.RutWear)] = []
+
+    private var history: InputHistory
+    /// What is left of the last correction: added to `car` when drawn, and
+    /// decaying towards zero.
+    private var positionOffset = SIMD2<Double>.zero
+    private var headingOffset = 0.0
+
+    public init(
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        car: CarState,
+        tick: UInt64 = 0,
+        deformation: RailDeformation? = nil,
+        rutMap: TrackRutMap? = nil,
+        historyCapacity: Int = 240,
+        decayRate: Double = 12,
+        snapDistance: Double = 0.3
+    ) {
+        self.track = track
+        self.configuration = configuration
+        self.car = car
+        self.tick = tick
+        self.decayRate = decayRate
+        self.snapDistance = snapDistance
+        self.deformation = deformation ?? RailDeformation(sampleCount: track.samples.count)
+        self.rutMap = rutMap ?? TrackRutMap(sampleCount: track.samples.count)
+        history = InputHistory(capacity: historyCapacity)
+    }
+
+    /// How many of the guest's inputs the host has yet to fly.
+    public var unacknowledgedCount: Int { history.count }
+
+    /// The pilot's pads for one tick, applied at once: the ship moves now,
+    /// not a round trip from now. `input.tick` becomes the predictor's tick;
+    /// a tick that is not newer than the last is ignored. Returns the tick's
+    /// rail strikes (in the guest's own numbering, car zero) so sparks and
+    /// haptics can fire the moment the ship hits, not when the host says so.
+    @discardableResult
+    public mutating func advance(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
+        guard input.tick > tick, history.record(input) else { return [] }
+        tick = input.tick
+        return fly(input, phase: phase)
+    }
+
+    /// The host's word on the ship, as it stood once the host had flown the
+    /// guest's pads through `acknowledgedTick`: take it, then fly every input
+    /// since through the same rules again, so the ship lands where the host
+    /// will put it once those pads arrive. The difference from what was on
+    /// screen is kept as an easing offset, or snapped past `snapDistance`.
+    ///
+    /// `rails` and `ruts` are the host's copies as last heard, and
+    /// `railsTick` / `rutsTick` the guest's acknowledged tick when each was
+    /// sent (`RailSnapshot.inputTick(forCar:)`, `RutSnapshot`'s likewise):
+    /// this ship's own dents and wear from later ticks are pressed back in
+    /// before the replay, as the host will have done by the time it flies
+    /// those ticks.
+    ///
+    /// The wire's Float32 rounding means the replay is never bit-exact
+    /// against the host; the offset absorbs the sliver.
+    public mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        rails: RailDeformation,
+        railsTick: UInt64,
+        ruts: TrackRutMap,
+        rutsTick: UInt64
+    ) {
+        let shownBefore = displayed
+        self.acknowledgedTick = acknowledgedTick
+        history.acknowledge(through: acknowledgedTick)
+
+        // The track as the host has it, plus what this ship did to it that
+        // the host's copies do not show yet. What the host has flown is
+        // final; what it has not is about to be flown again below.
+        deformation = rails
+        rutMap = ruts
+        self.railsTick = railsTick
+        self.rutsTick = rutsTick
+        ownBends.removeAll { $0.tick <= railsTick || $0.tick > acknowledgedTick }
+        ownWear.removeAll { $0.tick <= rutsTick || $0.tick > acknowledgedTick }
+        for own in ownBends { press(own.bend) }
+        for own in ownWear { carve(own.wear) }
+
+        var base = authoritative
+        // The two things the wire leaves out, rebuilt from the position the
+        // host gave: where along the lap it was, and how far off the rail.
+        let placement = track.placement(of: base.position, near: base.sampleIndex)
+        base.lastProgress = placement.progress
+        base.railOffset = placement.offset
+        car = base
+
+        if acknowledgedTick > tick {
+            // The host has flown further than we have ticked (a long stall on
+            // this end): nothing to replay, and our clock catches up.
+            tick = acknowledgedTick
+            history.removeAll()
+        } else {
+            for input in history.unacknowledged(after: acknowledgedTick) {
+                _ = fly(input, phase: phase)
+            }
+        }
+
+        let jump = shownBefore.position - car.position
+        lastCorrection = simd_length(jump)
+        if lastCorrection <= snapDistance {
+            positionOffset = jump
+            headingOffset = remainder(shownBefore.heading - car.heading, 2 * .pi)
+        } else {
+            positionOffset = .zero
+            headingOffset = 0
+            snapCount += 1
+        }
+    }
+
+    /// Eases what is left of the last correction, once a frame.
+    public mutating func decay(dt: Double) {
+        let factor = exp(-decayRate * max(0, dt))
+        positionOffset *= factor
+        headingOffset *= factor
+    }
+
+    /// The ship to draw: the prediction, plus what is left of the last
+    /// correction.
+    public var displayed: CarState {
+        var shown = car
+        shown.position += positionOffset
+        shown.heading += headingOffset
+        return shown
+    }
+
+    /// Forgets the correction, every unflown input and every unconfirmed
+    /// dent, and takes `car` as the ship: for a fresh grid.
+    public mutating func reset(car: CarState, tick: UInt64) {
+        self.car = car
+        self.tick = tick
+        acknowledgedTick = 0
+        lastCorrection = 0
+        history.removeAll()
+        ownBends.removeAll()
+        ownWear.removeAll()
+        positionOffset = .zero
+        headingOffset = 0
+    }
+
+    /// One tick through the host's per-ship step. Its dent and its wear go
+    /// into this ship's copy of the track unless the host's copy already
+    /// has that tick, and are kept so a reconciliation can put them back.
+    private mutating func fly(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
+        let settled = TrackEngine.stepShip(
+            car,
+            control: input,
+            track: track,
+            configuration: configuration,
+            deformation: deformation,
+            rutMap: rutMap,
+            phase: phase
+        )
+        car = settled.car
+        if input.tick > railsTick, let bend = settled.bend {
+            press(bend)
+            ownBends.append((input.tick, bend))
+        }
+        if input.tick > rutsTick, let wear = settled.wear {
+            carve(wear)
+            ownWear.append((input.tick, wear))
+        }
+        let horizon = tick > UInt64(history.capacity) ? tick - UInt64(history.capacity) : 0
+        ownBends.removeFirst(ownBends.prefix { $0.tick <= horizon }.count)
+        ownWear.removeFirst(ownWear.prefix { $0.tick <= horizon }.count)
+        return settled.events
+    }
+
+    private mutating func press(_ bend: TrackEngine.RailBend) {
+        deformation.bend(
+            bend.side,
+            around: bend.sampleIndex,
+            by: bend.amount,
+            radius: configuration.bendRadius,
+            cap: configuration.bendCap,
+            track: track
+        )
+    }
+
+    private mutating func carve(_ wear: TrackEngine.RutWear) {
+        rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount)
+    }
+}
