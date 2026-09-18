@@ -17,7 +17,10 @@ public struct TrackBuilderView: View {
     public init(tuning: TrackTuningStore, onTestDrive: @escaping () -> Void) {
         self.tuning = tuning
         self.onTestDrive = onTestDrive
-        let initial = TrackCatalog.blueprint(id: tuning.trackID) ?? CustomTrackStore.shared.customTracks.first ?? TrackCatalog.blueprint(id: "iansmaze") ?? CustomTrackStore.sampleCustomCircuit
+        let seed = TrackCatalog.blueprint(id: tuning.trackID) ?? CustomTrackStore.shared.customTracks.first ?? TrackCatalog.blueprint(id: "iansmaze") ?? CustomTrackStore.sampleCustomCircuit
+        // Editing a stock track forks it: saving onto a built-in's id would
+        // leave the built-in winning every lookup and the edits unraceable.
+        let initial = TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed
         _blueprint = State(initialValue: initial)
         _selectedPieceID = State(initialValue: initial.pieces.first?.id)
     }
@@ -661,7 +664,9 @@ public struct TrackBuilderView: View {
     }
 
     private func saveCurrentBlueprint() {
-        CustomTrackStore.shared.save(blueprint: blueprint)
+        // The store hands back what it actually stored, id included, so the
+        // editor and the race both point at the saved track.
+        blueprint = CustomTrackStore.shared.save(blueprint: blueprint)
         tuning.trackID = blueprint.id
     }
 

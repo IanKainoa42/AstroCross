@@ -310,6 +310,10 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermRight: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
     public let centerBerm: [Double]
+    /// The pieces this track was solved from. Kept so renderers read the
+    /// warbles off the track they are drawing instead of looking the
+    /// blueprint back up by id, which silently misses custom tracks.
+    public let blueprint: TrackBlueprint
 
     public func berm(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermLeft : bermRight
@@ -591,6 +595,7 @@ public struct TrackGeometry: Equatable, Sendable {
         id = blueprint.id
         name = blueprint.name
         blurb = blueprint.blurb
+        self.blueprint = blueprint
         self.samples = samples
         segmentLength = segments
         totalLength = running

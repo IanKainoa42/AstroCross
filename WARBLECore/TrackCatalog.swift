@@ -246,8 +246,30 @@ public enum TrackCatalog {
  
     nonisolated(unsafe) public static var customBlueprints: [TrackBlueprint] = []
 
+    /// Built-in ids are reserved: a custom track may never take one, or every
+    /// lookup here would hand back the built-in and the pilot's edits would
+    /// vanish between the builder and the grid.
+    public static func isBuiltIn(id: String) -> Bool {
+        builtInBlueprints.contains { $0.id == id }
+    }
+
+    /// An id no track in the catalog is using, seeded from `base`.
+    public static func freshCustomID(basedOn base: String) -> String {
+        let root = base.hasPrefix("custom_") ? base : "custom_\(base)"
+        var candidate = "\(root)_\(Int(Date().timeIntervalSince1970))"
+        var bump = 1
+        while contains(candidate) {
+            candidate = "\(root)_\(Int(Date().timeIntervalSince1970))_\(bump)"
+            bump += 1
+        }
+        return candidate
+    }
+
+    /// Every track, one entry per id. A custom track always wins its id, so a
+    /// saved edit is what gets raced, listed and voted on.
     public static var blueprints: [TrackBlueprint] {
-        builtInBlueprints + customBlueprints
+        let customIDs = Set(customBlueprints.map(\.id))
+        return builtInBlueprints.filter { !customIDs.contains($0.id) } + customBlueprints
     }
 
     private static let builtInTracks: [TrackGeometry] = builtInBlueprints.map(TrackGeometry.init(blueprint:))
@@ -257,7 +279,10 @@ public enum TrackCatalog {
             guard TrackGeometry.canSolve(blueprint: bp) else { return nil }
             return TrackGeometry(blueprint: bp)
         }
-        return builtInTracks + customTracks
+        // Only a custom that actually solves may shadow a built-in, so a
+        // half-finished save can never take a stock track off the grid.
+        let customIDs = Set(customTracks.map(\.id))
+        return builtInTracks.filter { !customIDs.contains($0.id) } + customTracks
     }
 
     public static let defaultID = "iansmaze"

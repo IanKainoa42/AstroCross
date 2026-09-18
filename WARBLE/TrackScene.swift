@@ -333,8 +333,10 @@ final class TrackScene: SKScene {
     private static func kickers(on track: TrackGeometry) -> [[Bool]] {
         let count = track.samples.count
         var mask = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
-        guard let blueprint = TrackCatalog.blueprint(id: track.id) else { return mask }
-        for (piece, span) in zip(blueprint.pieces, track.pieceSpans) {
+        // Read the pieces off the track being drawn. Looking the blueprint
+        // back up by id used to hand back a stock track's pieces — or nothing
+        // at all — so a custom track's teeth and kickers went unmarked.
+        for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) {
             guard let warble = piece.warble else { continue }
             if case .berm = warble { continue }
             let length = span.upperBound - span.lowerBound

@@ -3,7 +3,16 @@ import WARBLECore
 
 @main
 struct WARBLEApp: App {
-    @State private var tuning = TrackTuningStore()
+    @State private var tuning: TrackTuningStore
+
+    init() {
+        // Custom tracks have to be in the catalog before anything reads it:
+        // TrackTuningStore drops a saved trackID the catalog does not know,
+        // so loading these late silently reset the pilot back to a stock
+        // track and hid every track they had built.
+        CustomTrackStore.shared.load()
+        _tuning = State(initialValue: TrackTuningStore())
+    }
 
     var body: some Scene {
         WindowGroup {
