@@ -135,13 +135,13 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var glanceRestitution = 0.03
     /// Bounce off a rail taken nose first. Lively: a square hit is thrown
     /// back out into the road.
-    public var headOnRestitution = 0.8
+    public var headOnRestitution = 0.3
     /// Bounce off a kicker's ramp, whatever the angle it is taken at.
     public var kickerBounce = 0.9
     /// Cross-track launch impulse velocity when hitting an alternating kicker ramp.
-    public var kickerLaunch = 0.55
+    public var kickerLaunch = 0.25
     /// Forward drive boost gained when taking an alternating kicker in rhythm.
-    public var kickerDrive = 0.16
+    public var kickerDrive = 0.08
     /// Share of rebound absorbed by a fully banked rail.
     public var bermGrab = 1.0
     /// Extra along-rail speed a shallow bank contact carries forward.
