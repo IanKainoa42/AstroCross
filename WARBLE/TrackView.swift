@@ -175,8 +175,8 @@ struct TrackView: View {
 
     /// A guest whose host has gone has nothing left to draw.
     private var linkFailure: String? {
-        guard let online, !online.isAuthoritative, case let .failed(message) = online.status else { return nil }
-        return message
+        guard let online, !online.isAuthoritative, case let .failed(reason) = online.status else { return nil }
+        return reason.userMessage
     }
 
     /// The lap fills everything below the HUD and between the pad columns:
@@ -236,7 +236,7 @@ private struct WarmupBanner: View {
         switch online.status {
         case .matching: "WARM-UP · WAITING FOR PILOT"
         case .connected: "WARM-UP · PILOT JOINED"
-        case let .failed(message): "WARM-UP · \(message.uppercased())"
+        case let .failed(reason): "WARM-UP · \(reason.userMessage.uppercased())"
         case .idle: "WARM-UP"
         }
     }

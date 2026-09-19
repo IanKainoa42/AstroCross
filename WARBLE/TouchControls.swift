@@ -639,19 +639,25 @@ struct TouchControls: View {
     }
 
     private func setThrustPressed(_ pressed: Bool) {
-        if pressed, !thrustPressed { FeedbackCenter.shared.controlPressed() }
+        if pressed != thrustPressed {
+            pressed ? FeedbackCenter.shared.controlPressed() : FeedbackCenter.shared.controlReleased()
+        }
         thrustPressed = pressed
         thrust = pressed
     }
 
     private func setFirePressed(_ pressed: Bool) {
-        if pressed, !firePressed { FeedbackCenter.shared.controlPressed() }
+        if pressed != firePressed {
+            pressed ? FeedbackCenter.shared.controlPressed() : FeedbackCenter.shared.controlReleased()
+        }
         firePressed = pressed
         fire = pressed
     }
 
     private func setTractorPressed(_ pressed: Bool) {
-        if pressed, !tractorPressed { FeedbackCenter.shared.controlPressed() }
+        if pressed != tractorPressed {
+            pressed ? FeedbackCenter.shared.controlPressed() : FeedbackCenter.shared.controlReleased()
+        }
         tractorPressed = pressed
         rope = pressed
     }
@@ -813,7 +819,10 @@ private final class SteeringCaptureView: UIView {
     }
 
     private func releaseTouch() {
+        let wasSteering = activeTouchID != nil && lastTorque != 0
         activeTouchID = nil
+        lastTorque = 0
+        if wasSteering { FeedbackCenter.shared.controlReleased() }
         onTorqueChanged?(0.0)
         onActiveChanged?(false, false)
     }

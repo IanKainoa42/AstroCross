@@ -8,21 +8,39 @@ final class FeedbackCenter {
     // Kept alive and prepared. A cold generator can take tens of milliseconds
     // to spin the engine up, and a control tick that lands late reads as a
     // tick for whatever the thumb did next.
-    private let controlTick = UIImpactFeedbackGenerator(style: .soft)
+    // `.rigid` is a sharp click; `.soft` is a diffuse squish that a thumb
+    // clamped to the glass mid-race does not reliably notice. Pads take the
+    // click going down and a light `.soft` coming back up, so both edges of
+    // a press land in the hand.
+    private let controlTick = UIImpactFeedbackGenerator(style: .rigid)
+    private let releaseTick = UIImpactFeedbackGenerator(style: .soft)
     private let detentTick = UIImpactFeedbackGenerator(style: .rigid)
     private let slam = UIImpactFeedbackGenerator(style: .heavy)
+    private let selection = UISelectionFeedbackGenerator()
 
     private init() {
         controlTick.prepare()
+        releaseTick.prepare()
         detentTick.prepare()
         slam.prepare()
+        selection.prepare()
     }
 
     /// A flight-control pad took a press.
     func controlPressed() {
         guard hapticsEnabled else { return }
-        controlTick.impactOccurred(intensity: 0.7)
+        controlTick.impactOccurred(intensity: 0.95)
         controlTick.prepare()
+    }
+
+    /// The thumb came off a flight-control pad. Lighter than the press so the
+    /// two edges are tellable apart, and only on a real lift — a steering
+    /// thumb sliding across the seam gets the press click alone, or holding
+    /// a line would buzz.
+    func controlReleased() {
+        guard hapticsEnabled else { return }
+        releaseTick.impactOccurred(intensity: 0.4)
+        releaseTick.prepare()
     }
 
     /// The steering thumb reached the stop.
@@ -58,7 +76,8 @@ final class FeedbackCenter {
     /// Menu selection or a lap banked: haptic only, no tone.
     func tap() {
         guard hapticsEnabled else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
+        selection.selectionChanged()
+        selection.prepare()
     }
 
     func win() {
