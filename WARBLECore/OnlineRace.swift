@@ -46,7 +46,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// that pilot's pads the host had flown when they were sent, so guests
     /// can predict their own ship and reconcile; the ruts go on the wire at
     /// all (build 21).
-    public static let currentVersion: UInt16 = 4
+    /// 5: bump bolts and gravity ropes; the angled thrusters are gone from
+    /// the pads and the snapshot.
+    public static let currentVersion: UInt16 = 5
 
     public var version: UInt16
     public var sequence: UInt64
@@ -112,6 +114,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     /// `tick`: what a guest's `ShipPredictor` reconciles against. Zero for
     /// the host's car and for bots, whose pads never cross the wire.
     public var inputTicks: [UInt32]
+    /// Bolts in flight, flat: x, y, vx, vy. Whose they are stays with the
+    /// host: nothing a guest draws depends on it, and the packet is tight.
+    public var bolts: [Float]
+    /// Holding ropes, flat: owner, target.
+    public var ropes: [UInt8]
 
     public init(_ state: TrackState, race: Int = 0, inputTicks: [Int: UInt64] = [:]) {
         self.race = race
@@ -121,6 +128,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         lapsToWin = state.lapsToWin
         finishOrder = state.finishOrder.map { UInt8(clamping: $0) }
         self.inputTicks = AcknowledgedTicks.packed(inputTicks, cars: state.cars.count)
+        bolts = state.bolts.flatMap { bolt -> [Float] in
+            [Float(bolt.position.x), Float(bolt.position.y), Float(bolt.velocity.x), Float(bolt.velocity.y)]
+        }
+        ropes = state.ropes.flatMap { [UInt8(clamping: $0.owner), UInt8(clamping: $0.target)] }
         cars = state.cars.flatMap { car -> [Float] in
             [
                 Float(car.position.x), Float(car.position.y),
@@ -130,12 +141,15 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.bestLapSeconds ?? -1), Float(car.finishSeconds ?? -1),
                 Float(car.lapsCompleted),
                 Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
-                    + (car.veeringLeft ? 4 : 0) + (car.veeringRight ? 8 : 0) + (car.railContact ? 16 : 0)),
+                    + (car.railContact ? 16 : 0)),
                 // What the next tick's physics reads besides the motion: the
                 // strike cooldown (under 16), the rut wobble left (under 64),
-                // whether the ship is in a rut and which way it wobbles.
+                // whether the ship is in a rut and which way it wobbles, and
+                // the spin a bolt left it with, in sixteenths of a radian a
+                // second either side of 128.
                 Float(min(15, car.strikeCooldown) + 16 * min(63, car.rutWobbleTicks)
-                    + (car.inRut ? 1024 : 0) + (car.rutWobbleSign >= 0 ? 2048 : 0)),
+                    + (car.inRut ? 1024 : 0) + (car.rutWobbleSign >= 0 ? 2048 : 0)
+                    + 4096 * Int(max(0, min(255, (car.spin * 16).rounded() + 128)))),
                 Float(car.rutWobbleIntensity),
             ]
         }
@@ -171,13 +185,12 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.lapsCompleted = Int(f[10])
             car.thrusting = packed & 1 != 0
             car.retroing = packed & 2 != 0
-            car.veeringLeft = packed & 4 != 0
-            car.veeringRight = packed & 8 != 0
             car.railContact = packed & 16 != 0
             car.strikeCooldown = bookkeeping & 15
             car.rutWobbleTicks = (bookkeeping >> 4) & 63
             car.inRut = bookkeeping & 1024 != 0
             car.rutWobbleSign = bookkeeping & 2048 != 0 ? 1 : -1
+            car.spin = Double((bookkeeping >> 12) - 128) / 16
             car.rutWobbleIntensity = Double(f[13])
             built.append(car)
         }
@@ -186,6 +199,18 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         state.phase = phase
         state.elapsed = elapsed
         state.finishOrder = finishOrder.map(Int.init)
+        state.bolts = stride(from: 0, to: bolts.count - 3, by: 4).map { at in
+            Bolt(
+                owner: -1,
+                position: SIMD2(Double(bolts[at]), Double(bolts[at + 1])),
+                velocity: SIMD2(Double(bolts[at + 2]), Double(bolts[at + 3])),
+                sampleIndex: 0,
+                ticksLeft: 0
+            )
+        }
+        state.ropes = stride(from: 0, to: ropes.count - 1, by: 2).map { at in
+            Rope(owner: Int(ropes[at]), target: Int(ropes[at + 1]), ticksLeft: 0)
+        }
         return state
     }
 }
@@ -333,6 +358,13 @@ public extension TrackState {
         local.cars.swapAt(0, seat)
         local.finishOrder = finishOrder.map { OnlineSeating.localCar($0, seat: seat) }
         local.touchingPairs = 0
+        for at in local.bolts.indices where bolts[at].owner >= 0 {
+            local.bolts[at].owner = OnlineSeating.localCar(bolts[at].owner, seat: seat)
+        }
+        for at in local.ropes.indices {
+            local.ropes[at].owner = OnlineSeating.localCar(ropes[at].owner, seat: seat)
+            local.ropes[at].target = OnlineSeating.localCar(ropes[at].target, seat: seat)
+        }
         if phase != .countdown {
             local.phase = cars[seat].finishSeconds == nil ? .racing : .finished
         }
@@ -358,6 +390,14 @@ public extension Array where Element == TrackEvent {
             case let .carFinished(car, place):
                 local.append(.carFinished(car: map(car), place: place))
                 if car == seat { local.append(.raceFinished(place: place)) }
+            case let .boltFired(car, position):
+                local.append(.boltFired(car: map(car), position: position))
+            case let .boltHit(car, target, position):
+                local.append(.boltHit(car: map(car), target: map(target), position: position))
+            case let .ropeCast(car, target, from, to):
+                local.append(.ropeCast(car: map(car), target: target.map(map), from: from, to: to))
+            case let .ropeSnapped(car, target):
+                local.append(.ropeSnapped(car: map(car), target: map(target)))
             case .raceFinished:
                 break
             }
@@ -652,6 +692,9 @@ public struct RaceSmoothing: Sendable {
                 shown.cars[index].position += offsets[index]
                 shown.cars[index].heading += headingOffsets[index]
             }
+        }
+        for index in shown.bolts.indices {
+            shown.bolts[index].position += shown.bolts[index].velocity * lead
         }
         return shown
     }

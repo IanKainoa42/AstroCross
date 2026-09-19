@@ -18,8 +18,9 @@ public struct CarState: Equatable, Sendable {
     public var velocity: SIMD2<Double>
     public var thrusting = false
     public var retroing = false
-    public var veeringLeft = false
-    public var veeringRight = false
+    /// Radians per second a bump bolt left the hull turning at. Bleeds off
+    /// on its own; the pilot's torque flies on top of it.
+    public var spin = 0.0
     /// Zero for a fresh hull, one for a wreck. Only ever goes up: a derby
     /// hit stays with the ship until the flag.
     public var damage = 0.0
@@ -79,6 +80,10 @@ public struct TrackState: Equatable, Sendable {
     public var finishOrder: [Int] = []
     /// Bit per pair of ships, set while that pair is touching.
     public var touchingPairs: UInt64 = 0
+    /// Bump bolts in flight.
+    public var bolts: [Bolt] = []
+    /// Gravity ropes holding.
+    public var ropes: [Rope] = []
 
     public init(cars: [CarState], lapsToWin: Int, deformation: RailDeformation, rutMap: TrackRutMap? = nil) {
         self.cars = cars
@@ -107,12 +112,47 @@ public struct TrackState: Equatable, Sendable {
     }
 }
 
+/// A bump bolt in flight: a slug with mass, thrown off a ship's nose.
+public struct Bolt: Codable, Equatable, Sendable {
+    public var owner: Int
+    public var position: SIMD2<Double>
+    public var velocity: SIMD2<Double>
+    public var sampleIndex: Int
+    public var ticksLeft: Int
+
+    public init(owner: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, sampleIndex: Int, ticksLeft: Int) {
+        self.owner = owner
+        self.position = position
+        self.velocity = velocity
+        self.sampleIndex = sampleIndex
+        self.ticksLeft = ticksLeft
+    }
+}
+
+/// A gravity rope that caught: `owner` is hauling on `target`.
+public struct Rope: Codable, Equatable, Sendable {
+    public var owner: Int
+    public var target: Int
+    public var ticksLeft: Int
+
+    public init(owner: Int, target: Int, ticksLeft: Int) {
+        self.owner = owner
+        self.target = target
+        self.ticksLeft = ticksLeft
+    }
+}
+
 public enum TrackEvent: Codable, Equatable, Sendable {
     /// `severity` is 0 for a kiss off a kicker and 1 for nose-first at speed.
     case railStrike(car: Int, position: SIMD2<Double>, severity: Double, impactSpeed: Double)
     case shipContact(first: Int, second: Int, position: SIMD2<Double>, severity: Double)
     case lapCompleted(car: Int, lap: Int, seconds: Double)
     case carFinished(car: Int, place: Int)
+    case boltFired(car: Int, position: SIMD2<Double>)
+    case boltHit(car: Int, target: Int, position: SIMD2<Double>)
+    /// A rope cast from `from` to `to`; `target` is nil for a miss.
+    case ropeCast(car: Int, target: Int?, from: SIMD2<Double>, to: SIMD2<Double>)
+    case ropeSnapped(car: Int, target: Int)
     /// The pilot took the flag.
     case raceFinished(place: Int)
 }
@@ -123,6 +163,31 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Radians per second at full lock.
     public var torqueRate = 5.5
     public var retroAcceleration = 1.8
+    /// A bump bolt's mass as a share of a ship's. Throwing it costs the
+    /// shooter `boltMass * boltSpeed` of its own speed; landing it hands
+    /// the same momentum to whoever it hits.
+    public var boltMass = 0.08
+    /// How fast a bolt leaves the nose, over the shooter's own speed.
+    public var boltSpeed = 2.2
+    public var boltRadius = 0.02
+    public var boltSeconds = 0.7
+    /// Radians per second a square-on bolt leaves its target spinning at.
+    /// It bleeds off at `spinDecay`, so the nose ends about
+    /// `boltSpin / spinDecay` radians off line.
+    public var boltSpin = 5.0
+    public var spinDecay = 6.0
+    /// Speed a ship gives up to cast the rope, hit or miss.
+    public var ropeRecoil = 0.10
+    public var ropeRange = 0.9
+    /// How far off the line a hull's middle may be and still be caught, as
+    /// a share of its radius. Under one: a graze is a miss.
+    public var ropeCatch = 0.6
+    public var ropeSeconds = 1.25
+    /// Acceleration along a holding rope: the target's loss is the owner's
+    /// gain, tick for tick.
+    public var ropePull = 1.4
+    /// Seconds a weapon pad stays dead after a shot.
+    public var refireSeconds = 0.4
     /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75
@@ -156,6 +221,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var rutGrip = 0.45
     /// Speed and drive boost carried when locked into a carved rut.
     public var rutDrive = 0.12
+    /// Half the width of a carved rut: a whole hull sits inside it.
+    public var rutHalfWidth = 0.09
     /// How hard a rail turns a riding ship's nose along itself, per second.
     /// A pull, not a lock: the nose swings with the rail and the pilot's
     /// torque still wins.
@@ -210,6 +277,14 @@ public struct TrackEngine: Sendable {
     public internal(set) var state: TrackState
     public private(set) var lastEvents: [TrackEvent] = []
     private var countdownRemaining: Double
+    /// Per car, what its weapon pads were doing last tick. The host's alone:
+    /// a guest never fires anything, it is told what was fired.
+    private struct Trigger: Sendable {
+        var fireHeld = false
+        var ropeHeld = false
+        var cooldown = 0
+    }
+    private var triggers: [Trigger] = []
 
     public static let maximumRivals = 5
     /// Into-rail speed below which a touch does no damage.
@@ -314,6 +389,11 @@ public struct TrackEngine: Sendable {
         for index in state.cars.indices {
             integrate(car: index, control: controls[index])
         }
+        if state.phase == .racing {
+            fireWeapons(controls: controls, events: &events)
+        }
+        haulRopes(events: &events)
+        flyBolts(events: &events)
         resolveShipContacts(events: &events)
         for index in state.cars.indices {
             settle(car: index, events: &events)
@@ -335,20 +415,16 @@ public struct TrackEngine: Sendable {
         let power = configuration.power(damage: car.damage)
         car.lapClock += dt
         car.heading += control.torque * configuration.torqueRate * power * dt
+        if car.spin != 0 {
+            car.heading += car.spin * dt
+            car.spin *= max(0, 1 - configuration.spinDecay * dt)
+            if abs(car.spin) < 0.01 { car.spin = 0 }
+        }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         var acceleration = SIMD2<Double>(0, 0)
-        // Main and angled thrusters share one engine: together they aim the
-        // push between them, never add up to more than a full burn.
-        var push = SIMD2<Double>(0, 0)
-        if control.thrust { push += nose }
-        // The angled thrusters blow back and out, 135 degrees off the nose,
-        // so they push the ship forward and across: the left one to the
-        // right, the right one to the left. Both together are a straight burn.
-        if control.veerLeft { push += SIMD2(cos(car.heading - .pi / 4), sin(car.heading - .pi / 4)) }
-        if control.veerRight { push += SIMD2(cos(car.heading + .pi / 4), sin(car.heading + .pi / 4)) }
-        let pushLength = simd_length(push)
-        if pushLength > 1 { push /= pushLength }
-        acceleration += push * (configuration.thrustAcceleration * power)
+        if control.thrust {
+            acceleration += nose * (configuration.thrustAcceleration * power)
+        }
         if control.tractor {
             acceleration -= nose * (configuration.retroAcceleration * power)
         }
@@ -362,10 +438,10 @@ public struct TrackEngine: Sendable {
             acceleration -= car.velocity / speed * ((speed - cruise) * configuration.dragRate)
         }
         car.velocity += acceleration * dt
-        // Drift. Left alone while the angled thrusters or retro fire, so a
-        // deliberate sideways slide stays a slide.
+        // Drift. Left alone while the retro fires, so a deliberate slide
+        // stays a slide.
         let travelSpeed = simd_length(car.velocity)
-        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.veerLeft, !control.veerRight, !control.tractor {
+        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor {
             let travel = atan2(car.velocity.y, car.velocity.x)
             var slip = car.heading - travel
             slip = atan2(sin(slip), cos(slip))
@@ -384,9 +460,161 @@ public struct TrackEngine: Sendable {
         car.position += car.velocity * dt
         car.thrusting = control.thrust
         car.retroing = control.tractor
-        car.veeringLeft = control.veerLeft
-        car.veeringRight = control.veerRight
         return car
+    }
+
+    // MARK: Weapons
+
+    /// Both weapons fire on the press. Every shot is thrown mass: the ship
+    /// that throws it is pushed back by exactly what the shot carries away.
+    private mutating func fireWeapons(controls: [PlayerInput], events: inout [TrackEvent]) {
+        let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
+        if triggers.count != state.cars.count {
+            triggers = Array(repeating: Trigger(), count: state.cars.count)
+        }
+        for index in state.cars.indices {
+            let control = controls[index]
+            var trigger = triggers[index]
+            defer {
+                trigger.fireHeld = control.fire
+                trigger.ropeHeld = control.rope
+                triggers[index] = trigger
+            }
+            if trigger.cooldown > 0 {
+                trigger.cooldown -= 1
+                continue
+            }
+            guard state.cars[index].finishSeconds == nil else { continue }
+            let car = state.cars[index]
+            let nose = SIMD2(cos(car.heading), sin(car.heading))
+            let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
+            if control.fire, !trigger.fireHeld {
+                state.bolts.append(Bolt(
+                    owner: index,
+                    position: muzzle,
+                    velocity: car.velocity + nose * configuration.boltSpeed,
+                    sampleIndex: car.sampleIndex,
+                    ticksLeft: Int((configuration.boltSeconds / configuration.stepDuration).rounded())
+                ))
+                state.cars[index].velocity -= nose * (configuration.boltMass * configuration.boltSpeed)
+                trigger.cooldown = refire
+                events.append(.boltFired(car: index, position: muzzle))
+            } else if control.rope, !trigger.ropeHeld, !state.ropes.contains(where: { $0.owner == index }) {
+                state.cars[index].velocity -= nose * configuration.ropeRecoil
+                trigger.cooldown = refire
+                let cast = castRope(from: index)
+                if let target = cast.target {
+                    state.ropes.append(Rope(
+                        owner: index,
+                        target: target,
+                        ticksLeft: Int((configuration.ropeSeconds / configuration.stepDuration).rounded())
+                    ))
+                }
+                events.append(.ropeCast(car: index, target: cast.target, from: muzzle, to: cast.end))
+            }
+        }
+    }
+
+    /// The rope's line: dead ahead off the nose, no wider than `ropeCatch`
+    /// of a hull, stopped by the first rail. The nearest ship whose middle
+    /// is on it is caught.
+    func castRope(from index: Int) -> (target: Int?, end: SIMD2<Double>) {
+        let car = state.cars[index]
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let reach = clearRun(from: car.position, along: nose, limit: configuration.ropeRange, near: car.sampleIndex)
+        let catchRadius = configuration.shipRadius * configuration.ropeCatch
+        var caught: (index: Int, along: Double)?
+        for other in state.cars.indices where other != index {
+            guard track.sameLevel(car.sampleIndex, state.cars[other].sampleIndex) else { continue }
+            let gap = state.cars[other].position - car.position
+            let along = simd_dot(gap, nose)
+            guard along > 0, along <= reach else { continue }
+            let off = abs(gap.x * nose.y - gap.y * nose.x)
+            guard off <= catchRadius, along < (caught?.along ?? .infinity) else { continue }
+            caught = (other, along)
+        }
+        return (caught?.index, car.position + nose * (caught?.along ?? reach))
+    }
+
+    /// How far a straight line runs before it leaves the road.
+    private func clearRun(from origin: SIMD2<Double>, along direction: SIMD2<Double>, limit: Double, near hint: Int) -> Double {
+        let stride = configuration.shipRadius
+        var run = 0.0
+        var sample = hint
+        while run < limit {
+            let next = min(limit, run + stride)
+            let placement = track.placement(of: origin + direction * next, near: sample)
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            if abs(placement.offset) > track.halfWidth(side, at: placement, deformation: state.deformation) { return run }
+            sample = placement.sampleIndex
+            run = next
+        }
+        return limit
+    }
+
+    /// A holding rope is a line in tension: it hauls its owner forward and
+    /// its target back by the same amount, so what one gains the other has
+    /// lost. It lets go when time runs out, the pair close up or pull too
+    /// far apart, a rail comes between them, or either takes the flag.
+    private mutating func haulRopes(events: inout [TrackEvent]) {
+        let dt = configuration.stepDuration
+        state.ropes = state.ropes.compactMap { rope in
+            var rope = rope
+            let owner = state.cars[rope.owner]
+            let target = state.cars[rope.target]
+            let gap = target.position - owner.position
+            let length = simd_length(gap)
+            rope.ticksLeft -= 1
+            let holds = rope.ticksLeft > 0
+                && length > configuration.shipRadius * 2.5
+                && length < configuration.ropeRange * 1.3
+                && owner.finishSeconds == nil && target.finishSeconds == nil
+                && track.sameLevel(owner.sampleIndex, target.sampleIndex)
+                && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex) >= length
+            guard holds else {
+                events.append(.ropeSnapped(car: rope.owner, target: rope.target))
+                return nil
+            }
+            let pull = gap / length * (configuration.ropePull * dt)
+            state.cars[rope.owner].velocity += pull
+            state.cars[rope.target].velocity -= pull
+            return rope
+        }
+    }
+
+    /// Bolts fly straight, die on a rail, and hand whatever they hit their
+    /// momentum plus a spin: struck left of the target's middle it turns
+    /// one way, right of it the other, dead centre hardly at all.
+    private mutating func flyBolts(events: inout [TrackEvent]) {
+        let dt = configuration.stepDuration
+        let reach = configuration.shipRadius + configuration.boltRadius
+        state.bolts = state.bolts.compactMap { bolt in
+            var bolt = bolt
+            bolt.ticksLeft -= 1
+            guard bolt.ticksLeft > 0 else { return nil }
+            bolt.position += bolt.velocity * dt
+            let placement = track.placement(of: bolt.position, near: bolt.sampleIndex)
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            guard abs(placement.offset) < track.halfWidth(side, at: placement, deformation: state.deformation) else { return nil }
+            bolt.sampleIndex = placement.sampleIndex
+            for index in state.cars.indices where index != bolt.owner {
+                let car = state.cars[index]
+                let gap = bolt.position - car.position
+                guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
+                let relative = bolt.velocity - car.velocity
+                state.cars[index].velocity += relative * configuration.boltMass
+                let speed = simd_length(relative)
+                if speed > 1e-9 {
+                    // How far off the hull's middle the blow landed, -1 to 1.
+                    let lever = (gap.x * relative.y - gap.y * relative.x) / (speed * reach)
+                    let turn = abs(lever) < 0.15 ? (lever < 0 ? -0.15 : 0.15) : lever
+                    state.cars[index].spin += configuration.boltSpin * max(-1, min(1, turn))
+                }
+                events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))
+                return nil
+            }
+            return bolt
+        }
     }
 
     // MARK: Contact
@@ -461,7 +689,7 @@ public struct TrackEngine: Sendable {
             )
         }
         if let wear = settled.wear {
-            state.rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount)
+            state.rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount, radius: wear.radius)
         }
         if settled.finished {
             state.finishOrder.append(index)
@@ -487,6 +715,8 @@ public struct TrackEngine: Sendable {
         var sampleIndex: Int
         var normalizedOffset: Double
         var amount: Double
+        /// Half the groove's width, in rut-map bins at this spot.
+        var radius: Double
     }
 
     /// One ship after its tick against the rails, and what that tick would
@@ -522,6 +752,10 @@ public struct TrackEngine: Sendable {
         var bend: RailBend?
         var wear: RutWear?
         var finished = false
+        // A berm's drive stops at a fifth over terminal speed, but a berm
+        // never brakes: a ship that came in faster than that keeps what it
+        // brought. With little drag a full burn runs far past terminal speed.
+        let bermCap = max(configuration.terminalSpeed * (1 + configuration.bermSpeedCap), car.speed)
         var placement = track.placement(of: car.position, near: car.sampleIndex)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
@@ -551,10 +785,7 @@ public struct TrackEngine: Sendable {
                     car.velocity -= placement.normal * (side.sign * configuration.toothShove * into * (1 - b))
                 }
             }
-            if b > 0 {
-                let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-                if car.speed > cap { car.velocity *= cap / car.speed }
-            }
+            if b > 0, car.speed > bermCap { car.velocity *= bermCap / car.speed }
             alignAlongRail(&car, outward: outward, berm: b, configuration: configuration)
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
@@ -570,12 +801,16 @@ public struct TrackEngine: Sendable {
         let normU = max(-1.0, min(1.0, placement.offset / halfWidth))
         let dt = configuration.stepDuration
 
+        // A rut is as wide as a hull whatever the road's width, so its
+        // radius in bins moves with the road.
+        let rutRadius = max(1.5, min(4.0, configuration.rutHalfWidth / (halfWidth / Double(TrackRutMap.centerBin))))
+
         let wasInRut = car.inRut
         var currentlyInRut = false
 
         if !car.railContact, phase == .racing || phase == .finished {
             // Apply rut channeling physics if on developed groove
-            if let rut = rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU) {
+            if let rut = rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU, reach: rutRadius + 1) {
                 currentlyInRut = true
                 let rutWorldOffset = rut.centerOffset * halfWidth
                 let deltaOffset = rutWorldOffset - placement.offset
@@ -631,7 +866,7 @@ public struct TrackEngine: Sendable {
                 }
 
                 // Along-groove forward drive boost
-                if abs(deltaOffset) < 0.05 * halfWidth {
+                if abs(deltaOffset) < 0.5 * configuration.rutHalfWidth {
                     let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
                     if car.speed < cap {
                         let boost = configuration.rutDrive * rut.wear * configuration.thrustAcceleration * dt
@@ -663,7 +898,7 @@ public struct TrackEngine: Sendable {
             let thrustFactor = car.thrusting ? 2.2 : 1.0
             let slipFactor = 1.0 + min(2.0, abs(car.heading - atan2(car.velocity.y, car.velocity.x)))
             let wearAmount = configuration.rutWearRate * (dt / (1.0 / 120.0)) * thrustFactor * slipFactor
-            wear = RutWear(sampleIndex: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount)
+            wear = RutWear(sampleIndex: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount, radius: rutRadius)
         }
 
         // Center Berm Ridge: provides banking grip and drive along the inside line of corners
@@ -724,9 +959,8 @@ public struct TrackEngine: Sendable {
             car.finishSeconds = elapsed
             finished = true
         }
-        if track.berm(side, at: placement.sampleIndex) > 0 {
-            let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-            if car.speed > cap { car.velocity *= cap / car.speed }
+        if track.berm(side, at: placement.sampleIndex) > 0, car.speed > bermCap {
+            car.velocity *= bermCap / car.speed
         }
         return SettledShip(car: car, events: events, bend: bend, wear: wear, finished: finished)
     }
@@ -792,7 +1026,8 @@ public struct TrackEngine: Sendable {
             let launchSpeed = max(0.52, speed * configuration.kickerLaunch)
             let driveBoost = 1.0 + configuration.kickerDrive * kicker
             var newVel = (placement.tangent * currentFwdSpeed * driveBoost) + (crossDir * launchSpeed * kicker)
-            let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap * 1.5)
+            // Like a berm, a kicker never brakes a ship that came in faster.
+            let cap = max(configuration.terminalSpeed * (1 + configuration.bermSpeedCap * 1.5), speed)
             let newSpd = simd_length(newVel)
             if newSpd > cap { newVel *= cap / newSpd }
             car.velocity = newVel
@@ -855,7 +1090,7 @@ public struct TrackEngine: Sendable {
     private func autopilot(for index: Int) -> PlayerInput {
         var traffic = state.cars
         traffic.remove(at: index)
-        return Self.paceCommand(
+        var command = Self.paceCommand(
             track: track,
             car: state.cars[index],
             configuration: configuration,
@@ -864,6 +1099,23 @@ public struct TrackEngine: Sendable {
             traffic: traffic,
             tick: state.tick
         )
+        // Rivals never aim. Every so often one looks down its nose, and if
+        // somebody happens to be sitting there it takes the shot.
+        guard state.phase == .racing, state.cars[index].finishSeconds == nil else { return command }
+        let beat = (state.tick &+ UInt64(index) * 41) % 120
+        if beat == 0 {
+            command.rope = castRope(from: index).target != nil
+        } else if beat == 60 {
+            let car = state.cars[index]
+            let nose = SIMD2(cos(car.heading), sin(car.heading))
+            command.fire = state.cars.indices.contains { other in
+                guard other != index, track.sameLevel(car.sampleIndex, state.cars[other].sampleIndex) else { return false }
+                let gap = state.cars[other].position - car.position
+                let along = simd_dot(gap, nose)
+                return along > 0.15 && along < 1.0 && abs(gap.x * nose.y - gap.y * nose.x) < configuration.shipRadius * 1.5
+            }
+        }
+        return command
     }
 
     /// The line a pace ship flies, as a pure function of the track and the

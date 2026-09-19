@@ -81,7 +81,9 @@ Host-authoritative model, deliberately kept out of `WARBLECore`'s GameKit-free c
 ## Known feel/behavior rules (from `.learnings/LEARNINGS.md`)
 
 - **Never recolor a ship for damage.** Color is pilot identity, especially online — show damage via arcs/smoke/HUD instead.
-- **Thruster pads sit on the side they're named for** (left pad = left thruster).
+- **Controls are: binary steer (left half / right half = full lock, no analogue), one gas pad, Bump Bolt, Gravity Rope.** The angled thrusters and the retro pad are gone (build 24); only the autopilot still flies `tractor` (retro).
+- **Weapons are thrown mass, and recoil is the only limiter.** Firing costs the shooter speed (`boltMass * boltSpeed`, `ropeRecoil`); a hit hands that momentum over. Do not add ammo or long cooldowns. The rope is nose-only with no aim assist and catches at `ropeCatch` (0.6) of a hull radius — keep it hard to land.
+- **Player preferences shape the pads, never the physics** (`TrackSession.pads`: steering strength capped at full lock, auto-accelerate). That is what keeps them fair online — never read a preference inside `WARBLECore`.
 - **Keep drift loose**, not car-like (current feel: grip 0.15, noseSlip 0.3). Changing a default on a persisted `AppStorage`/`UserDefaults` slider needs a new key, or existing installs keep their old stored value.
 - **Racer pads must stay inside `TrackView.playInsets`' side columns** so they never cover the track map; bump the `padOffsets` `AppStorage` key when the default pad layout shape changes.
 - **A back-pointing flame asset rotated by `(exhaust angle − π)`** for a side thruster — rotating as if the path pointed forward puts the flame under the hull, invisible.

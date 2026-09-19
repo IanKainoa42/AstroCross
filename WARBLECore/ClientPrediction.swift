@@ -340,6 +340,6 @@ public struct ShipPredictor: Sendable {
     }
 
     private mutating func carve(_ wear: TrackEngine.RutWear) {
-        rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount)
+        rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount, radius: wear.radius)
     }
 }

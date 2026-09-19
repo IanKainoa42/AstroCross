@@ -507,26 +507,123 @@ struct TrackPhysicsTests {
         #expect(thrownOff > 0.6, "tooth did not throw the ship off the wall: \(thrownOff)")
     }
 
-    @Test("The left thruster sends the ship forward and right, the right one forward and left, never turning it")
-    func veer() {
-        let configuration = TrackConfiguration()
-        let dt = configuration.stepDuration
-        var ship = CarState(position: .zero, heading: 0, sampleIndex: 0)
-        ship = TrackEngine.fly(ship, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true), configuration: configuration)
-        #expect(ship.heading == 0)
-        #expect(abs(atan2(ship.velocity.y, ship.velocity.x) + .pi / 4) < 1e-9)
-        #expect(abs(ship.speed - configuration.thrustAcceleration * dt) < 1e-9)
+    /// Two ships nose to tail on the Oval's flat straight, both at `speed`,
+    /// the front one `across` off the back one's line.
+    private func chase(gap: Double = 0.4, across: Double = 0, speed: Double = 1.0) -> TrackEngine {
+        var race = engine(flatTrack, rivals: 1)
+        let middle = flatMiddle(race.track)
+        let back = Spot(race.track, arc: middle - gap / 2)
+        let front = Spot(race.track, arc: middle + gap / 2, offset: across)
+        race.place(0, at: back.point, velocity: back.tangent * speed)
+        race.place(1, at: front.point, velocity: front.tangent * speed)
+        return race
+    }
 
-        var right = CarState(position: .zero, heading: 0, sampleIndex: 0)
-        right = TrackEngine.fly(right, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerRight: true), configuration: configuration)
-        #expect(abs(atan2(right.velocity.y, right.velocity.x) - .pi / 4) < 1e-9)
+    /// Momentum in the frame the chase starts at rest in, a ship's mass
+    /// as one: there a bolt's mass, which the engine conjures rather than
+    /// takes off the hull, carries nothing until it is thrown.
+    private func momentum(_ race: TrackEngine, speed: Double = 1.0) -> SIMD2<Double> {
+        let frame = Spot(race.track, arc: flatMiddle(race.track)).tangent * speed
+        let bolts = race.state.bolts.reduce(SIMD2<Double>.zero) { $0 + ($1.velocity - frame) * race.configuration.boltMass }
+        return race.state.cars.reduce(bolts) { $0 + $1.velocity - frame }
+    }
 
-        // Both angled thrusters together are one engine's worth, straight ahead.
-        var both = CarState(position: .zero, heading: 0, sampleIndex: 0)
-        both = TrackEngine.fly(both, control: PlayerInput(tick: 0, torque: 0, thrust: false, veerLeft: true, veerRight: true), configuration: configuration)
-        #expect(abs(both.velocity.y) < 1e-12)
-        #expect(both.velocity.x > 0)
-        #expect(abs(both.speed - configuration.thrustAcceleration * dt) < 1e-9)
+    @Test("Throwing a bolt costs the shooter exactly the momentum the bolt carries off")
+    func boltRecoil() {
+        var race = chase()
+        let before = momentum(race)
+        let speed = race.state.cars[0].speed
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.bolts.count == 1)
+        #expect(abs(speed - race.state.cars[0].speed - race.configuration.boltMass * race.configuration.boltSpeed) < 1e-9)
+        #expect(simd_distance(momentum(race), before) < 1e-9)
+    }
+
+    @Test("A held pad is one shot, and the pad is dead for the refire time after it")
+    func boltFiresOnThePress() {
+        var race = chase(gap: 3)
+        for _ in 0 ..< 20 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
+        }
+        #expect(race.state.bolts.count == 1)
+        race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.bolts.count == 1, "refired inside the refire time")
+    }
+
+    @Test("A bolt that lands hands over its momentum and leaves the target turning")
+    func boltSkews() {
+        var race = chase(across: 0.02)
+        let heading = race.state.cars[1].heading
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
+        let thrown = momentum(race)
+        var hit = false
+        for _ in 0 ..< 80 {
+            race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+            if race.lastEvents.contains(where: { if case .boltHit(0, 1, _) = $0 { return true }; return false }) { hit = true }
+        }
+        #expect(hit)
+        #expect(race.state.bolts.isEmpty)
+        #expect(simd_distance(momentum(race), thrown) < 1e-9)
+        let turned = abs(race.state.cars[1].heading - heading)
+        #expect(turned > 0.2 && turned < 1.2, "skewed \(turned) rad")
+    }
+
+    @Test("A bolt dies on the rail")
+    func boltDiesOnTheRail() {
+        var race = chase(gap: 3)
+        race.state.cars[0].heading += .pi / 2
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
+        for _ in 0 ..< 60 { race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)]) }
+        #expect(race.state.bolts.isEmpty)
+        #expect(race.state.cars[1].spin == 0)
+    }
+
+    @Test("The rope is thin: a hull's radius off the line is a miss, and the miss still costs the cast")
+    func ropeIsThin() {
+        var race = chase(across: TrackConfiguration().shipRadius)
+        let speed = race.state.cars[0].speed
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.isEmpty)
+        #expect(race.lastEvents.contains { if case .ropeCast(0, nil, _, _) = $0 { return true }; return false })
+        #expect(abs(speed - race.state.cars[0].speed - race.configuration.ropeRecoil) < 1e-9)
+    }
+
+    @Test("A rope that catches takes from the target exactly what it gives the owner")
+    func ropeDrains() {
+        // Slow enough that the owner stays under cruise, where nothing drags.
+        var race = chase(speed: 0.8)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes == [Rope(owner: 0, target: 1, ticksLeft: race.state.ropes.first?.ticksLeft ?? 0)])
+        let before = momentum(race)
+        let owner = race.state.cars[0].speed
+        let target = race.state.cars[1].speed
+        for _ in 0 ..< 30 { race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)]) }
+        #expect(simd_distance(momentum(race), before) < 1e-9)
+        #expect(race.state.cars[0].speed > owner + 0.3)
+        #expect(race.state.cars[1].speed < target - 0.3)
+    }
+
+    @Test("A rope lets go: out of time, or once the pair have closed up")
+    func ropeLetsGo() {
+        var race = chase()
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        var snapped = false
+        for _ in 0 ..< 200 {
+            race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+            if race.lastEvents.contains(.ropeSnapped(car: 0, target: 1)) { snapped = true }
+        }
+        #expect(snapped)
+        #expect(race.state.ropes.isEmpty)
+    }
+
+    @Test("A rope does not reach through a rail")
+    func ropeStopsAtTheRail() {
+        var race = chase(gap: 3)
+        race.state.cars[0].heading += .pi / 2
+        let cast = race.castRope(from: 0)
+        #expect(cast.target == nil)
+        #expect(simd_distance(cast.end, race.state.cars[0].position) < race.configuration.ropeRange - 0.2)
     }
 
     @Test("The tail may hang out further than the nose before the path follows it")
@@ -547,14 +644,10 @@ struct TrackPhysicsTests {
         #expect(travel(noseOut) > 1e-3)
         #expect(abs(noseOut.speed - 1) < 1e-12)
 
-        // No grip is pure ice, and the angled thrusters always slide.
+        // No grip is pure ice.
         var ice = configuration
         ice.driftGrip = 0
         #expect(abs(travel(TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false), configuration: ice))) < 1e-12)
-        let veering = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerRight: true), configuration: configuration)
-        let veeringOnIce = TrackEngine.fly(sliding, control: PlayerInput(tick: 0, torque: -0.01, thrust: false, veerRight: true), configuration: ice)
-        #expect(travel(veering) > 0)
-        #expect(abs(travel(veering) - travel(veeringOnIce)) < 1e-12, "grip leaves an angled burn alone")
     }
 
     @Test("Riding a rail draws the nose round with it")
@@ -903,6 +996,38 @@ struct GravityRutTests {
         #expect(channel != nil)
         #expect(abs(channel!.centerOffset) < 0.15)
         #expect(channel!.wear > 0.05)
+    }
+
+    @Test("A rut is wide enough to hold a hull")
+    func aRutHoldsAHull() {
+        var map = TrackRutMap(sampleCount: 100)
+        map.deposit(around: 10, normalizedOffset: 0, amount: 0.5, radius: 3)
+        for bin in TrackRutMap.centerBin - 3 ... TrackRutMap.centerBin + 3 {
+            #expect(map.wear(at: 10, bin: bin) > 0.05)
+        }
+        #expect(map.lanes(at: 10).count == 1)
+    }
+
+    @Test("A line flown beside a rut moulds it over instead of cutting a second lane")
+    func ruttedTarmacIsMouldable() {
+        var map = TrackRutMap(sampleCount: 100)
+        for _ in 0 ..< 40 { map.deposit(around: 10, normalizedOffset: 0, amount: 0.02) }
+        #expect(abs(map.lanes(at: 10)[0].centerOffset) < 0.01)
+
+        // The field moves its line a third of a half-width to the left.
+        for _ in 0 ..< 80 { map.deposit(around: 10, normalizedOffset: 0.35, amount: 0.02) }
+        let lanes = map.lanes(at: 10)
+        #expect(lanes.count == 1)
+        #expect(abs(lanes[0].centerOffset - 0.35) < 0.1)
+    }
+
+    @Test("Lines a road apart stand as two ruts, not more")
+    func farLinesKeepTheirOwnRuts() {
+        var map = TrackRutMap(sampleCount: 100)
+        for _ in 0 ..< 40 {
+            for u in [-0.8, -0.7, 0.7, 0.8] { map.deposit(around: 10, normalizedOffset: u, amount: 0.02) }
+        }
+        #expect(map.lanes(at: 10).count == 2)
     }
 
     @Test("Ships racing across laps carve dynamic ruts into the track")

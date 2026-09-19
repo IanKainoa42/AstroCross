@@ -14,13 +14,34 @@ import simd
 
     // MARK: Wire
 
+    @Test("A second of a full field's ruts fits one reliable packet")
+    func aSecondOfRutsFitsOneReliablePacket() throws {
+        let codec = WireCodec()
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "omega"
+        tuning.rivalCount = TrackEngine.maximumRivals
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        var sent = engine.state.rutMap
+        var largest = 0
+        for tick in 0 ..< 40 * 120 {
+            engine.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+            guard tick % 120 == 119 else { continue }
+            let carved = RutSnapshot(engine.state.rutMap, since: sent)
+            sent = engine.state.rutMap
+            largest = max(largest, try codec.encode(WireEnvelope(sequence: 1, payload: .ruts(carved))).count)
+        }
+        print("largest rut delta: \(largest) bytes")
+        // Game Center carries 87 KB reliably; leave room.
+        #expect(largest < 60000)
+    }
+
     @Test func everyPayloadRoundTrips() throws {
         let codec = WireCodec()
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "oval"
         let engine = raced(tuning, seconds: 5)
         let payloads: [WirePayload] = [
-            .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, tractor: true, veerRight: true)),
+            .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true)),
             .snapshot(RaceSnapshot(engine.state, race: 3)),
             .events([
                 .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, impactSpeed: 0.9),
@@ -63,6 +84,9 @@ import simd
             state.cars[index].bestLapSeconds = 30.123
             state.cars[index].finishSeconds = 91.87
         }
+        // Every ship with a bolt in the air and a rope on somebody.
+        state.bolts = state.cars.indices.map { Bolt(owner: $0, position: state.cars[$0].position, velocity: state.cars[$0].velocity * 2.3, sampleIndex: 0, ticksLeft: 9) }
+        state.ropes = state.cars.indices.map { Rope(owner: $0, target: ($0 + 1) % state.cars.count, ticksLeft: 9) }
         // Three guests deep into a long race, so the acknowledged ticks are
         // as wide as they get.
         let snapshot = RaceSnapshot(state, inputTicks: [1: 3_000_000, 2: 3_000_000, 3: 3_000_000])
@@ -78,8 +102,9 @@ import simd
         state.cars[1].finishSeconds = 70.5
         state.cars[3].thrusting = true
         state.cars[3].retroing = true
-        state.cars[2].veeringLeft = true
-        state.cars[3].veeringRight = true
+        state.cars[2].spin = -2.5
+        state.bolts = [Bolt(owner: -1, position: SIMD2(1, 2), velocity: SIMD2(3, -1), sampleIndex: 0, ticksLeft: 0)]
+        state.ropes = [Rope(owner: 1, target: 3, ticksLeft: 0)]
         state.cars[1].railContact = true
         state.finishOrder = [1]
         #expect(RaceSnapshot(state, race: 4).race == 4)
@@ -89,6 +114,8 @@ import simd
         #expect(rebuilt.elapsed == state.elapsed)
         #expect(rebuilt.lapsToWin == state.lapsToWin)
         #expect(rebuilt.finishOrder == [1])
+        #expect(rebuilt.bolts == state.bolts)
+        #expect(rebuilt.ropes == state.ropes)
         #expect(rebuilt.standings == state.standings)
         for (built, car) in zip(rebuilt.cars, state.cars) {
             #expect(simd_distance(built.position, car.position) < 1e-5)
@@ -99,8 +126,7 @@ import simd
             #expect(built.sampleIndex == car.sampleIndex)
             #expect(built.thrusting == car.thrusting)
             #expect(built.retroing == car.retroing)
-            #expect(built.veeringLeft == car.veeringLeft)
-            #expect(built.veeringRight == car.veeringRight)
+            #expect(abs(built.spin - car.spin) < 0.04)
             #expect(built.railContact == car.railContact)
             #expect((built.bestLapSeconds == nil) == (car.bestLapSeconds == nil))
             #expect((built.finishSeconds == nil) == (car.finishSeconds == nil))

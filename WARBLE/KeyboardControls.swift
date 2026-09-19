@@ -9,9 +9,7 @@ struct KeyboardControls: UIViewRepresentable {
     @Binding var torque: Double
     @Binding var thrust: Bool
     @Binding var fire: Bool
-    @Binding var tractor: Bool
-    @Binding var veerLeft: Bool
-    @Binding var veerRight: Bool
+    @Binding var rope: Bool
     /// Match commands (pause, confirm). Nil while a sheet is up, so the keys
     /// fall through to the system and Escape still dismisses what is on screen.
     var onCommand: ((FlightControlCommand) -> Void)?
@@ -30,15 +28,12 @@ struct KeyboardControls: UIViewRepresentable {
 
     private func apply(_ held: Set<FlightControlAction>) {
         let input = KeyboardControlMapping.input(tick: 0, held: held)
-        let invert = UserDefaults.standard.bool(forKey: "invertSteering")
-        let sensitivity = UserDefaults.standard.object(forKey: "steeringSensitivity") as? Double ?? 1.0
-        let effectiveTorque = (invert ? -input.torque : input.torque) * sensitivity
-        torque = max(-1.0, min(1.0, effectiveTorque))
+        // Invert and strength are the session's to apply, once, to pads and
+        // keys alike.
+        torque = input.torque
         thrust = input.thrust
         fire = input.fire
-        tractor = input.tractor
-        veerLeft = input.veerLeft
-        veerRight = input.veerRight
+        rope = input.rope
     }
 }
 

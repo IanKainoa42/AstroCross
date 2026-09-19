@@ -19,11 +19,9 @@ final class TrackSession {
 
     var torque = 0.0
     var thrust = false
-    /// The retro pad: the only brake a rocket has.
-    var retro = false
-    /// The angled thrusters, 45 degrees either side of the nose.
-    var veerLeft = false
-    var veerRight = false
+    /// The bump bolt and gravity rope pads.
+    var fire = false
+    var rope = false
     private var previousThrust = false
 
     let scene: TrackScene
@@ -366,10 +364,15 @@ final class TrackSession {
 
     private var pads: PlayerInput {
         let invert = UserDefaults.standard.bool(forKey: "invertSteering")
-        let sensitivity = UserDefaults.standard.object(forKey: "steeringSensitivity") as? Double ?? 1.0
-        let effectiveTorque = (invert ? -torque : torque) * sensitivity
+        // Preferences only ever shape the pads into something any pilot
+        // could have pressed: a turn no harder than full lock, a burn that is
+        // on or off. Nothing here reaches the physics, so it is fair online.
+        let strength = UserDefaults.standard.object(forKey: "steeringStrength") as? Double ?? 1.0
+        let effectiveTorque = (invert ? -torque : torque) * max(0.3, min(1.0, strength))
         let clampedTorque = max(-1.0, min(1.0, effectiveTorque))
-        return PlayerInput(tick: tick, torque: clampedTorque, thrust: thrust, tractor: retro, veerLeft: veerLeft, veerRight: veerRight)
+        // Auto-accelerate: the burn is on unless the pad is held to coast.
+        let burning = UserDefaults.standard.bool(forKey: "autoThrust") ? !thrust : thrust
+        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning, fire: fire, rope: rope)
     }
 
     /// A guest: pads out and into its own predicted ship at once, the host's
@@ -489,6 +492,12 @@ final class TrackSession {
                 FeedbackCenter.shared.railHit(severity: severity, positionX: scene.pan(at: position))
             case let .shipContact(first, second, position, severity) where first == 0 || second == 0:
                 FeedbackCenter.shared.shipContact(severity: severity, positionX: scene.pan(at: position))
+            // Reuse the hull-on-hull voice: a bolt landing on the pilot is a
+            // hard knock, a rope either way a light one.
+            case let .boltHit(car, target, position) where car == 0 || target == 0:
+                FeedbackCenter.shared.shipContact(severity: target == 0 ? 0.9 : 0.4, positionX: scene.pan(at: position))
+            case let .ropeCast(car, target?, from, _) where car == 0 || target == 0:
+                FeedbackCenter.shared.shipContact(severity: 0.3, positionX: scene.pan(at: from))
             case let .lapCompleted(car, _, _) where car == 0:
                 FeedbackCenter.shared.tap()
             case let .raceFinished(place):

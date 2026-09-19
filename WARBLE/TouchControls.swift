@@ -11,11 +11,11 @@ struct TouchControls: View {
     @Binding var torque: Double
     @Binding var thrust: Bool
     @Binding var fire: Bool
-    @Binding var tractor: Bool
-    /// The angled thrusters. On the circuit they take the two pads above
-    /// thrust; the ship loadout keeps its beam and cannon there.
-    @Binding var veerLeft: Bool
-    @Binding var veerRight: Bool
+    /// The gravity rope. `fire` is the bump bolt; on the circuit the two
+    /// take the pads by thrust.
+    @Binding var rope: Bool
+    /// The pad coasts instead of burns: see `TrackSession.pads`.
+    @AppStorage("autoThrust") private var autoThrust = false
     let largeControls: Bool
     let leftHanded: Bool
     /// The court's frame in global coordinates. The pads live in the margins
@@ -39,8 +39,6 @@ struct TouchControls: View {
     @State private var thrustPressed = false
     @State private var firePressed = false
     @State private var tractorPressed = false
-    @State private var veerLeftPressed = false
-    @State private var veerRightPressed = false
     /// Ian places the pads himself: Settings → Arrange pads, then drag them
     /// in the bay. Offsets from the drawn default, in points, per pad.
     @AppStorage("arrangePads") private var arranging = false
@@ -142,7 +140,7 @@ struct TouchControls: View {
                     y: window.maxY - local.minY - edge - steeringSize.height / 2
                 )
             ControlZone(
-                icon: "flame.fill", label: "Thrust", identifier: "thrust-control", tint: .orange,
+                icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
                 active: thrustPressed, chrome: engineSize, bottomPadding: 0,
                 pressChanged: setThrustPressed
             )
@@ -295,7 +293,7 @@ struct TouchControls: View {
             }
             placeable("thrust", scale: bakedScale) {
                 ControlZone(
-                    icon: "flame.fill", label: "Thrust", identifier: "thrust-control", tint: .orange,
+                    icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
                     active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
                     pressChanged: setThrustPressed
                 )
@@ -462,15 +460,17 @@ struct TouchControls: View {
         .accessibilityIdentifier("steering-control")
     }
 
+    /// The racer's two weapon pads. They sit where the angled thrusters
+    /// did, so `left` still only says which of the two slots this is.
     private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
         ControlZone(
-            icon: left ? "arrow.down.left" : "arrow.down.right",
-            label: left ? "Left thruster, slides right" : "Right thruster, slides left",
-            identifier: left ? "veer-left-control" : "veer-right-control",
-            tint: .orange,
-            active: left ? veerLeftPressed : veerRightPressed,
+            icon: left ? "bolt.fill" : "line.diagonal.arrow",
+            label: left ? "Bump bolt" : "Gravity rope",
+            identifier: left ? "bolt-control" : "rope-control",
+            tint: left ? .yellow : .purple,
+            active: left ? firePressed : tractorPressed,
             chrome: chrome, bottomPadding: bottomPadding,
-            pressChanged: left ? setVeerLeftPressed : setVeerRightPressed
+            pressChanged: left ? setFirePressed : setTractorPressed
         )
     }
 
@@ -569,7 +569,7 @@ struct TouchControls: View {
                 )
             }
             ControlZone(
-                icon: "flame.fill", label: "Thrust", identifier: "thrust-control", tint: .orange,
+                icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
                 active: thrustPressed, chrome: thrustChrome, pressChanged: setThrustPressed
             )
         }
@@ -653,19 +653,7 @@ struct TouchControls: View {
     private func setTractorPressed(_ pressed: Bool) {
         if pressed, !tractorPressed { FeedbackCenter.shared.controlPressed() }
         tractorPressed = pressed
-        tractor = pressed
-    }
-
-    private func setVeerLeftPressed(_ pressed: Bool) {
-        if pressed, !veerLeftPressed { FeedbackCenter.shared.controlPressed() }
-        veerLeftPressed = pressed
-        veerLeft = pressed
-    }
-
-    private func setVeerRightPressed(_ pressed: Bool) {
-        if pressed, !veerRightPressed { FeedbackCenter.shared.controlPressed() }
-        veerRightPressed = pressed
-        veerRight = pressed
+        rope = pressed
     }
 
     private func clearInput() {
@@ -674,14 +662,10 @@ struct TouchControls: View {
         thrustPressed = false
         firePressed = false
         tractorPressed = false
-        veerLeftPressed = false
-        veerRightPressed = false
         torque = 0
         thrust = false
         fire = false
-        tractor = false
-        veerLeft = false
-        veerRight = false
+        rope = false
     }
 }
 
@@ -784,24 +768,14 @@ private final class SteeringCaptureView: UIView {
     var onTorqueChanged: ((Double) -> Void)?
     var onActiveChanged: ((Bool, Bool) -> Void)?
 
-    private let curve = SteeringCurve.standard
     private var activeTouchID: ObjectIdentifier?
-    private var virtualCenterX: CGFloat = 0
-    /// Whether the thumb is currently against the stop, so the detent tick
-    /// fires once on arrival instead of buzzing while it is held there.
-    private var pegged = false
+    private var lastTorque = 0.0
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
         guard activeTouchID == nil, let touch = touches.first else { return }
         activeTouchID = ObjectIdentifier(touch)
-        let anchor = touch.location(in: self)
-        virtualCenterX = CGFloat(curve.virtualCenter(
-            anchorX: Double(anchor.x),
-            width: Double(bounds.width)
-        ))
-        pegged = false
-        FeedbackCenter.shared.controlPressed()
+        lastTorque = 0
         updateTorque(for: touch)
     }
 
@@ -826,27 +800,16 @@ private final class SteeringCaptureView: UIView {
         releaseTouch()
     }
 
+    /// Two buttons under one thumb: whichever half it is over is a full
+    /// turn that way, and sliding over the seam flips it. A tick on every
+    /// press and every flip.
     private func updateTorque(for touch: UITouch) {
-        let torque = curve.torque(
-            x: Double(touch.location(in: self).x),
-            virtualCenter: Double(virtualCenterX)
-        )
+        let torque = SteeringSplit.torque(x: Double(touch.location(in: self).x), width: Double(bounds.width))
+        guard torque != lastTorque else { return }
+        lastTorque = torque
+        FeedbackCenter.shared.controlPressed()
         onTorqueChanged?(torque)
-        // A tick on arriving at full deflection: the whole point of starting a
-        // press at half is that there is somewhere further to go, and the
-        // thumb needs to feel where that runs out. Hysteresis, or holding
-        // against the stop would rattle.
-        let magnitude = abs(torque)
-        if magnitude > 0.995, !pegged {
-            pegged = true
-            FeedbackCenter.shared.steeringStop()
-        } else if magnitude < 0.9 {
-            pegged = false
-        }
-        // Light the icons off a threshold, not the sign, so passing through
-        // neutral doesn't strobe them.
-        let lit = 0.03
-        onActiveChanged?(torque > lit, torque < -lit)
+        onActiveChanged?(torque > 0, torque < 0)
     }
 
     private func releaseTouch() {

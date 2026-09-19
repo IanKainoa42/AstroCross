@@ -23,7 +23,10 @@ struct PlayerSettingsView: View {
     @AppStorage("speedStreaks") private var speedStreaks = true
 
     // Controls & Handling
-    @AppStorage("steeringSensitivity") private var steeringSensitivity = 1.0
+    /// A new key from `steeringSensitivity`: that one ran to 2x for the old
+    /// analogue strip, and a stored 2.0 has no place on this slider.
+    @AppStorage("steeringStrength") private var steeringStrength = 1.0
+    @AppStorage("autoThrust") private var autoThrust = false
     @AppStorage("invertSteering") private var invertSteering = false
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
@@ -207,11 +210,18 @@ struct PlayerSettingsView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         TuningSlider(
                             title: "Steering Sensitivity",
-                            value: $steeringSensitivity,
-                            range: 0.5 ... 2.0,
-                            step: 0.1,
-                            readout: { String(format: "%.1fx", $0) }
+                            value: $steeringStrength,
+                            range: 0.3 ... 1.0,
+                            step: 0.05,
+                            readout: { String(format: "%.0f%%", $0 * 100) }
                         )
+
+                        Toggle("Auto-Accelerate", isOn: $autoThrust)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("auto-thrust-toggle")
+                        Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. Both only change your own pads, never the ship, so they are the same online.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
 
                         Toggle("Invert Steering", isOn: $invertSteering)
                             .tint(.cyan)
@@ -252,7 +262,8 @@ struct PlayerSettingsView: View {
                     speedUnit = "KM/H"
                     screenShake = true
                     speedStreaks = true
-                    steeringSensitivity = 1.0
+                    steeringStrength = 1.0
+                    autoThrust = false
                     invertSteering = false
                     largeControls = false
                     leftHanded = false

@@ -13,16 +13,14 @@ private func soloTuning(_ trackID: String) -> TrackTuningSnapshot {
 }
 
 /// A pilot flying hard enough to hit the rails: full burn, the stick swept
-/// side to side, the odd veer and retro.
+/// side to side, the odd retro.
 private func pads(tick: Int) -> PlayerInput {
     let t = Double(tick) / 120
     return PlayerInput(
         tick: UInt64(tick),
         torque: sin(t * 1.9) * 0.95,
         thrust: tick % 400 < 340,
-        tractor: tick % 900 < 30,
-        veerLeft: tick % 500 < 40,
-        veerRight: tick % 700 < 30
+        tractor: tick % 900 < 30
     )
 }
 

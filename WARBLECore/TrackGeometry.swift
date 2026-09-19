@@ -218,27 +218,44 @@ public struct TrackRutMap: Equatable, Sendable {
         Double(bin) / Double(binCount - 1) * 2.0 - 1.0
     }
 
-    /// Deposit wear at a sample index and normalized lateral offset u in [-1, 1].
+    /// Press wear into a sample at normalized lateral offset u in [-1, 1].
+    ///
+    /// The groove is `radius` bins to a side, wide enough for a whole hull.
+    /// The tarmac is soft: whatever wear stands just outside the fresh line,
+    /// out to three radii, is pushed back by `melt` of what went in, so a
+    /// line flown beside an old rut drags that rut over instead of cutting a
+    /// second lane next to it. Only lines a good part of the road apart
+    /// stand as separate ruts.
     public mutating func deposit(
         around sampleIndex: Int,
         normalizedOffset u: Double,
-        amount: Double
+        amount: Double,
+        radius: Double = 2.5,
+        melt: Double = 0.35
     ) {
         guard sampleIndex >= 0, sampleIndex < sampleCount, amount > 0 else { return }
-        let center = Self.binIndex(forNormalizedOffset: u)
+        let clamped = max(-1.0, min(1.0, u))
+        let center = (clamped + 1.0) / 2.0 * Double(Self.binCount - 1)
         let baseIndex = sampleIndex * Self.binCount
+        let reach = max(1.0, radius)
+        let meltReach = reach * 3
 
-        // Deposit with smooth falloff across 3 adjacent bins
-        let kernel: [(offset: Int, weight: Float)] = [(-1, 0.45), (0, 1.0), (1, 0.45)]
         var changed = false
-        for (off, weight) in kernel {
-            let b = center + off
-            guard b >= 0, b < Self.binCount else { continue }
+        for b in 0 ..< Self.binCount {
+            let distance = abs(Double(b) - center)
+            guard distance <= meltReach else { continue }
             let idx = baseIndex + b
             let current = wear[idx]
-            let added = Float(amount) * weight
-            let updated = min(1.5, current + added)
-            if updated > current {
+            let updated: Float
+            if distance <= reach {
+                let t = distance / (reach + 0.5)
+                updated = min(1.5, current + Float(amount * (1 - t * t)))
+            } else {
+                guard current > 0 else { continue }
+                let fade = 1 - (distance - reach) / (meltReach - reach)
+                updated = max(0, current - Float(amount * melt * fade))
+            }
+            if updated != current {
                 wear[idx] = updated
                 changed = true
             }
@@ -248,27 +265,51 @@ public struct TrackRutMap: Equatable, Sendable {
         }
     }
 
-    /// Evaluates the rut channel near a ship's position: returns the local wear intensity
-    /// and the normalized lateral offset of the groove center.
-    public func rutChannel(at sampleIndex: Int, normalizedOffset u: Double) -> (wear: Double, centerOffset: Double)? {
-        guard sampleIndex >= 0, sampleIndex < sampleCount else { return nil }
-        let current = Self.binIndex(forNormalizedOffset: u)
-        let baseIndex = sampleIndex * Self.binCount
+    /// One rut across a sample: where its middle sits and how deep it is.
+    public struct Lane: Equatable, Sendable {
+        public var centerOffset: Double
+        public var wear: Double
 
-        // Search local neighborhood (+/- 2 bins) for the peak wear
-        var maxWear: Float = 0
-        var peakBin = current
-        let searchMin = max(0, current - 2)
-        let searchMax = min(Self.binCount - 1, current + 2)
-        for b in searchMin ... searchMax {
-            let w = wear[baseIndex + b]
-            if w > maxWear {
-                maxWear = w
-                peakBin = b
+        public init(centerOffset: Double, wear: Double) {
+            self.centerOffset = centerOffset
+            self.wear = wear
+        }
+    }
+
+    /// The ruts across one sample, left rail to right: each unbroken run of
+    /// worn bins is one lane, centred on the weight of its wear.
+    public func lanes(at sampleIndex: Int, threshold: Double = 0.05) -> [Lane] {
+        guard sampleIndex >= 0, sampleIndex < sampleCount else { return [] }
+        let baseIndex = sampleIndex * Self.binCount
+        var lanes: [Lane] = []
+        var weight = 0.0, moment = 0.0, peak = 0.0
+        func close() {
+            if peak > threshold { lanes.append(Lane(centerOffset: moment / weight, wear: peak)) }
+            weight = 0; moment = 0; peak = 0
+        }
+        for b in 0 ..< Self.binCount {
+            let w = Double(wear[baseIndex + b])
+            if w > 0.02 {
+                weight += w
+                moment += w * Self.normalizedOffset(forBin: b)
+                peak = max(peak, w)
+            } else if weight > 0 {
+                close()
             }
         }
-        guard maxWear > 0.05 else { return nil }
-        return (wear: Double(maxWear), centerOffset: Self.normalizedOffset(forBin: peakBin))
+        if weight > 0 { close() }
+        return lanes
+    }
+
+    /// The rut a ship at `u` is in or on the lip of: its depth and the
+    /// normalized offset of its middle. `reach` is how far, in bins, the
+    /// groove's pull extends from its middle.
+    public func rutChannel(at sampleIndex: Int, normalizedOffset u: Double, reach: Double = 3.5) -> (wear: Double, centerOffset: Double)? {
+        let binWidth = 2.0 / Double(Self.binCount - 1)
+        let near = lanes(at: sampleIndex)
+            .filter { abs($0.centerOffset - u) <= reach * binWidth }
+            .min { abs($0.centerOffset - u) < abs($1.centerOffset - u) }
+        return near.map { (wear: $0.wear, centerOffset: $0.centerOffset) }
     }
 }
 

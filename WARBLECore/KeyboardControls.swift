@@ -1,15 +1,13 @@
 import Foundation
 
-/// The four things a pilot can ask for. Shared by every input surface so a
+/// The things a pilot can ask for. Shared by every input surface so a
 /// keyboard and a thumb cannot drift apart in what they mean.
 public enum FlightControlAction: String, Codable, Hashable, Sendable {
     case left
     case right
     case thrust
     case fire
-    case tractor
-    case veerLeft
-    case veerRight
+    case rope
 }
 
 /// Keys that act on the match rather than the ship. Separate from
@@ -32,10 +30,8 @@ public enum KeyboardControlMapping {
     static let keyA = 4
     static let keyD = 7
     static let keyW = 26
-    static let keyS = 22
     static let keyQ = 20
     static let keyE = 8
-    static let downArrow = 81
     static let spacebar = 44
     static let rightArrow = 79
     static let leftArrow = 80
@@ -53,10 +49,8 @@ public enum KeyboardControlMapping {
         case keyA, leftArrow: .left
         case keyD, rightArrow: .right
         case keyW, upArrow: .thrust
-        case spacebar: .fire
-        case keyS, downArrow: .tractor
-        case keyQ: .veerLeft
-        case keyE: .veerRight
+        case spacebar, keyQ: .fire
+        case keyE: .rope
         default: nil
         }
     }
@@ -85,10 +79,8 @@ public enum KeyboardControlMapping {
         case .left: [keyA, leftArrow]
         case .right: [keyD, rightArrow]
         case .thrust: [keyW, upArrow]
-        case .fire: [spacebar]
-        case .tractor: [keyS, downArrow]
-        case .veerLeft: [keyQ]
-        case .veerRight: [keyE]
+        case .fire: [spacebar, keyQ]
+        case .rope: [keyE]
         }
     }
 
@@ -102,9 +94,7 @@ public enum KeyboardControlMapping {
             rightPressed: held.contains(.right),
             thrustPressed: held.contains(.thrust),
             firePressed: held.contains(.fire),
-            tractorPressed: held.contains(.tractor),
-            veerLeftPressed: held.contains(.veerLeft),
-            veerRightPressed: held.contains(.veerRight)
+            ropePressed: held.contains(.rope)
         )
     }
 }
