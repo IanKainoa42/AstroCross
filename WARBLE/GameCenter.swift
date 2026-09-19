@@ -59,11 +59,11 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
                 } else if let error {
                     self.logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
                     self.status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
-                    OnlineMatchCoordinator.shared.signInEnded(message: error.localizedDescription)
+                    OnlineMatchCoordinator.shared.signInEnded(reason: .authFailed(detail: error.localizedDescription))
                 } else {
                     self.logger.info("Auth: signed out")
                     self.status = .signedOut
-                    OnlineMatchCoordinator.shared.signInEnded(message: "Signed out")
+                    OnlineMatchCoordinator.shared.signInEnded(reason: .notSignedIn)
                 }
             }
         }

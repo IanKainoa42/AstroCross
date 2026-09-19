@@ -1,0 +1,172 @@
+import Testing
+@testable import WARBLECore
+
+@Suite("Connection failure reasons") struct ConnectionFailureTests {
+    // MARK: - Authentication
+
+    @Test func notSignedInGivesActionableMessage() {
+        let reason = ConnectionFailureReason.notSignedIn
+        #expect(reason.userMessage.contains("Sign in"))
+        #expect(reason.userMessage.contains("Game Center"))
+    }
+
+    @Test func authFailedIncludesDetail() {
+        let reason = ConnectionFailureReason.authFailed(detail: "Network unavailable")
+        #expect(reason.userMessage.contains("Network unavailable"))
+        #expect(reason.userMessage.contains("Game Center"))
+    }
+
+    @Test func multiplayerRestrictedMentionsScreenTime() {
+        let reason = ConnectionFailureReason.multiplayerRestricted
+        #expect(reason.userMessage.contains("Screen Time"))
+    }
+
+    // MARK: - Wire protocol
+
+    @Test func wireMismatchTellsWhoNeedsToUpdate() {
+        let olderPeer = ConnectionFailureReason.wireMismatch(peerName: "Alice", peerVersion: 3, localVersion: 4)
+        #expect(olderPeer.userMessage.contains("Alice"))
+        #expect(olderPeer.userMessage.contains("update"))
+        #expect(!olderPeer.userMessage.lowercased().contains("you"))
+
+        let newerPeer = ConnectionFailureReason.wireMismatch(peerName: "Bob", peerVersion: 5, localVersion: 4)
+        #expect(newerPeer.userMessage.contains("Bob"))
+        #expect(newerPeer.userMessage.lowercased().contains("update"))
+        #expect(newerPeer.userMessage.lowercased().contains("you") || newerPeer.userMessage.contains("AstroCross"))
+    }
+
+    @Test func wireUnreadableSuggestsBothUpdate() {
+        let reason = ConnectionFailureReason.wireUnreadable(peerName: "Charlie")
+        #expect(reason.userMessage.contains("Charlie"))
+        #expect(reason.userMessage.lowercased().contains("both"))
+    }
+
+    // MARK: - Invite responses
+
+    @Test func inviteDeclinedIncludesName() {
+        let reason = ConnectionFailureReason.inviteDeclined(name: "Dana")
+        #expect(reason.userMessage.contains("Dana"))
+        #expect(reason.userMessage.lowercased().contains("decline"))
+    }
+
+    @Test func inviteIncompatibleSuggestsInstallOrUpdate() {
+        let reason = ConnectionFailureReason.inviteIncompatible(name: "Eve")
+        #expect(reason.userMessage.contains("Eve"))
+        #expect(reason.userMessage.lowercased().contains("update") || reason.userMessage.lowercased().contains("install"))
+    }
+
+    @Test func inviteNoAnswerIncludesName() {
+        let reason = ConnectionFailureReason.inviteNoAnswer(name: "Frank")
+        #expect(reason.userMessage.contains("Frank"))
+        #expect(reason.userMessage.lowercased().contains("respond") || reason.userMessage.lowercased().contains("answer"))
+    }
+
+    // MARK: - Handshake and connection
+
+    @Test func connectTimeoutSuggestsRetry() {
+        let reason = ConnectionFailureReason.connectTimeout
+        #expect(reason.userMessage.lowercased().contains("try again"))
+    }
+
+    @Test func handshakeTimeoutSuggestsRetry() {
+        let reason = ConnectionFailureReason.handshakeTimeout
+        #expect(reason.userMessage.lowercased().contains("try again"))
+    }
+
+    @Test func peerLeftBeforeStartIncludesName() {
+        let reason = ConnectionFailureReason.peerLeftBeforeStart(name: "Grace")
+        #expect(reason.userMessage.contains("Grace"))
+        #expect(reason.userMessage.lowercased().contains("left"))
+    }
+
+    // MARK: - During race
+
+    @Test func hostLeftIncludesNameAndEndsRace() {
+        let reason = ConnectionFailureReason.hostLeft(name: "Heidi")
+        #expect(reason.userMessage.contains("Heidi"))
+        #expect(reason.userMessage.lowercased().contains("race over") || reason.userMessage.lowercased().contains("left"))
+    }
+
+    @Test func gridMismatchSuggestsUpdate() {
+        let reason = ConnectionFailureReason.gridMismatch
+        #expect(reason.userMessage.lowercased().contains("update"))
+    }
+
+    @Test func sendFailedIncludesDetail() {
+        let reason = ConnectionFailureReason.sendFailed(detail: "Socket closed")
+        #expect(reason.userMessage.contains("Socket closed"))
+    }
+
+    // MARK: - Status label
+
+    @Test func statusLabelIsUppercased() {
+        let reason = ConnectionFailureReason.notSignedIn
+        #expect(reason.statusLabel == reason.userMessage.uppercased())
+    }
+
+    // MARK: - InviteNotice
+
+    @Test func inviteNoticeMessages() {
+        #expect(InviteNotice.signingIn.message.contains("SIGNING IN"))
+        #expect(InviteNotice.joining(hostName: "Ivan").message.contains("IVAN"))
+        #expect(InviteNotice.accepted(name: "judy").message.contains("JUDY"))
+        #expect(InviteNotice.declined(name: "Kim").message.contains("KIM"))
+        #expect(InviteNotice.wireMismatch(name: "Leo").message.contains("LEO"))
+        #expect(InviteNotice.pilotDropped(name: "Mia").message.contains("BOT"))
+        #expect(InviteNotice.pilotBack(name: "Nate").message.contains("BACK"))
+        #expect(InviteNotice.inviteWhileRacing(name: "Olivia").message.contains("LEAVE"))
+        #expect(InviteNotice.alreadyInMatch.message.contains("CANCEL"))
+    }
+
+    // MARK: - Equatable
+
+    @Test func reasonsAreEquatable() {
+        let a = ConnectionFailureReason.wireMismatch(peerName: "A", peerVersion: 3, localVersion: 4)
+        let b = ConnectionFailureReason.wireMismatch(peerName: "A", peerVersion: 3, localVersion: 4)
+        let c = ConnectionFailureReason.wireMismatch(peerName: "B", peerVersion: 3, localVersion: 4)
+        #expect(a == b)
+        #expect(a != c)
+    }
+
+    // MARK: - Every reason has a non-empty message
+
+    @Test func everyReasonHasNonEmptyMessage() {
+        let allReasons: [ConnectionFailureReason] = [
+            .notSignedIn,
+            .authFailed(detail: "test"),
+            .authTimeout,
+            .multiplayerRestricted,
+            .cancelledByUser,
+            .matchmakingUnavailable,
+            .connectionTimeout,
+            .communicationFailure(detail: "test"),
+            .communicationFailure(detail: nil),
+            .invitationsDisabled,
+            .alreadyInMatch,
+            .inviteDeclined(name: "X"),
+            .inviteDeliveryFailed(name: "X"),
+            .inviteIncompatible(name: "X"),
+            .inviteUnableToConnect(name: "X"),
+            .inviteNoAnswer(name: "X"),
+            .allInvitesDeclined(lastName: "X"),
+            .wireMismatch(peerName: "X", peerVersion: 1, localVersion: 2),
+            .wireUnreadable(peerName: "X"),
+            .connectTimeout,
+            .handshakeTimeout,
+            .peerLeftBeforeStart(name: "X"),
+            .hostLeft(name: "X"),
+            .gridMismatch,
+            .sendFailed(detail: "X"),
+            .everyoneLeft,
+            .matchEnded(detail: "test"),
+            .matchEnded(detail: nil),
+            .pickerUnavailable,
+            .inviteOpenFailed,
+            .gameCenterError(code: 1, detail: "test"),
+        ]
+        for reason in allReasons {
+            #expect(!reason.userMessage.isEmpty, "Reason \(reason) should have a message")
+            #expect(!reason.statusLabel.isEmpty, "Reason \(reason) should have a status label")
+        }
+    }
+}

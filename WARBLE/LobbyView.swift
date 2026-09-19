@@ -57,7 +57,7 @@ struct LobbyView: View {
                 .foregroundStyle(isFailed ? .orange : .white.opacity(0.7))
                 .lineLimit(2)
             if let notice = online.inviteNotice {
-                Text(notice)
+                Text(notice.message)
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.orange)
                     .lineLimit(2)

@@ -1,0 +1,239 @@
+import Foundation
+
+/// Every reason an online connection can fail, mapped to user-facing copy.
+/// Keep this in WARBLECore (GameKit-free) so the failure → message mapping
+/// is unit-testable without a simulator.
+///
+/// ## Adding a new failure reason
+/// 1. Add a case to this enum with any associated data needed.
+/// 2. Add a `userMessage` case that returns actionable copy.
+/// 3. Add a test in `ConnectionFailureTests` verifying the copy.
+/// 4. Use the new reason in `OnlineMatchCoordinator` or `GameCenter`.
+public enum ConnectionFailureReason: Equatable, Sendable {
+    // MARK: - Authentication
+
+    /// Not signed into Game Center; must sign in first.
+    case notSignedIn
+    /// Authentication failed with an underlying reason.
+    case authFailed(detail: String)
+    /// Game Center did not respond to an authentication request.
+    case authTimeout
+    /// Screen Time or parental controls block multiplayer.
+    case multiplayerRestricted
+
+    // MARK: - Matchmaking
+
+    /// The player cancelled the search or invite.
+    case cancelledByUser
+    /// Game Center's matchmaking service is unavailable.
+    case matchmakingUnavailable
+    /// The connection to Game Center timed out.
+    case connectionTimeout
+    /// A communication failure with Game Center.
+    case communicationFailure(detail: String?)
+    /// Invitations are disabled in the player's Game Center settings.
+    case invitationsDisabled
+    /// Already in a match; must leave it first.
+    case alreadyInMatch
+
+    // MARK: - Invite responses
+
+    /// The invited player declined.
+    case inviteDeclined(name: String)
+    /// The invitation could not be delivered.
+    case inviteDeliveryFailed(name: String)
+    /// The invited player does not have the app or has an incompatible version.
+    case inviteIncompatible(name: String)
+    /// Could not connect to the invited player.
+    case inviteUnableToConnect(name: String)
+    /// The invited player did not respond.
+    case inviteNoAnswer(name: String)
+    /// All invited players declined or failed to respond.
+    case allInvitesDeclined(lastName: String)
+
+    // MARK: - Wire protocol
+
+    /// Peer is on a different wire protocol version.
+    case wireMismatch(peerName: String, peerVersion: UInt16, localVersion: UInt16)
+    /// Packet from peer could not be decoded.
+    case wireUnreadable(peerName: String)
+
+    // MARK: - Handshake
+
+    /// Timed out waiting for a pilot to connect after matchmaking.
+    case connectTimeout
+    /// Timed out waiting for a peer to complete the handshake.
+    case handshakeTimeout
+    /// A peer disconnected before the race started.
+    case peerLeftBeforeStart(name: String)
+
+    // MARK: - During race
+
+    /// The host left the match; the race is over for guests.
+    case hostLeft(name: String)
+    /// The host's grid and this guest's disagree.
+    case gridMismatch
+    /// Failed to send data on the network.
+    case sendFailed(detail: String)
+    /// Everyone else left; now racing bots.
+    case everyoneLeft
+
+    // MARK: - General
+
+    /// The match ended unexpectedly.
+    case matchEnded(detail: String?)
+    /// Could not open the Game Center picker UI.
+    case pickerUnavailable
+    /// Could not open the invitation.
+    case inviteOpenFailed
+    /// An unexpected Game Center error.
+    case gameCenterError(code: Int, detail: String)
+}
+
+// MARK: - User-facing messages
+
+public extension ConnectionFailureReason {
+    /// Human-readable message for the player, always actionable where possible.
+    var userMessage: String {
+        switch self {
+        // Auth
+        case .notSignedIn:
+            return "Sign in to Game Center to race online"
+        case let .authFailed(detail):
+            return "Game Center unavailable · \(detail)"
+        case .authTimeout:
+            return "Game Center did not respond · try again"
+        case .multiplayerRestricted:
+            return "Multiplayer is restricted by Screen Time settings"
+
+        // Matchmaking
+        case .cancelledByUser:
+            return "Search cancelled"
+        case .matchmakingUnavailable:
+            return "Game Center matchmaking unavailable · try again later"
+        case .connectionTimeout:
+            return "Connection timed out · check your internet"
+        case let .communicationFailure(detail):
+            if let detail {
+                return "Game Center error · \(detail)"
+            }
+            return "Game Center communication failed · try again"
+        case .invitationsDisabled:
+            return "Enable invitations in your Game Center settings"
+        case .alreadyInMatch:
+            return "Already in a match · leave it first"
+
+        // Invite responses
+        case let .inviteDeclined(name):
+            return "\(name) declined the invitation"
+        case let .inviteDeliveryFailed(name):
+            return "Couldn't deliver invitation to \(name)"
+        case let .inviteIncompatible(name):
+            return "\(name) needs to install or update AstroCross"
+        case let .inviteUnableToConnect(name):
+            return "Couldn't connect to \(name) · they may be offline"
+        case let .inviteNoAnswer(name):
+            return "\(name) didn't respond · try again later"
+        case let .allInvitesDeclined(lastName):
+            return "\(lastName) declined · no one to race"
+
+        // Wire protocol
+        case let .wireMismatch(peerName, peerVersion, localVersion):
+            if peerVersion > localVersion {
+                return "\(peerName) has a newer version · update AstroCross"
+            } else {
+                return "\(peerName) needs to update AstroCross"
+            }
+        case let .wireUnreadable(peerName):
+            return "Can't read \(peerName)'s data · both update AstroCross"
+
+        // Handshake
+        case .connectTimeout:
+            return "Pilot never connected · try again"
+        case .handshakeTimeout:
+            return "Pilot never answered · try again"
+        case let .peerLeftBeforeStart(name):
+            return "\(name) left before the race started"
+
+        // During race
+        case let .hostLeft(name):
+            return "\(name) left · race over"
+        case .gridMismatch:
+            return "Grid mismatch · both update AstroCross"
+        case let .sendFailed(detail):
+            return "Network send failed · \(detail)"
+        case .everyoneLeft:
+            return "Everyone left · racing bots"
+
+        // General
+        case let .matchEnded(detail):
+            if let detail {
+                return "Match ended · \(detail)"
+            }
+            return "Match ended unexpectedly"
+        case .pickerUnavailable:
+            return "Couldn't open Game Center picker"
+        case .inviteOpenFailed:
+            return "Couldn't open the invitation"
+        case let .gameCenterError(code, detail):
+            return "Game Center error \(code) · \(detail)"
+        }
+    }
+
+    /// Short status label for the UI (uppercased, terse).
+    var statusLabel: String {
+        userMessage.uppercased()
+    }
+}
+
+// MARK: - Invite notice messages (transient, not failures)
+
+public enum InviteNotice: Equatable, Sendable {
+    case signingIn
+    case joining(hostName: String)
+    case accepted(name: String)
+    case declined(name: String)
+    case failedToDeliver(name: String)
+    case incompatible(name: String)
+    case unableToConnect(name: String)
+    case noAnswer(name: String)
+    case wireMismatch(name: String)
+    case unreadablePacket(name: String)
+    case pilotDropped(name: String)
+    case pilotBack(name: String)
+    case inviteWhileRacing(name: String)
+    case alreadyInMatch
+
+    public var message: String {
+        switch self {
+        case .signingIn:
+            return "SIGNING IN TO GAME CENTER…"
+        case let .joining(hostName):
+            return "JOINING \(hostName.uppercased())"
+        case let .accepted(name):
+            return "\(name.uppercased()) · ACCEPTED"
+        case let .declined(name):
+            return "\(name.uppercased()) · DECLINED"
+        case let .failedToDeliver(name):
+            return "\(name.uppercased()) · FAILED TO DELIVER"
+        case let .incompatible(name):
+            return "\(name.uppercased()) · NEEDS TO UPDATE"
+        case let .unableToConnect(name):
+            return "\(name.uppercased()) · COULDN'T CONNECT"
+        case let .noAnswer(name):
+            return "\(name.uppercased()) · NO ANSWER"
+        case let .wireMismatch(name):
+            return "\(name.uppercased()) · DIFFERENT BUILD · UPDATE BOTH"
+        case let .unreadablePacket(name):
+            return "CAN'T READ \(name.uppercased()) · UPDATE BOTH"
+        case let .pilotDropped(name):
+            return "\(name.uppercased()) DROPPED · BOT FLYING"
+        case let .pilotBack(name):
+            return "\(name.uppercased()) IS BACK"
+        case let .inviteWhileRacing(name):
+            return "\(name.uppercased()) INVITED YOU · LEAVE THIS RACE FIRST"
+        case .alreadyInMatch:
+            return "ALREADY IN A MATCH · CANCEL IT FIRST"
+        }
+    }
+}

@@ -21,15 +21,20 @@ final class OnlineMatchCoordinator: NSObject,
         case idle
         case matching
         case connected
-        case failed(message: String)
+        case failed(reason: ConnectionFailureReason)
 
         var label: String? {
             switch self {
             case .idle: nil
             case .matching: "FINDING PILOT…"
             case .connected: "LINK STABLE"
-            case let .failed(message): message.uppercased()
+            case let .failed(reason): reason.statusLabel
             }
+        }
+
+        var failureReason: ConnectionFailureReason? {
+            if case let .failed(reason) = self { return reason }
+            return nil
         }
     }
 
@@ -55,7 +60,7 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var invitees: [GKPlayer] = []
     private(set) var isLoadingInvitees = false
     /// The latest word from an invited pilot or about a dropped one.
-    private(set) var inviteNotice: String?
+    private(set) var inviteNotice: InviteNotice?
     private(set) var pingMilliseconds: Int?
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     private(set) var droppedCars: Set<Int> = []
@@ -206,9 +211,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// The host's grid and this guest's disagree, so no snapshot can be drawn.
     /// Said on screen rather than dropped, or the race just looks frozen.
     func reportGridMismatch(hostCars: Int, localCars: Int) {
-        guard !isAuthoritative, status != .failed(message: "Grid mismatch") else { return }
+        guard !isAuthoritative, status != .failed(reason: .gridMismatch) else { return }
         note("GRID MISMATCH: HOST \(hostCars) CARS, GUEST \(localCars)")
-        status = .failed(message: "Grid mismatch")
+        status = .failed(reason: .gridMismatch)
     }
 
     // MARK: - Log
@@ -254,6 +259,38 @@ final class OnlineMatchCoordinator: NSObject,
         return text
     }
 
+    /// Convert a GameKit error to a specific failure reason with user-facing copy.
+    nonisolated func failureReason(from error: Error) -> ConnectionFailureReason {
+        if let gkError = error as? GKError {
+            switch gkError.code {
+            case .notAuthenticated:
+                return .notSignedIn
+            case .userDenied:
+                return .authFailed(detail: "Sign-in was declined")
+            case .communicationsFailure:
+                return .communicationFailure(detail: gkError.localizedDescription)
+            case .invitationsDisabled:
+                return .invitationsDisabled
+            case .matchNotConnected:
+                return .connectionTimeout
+            case .cancelled:
+                return .cancelledByUser
+            case .connectionTimeout:
+                return .connectionTimeout
+            case .apiNotAvailable:
+                return .matchmakingUnavailable
+            case .restrictedToAutomatch:
+                return .invitationsDisabled
+            case .notAuthorized:
+                return .multiplayerRestricted
+            default:
+                return .gameCenterError(code: gkError.code.rawValue, detail: gkError.localizedDescription)
+            }
+        }
+        let nsError = error as NSError
+        return .gameCenterError(code: nsError.code, detail: nsError.localizedDescription)
+    }
+
     // MARK: - Sign-in (driven by GameCenter)
 
     /// Invites only reach an authenticated player, so the listener goes on
@@ -269,7 +306,7 @@ final class OnlineMatchCoordinator: NSObject,
         if pendingMatchmakingIntent != nil { inviteNotice = nil }
         if player.isMultiplayerGamingRestricted {
             pendingMatchmakingIntent = nil
-            status = .failed(message: "Multiplayer restricted by Screen Time")
+            status = .failed(reason: .multiplayerRestricted)
             return
         }
         loadInvitees()
@@ -285,20 +322,20 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// Sign-in failed or was declined. `GameCenter` shows why; a search the
     /// pilot asked for is not left waiting on it.
-    func signInEnded(message: String) {
+    func signInEnded(reason: ConnectionFailureReason) {
         guard pendingMatchmakingIntent != nil else { return }
         pendingMatchmakingIntent = nil
         signInAttempt = nil
         inviteNotice = nil
-        note("SIGN-IN ENDED: \(message)")
-        status = .failed(message: "Sign in to Game Center to race online")
+        note("SIGN-IN ENDED: \(reason.userMessage)")
+        status = .failed(reason: reason)
     }
 
     private func requireSignIn(_ intent: MatchmakingIntent) -> Bool {
         guard !GKLocalPlayer.local.isAuthenticated else { return true }
         pendingMatchmakingIntent = intent
         note("NOT SIGNED IN: SIGNING IN FIRST")
-        inviteNotice = "SIGNING IN TO GAME CENTER…"
+        inviteNotice = .signingIn
         GameCenter.shared.authenticate()
         // GameKit may never call back after an earlier failure; the tap
         // still has to end somewhere visible.
@@ -308,7 +345,7 @@ final class OnlineMatchCoordinator: NSObject,
             try? await Task.sleep(for: .seconds(12))
             guard let self, self.signInAttempt == attempt, self.pendingMatchmakingIntent != nil,
                   !GKLocalPlayer.local.isAuthenticated else { return }
-            self.signInEnded(message: "Game Center did not respond")
+            self.signInEnded(reason: .authTimeout)
         }
         return false
     }
@@ -333,7 +370,7 @@ final class OnlineMatchCoordinator: NSObject,
         guard requireSignIn(.friendInvite) else { return }
         guard !lifecycle.acceptsNetworkMessages else {
             note("PICKER REFUSED: ALREADY IN A MATCH")
-            inviteNotice = "ALREADY IN A MATCH · CANCEL IT FIRST"
+            inviteNotice = .alreadyInMatch
             return
         }
         let request = GKMatchRequest()
@@ -343,7 +380,7 @@ final class OnlineMatchCoordinator: NSObject,
         request.inviteMessage = "Race me in AstroCross"
         guard let controller = GKMatchmakerViewController(matchRequest: request) else {
             note("MATCHMAKER: CONTROLLER UNAVAILABLE")
-            status = .failed(message: "Game Center picker unavailable")
+            status = .failed(reason: .pickerUnavailable)
             return
         }
         controller.matchmakerDelegate = self
@@ -356,7 +393,7 @@ final class OnlineMatchCoordinator: NSObject,
         note("MATCHMAKER: INVITE PICKER OPEN")
         status = .matching
         if !GameCenter.shared.present(controller) {
-            status = .failed(message: "Couldn't open the Game Center picker")
+            status = .failed(reason: .pickerUnavailable)
         }
     }
 
@@ -393,7 +430,7 @@ final class OnlineMatchCoordinator: NSObject,
     private func startMatchmaking(recipients: [GKPlayer]?) {
         guard !lifecycle.acceptsNetworkMessages else {
             note("MATCHMAKING REFUSED: ALREADY IN A MATCH")
-            inviteNotice = "ALREADY IN A MATCH · CANCEL IT FIRST"
+            inviteNotice = .alreadyInMatch
             return
         }
         let request = GKMatchRequest()
@@ -412,9 +449,10 @@ final class OnlineMatchCoordinator: NSObject,
             let name = player.displayName
             Task { @MainActor in
                 guard let self, generation == self.matchmakingGeneration else { return }
-                let word = Self.describe(response)
-                self.note("INVITE → \(name): \(word)")
-                self.inviteNotice = "\(name.uppercased()) · \(word)"
+                let notice = Self.inviteNotice(for: response, name: name)
+                let failureReason = Self.failureReason(for: response, name: name)
+                self.note("INVITE → \(name): \(Self.describe(response))")
+                if let notice { self.inviteNotice = notice }
                 guard response != .accepted else { return }
                 self.declinedInvites += 1
                 if self.declinedInvites >= recipientCount, case .matching = self.status,
@@ -422,7 +460,7 @@ final class OnlineMatchCoordinator: NSObject,
                     // Everyone asked said no: nothing to wait for.
                     GKMatchmaker.shared().cancel()
                     self.leaveMatch()
-                    self.status = .failed(message: "\(name): \(word.lowercased())")
+                    self.status = .failed(reason: failureReason ?? .allInvitesDeclined(lastName: name))
                 } else {
                     self.tryStartAsHost()
                 }
@@ -437,16 +475,16 @@ final class OnlineMatchCoordinator: NSObject,
         status = .matching
         GKMatchmaker.shared().findMatch(for: request) { [weak self] match, error in
             nonisolated(unsafe) let match = match
-            let detail = error.map { self?.describe($0) ?? "\($0)" }
+            let failureReason = error.map { self?.failureReason(from: $0) ?? .matchmakingUnavailable }
             Task { @MainActor in
                 guard let self, generation == self.matchmakingGeneration, case .matching = self.status else { return }
-                if let detail {
-                    self.note("MATCHMAKING FAILED: \(detail)")
-                    self.status = .failed(message: detail)
+                if let failureReason {
+                    self.note("MATCHMAKING FAILED: \(failureReason.userMessage)")
+                    self.status = .failed(reason: failureReason)
                     return
                 }
                 guard let match else {
-                    self.status = .failed(message: "No match returned")
+                    self.status = .failed(reason: .matchmakingUnavailable)
                     return
                 }
                 self.note("MATCH FOUND: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount)")
@@ -464,6 +502,30 @@ final class OnlineMatchCoordinator: NSObject,
         case .unableToConnect: "UNABLE TO CONNECT"
         case .noAnswer: "NO ANSWER"
         @unknown default: "RESPONSE \(response.rawValue)"
+        }
+    }
+
+    private static func inviteNotice(for response: GKInviteRecipientResponse, name: String) -> InviteNotice? {
+        switch response {
+        case .accepted: .accepted(name: name)
+        case .declined: .declined(name: name)
+        case .failed: .failedToDeliver(name: name)
+        case .incompatible: .incompatible(name: name)
+        case .unableToConnect: .unableToConnect(name: name)
+        case .noAnswer: .noAnswer(name: name)
+        @unknown default: nil
+        }
+    }
+
+    private static func failureReason(for response: GKInviteRecipientResponse, name: String) -> ConnectionFailureReason? {
+        switch response {
+        case .accepted: nil
+        case .declined: .inviteDeclined(name: name)
+        case .failed: .inviteDeliveryFailed(name: name)
+        case .incompatible: .inviteIncompatible(name: name)
+        case .unableToConnect: .inviteUnableToConnect(name: name)
+        case .noAnswer: .inviteNoAnswer(name: name)
+        @unknown default: nil
         }
     }
 
@@ -518,7 +580,7 @@ final class OnlineMatchCoordinator: NSObject,
                   self.lifecycle.phase == .configuring else { return }
             self.note("CONNECT TIMED OUT")
             self.leaveMatch()
-            self.status = .failed(message: "Pilot never connected · try again")
+            self.status = .failed(reason: .connectTimeout)
         }
     }
 
@@ -578,7 +640,7 @@ final class OnlineMatchCoordinator: NSObject,
                 if elapsed >= Self.handshakeTimeoutSeconds {
                     self.note("HANDSHAKE TIMED OUT")
                     self.leaveMatch()
-                    self.status = .failed(message: "Pilot never answered · try again")
+                    self.status = .failed(reason: .handshakeTimeout)
                     return
                 }
                 self.sendHandshake()
@@ -636,7 +698,7 @@ final class OnlineMatchCoordinator: NSObject,
             heartbeatTask?.cancel()
             lifecycle.finish()
             disconnectTransport()
-            status = .failed(message: "Host left · race over")
+            status = .failed(reason: .hostLeft(name: name))
             return
         }
         guard let car = seating[playerID], car != 0, !droppedCars.contains(car) else { return }
@@ -645,10 +707,10 @@ final class OnlineMatchCoordinator: NSObject,
         if lobby.votes.removeValue(forKey: playerID) != nil, stage == .lobby {
             send(.lobby(lobby), mode: .reliable)
         }
-        inviteNotice = "\(name.uppercased()) DROPPED · BOT FLYING"
+        inviteNotice = .pilotDropped(name: name)
         note("\(name) DROPPED · CAR \(car) TO A BOT")
         if droppedCars.count >= seating.count - 1 {
-            status = .failed(message: "Everyone left · racing bots")
+            status = .failed(reason: .everyoneLeft)
         }
     }
 
@@ -786,7 +848,7 @@ final class OnlineMatchCoordinator: NSObject,
             try match.sendData(toAllPlayers: data, with: mode)
         } catch {
             note("SEND FAILED: \(describe(error))")
-            status = .failed(message: "Network send failed · \(describe(error))")
+            status = .failed(reason: .sendFailed(detail: describe(error)))
         }
     }
 
@@ -823,10 +885,10 @@ final class OnlineMatchCoordinator: NSObject,
             if mismatchedPeers.insert(playerID).inserted {
                 let name = nameOf(playerID)
                 note("WIRE MISMATCH: \(name) ON WIRE \(version), WE ARE \(WireEnvelope.currentVersion)")
-                inviteNotice = "\(name.uppercased()) IS ON A DIFFERENT BUILD · UPDATE BOTH"
+                inviteNotice = .wireMismatch(name: name)
                 if lifecycle.phase == .configuring || !isMatchReady {
                     leaveMatch()
-                    status = .failed(message: "\(name) is on a different build · update both")
+                    status = .failed(reason: .wireMismatch(peerName: name, peerVersion: version, localVersion: WireEnvelope.currentVersion))
                 }
             }
             return
@@ -835,7 +897,7 @@ final class OnlineMatchCoordinator: NSObject,
             if unreadablePeers.insert(playerID).inserted {
                 let name = nameOf(playerID)
                 note("UNREADABLE PACKET FROM \(name)")
-                inviteNotice = "CAN'T READ \(name.uppercased()) · UPDATE BOTH PHONES"
+                inviteNotice = .unreadablePacket(name: name)
             }
             return
         }
@@ -847,8 +909,9 @@ final class OnlineMatchCoordinator: NSObject,
                 // Went quiet long enough to be handed to a bot, and is back.
                 guard match?.players.contains(where: { $0.gamePlayerID == playerID }) == true else { return }
                 droppedCars.remove(seat)
-                note("\(nameOf(playerID)) BACK · CAR \(seat)")
-                inviteNotice = "\(nameOf(playerID).uppercased()) IS BACK"
+                let name = nameOf(playerID)
+                note("\(name) BACK · CAR \(seat)")
+                inviteNotice = .pilotBack(name: name)
                 if case .failed = status { status = .connected }
             }
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
@@ -927,10 +990,10 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFailWithError error: Error) {
-        let detail = describe(error)
-        note("MATCHMAKER FAILED: \(detail)")
+        let reason = failureReason(from: error)
+        note("MATCHMAKER FAILED: \(reason.userMessage)")
         viewController.dismiss(animated: true)
-        status = .failed(message: detail)
+        status = .failed(reason: reason)
     }
 
     func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFind match: GKMatch) {
@@ -968,7 +1031,7 @@ final class OnlineMatchCoordinator: NSObject,
                     self.readyPeers.remove(playerID)
                     if match.players.isEmpty {
                         self.leaveMatch()
-                        self.status = .failed(message: "\(displayName) left before the start")
+                        self.status = .failed(reason: .peerLeftBeforeStart(name: displayName))
                     }
                 } else {
                     self.pilotLeft(playerID, name: displayName)
@@ -984,14 +1047,13 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     nonisolated func match(_ match: GKMatch, didFailWithError error: Error?) {
-        let message = error.map { describe($0) }
+        let reason: ConnectionFailureReason = error.map { failureReason(from: $0) } ?? .matchEnded(detail: nil)
         nonisolated(unsafe) let match = match
         Task { @MainActor [weak self] in
             guard let self, self.match === match else { return }
-            let detail = message ?? "The match ended"
-            self.note("MATCH FAILED: \(detail)")
+            self.note("MATCH FAILED: \(reason.userMessage)")
             guard self.lifecycle.acceptsNetworkMessages else { return }
-            self.status = .failed(message: detail)
+            self.status = .failed(reason: reason)
         }
     }
 
@@ -1006,7 +1068,7 @@ final class OnlineMatchCoordinator: NSObject,
     private func handleInviteAccepted(senderDisplayName: String, invite: GKInvite) {
         guard !lifecycle.acceptsGameplayData else {
             note("INVITE FROM \(senderDisplayName) IGNORED: RACE IN PROGRESS")
-            inviteNotice = "\(senderDisplayName.uppercased()) INVITED YOU · LEAVE THIS RACE FIRST"
+            inviteNotice = .inviteWhileRacing(name: senderDisplayName)
             return
         }
         note("INVITE ACCEPTED FROM \(senderDisplayName)")
@@ -1017,20 +1079,20 @@ final class OnlineMatchCoordinator: NSObject,
         lifecycle.reset()
         role = .invitee
         declinedInvites = 0
-        inviteNotice = "JOINING \(senderDisplayName.uppercased())"
+        inviteNotice = .joining(hostName: senderDisplayName)
         status = .matching
         GKMatchmaker.shared().match(for: invite) { [weak self] match, error in
             nonisolated(unsafe) let match = match
-            let detail = error.map { self?.describe($0) ?? "\($0)" }
+            let failureReason = error.map { self?.failureReason(from: $0) ?? .inviteOpenFailed }
             Task { @MainActor in
                 guard let self, generation == self.matchmakingGeneration, case .matching = self.status else { return }
-                if let detail {
-                    self.note("INVITE JOIN FAILED: \(detail)")
-                    self.status = .failed(message: detail)
+                if let failureReason {
+                    self.note("INVITE JOIN FAILED: \(failureReason.userMessage)")
+                    self.status = .failed(reason: failureReason)
                     return
                 }
                 guard let match else {
-                    self.status = .failed(message: "Could not open invitation")
+                    self.status = .failed(reason: .inviteOpenFailed)
                     return
                 }
                 self.configure(match)
