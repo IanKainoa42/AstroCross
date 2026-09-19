@@ -114,7 +114,7 @@ struct RootView: View {
                 .lineLimit(2)
                 .accessibilityIdentifier("game-center-status")
             if let notice = online.inviteNotice, online.status != .matching {
-                Text(notice)
+                Text(notice.message)
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.orange)
                     .lineLimit(2)

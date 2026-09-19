@@ -217,7 +217,7 @@ private struct WarmupBanner: View {
             Text(bannerTitle)
                 .foregroundStyle(isFailed ? .orange : .yellow)
             if let notice = online.inviteNotice {
-                Text(notice).foregroundStyle(.white.opacity(0.85))
+                Text(notice.message).foregroundStyle(.white.opacity(0.85))
             }
         }
         .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -313,7 +313,7 @@ private struct TrackHUD: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(line)
                     if let notice = session.online?.inviteNotice {
-                        Text(notice).foregroundStyle(.orange)
+                        Text(notice.message).foregroundStyle(.orange)
                     }
                     // Who is who: each pilot in their ship's colour, in race order.
                     HStack(spacing: 8) {
