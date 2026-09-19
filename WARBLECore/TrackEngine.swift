@@ -805,93 +805,38 @@ public struct TrackEngine: Sendable {
         // radius in bins moves with the road.
         let rutRadius = max(1.5, min(4.0, configuration.rutHalfWidth / (halfWidth / Double(TrackRutMap.centerBin))))
 
-        let wasInRut = car.inRut
         var currentlyInRut = false
 
         if !car.railContact, phase == .racing || phase == .finished {
-            // Apply rut channeling physics if on developed groove
+            // A rut is felt, not forced. It leans a ship toward its middle
+            // with a soft damped spring, sideways only -- it never turns the
+            // nose or bends the path -- and only while the ship is flown
+            // along it. Point the nose across and it lets go.
             if let rut = rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU, reach: rutRadius + 1) {
-                currentlyInRut = true
-                let rutWorldOffset = rut.centerOffset * halfWidth
-                let deltaOffset = rutWorldOffset - placement.offset
+                let deltaOffset = rut.centerOffset * halfWidth - placement.offset
+                let nose = SIMD2(cos(car.heading), sin(car.heading))
+                let hold = TrackGeometry.smoothstep(0.80, 0.97, abs(simd_dot(nose, placement.tangent)))
+                let grip = configuration.rutGrip * min(1.0, rut.wear) * hold
+                if grip > 0 {
+                    currentlyInRut = true
+                    let stiffness = 12.0 * grip
+                    let damping = 1.4 * stiffness.squareRoot()
+                    let lateral = simd_dot(car.velocity, placement.normal)
+                    car.velocity += placement.normal * ((deltaOffset * stiffness - lateral * damping) * dt)
 
-                // High-speed entry detection: hitting rut fast or at sharp angle triggers wobble/slip/snap
-                if !wasInRut {
-                    let crossV = abs(simd_dot(car.velocity, placement.normal))
-                    let entrySpeed = car.speed
-                    let speedThreshold = configuration.terminalSpeed * 0.76
-                    if entrySpeed > speedThreshold || crossV > 0.35 {
-                        let excess = max(entrySpeed - speedThreshold, crossV * 0.8)
-                        car.rutWobbleIntensity = min(1.0, excess / (configuration.terminalSpeed * 0.4))
-                        car.rutWobbleTicks = Int(16 + 14 * car.rutWobbleIntensity)
-                        car.rutWobbleSign = deltaOffset >= 0 ? 1.0 : -1.0
-                    }
-                }
-
-                var grip = configuration.rutGrip * rut.wear
-                if car.rutWobbleTicks > 0 {
-                    car.rutWobbleTicks -= 1
-                    if car.rutWobbleTicks % 4 == 0 { car.rutWobbleSign = -car.rutWobbleSign }
-                    // 1. Wobble: rapid yaw oscillations shaking the ship
-                    let wobbleAngle = car.rutWobbleSign * car.rutWobbleIntensity * 0.08
-                    car.heading += wobbleAngle
-
-                    // 2. Slip: temporary loss of grip sliding across the rut lips
-                    grip *= max(0.15, 1.0 - 0.75 * car.rutWobbleIntensity)
-
-                    // 3. Snap: on final recovery tick, chassis snaps firmly into alignment
-                    if car.rutWobbleTicks == 0 {
-                        car.velocity += placement.normal * (deltaOffset * 4.0 * dt)
-                        let trackDir = atan2(placement.tangent.y, placement.tangent.x)
-                        let snapHeading = trackDir + (simd_dot(car.velocity, placement.tangent) >= 0 ? 0 : .pi)
-                        car.heading = snapHeading
-                    }
-                }
-
-                // Lateral magnetic stabilization towards rut center
-                car.velocity += placement.normal * (deltaOffset * grip * 12.0 * dt)
-
-                // Groove alignment: reduces slip angle along the track tangent
-                let speed = simd_length(car.velocity)
-                if speed > 0.1 {
-                    let travel = atan2(car.velocity.y, car.velocity.x)
-                    let trackDir = atan2(placement.tangent.y, placement.tangent.x)
-                    var error = trackDir - travel
-                    error = atan2(sin(error), cos(error))
-                    if abs(error) < .pi / 2 {
-                        let correction = error * min(1.0, grip * 5.0 * dt)
-                        let newTravel = travel + correction
-                        car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * speed
-                    }
-                }
-
-                // Along-groove forward drive boost
-                if abs(deltaOffset) < 0.5 * configuration.rutHalfWidth {
-                    let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-                    if car.speed < cap {
-                        let boost = configuration.rutDrive * rut.wear * configuration.thrustAcceleration * dt
-                        let newSpeed = min(cap, car.speed + boost)
-                        if car.speed > 1e-6 {
-                            car.velocity *= newSpeed / car.speed
-                        } else {
-                            car.velocity = placement.tangent * newSpeed
+                    // The reward for sitting in it: drive along the groove.
+                    if abs(deltaOffset) < 0.5 * configuration.rutHalfWidth {
+                        let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+                        if car.speed < cap, car.speed > 1e-6 {
+                            let boost = configuration.rutDrive * min(1.0, rut.wear) * hold * configuration.thrustAcceleration * dt
+                            car.velocity *= min(cap, car.speed + boost) / car.speed
                         }
                     }
                 }
-            } else if wasInRut && car.speed > configuration.terminalSpeed * 0.82 {
-                // Popping out of a rut or skip at high speed causes a momentary chassis twitch/slip
-                car.rutWobbleTicks = 8
-                car.rutWobbleIntensity = 0.45
-                car.rutWobbleSign = (car.railOffset >= 0 ? 1.0 : -1.0)
-                car.heading += car.rutWobbleSign * 0.06
             }
-
-            // Decay any remaining twitch outside of ruts
-            if !currentlyInRut, car.rutWobbleTicks > 0 {
-                car.rutWobbleTicks -= 1
-                if car.rutWobbleTicks % 4 == 0 { car.rutWobbleSign = -car.rutWobbleSign }
-                car.heading += car.rutWobbleSign * car.rutWobbleIntensity * 0.04
-            }
+            // No shake: the wobble fields stay on the wire, at rest.
+            car.rutWobbleTicks = 0
+            car.rutWobbleIntensity = 0
             car.inRut = currentlyInRut
 
             // Carve wear into the tarmac

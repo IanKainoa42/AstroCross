@@ -1068,25 +1068,35 @@ struct GravityRutTests {
         #expect(ship.speed > initialSpeed * 0.98)
     }
 
-    @Test("High-speed rut entry triggers wobble, loss of grip, and snap stabilization")
-    func highSpeedRutWobbleAndSnap() {
+    /// A ship a little off the middle of a worn rut, one step on.
+    private func steppedInRut(headingOffset: Double) -> (before: CarState, after: CarState) {
         let track = TrackCatalog.track(id: "iansmaze")
         var engine = TrackEngine(track: track, laps: 1, pilots: 1)
-        // Set up an established rut
-        for _ in 0 ..< 5 {
-            engine.state.rutMap.deposit(around: 20, normalizedOffset: 0.0, amount: 0.8)
+        for sample in 10 ... 40 {
+            for _ in 0 ..< 5 { engine.state.rutMap.deposit(around: sample, normalizedOffset: 0.0, amount: 0.8) }
         }
         while engine.state.phase == .countdown {
             engine.step(input: .idle(tick: engine.state.tick))
         }
-        // Place ship entering at high speed
-        let spot = Spot(track, arc: track.samples[20].arcLength - 0.01, offset: 0.0)
+        let spot = Spot(track, arc: track.samples[20].arcLength, offset: 0.03)
         engine.place(0, at: spot.point, velocity: spot.tangent * (engine.configuration.terminalSpeed * 0.95))
+        engine.state.cars[0].heading += headingOffset
+        let before = engine.state.player
         engine.step(input: .idle(tick: engine.state.tick))
-        let playerCar = engine.state.player
-        #expect(playerCar.inRut)
-        #expect(playerCar.rutWobbleTicks > 0)
-        #expect(playerCar.rutWobbleIntensity > 0)
+        return (before, engine.state.player)
+    }
+
+    @Test("A rut leans a ship toward its middle without shaking or turning it")
+    func aRutIsFeltNotForced() {
+        let (before, after) = steppedInRut(headingOffset: 0)
+        #expect(after.inRut)
+        #expect(after.rutWobbleTicks == 0)
+        #expect(after.heading == before.heading)
+    }
+
+    @Test("Pointing the nose across a rut lets the ship out")
+    func noseAcrossLeavesTheRut() {
+        #expect(!steppedInRut(headingOffset: 0.8).after.inRut)
     }
 
     @Test("Cyan center berm is shorter than outer rail berm, concentrated around corner apex")
