@@ -548,6 +548,26 @@ final class OnlineMatchCoordinator: NSObject,
         invite([player])
     }
 
+    /// Why the friends half of the list is empty, in the one log Ian can read
+    /// on the phone: refused, restricted, or never asked.
+    private func noteFriendsAuthorization() {
+        GKLocalPlayer.local.loadFriendsAuthorizationStatus { [weak self] authorization, error in
+            let word: String
+            switch authorization {
+            case .notDetermined: word = "NOT ASKED YET"
+            case .restricted: word = "RESTRICTED (SCREEN TIME)"
+            case .denied: word = "DENIED BY PLAYER"
+            case .authorized: word = "AUTHORIZED"
+            @unknown default: word = "STATUS \(authorization.rawValue)"
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                self.note("FRIENDS ACCESS: \(word)")
+                if let error { self.note("FRIENDS ACCESS: \(self.describe(error))") }
+            }
+        }
+    }
+
     func loadInvitees() {
         guard GKLocalPlayer.local.isAuthenticated, !isLoadingInvitees else { return }
         isLoadingInvitees = true
@@ -558,7 +578,13 @@ final class OnlineMatchCoordinator: NSObject,
                 Task { @MainActor in
                     guard let self else { return }
                     if let recentError { self.note("RECENT PLAYERS: \(self.describe(recentError))") }
-                    if let friendsError { self.note("FRIENDS: \(self.describe(friendsError))") }
+                    if let friendsError {
+                        // GK100 means the friends list was asked for without
+                        // `NSGKFriendListUsageDescription` in Info.plist, which
+                        // is a build fault, not a player one. Say which.
+                        self.note("FRIENDS: \(self.describe(friendsError))")
+                        self.noteFriendsAuthorization()
+                    }
                     var seen: Set<String> = []
                     self.friendIDs = Set((friends ?? []).map(\.gamePlayerID))
                     self.invitees = ((recent ?? []) + (friends ?? []))
