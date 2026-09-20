@@ -44,7 +44,18 @@ final class OnlineMatchCoordinator: NSObject,
         case invite([GKPlayer])
     }
 
-    private(set) var status: Status = .idle
+    private(set) var status: Status = .idle {
+        didSet {
+            // A notice describes something still in flight. Once the link
+            // has failed or gone quiet the old line is a lie sitting next to
+            // the new one — "JOINING STUBBORNBEAR" under "STUBBORNBEAR LEFT
+            // · RACE OVER" is what Ian actually saw on the home screen.
+            switch status {
+            case .failed, .idle: inviteNotice = nil
+            case .matching, .connected: break
+            }
+        }
+    }
     /// Every pilot in the plan has said `.ready`: time to go to the grid.
     private(set) var isMatchReady = false
     private(set) var isAuthoritative = false
@@ -194,6 +205,9 @@ final class OnlineMatchCoordinator: NSObject,
     private let codec = WireCodec()
     private var inputBuffers: [Int: RemoteInputBuffer] = [:]
     private var liveness = PeerLivenessMonitor(silenceSeconds: OnlineMatchCoordinator.peerSilenceSeconds)
+    /// Peers GameKit still lists but who have gone quiet, so the log says so
+    /// once instead of every second.
+    private var stalledPeers: Set<String> = []
     private var snapshotGate = AuthoritativeSnapshotGate()
     private var eventGate = MonotonicSequenceGate()
     private var lifecycle = OnlineMatchLifecycle()
@@ -483,6 +497,16 @@ final class OnlineMatchCoordinator: NSObject,
     /// Drops a search, every outstanding invite, and a table still being
     /// seated. Per-pilot withdrawal is `cancelInvite(to:)`.
     func cancelMatchmaking() {
+        pendingMatchmakingIntent = nil
+        note("MATCHMAKING: CANCELLED BY PILOT")
+        leaveMatch()
+    }
+
+    /// Ends every ask this device still has out. A table being torn down must
+    /// not leave an invite alive: the friend accepts it minutes later, lands
+    /// in a match the host has already abandoned, and — being the only pilot
+    /// left — seats themselves as host and sits in an empty arena.
+    private func voidOutstandingInvites() {
         matchmakingGeneration += 1
         for ticket in inviteRoster.waiting {
             if let player = invitees.first(where: { $0.gamePlayerID == ticket.id }) {
@@ -490,9 +514,6 @@ final class OnlineMatchCoordinator: NSObject,
             }
         }
         GKMatchmaker.shared().cancel()
-        pendingMatchmakingIntent = nil
-        note("MATCHMAKING: CANCELLED BY PILOT")
-        leaveMatch()
     }
 
     /// Nobody is coming any more: say why, and stop holding the table up.
@@ -503,8 +524,6 @@ final class OnlineMatchCoordinator: NSObject,
               lifecycle.phase != .active else { return }
         let names = inviteRoster.tickets.map(\.name).joined(separator: ", ")
         let everyoneSaidNo = inviteRoster.tickets.allSatisfy { $0.state == .declined }
-        matchmakingGeneration += 1
-        GKMatchmaker.shared().cancel()
         note("DOOR CLOSED: NOBODY COMING")
         let roster = inviteRoster
         leaveMatch()
@@ -675,6 +694,7 @@ final class OnlineMatchCoordinator: NSObject,
         pendingRails = nil
         pendingRuts = []
         liveness.reset()
+        stalledPeers = []
         snapshotGate.reset()
         eventGate.reset()
         lobbyTask?.cancel()
@@ -698,6 +718,15 @@ final class OnlineMatchCoordinator: NSObject,
     ///   friend who picks their phone up later still lands on this grid
     ///   without being asked again;
     /// - plain automatch with nobody coming → give up at `connect`.
+    /// Apple's picker never says who it asked, so there are no tickets to
+    /// count — but GameKit still reports a seat it expects to fill. That is
+    /// enough to hold the table: an invite sent through the picker must not
+    /// die on the plain-automatch clock the way it did for Ian, forty-five
+    /// seconds after he sent it.
+    private var isHoldingSeatsForInvitees: Bool {
+        role == .inviter && (match?.expectedPlayerCount ?? 0) > 0
+    }
+
     private func beginDoorWatch() {
         doorTask?.cancel()
         waitingSince = waitingSince ?? Self.now
@@ -717,15 +746,17 @@ final class OnlineMatchCoordinator: NSObject,
                         self.tryStartAsHost(seatingWithWhoIsHere: true)
                         return
                     }
-                } else if self.inviteRoster.isAnyoneComing {
-                    let left = self.inviteRoster.secondsUntilDoorCloses(at: now) ?? 0
+                } else if self.inviteRoster.isAnyoneComing || self.isHoldingSeatsForInvitees {
+                    let left = self.inviteRoster.secondsUntilDoorCloses(at: now)
+                        ?? max(0, OnlineTimeouts.inviteWaitSeconds - waited)
                     self.doorSecondsRemaining = left
                     if left == 0 {
                         self.note("INVITE WINDOW CLOSED AFTER \(OnlineTimeouts.inviteWaitSeconds)s")
                         for ticket in self.inviteRoster.waiting {
                             self.inviteRoster.answer(id: ticket.id, with: .noAnswer)
                         }
-                        let names = self.inviteRoster.tickets.map(\.name).joined(separator: ", ")
+                        let asked = self.inviteRoster.tickets.map(\.name).joined(separator: ", ")
+                        let names = asked.isEmpty ? "The pilot you invited" : asked
                         let roster = self.inviteRoster
                         self.leaveMatch()
                         self.inviteRoster = roster
@@ -851,7 +882,17 @@ final class OnlineMatchCoordinator: NSObject,
             ? seating.keys.filter { $0 != localID && !droppedCars.contains(seating[$0] ?? -1) }
             : [hostID].compactMap { $0 }
         for id in liveness.check(peers: watched, at: Self.now) {
-            note("SILENT LINK: NOTHING FROM \(id) IN \(Int(Self.peerSilenceSeconds))s")
+            // GameKit's own player list is the truth about who is on the
+            // link. A pilot it still lists is sitting right there — quiet,
+            // maybe stalled, but not gone. Handing their car to a bot and
+            // telling everyone they left is the worse of the two mistakes.
+            guard match?.players.contains(where: { $0.gamePlayerID == id }) != true else {
+                if stalledPeers.insert(id).inserted {
+                    note("LINK STALLED: NOTHING FROM \(nameOf(id)) IN \(Int(Self.peerSilenceSeconds))s · STILL CONNECTED")
+                }
+                continue
+            }
+            note("SILENT LINK: \(nameOf(id)) GONE FROM THE MATCH")
             pilotLeft(id, name: nameOf(id))
         }
     }
@@ -1050,6 +1091,7 @@ final class OnlineMatchCoordinator: NSObject,
 
     private func receive(_ data: Data, from playerID: String) {
         liveness.heard(playerID, at: Self.now)
+        if stalledPeers.remove(playerID) != nil { note("LINK BACK: \(nameOf(playerID))") }
         let envelope: WireEnvelope
         do {
             envelope = try codec.decode(data)
@@ -1297,6 +1339,7 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// Leaves whatever is going on. A failure already on screen stays there.
     func leaveMatch() {
+        voidOutstandingInvites()
         disconnectTransport()
         handshakeTask?.cancel()
         handshakeTask = nil
