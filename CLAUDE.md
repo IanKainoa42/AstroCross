@@ -27,8 +27,8 @@ Full app build/test (requires the generated Xcode project):
 
 ```bash
 xcodegen generate
-xcodebuild build -project WARBLE.xcodeproj -scheme WARBLE -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
-xcodebuild test -project WARBLE.xcodeproj -scheme WARBLE -destination 'platform=iOS Simulator,name=iPhone 17 Pro'
+xcodebuild build -project WARBLE.xcodeproj -scheme WARBLE -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
+xcodebuild test -project WARBLE.xcodeproj -scheme WARBLE -destination 'platform=iOS Simulator,name=iPhone 18 Pro'
 ```
 
 The `WARBLE` scheme's test action only runs `WARBLECoreTests` (see `project.yml`); there is no UI test target.
@@ -86,4 +86,5 @@ Host-authoritative model, deliberately kept out of `WARBLECore`'s GameKit-free c
 - **Player preferences shape the pads, never the physics** (`TrackSession.pads`: steering strength capped at full lock, auto-accelerate). That is what keeps them fair online — never read a preference inside `WARBLECore`.
 - **Keep drift loose**, not car-like (current feel: grip 0.15, noseSlip 0.3). Changing a default on a persisted `AppStorage`/`UserDefaults` slider needs a new key, or existing installs keep their old stored value.
 - **Racer pads must stay inside `TrackView.playInsets`' side columns** so they never cover the track map; bump the `padOffsets` `AppStorage` key when the default pad layout shape changes.
+- **An unanswered invite is not a declined one.** `GKInviteRecipientResponse.noAnswer` means Game Center stopped chasing, not that the invite died — it is still sitting on the friend's phone. Only declined / undeliverable / no-app / withdrawn are terminal (`InviteState.isTerminal`); treating `.noAnswer` as terminal is what used to call `GKMatchmaker.cancel()` and force a second invitation. The door holds `OnlineTimeouts.inviteWaitSeconds` (5 min) **while the app is foregrounded** — `beginDoorWatch`'s task is suspended in the background, and GameKit drops the match anyway, so "invite once, join later" is a within-session promise, not an overnight one.
 - **A back-pointing flame asset rotated by `(exhaust angle − π)`** for a side thruster — rotating as if the path pointed forward puts the flame under the hull, invisible.
