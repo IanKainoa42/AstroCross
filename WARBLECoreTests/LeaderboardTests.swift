@@ -39,7 +39,7 @@ import simd
         let first = tracker.consume([
             .lapCompleted(car: 1, lap: 1, seconds: 9),
             .lapCompleted(car: 0, lap: 1, seconds: 10.5),
-            .railStrike(car: 0, position: .zero, severity: 0.5, impactSpeed: 1),
+            .railStrike(car: 0, position: .zero, severity: 0.5, angle: 0.7, impactSpeed: 1),
         ], trackID: "oval", fieldSize: 3)
         #expect(first == [.lap(leaderboardID: "astrocross.bestlap.oval", hundredths: 1050)])
 

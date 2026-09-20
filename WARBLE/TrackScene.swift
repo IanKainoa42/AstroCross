@@ -997,7 +997,7 @@ final class TrackScene: SKScene {
     func present(_ events: [TrackEvent]) {
         for event in events {
             switch event {
-            case let .railStrike(car, position, severity, impactSpeed):
+            case let .railStrike(car, position, severity, _, impactSpeed):
                 if severity < 0.35 && impactSpeed > 0.4 {
                     kickerLaunchRing(at: point(position), heading: 0)
                 }

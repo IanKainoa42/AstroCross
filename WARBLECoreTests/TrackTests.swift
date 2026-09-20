@@ -51,9 +51,9 @@ private func flatMiddle(_ track: TrackGeometry) -> Double {
     return (span.lowerBound + span.upperBound) / 2
 }
 
-private func strikes(_ events: [TrackEvent]) -> [(car: Int, position: SIMD2<Double>, severity: Double, speed: Double)] {
+private func strikes(_ events: [TrackEvent]) -> [(car: Int, position: SIMD2<Double>, severity: Double, angle: Double, speed: Double)] {
     events.compactMap {
-        if case let .railStrike(car, position, severity, speed) = $0 { return (car, position, severity, speed) }
+        if case let .railStrike(car, position, severity, angle, speed) = $0 { return (car, position, severity, angle, speed) }
         return nil
     }
 }
@@ -358,6 +358,36 @@ struct TrackPhysicsTests {
         let dent = race.state.deformation.amount(.right, at: car.sampleIndex)
         #expect(dent > 0.009)
         #expect(race.state.deformation.left.allSatisfy { $0 == 0 })
+    }
+
+    @Test("A strike reports the angle it came in at, so the hand can go by it")
+    func strikeAngle() {
+        // The haptic band is cut from this number and nothing else: the
+        // head-on term inside `severity` saturates around 58 degrees, so a
+        // 60-degree clip and a square hit are one value there. Here they
+        // are not.
+        func reportedAngle(velocity: (SIMD2<Double>, SIMD2<Double>) -> SIMD2<Double>) -> Double? {
+            var race = engine(flatTrack)
+            let track = race.track
+            let arc = flatMiddle(track)
+            let limit = track.halfWidth(.right, index: track.sampleIndex(atArcLength: arc)) - race.configuration.shipRadius
+            let spot = Spot(track, arc: arc, offset: -(limit - 0.002))
+            race.place(0, at: spot.point, velocity: velocity(spot.tangent, spot.normal))
+            var events: [TrackEvent] = []
+            for _ in 0 ..< 6 {
+                race.step(input: .idle(tick: 0))
+                events += race.lastEvents
+            }
+            return strikes(events).first?.angle
+        }
+
+        // Square into the rail.
+        #expect(abs((reportedAngle { _, normal in -normal * 1.0 } ?? 0) - 1.0) < 1e-3)
+        // Forty-five degrees: equal parts along the rail and into it.
+        #expect(abs((reportedAngle { tangent, normal in tangent - normal } ?? 0) - 0.5.squareRoot()) < 1e-3)
+        // A shallow scrape.
+        let glance = reportedAngle { tangent, normal in tangent * 1.0 - normal * 0.2 } ?? 0
+        #expect(abs(glance - 0.2 / (1.04 as Double).squareRoot()) < 1e-3)
     }
 
     @Test("An oblique hit dents the rail but still costs no hull — only nose-first does")

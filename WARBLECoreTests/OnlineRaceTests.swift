@@ -44,7 +44,7 @@ import simd
             .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true)),
             .snapshot(RaceSnapshot(engine.state, race: 3)),
             .events([
-                .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, impactSpeed: 0.9),
+                .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, angle: 0.62, impactSpeed: 0.9),
                 .shipContact(first: 0, second: 3, position: SIMD2(1, 2), severity: 0.2),
                 .lapCompleted(car: 2, lap: 1, seconds: 31.5),
                 .carFinished(car: 2, place: 1),

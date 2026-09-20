@@ -144,7 +144,11 @@ public struct Rope: Codable, Equatable, Sendable {
 
 public enum TrackEvent: Codable, Equatable, Sendable {
     /// `severity` is 0 for a kiss off a kicker and 1 for nose-first at speed.
-    case railStrike(car: Int, position: SIMD2<Double>, severity: Double, impactSpeed: Double)
+    /// `angle` is the sine of the incidence off the rail's tangent: 0 is a
+    /// ship running parallel, 1 is one driving square into it. It cannot be
+    /// recovered from `severity` -- the head-on term inside it saturates
+    /// around 58 degrees -- so it rides along.
+    case railStrike(car: Int, position: SIMD2<Double>, severity: Double, angle: Double, impactSpeed: Double)
     case shipContact(first: Int, second: Int, position: SIMD2<Double>, severity: Double)
     case lapCompleted(car: Int, lap: Int, seconds: Double)
     case carFinished(car: Int, place: Int)
@@ -991,6 +995,11 @@ public struct TrackEngine: Sendable {
                     car: index,
                     position: placement.closest + placement.normal * (side.sign * width),
                     severity: 0.25 * kicker,
+                    // A kicker throws the ship off the rail; nothing drove
+                    // into it. Reporting no incidence keeps it outside the
+                    // strike band, which is right -- taking a kicker is
+                    // using the track, not crashing into it.
+                    angle: 0,
                     impactSpeed: launchSpeed
                 ))
                 car.strikeCooldown = 8
@@ -1016,6 +1025,7 @@ public struct TrackEngine: Sendable {
                 car: index,
                 position: placement.closest + placement.normal * (side.sign * width),
                 severity: min(1, into / 1.2) * (0.3 + 0.7 * headOn),
+                angle: angle,
                 impactSpeed: into
             ))
             car.strikeCooldown = 10

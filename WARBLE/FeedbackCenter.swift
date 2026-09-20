@@ -16,6 +16,10 @@ final class FeedbackCenter {
     private let releaseTick = UIImpactFeedbackGenerator(style: .soft)
     private let detentTick = UIImpactFeedbackGenerator(style: .rigid)
     private let slam = UIImpactFeedbackGenerator(style: .heavy)
+    // A rail clip is a thing that happens all race. It gets a duller, lighter
+    // voice than `slam` so it never shouts over a pad press -- the press is
+    // the one the thumb is asking about.
+    private let scuff = UIImpactFeedbackGenerator(style: .medium)
     private let selection = UISelectionFeedbackGenerator()
 
     private init() {
@@ -23,6 +27,7 @@ final class FeedbackCenter {
         releaseTick.prepare()
         detentTick.prepare()
         slam.prepare()
+        scuff.prepare()
         selection.prepare()
     }
 
@@ -53,16 +58,37 @@ final class FeedbackCenter {
     /// The pilot's ship met a rail. `severity` is 0 for a kiss off a warble
     /// and 1 for nose-first into it. Riding a rail is using it, not crashing:
     /// a glance is sparks and hot rail on screen and nothing in the hand.
-    /// Only a genuine hit gets the clip and the slam.
-    func railHit(severity: Double, positionX: Double) {
+    /// Only a genuine hit gets the clip.
+    ///
+    /// The hand and the screen disagree on purpose. The screen still answers
+    /// to `severity`; the hand answers to the angle of attack, and only in
+    /// the band around 45 degrees. That is the clip that costs you the
+    /// corner and is worth feeling. Running parallel is a ride, and going
+    /// square in is a stop you can already see -- neither needs the hand.
+    func railHit(severity: Double, angle: Double, positionX: Double) {
         guard severity > Self.impactSeverity else { return }
         SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.45 + 0.55 * severity))
         guard hapticsEnabled else { return }
-        slam.impactOccurred(intensity: 0.5 + 0.5 * severity)
-        slam.prepare()
+        let band = Self.strikeBand(angle: angle)
+        guard band > 0 else { return }
+        scuff.impactOccurred(intensity: (0.3 + 0.35 * severity) * band)
+        scuff.prepare()
     }
 
+    /// How much of the hand a rail strike earns, from the sine of its
+    /// incidence off the rail. Full at `strikeBandCenter`, fading to nothing
+    /// `strikeBandWidth` either side of it.
+    static func strikeBand(angle: Double) -> Double {
+        let degrees = asin(min(1, max(0, angle))) * 180 / .pi
+        return max(0, 1 - abs(degrees - strikeBandCenter) / strikeBandWidth)
+    }
+
+    /// The angle of attack a rail clip is felt at, in degrees off the rail.
+    static let strikeBandCenter = 45.0
+    static let strikeBandWidth = 20.0
+
     /// Rail-strike severity above which it is a crash rather than a ride.
+    /// Screen only -- the hand goes by `strikeBand(angle:)`.
     static let impactSeverity = 0.5
 
     /// Hull on hull, with the pilot's ship in it.

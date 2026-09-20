@@ -48,7 +48,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// all (build 21).
     /// 5: bump bolts and gravity ropes; the angled thrusters are gone from
     /// the pads and the snapshot.
-    public static let currentVersion: UInt16 = 5
+    public static let currentVersion: UInt16 = 6
 
     public var version: UInt16
     public var sequence: UInt64
@@ -381,8 +381,8 @@ public extension Array where Element == TrackEvent {
         var local: [TrackEvent] = []
         for event in self {
             switch event {
-            case let .railStrike(car, position, severity, impactSpeed):
-                local.append(.railStrike(car: map(car), position: position, severity: severity, impactSpeed: impactSpeed))
+            case let .railStrike(car, position, severity, angle, impactSpeed):
+                local.append(.railStrike(car: map(car), position: position, severity: severity, angle: angle, impactSpeed: impactSpeed))
             case let .shipContact(first, second, position, severity):
                 local.append(.shipContact(first: map(first), second: map(second), position: position, severity: severity))
             case let .lapCompleted(car, lap, seconds):

@@ -463,7 +463,7 @@ final class TrackSession {
         if predictor != nil {
             // Our own rail strikes already sparked when the prediction hit;
             // the host's, a round trip later, would spark them twice.
-            local.removeAll { if case .railStrike(car: 0, _, _, _) = $0 { true } else { false } }
+            local.removeAll { if case .railStrike(car: 0, _, _, _, _) = $0 { true } else { false } }
         }
         guard !local.isEmpty else { return }
         scene.present(local)
@@ -488,8 +488,8 @@ final class TrackSession {
     private func announce(_ events: [TrackEvent]) {
         for event in events {
             switch event {
-            case let .railStrike(car, position, severity, _) where car == 0:
-                FeedbackCenter.shared.railHit(severity: severity, positionX: scene.pan(at: position))
+            case let .railStrike(car, position, severity, angle, _) where car == 0:
+                FeedbackCenter.shared.railHit(severity: severity, angle: angle, positionX: scene.pan(at: position))
             case let .shipContact(first, second, position, severity) where first == 0 || second == 0:
                 FeedbackCenter.shared.shipContact(severity: severity, positionX: scene.pan(at: position))
             // Reuse the hull-on-hull voice: a bolt landing on the pilot is a
