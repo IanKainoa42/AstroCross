@@ -19,6 +19,7 @@ struct RootView: View {
         var id: String { rawValue }
     }
     @State private var activeModal: HomeModal?
+    @State private var showLog = false
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
@@ -113,11 +114,26 @@ struct RootView: View {
                 .foregroundStyle(gameCenterStatusColor)
                 .lineLimit(2)
                 .accessibilityIdentifier("game-center-status")
-            if let notice = online.inviteNotice, online.status != .matching {
+            if let notice = online.inviteNotice {
                 Text(notice.message)
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.orange)
                     .lineLimit(2)
+            }
+            if !online.inviteRoster.isEmpty {
+                InviteRosterView(online: online)
+                if online.inviteRoster.isAnyoneComing {
+                    Button {
+                        online.cancelMatchmaking()
+                    } label: {
+                        Label("WITHDRAW ALL INVITES", systemImage: "xmark.circle")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.orange)
+                    .accessibilityIdentifier("withdraw-invites")
+                }
             }
             Button {
                 online.startQuickMatch()
@@ -151,7 +167,7 @@ struct RootView: View {
                 }
                 ScrollView {
                     LazyVStack(spacing: 6) {
-                        ForEach(online.invitees, id: \.gamePlayerID) { player in
+                        ForEach(invitable, id: \.gamePlayerID) { player in
                             Button {
                                 online.invite([player])
                             } label: {
@@ -176,10 +192,32 @@ struct RootView: View {
                     }
                 }
                 .frame(maxHeight: 130)
+                Button {
+                    showLog.toggle()
+                } label: {
+                    Label(showLog ? "HIDE CONNECTION LOG" : "CONNECTION LOG", systemImage: "list.bullet.rectangle")
+                        .font(.system(size: 10, weight: .heavy))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.6))
+                .padding(.top, 2)
+                .accessibilityIdentifier("home-log")
+                if showLog {
+                    ConnectionLogView(lines: online.eventLog, limit: 14)
+                        .frame(maxHeight: 120)
+                }
             }
         }
         .padding(.bottom, 6)
         .task(id: gameCenter.isSignedIn) { online.loadInvitees() }
+    }
+
+    /// Friends not already on the invite roster: those have their own rows,
+    /// with withdraw and ask-again on them.
+    private var invitable: [GKPlayer] {
+        online.invitees.filter { online.inviteRoster.ticket(id: $0.gamePlayerID) == nil }
     }
 
     private var home: some View {

@@ -21,6 +21,47 @@ import Testing
         #expect(reason.userMessage.contains("Screen Time"))
     }
 
+    // MARK: - Invites that outlive the search
+
+    @Test func inviteWindowClosedSaysTheyCanBeAskedAgain() {
+        let reason = ConnectionFailureReason.inviteWindowClosed(names: "Jake, Sam")
+        #expect(reason.userMessage.contains("Jake, Sam"))
+        #expect(reason.userMessage.contains("again"))
+    }
+
+    @Test func everyoneDeclinedReadsDifferentlyFromNobodyAnswering() {
+        let declined = ConnectionFailureReason.everyoneDeclined(names: "Jake")
+        let unanswered = ConnectionFailureReason.inviteWindowClosed(names: "Jake")
+        #expect(declined.userMessage.contains("declined"))
+        #expect(!unanswered.userMessage.contains("declined"))
+        #expect(declined != unanswered)
+    }
+
+    // MARK: - Invite notices for the new, visible actions
+
+    @Test func everyInviteActionSaysSomething() {
+        let notices: [InviteNotice] = [
+            .inviteSent(name: "Jake"),
+            .inviteResent(name: "Jake"),
+            .inviteWithdrawn(name: "Jake"),
+            .pilotJoining(name: "Jake"),
+            .inviteSendFailed(name: "Jake", detail: "GK2 comms"),
+        ]
+        for notice in notices {
+            #expect(notice.message.contains("JAKE"), "\(notice) never named the pilot")
+            #expect(!notice.message.isEmpty)
+        }
+    }
+
+    @Test func inviteSentSaysTheSeatIsHeld() {
+        #expect(InviteNotice.inviteSent(name: "Jake").message.contains("SEAT HELD"))
+    }
+
+    @Test func inviteSendFailureCarriesTheReason() {
+        let notice = InviteNotice.inviteSendFailed(name: "Jake", detail: "GK2 comms failure")
+        #expect(notice.message.contains("GK2 COMMS FAILURE"))
+    }
+
     // MARK: - Wire protocol
 
     @Test func wireMismatchTellsWhoNeedsToUpdate() {

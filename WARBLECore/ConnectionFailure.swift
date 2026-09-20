@@ -50,6 +50,10 @@ public enum ConnectionFailureReason: Equatable, Sendable {
     case inviteNoAnswer(name: String)
     /// All invited players declined or failed to respond.
     case allInvitesDeclined(lastName: String)
+    /// The invite stayed open its full window and nobody came.
+    case inviteWindowClosed(names: String)
+    /// Every invited pilot said no. Not the same as nobody answering.
+    case everyoneDeclined(names: String)
 
     // MARK: - Wire protocol
 
@@ -136,6 +140,10 @@ public extension ConnectionFailureReason {
             return "\(name) didn't respond · try again later"
         case let .allInvitesDeclined(lastName):
             return "\(lastName) declined · no one to race"
+        case let .inviteWindowClosed(names):
+            return "\(names) never joined · invite again when they're ready"
+        case let .everyoneDeclined(names):
+            return "\(names) declined · invite someone else"
 
         // Wire protocol
         case let .wireMismatch(peerName, peerVersion, localVersion):
@@ -203,6 +211,16 @@ public enum InviteNotice: Equatable, Sendable {
     case pilotBack(name: String)
     case inviteWhileRacing(name: String)
     case alreadyInMatch
+    /// The invite is out and the table is holding a seat for them.
+    case inviteSent(name: String)
+    /// Asked again, from this end.
+    case inviteResent(name: String)
+    /// Withdrawn from this end.
+    case inviteWithdrawn(name: String)
+    /// A pilot took a late invite and is joining now.
+    case pilotJoining(name: String)
+    /// Game Center refused to carry the invite.
+    case inviteSendFailed(name: String, detail: String)
 
     public var message: String {
         switch self {
@@ -234,6 +252,16 @@ public enum InviteNotice: Equatable, Sendable {
             return "\(name.uppercased()) INVITED YOU · LEAVE THIS RACE FIRST"
         case .alreadyInMatch:
             return "ALREADY IN A MATCH · CANCEL IT FIRST"
+        case let .inviteSent(name):
+            return "INVITE SENT TO \(name.uppercased()) · SEAT HELD"
+        case let .inviteResent(name):
+            return "ASKED \(name.uppercased()) AGAIN"
+        case let .inviteWithdrawn(name):
+            return "WITHDREW \(name.uppercased())'S INVITE"
+        case let .pilotJoining(name):
+            return "\(name.uppercased()) IS JOINING"
+        case let .inviteSendFailed(name, detail):
+            return "COULDN'T INVITE \(name.uppercased()) · \(detail.uppercased())"
         }
     }
 }

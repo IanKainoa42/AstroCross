@@ -61,6 +61,13 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var isLoadingInvitees = false
     /// The latest word from an invited pilot or about a dropped one.
     private(set) var inviteNotice: InviteNotice?
+    /// Every pilot asked to this table and what each of them said. Per-pilot,
+    /// so one friend declining no longer erases the fact that another is
+    /// still thinking about it.
+    private(set) var inviteRoster = InviteRoster()
+    /// Seconds left before the table stops holding a seat. Nil when no invite
+    /// is outstanding.
+    private(set) var doorSecondsRemaining: Int?
     private(set) var pingMilliseconds: Int?
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     private(set) var droppedCars: Set<Int> = []
@@ -176,9 +183,11 @@ final class OnlineMatchCoordinator: NSObject,
     }()
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private static let inputExpirySeconds: TimeInterval = 0.5
+    /// Deep enough to read back a whole matchmaking attempt.
+    private static let logLines = 120
     private static let peerSilenceSeconds: TimeInterval = 5
-    private static let handshakeTimeoutSeconds = 20
-    private static let connectTimeoutSeconds = 30
+    private static let handshakeTimeoutSeconds = OnlineTimeouts.handshakeSeconds
+    private static let connectTimeoutSeconds = OnlineTimeouts.connectSeconds
 
     private var match: GKMatch?
     private var sequence: UInt64 = 0
@@ -194,13 +203,17 @@ final class OnlineMatchCoordinator: NSObject,
     /// Bumped on every search, invite, join and cancel, so a completion from
     /// an earlier request cannot touch the current one.
     private var matchmakingGeneration = 0
-    private var declinedInvites = 0
+    private var doorTask: Task<Void, Never>?
+    /// Uptime the current table started waiting for someone to connect.
+    private var waitingSince: TimeInterval?
     private var mismatchedPeers: Set<String> = []
     /// Pilots whose packets could not be read, each said once.
     private var unreadablePeers: Set<String> = []
     private var sendFailureNoted = false
     private var heartbeatTask: Task<Void, Never>?
     private var handshakeTask: Task<Void, Never>?
+    /// The request the table was built from, reused to add a pilot later.
+    private var openRequest: GKMatchRequest?
     private var lobbyTask: Task<Void, Never>?
     private var pendingPing: UInt64?
     private var ownPings: [UInt64] = []
@@ -221,7 +234,7 @@ final class OnlineMatchCoordinator: NSObject,
     private func note(_ message: String) {
         Self.logger.info("\(message, privacy: .public)")
         eventLog.append("\(Self.clock.string(from: .now)) \(message)")
-        if eventLog.count > 20 { eventLog.removeFirst(eventLog.count - 20) }
+        if eventLog.count > Self.logLines { eventLog.removeFirst(eventLog.count - Self.logLines) }
     }
 
     /// Compact, readable description of a GameKit failure: `GK<code> <NAME>`.
@@ -359,10 +372,76 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     /// Invitations straight from the app, so the pilot waits on the home
-    /// screen instead of in a modal sheet.
+    /// screen instead of in a modal sheet. With a table already open and no
+    /// race on it, the pilot is added to that table rather than being told to
+    /// cancel and start over.
     func invite(_ players: [GKPlayer]) {
         guard requireSignIn(.invite(players)) else { return }
-        startMatchmaking(recipients: Array(players.prefix(OnlineSeating.maximumPilots - 1)))
+        let players = Array(players.prefix(OnlineSeating.maximumPilots - 1))
+        guard !players.isEmpty else { return }
+        if match != nil, lifecycle.phase == .configuring {
+            addToOpenTable(players)
+        } else {
+            startMatchmaking(recipients: players)
+        }
+    }
+
+    /// Asks a pilot again without disturbing anyone already at the table.
+    func resendInvite(to player: GKPlayer) {
+        guard requireSignIn(.invite([player])) else { return }
+        note("RE-INVITING \(player.displayName)")
+        inviteNotice = .inviteResent(name: player.displayName)
+        if match != nil, lifecycle.phase == .configuring {
+            addToOpenTable([player])
+        } else {
+            startMatchmaking(recipients: [player])
+        }
+    }
+
+    /// Withdraws one invite. The rest of the table is untouched, and the door
+    /// closes only if nobody else is still coming.
+    func cancelInvite(to player: GKPlayer) {
+        GKMatchmaker.shared().cancelPendingInvite(to: player)
+        inviteRoster.answer(id: player.gamePlayerID, with: .cancelled)
+        note("WITHDREW INVITE: \(player.displayName)")
+        inviteNotice = .inviteWithdrawn(name: player.displayName)
+        closeDoorIfSpent()
+    }
+
+    /// Adds pilots to a table that already exists, which is what lets an
+    /// invite stand on its own: the seat is held here while Game Center
+    /// carries the ask.
+    private func addToOpenTable(_ players: [GKPlayer]) {
+        guard let match, let request = openRequest else {
+            startMatchmaking(recipients: players)
+            return
+        }
+        for player in players {
+            inviteRoster.invite(id: player.gamePlayerID, name: player.displayName, at: Self.now)
+        }
+        request.recipients = players
+        request.maxPlayers = OnlineSeating.maximumPilots
+        note("ADDING TO TABLE: \(players.map(\.displayName).joined(separator: ", "))")
+        inviteNotice = .inviteSent(name: players.map(\.displayName).joined(separator: ", "))
+        status = .matching
+        beginDoorWatch()
+        // Only the Sendable parts cross into the completion handler.
+        let askedIDs = players.map(\.gamePlayerID)
+        let askedNames = players.map(\.displayName).joined(separator: ", ")
+        GKMatchmaker.shared().addPlayers(to: match, matchRequest: request) { [weak self] error in
+            guard let error else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                // Never silent: a tapped invite that went nowhere has to say so.
+                let detail = self.describe(error)
+                self.note("ADD PLAYERS FAILED: \(detail)")
+                for id in askedIDs {
+                    self.inviteRoster.answer(id: id, with: .failedToDeliver)
+                }
+                self.inviteNotice = .inviteSendFailed(name: askedNames, detail: detail)
+                self.closeDoorIfSpent()
+            }
+        }
     }
 
     /// Apple's picker, for anyone not in the in-app list.
@@ -387,7 +466,7 @@ final class OnlineMatchCoordinator: NSObject,
         controller.canStartWithMinimumPlayers = true
         controller.matchmakingMode = .inviteOnly
         role = .inviter
-        declinedInvites = 0
+        inviteRoster.removeAll()
         matchmakingGeneration += 1
         inviteNotice = nil
         note("MATCHMAKER: INVITE PICKER OPEN")
@@ -397,13 +476,36 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    /// Drops a search, an outstanding invite, or a table still being seated.
+    /// Drops a search, every outstanding invite, and a table still being
+    /// seated. Per-pilot withdrawal is `cancelInvite(to:)`.
     func cancelMatchmaking() {
         matchmakingGeneration += 1
+        for ticket in inviteRoster.waiting {
+            if let player = invitees.first(where: { $0.gamePlayerID == ticket.id }) {
+                GKMatchmaker.shared().cancelPendingInvite(to: player)
+            }
+        }
         GKMatchmaker.shared().cancel()
         pendingMatchmakingIntent = nil
         note("MATCHMAKING: CANCELLED BY PILOT")
         leaveMatch()
+    }
+
+    /// Nobody is coming any more: say why, and stop holding the table up.
+    /// Called from every path that can empty the roster, so a withdrawn or
+    /// undeliverable invite always ends somewhere visible.
+    private func closeDoorIfSpent() {
+        guard inviteRoster.isSpent, match?.players.isEmpty != false,
+              lifecycle.phase != .active else { return }
+        let names = inviteRoster.tickets.map(\.name).joined(separator: ", ")
+        let everyoneSaidNo = inviteRoster.tickets.allSatisfy { $0.state == .declined }
+        matchmakingGeneration += 1
+        GKMatchmaker.shared().cancel()
+        note("DOOR CLOSED: NOBODY COMING")
+        let roster = inviteRoster
+        leaveMatch()
+        inviteRoster = roster
+        status = .failed(reason: everyoneSaidNo ? .everyoneDeclined(names: names) : .inviteWindowClosed(names: names))
     }
 
     func loadInvitees() {
@@ -440,33 +542,31 @@ final class OnlineMatchCoordinator: NSObject,
         request.defaultNumberOfPlayers = partySize
         request.inviteMessage = "Race me in AstroCross"
         request.recipients = recipients
-        let recipientCount = recipients?.count ?? 0
         role = recipients != nil ? .inviter : .automatch
-        declinedInvites = 0
+        inviteRoster.removeAll()
+        for player in recipients ?? [] {
+            inviteRoster.invite(id: player.gamePlayerID, name: player.displayName, at: Self.now)
+        }
+        openRequest = request
         matchmakingGeneration += 1
         let generation = matchmakingGeneration
         request.recipientResponseHandler = { [weak self] player, response in
             let name = player.displayName
+            let playerID = player.gamePlayerID
             Task { @MainActor in
                 guard let self, generation == self.matchmakingGeneration else { return }
-                let notice = Self.inviteNotice(for: response, name: name)
-                let failureReason = Self.failureReason(for: response, name: name)
                 self.note("INVITE → \(name): \(Self.describe(response))")
-                if let notice { self.inviteNotice = notice }
+                self.inviteRoster.answer(id: playerID, with: Self.inviteState(for: response))
+                if let notice = Self.inviteNotice(for: response, name: name) { self.inviteNotice = notice }
                 guard response != .accepted else { return }
-                self.declinedInvites += 1
-                if self.declinedInvites >= recipientCount, case .matching = self.status,
-                   self.match == nil || self.match?.players.isEmpty == true {
-                    // Everyone asked said no: nothing to wait for.
-                    GKMatchmaker.shared().cancel()
-                    self.leaveMatch()
-                    self.status = .failed(reason: failureReason ?? .allInvitesDeclined(lastName: name))
-                } else {
-                    self.tryStartAsHost()
-                }
+                // A pilot who has not answered yet is not a pilot who said no:
+                // the table keeps their seat until the door closes or Ian
+                // withdraws it. Only a real no ends the search.
+                self.closeDoorIfSpent()
+                if case .matching = self.status { self.tryStartAsHost() }
             }
         }
-        inviteNotice = nil
+        inviteNotice = recipients.map { .inviteSent(name: $0.map(\.displayName).joined(separator: ", ")) }
         if let recipients {
             note("INVITING \(recipients.map(\.displayName).joined(separator: ", "))")
         } else {
@@ -505,6 +605,21 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
+    /// GameKit's answer as roster state. `.noAnswer` and `.unableToConnect`
+    /// stay *waiting*: Game Center has stopped chasing, but the invite is
+    /// still sitting on their phone and accepting it later still works.
+    private static func inviteState(for response: GKInviteRecipientResponse) -> InviteState {
+        switch response {
+        case .accepted: .accepted
+        case .declined: .declined
+        case .failed: .failedToDeliver
+        case .incompatible: .incompatible
+        case .unableToConnect: .unableToConnect
+        case .noAnswer: .noAnswer
+        @unknown default: .noAnswer
+        }
+    }
+
     private static func inviteNotice(for response: GKInviteRecipientResponse, name: String) -> InviteNotice? {
         switch response {
         case .accepted: .accepted(name: name)
@@ -539,7 +654,7 @@ final class OnlineMatchCoordinator: NSObject,
         match.delegate = self
         status = .matching
         note("TABLE: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount) · \(role)")
-        beginConnectWait()
+        beginDoorWatch()
         tryStartAsHost()
     }
 
@@ -570,25 +685,74 @@ final class OnlineMatchCoordinator: NSObject,
         sendFailureNoted = false
     }
 
-    private func beginConnectWait() {
-        handshakeTask?.cancel()
+    /// Holds the table open while somebody might still turn up, and says how
+    /// long is left. Three different waits, deliberately not one number:
+    ///
+    /// - a pilot has connected → seat the grid after `seatWithWhoIsHere`
+    ///   rather than waiting on someone who may never answer;
+    /// - an invite is out → hold the seat for `inviteWait` (minutes), so a
+    ///   friend who picks their phone up later still lands on this grid
+    ///   without being asked again;
+    /// - plain automatch with nobody coming → give up at `connect`.
+    private func beginDoorWatch() {
+        doorTask?.cancel()
+        waitingSince = waitingSince ?? Self.now
         let matchIdentifier = match.map(ObjectIdentifier.init)
-        handshakeTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.connectTimeoutSeconds))
-            guard let self, !Task.isCancelled,
-                  self.match.map(ObjectIdentifier.init) == matchIdentifier,
-                  self.lifecycle.phase == .configuring else { return }
-            self.note("CONNECT TIMED OUT")
-            self.leaveMatch()
-            self.status = .failed(reason: .connectTimeout)
+        doorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.match.map(ObjectIdentifier.init) == matchIdentifier,
+                      self.lifecycle.phase == .configuring else { return }
+                let now = Self.now
+                let waited = Int(now - (self.waitingSince ?? now))
+                let peersHere = !(self.match?.players.isEmpty ?? true)
+
+                if peersHere {
+                    self.doorSecondsRemaining = nil
+                    if waited >= OnlineTimeouts.seatWithWhoIsHereSeconds {
+                        self.note("SEATING WITH WHO IS HERE AFTER \(waited)s")
+                        self.tryStartAsHost(seatingWithWhoIsHere: true)
+                        return
+                    }
+                } else if self.inviteRoster.isAnyoneComing {
+                    let left = self.inviteRoster.secondsUntilDoorCloses(at: now) ?? 0
+                    self.doorSecondsRemaining = left
+                    if left == 0 {
+                        self.note("INVITE WINDOW CLOSED AFTER \(OnlineTimeouts.inviteWaitSeconds)s")
+                        for ticket in self.inviteRoster.waiting {
+                            self.inviteRoster.answer(id: ticket.id, with: .noAnswer)
+                        }
+                        let names = self.inviteRoster.tickets.map(\.name).joined(separator: ", ")
+                        let roster = self.inviteRoster
+                        self.leaveMatch()
+                        self.inviteRoster = roster
+                        self.status = .failed(reason: .inviteWindowClosed(names: names))
+                        return
+                    }
+                } else {
+                    self.doorSecondsRemaining = nil
+                    if waited >= OnlineTimeouts.connectSeconds {
+                        self.note("CONNECT TIMED OUT AFTER \(waited)s")
+                        self.leaveMatch()
+                        self.status = .failed(reason: .connectTimeout)
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
         }
     }
 
     /// Once every seat that will fill has filled, the host seats the grid:
     /// itself in car zero, guests behind it by player ID, bots in the rest.
-    private func tryStartAsHost() {
+    private func tryStartAsHost(seatingWithWhoIsHere: Bool = false) {
         guard let match, lifecycle.phase == .configuring else { return }
-        guard match.expectedPlayerCount <= declinedInvites else { return }
+        // `absentCount` is only the pilots who will not be coming. Someone
+        // who simply has not answered keeps their seat, so the grid waits —
+        // unless a pilot is already here and has waited long enough.
+        guard seatingWithWhoIsHere || match.expectedPlayerCount <= inviteRoster.absentCount else {
+            if let summary = inviteRoster.waitingSummary(at: Self.now) { note(summary) }
+            return
+        }
         guard !match.players.isEmpty else {
             note("WAITING FOR A PILOT TO CONNECT")
             return
@@ -609,6 +773,10 @@ final class OnlineMatchCoordinator: NSObject,
     private func startConfiguredMatch() {
         guard lifecycle.phase == .configuring, let car = seating[GKLocalPlayer.local.gamePlayerID] else { return }
         handshakeTask?.cancel()
+        doorTask?.cancel()
+        doorTask = nil
+        doorSecondsRemaining = nil
+        waitingSince = nil
         localCar = car
         note("SEATED IN CAR \(car) · \(isAuthoritative ? "HOST" : "GUEST") · \(seating.count) PILOTS · \(hostTuning.trackID.uppercased())")
         lifecycle.beginMatch()
@@ -1021,6 +1189,10 @@ final class OnlineMatchCoordinator: NSObject,
             self.note("PEER \(displayName): \(word) · \(match.players.count) IN · EXPECTING \(match.expectedPlayerCount)")
             switch state {
             case .connected:
+                if self.inviteRoster.ticket(id: playerID)?.state.isWaiting == true {
+                    self.inviteRoster.answer(id: playerID, with: .accepted)
+                    self.inviteNotice = .pilotJoining(name: displayName)
+                }
                 if self.lifecycle.phase == .configuring {
                     self.tryStartAsHost()
                 } else if self.lifecycle.phase == .active, self.seating[playerID] == nil {
@@ -1030,8 +1202,15 @@ final class OnlineMatchCoordinator: NSObject,
                 if self.lifecycle.phase == .configuring {
                     self.readyPeers.remove(playerID)
                     if match.players.isEmpty {
-                        self.leaveMatch()
-                        self.status = .failed(reason: .peerLeftBeforeStart(name: displayName))
+                        if self.inviteRoster.isAnyoneComing {
+                            // Someone else was asked and may still turn up.
+                            self.note("\(displayName) LEFT · STILL HOLDING A SEAT")
+                            self.waitingSince = Self.now
+                            self.beginDoorWatch()
+                        } else {
+                            self.leaveMatch()
+                            self.status = .failed(reason: .peerLeftBeforeStart(name: displayName))
+                        }
                     }
                 } else {
                     self.pilotLeft(playerID, name: displayName)
@@ -1078,7 +1257,7 @@ final class OnlineMatchCoordinator: NSObject,
         if match != nil { disconnectTransport() }
         lifecycle.reset()
         role = .invitee
-        declinedInvites = 0
+        inviteRoster.removeAll()
         inviteNotice = .joining(hostName: senderDisplayName)
         status = .matching
         GKMatchmaker.shared().match(for: invite) { [weak self] match, error in
@@ -1117,12 +1296,17 @@ final class OnlineMatchCoordinator: NSObject,
         disconnectTransport()
         handshakeTask?.cancel()
         handshakeTask = nil
+        doorTask?.cancel()
+        doorTask = nil
+        doorSecondsRemaining = nil
+        waitingSince = nil
+        openRequest = nil
+        inviteRoster.removeAll()
         heartbeatTask?.cancel()
         heartbeatTask = nil
         lifecycle.reset()
         resetTable()
         role = .automatch
-        declinedInvites = 0
         pingMilliseconds = nil
         pendingPing = nil
         ownPings = []

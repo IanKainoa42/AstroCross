@@ -117,7 +117,7 @@ struct TrackView: View {
                 )
                 Button(warmup != nil ? "Keep Warming Up" : "Keep Racing", role: .cancel) {}
             } message: {
-                if warmup != nil { Text("Leaving withdraws the invite or search.") }
+                if warmup != nil { Text("Leaving withdraws every invite still out.") }
             }
             .onChange(of: warmup?.status) { _, status in
                 // Picker cancelled, invite declined, search failed: nothing is
@@ -204,15 +204,28 @@ struct TrackView: View {
     }
 }
 
-/// The invite's state over a warm-up race: who was asked and what they said.
+/// The invite's state over a warm-up race: who was asked, what each of them
+/// said, and how long their seat is held. This is the screen Ian is actually
+/// looking at while an invite is out, so it says everything the garage would.
 private struct WarmupBanner: View {
     let online: OnlineMatchCoordinator
+    @State private var now = ProcessInfo.processInfo.systemUptime
 
     var body: some View {
         VStack(spacing: 2) {
             Text(bannerTitle)
                 .foregroundStyle(isFailed ? .orange : .yellow)
-            if let notice = online.inviteNotice {
+            if let summary = online.inviteRoster.waitingSummary(at: now) {
+                Text(summary).foregroundStyle(.white.opacity(0.85))
+            }
+            ForEach(answered) { ticket in
+                Text(ticket.line(at: now)).foregroundStyle(.white.opacity(0.6))
+            }
+            if let door = online.doorSecondsRemaining {
+                Text("SEAT HELD · \(door / 60):\(String(format: "%02d", door % 60)) LEFT")
+                    .foregroundStyle(.yellow.opacity(0.9))
+            }
+            if let notice = online.inviteNotice, online.inviteRoster.isEmpty {
                 Text(notice.message).foregroundStyle(.white.opacity(0.85))
             }
         }
@@ -220,11 +233,23 @@ private struct WarmupBanner: View {
         .lineLimit(1)
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
-        .background(.black.opacity(0.55), in: Capsule())
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
         .padding(.top, 8)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("warmup-banner")
+        .task {
+            while !Task.isCancelled {
+                now = ProcessInfo.processInfo.systemUptime
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Pilots who have said something final, so the banner is not silent
+    /// about a decline just because someone else is still thinking.
+    private var answered: [InviteTicket] {
+        online.inviteRoster.tickets.filter { !$0.state.isWaiting }
     }
 
     private var isFailed: Bool {
