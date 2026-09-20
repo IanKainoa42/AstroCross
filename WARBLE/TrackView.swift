@@ -110,14 +110,24 @@ struct TrackView: View {
                 isPresented: $showLeaveConfirmation,
                 titleVisibility: .visible
             ) {
+                if warmup != nil {
+                    // Waiting in the garage must not cost the invite: the
+                    // whole point is that one ask stands until they answer.
+                    Button("Wait in the Garage") {
+                        session.stop()
+                        exit()
+                    }
+                }
                 Button(
-                    online != nil ? "Leave Match" : warmup != nil ? "Cancel Invite" : "Leave Race",
+                    online != nil ? "Leave Match" : warmup != nil ? "Withdraw Invites" : "Leave Race",
                     role: .destructive,
                     action: leave
                 )
                 Button(warmup != nil ? "Keep Warming Up" : "Keep Racing", role: .cancel) {}
             } message: {
-                if warmup != nil { Text("Leaving withdraws every invite still out.") }
+                if warmup != nil {
+                    Text("Waiting in the garage keeps every invite out. Withdrawing ends them.")
+                }
             }
             .onChange(of: warmup?.status) { _, status in
                 // Picker cancelled, invite declined, search failed: nothing is

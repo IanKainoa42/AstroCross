@@ -231,6 +231,10 @@ final class OnlineMatchCoordinator: NSObject,
 
     // MARK: - Log
 
+    /// `GameCenter` writes sign-in events here so one log tells the whole
+    /// story: the pilot's problem is usually upstream of matchmaking.
+    func log(_ message: String) { note(message) }
+
     private func note(_ message: String) {
         Self.logger.info("\(message, privacy: .public)")
         eventLog.append("\(Self.clock.string(from: .now)) \(message)")

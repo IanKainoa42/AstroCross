@@ -48,20 +48,24 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             return
         }
         status = .authenticating
+        OnlineMatchCoordinator.shared.log("AUTH: ASKING GAME CENTER")
         GKLocalPlayer.local.authenticateHandler = { [weak self] viewController, error in
             Task { @MainActor in
                 guard let self else { return }
                 if let viewController {
                     self.logger.info("Auth: showing sign-in")
+                    OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SHOWN")
                     self.present(viewController)
                 } else if GKLocalPlayer.local.isAuthenticated {
                     self.signedIn()
                 } else if let error {
                     self.logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
+                    OnlineMatchCoordinator.shared.log("AUTH FAILED: \(OnlineMatchCoordinator.shared.describe(error))")
                     self.status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
                     OnlineMatchCoordinator.shared.signInEnded(reason: .authFailed(detail: error.localizedDescription))
                 } else {
                     self.logger.info("Auth: signed out")
+                    OnlineMatchCoordinator.shared.log("AUTH: SIGNED OUT")
                     self.status = .signedOut
                     OnlineMatchCoordinator.shared.signInEnded(reason: .notSignedIn)
                 }
@@ -174,6 +178,7 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             .first(where: \.isKeyWindow)?.rootViewController else {
             logger.error("No key window to present \(String(describing: type(of: controller)), privacy: .public)")
             status = .failed(message: "Couldn't open Game Center")
+            OnlineMatchCoordinator.shared.log("NO KEY WINDOW TO PRESENT GAME CENTER")
             return false
         }
         var top = presenter

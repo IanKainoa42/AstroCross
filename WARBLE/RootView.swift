@@ -192,22 +192,32 @@ struct RootView: View {
                     }
                 }
                 .frame(maxHeight: 130)
-                Button {
-                    showLog.toggle()
-                } label: {
-                    Label(showLog ? "HIDE CONNECTION LOG" : "CONNECTION LOG", systemImage: "list.bullet.rectangle")
-                        .font(.system(size: 10, weight: .heavy))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+            }
+            // Outside the signed-in gate on purpose: a sign-in that is
+            // failing is exactly when the log is worth reading, and the
+            // status line above truncates at two lines.
+            Button {
+                showLog.toggle()
+            } label: {
+                Label(showLog ? "HIDE CONNECTION LOG" : "CONNECTION LOG", systemImage: "list.bullet.rectangle")
+                    .font(.system(size: 10, weight: .heavy))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white.opacity(0.6))
+            .padding(.top, 2)
+            .accessibilityIdentifier("home-log")
+            if showLog {
+                if case let .failed(message) = gameCenter.status {
+                    Text(message)
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.6))
-                .padding(.top, 2)
-                .accessibilityIdentifier("home-log")
-                if showLog {
-                    ConnectionLogView(lines: online.eventLog, limit: 14)
-                        .frame(maxHeight: 120)
-                }
+                ConnectionLogView(lines: online.eventLog, limit: 14)
+                    .frame(maxHeight: 120)
             }
         }
         .padding(.bottom, 6)
