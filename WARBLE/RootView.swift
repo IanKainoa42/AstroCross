@@ -26,6 +26,7 @@ struct RootView: View {
     @AppStorage("haptics") private var haptics = true
     private let gameCenter = GameCenter.shared
     private let online = OnlineMatchCoordinator.shared
+    private let directory = PilotDirectory.shared
 
     var body: some View {
         ZStack {
@@ -156,42 +157,33 @@ struct RootView: View {
             .tint(.cyan)
             .accessibilityIdentifier("invite-friends")
             if gameCenter.isSignedIn {
-                Text("RECENT PILOTS AND FRIENDS")
-                    .font(.system(size: 9, weight: .heavy)).tracking(1)
-                    .foregroundStyle(.white.opacity(0.5))
-                    .padding(.top, 2)
                 if online.invitees.isEmpty {
                     Text(online.isLoadingInvitees ? "Loading…" : "Nobody yet · use Invite Friends")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.5))
+                        .padding(.top, 2)
                 }
                 ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(invitable, id: \.gamePlayerID) { player in
-                            Button {
-                                online.invite([player])
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "person.crop.circle.fill").foregroundStyle(.cyan)
-                                    Text(player.displayName).lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text("INVITE")
-                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(.cyan.opacity(0.25), in: Capsule())
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(PilotGroup.allCases, id: \.self) { group in
+                            let pilots = invitable.filter { $0.group == group }
+                            if !pilots.isEmpty {
+                                Text(group.heading)
+                                    .font(.system(size: 9, weight: .heavy)).tracking(1)
+                                    .foregroundStyle(.white.opacity(0.5))
+                                    .padding(.top, 4)
+                                ForEach(pilots) { pilot in
+                                    PilotRow(
+                                        pilot: pilot,
+                                        invite: { online.invite(pilotID: pilot.id) },
+                                        hide: { directory.hide(pilot.id) }
+                                    )
                                 }
-                                .padding(.vertical, 6)
-                                .padding(.horizontal, 8)
-                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Invite \(player.displayName)")
                         }
                     }
                 }
-                .frame(maxHeight: 130)
+                .frame(maxHeight: 150)
             }
             // Outside the signed-in gate on purpose: a sign-in that is
             // failing is exactly when the log is worth reading, and the
@@ -226,8 +218,11 @@ struct RootView: View {
 
     /// Friends not already on the invite roster: those have their own rows,
     /// with withdraw and ask-again on them.
-    private var invitable: [GKPlayer] {
-        online.invitees.filter { online.inviteRoster.ticket(id: $0.gamePlayerID) == nil }
+    /// Everyone still worth offering: nobody already on the roster, nobody
+    /// Ian has hidden, and pilots who have actually raced here at the top.
+    private var invitable: [PilotCandidate] {
+        directory.listing(for: online.pilotCandidates)
+            .filter { online.inviteRoster.ticket(id: $0.id) == nil }
     }
 
     private var home: some View {
@@ -423,6 +418,50 @@ struct TrackCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(value).font(.system(size: 13, weight: .black, design: .rounded)).monospacedDigit()
             Text(label).font(.system(size: 8, weight: .heavy)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
+        }
+    }
+}
+
+
+/// One invitable pilot. The row invites; the cross takes them off the list
+/// for good, because Game Center's recent players is everyone from every game
+/// on the account and half of them are strangers.
+private struct PilotRow: View {
+    let pilot: PilotCandidate
+    let invite: () -> Void
+    let hide: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: invite) {
+                HStack(spacing: 8) {
+                    Image(systemName: pilot.group == .raced ? "flag.checkered" : "person.crop.circle.fill")
+                        .foregroundStyle(.cyan)
+                    Text(pilot.name).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("INVITE")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.cyan.opacity(0.25), in: Capsule())
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Invite \(pilot.name)")
+
+            Button(action: hide) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(.white.opacity(0.45))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(pilot.name) from the list")
         }
     }
 }

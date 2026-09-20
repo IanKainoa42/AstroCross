@@ -69,6 +69,10 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var hostTuning = TrackTuningSnapshot.defaults
     /// Recent opponents first, then Game Center friends.
     private(set) var invitees: [GKPlayer] = []
+    /// Which of `invitees` Game Center calls a friend. The two lists are
+    /// merged for display, and without this the difference is lost — a friend
+    /// and a stranger from some other game look identical.
+    private(set) var friendIDs: Set<String> = []
     private(set) var isLoadingInvitees = false
     /// The latest word from an invited pilot or about a dropped one.
     private(set) var inviteNotice: InviteNotice?
@@ -531,6 +535,19 @@ final class OnlineMatchCoordinator: NSObject,
         status = .failed(reason: everyoneSaidNo ? .everyoneDeclined(names: names) : .inviteWindowClosed(names: names))
     }
 
+    /// The invite list with GameKit left behind, so ordering and hiding live
+    /// in `WARBLECore` where they can be tested.
+    var pilotCandidates: [PilotCandidate] {
+        invitees.map {
+            PilotCandidate(id: $0.gamePlayerID, name: $0.displayName, isFriend: friendIDs.contains($0.gamePlayerID))
+        }
+    }
+
+    func invite(pilotID: String) {
+        guard let player = invitees.first(where: { $0.gamePlayerID == pilotID }) else { return }
+        invite([player])
+    }
+
     func loadInvitees() {
         guard GKLocalPlayer.local.isAuthenticated, !isLoadingInvitees else { return }
         isLoadingInvitees = true
@@ -543,9 +560,10 @@ final class OnlineMatchCoordinator: NSObject,
                     if let recentError { self.note("RECENT PLAYERS: \(self.describe(recentError))") }
                     if let friendsError { self.note("FRIENDS: \(self.describe(friendsError))") }
                     var seen: Set<String> = []
+                    self.friendIDs = Set((friends ?? []).map(\.gamePlayerID))
                     self.invitees = ((recent ?? []) + (friends ?? []))
                         .filter { seen.insert($0.gamePlayerID).inserted }
-                    self.note("INVITEES: \(self.invitees.count)")
+                    self.note("INVITEES: \(self.invitees.count) · \(self.friendIDs.count) FRIENDS")
                     self.isLoadingInvitees = false
                 }
             }
@@ -1235,6 +1253,9 @@ final class OnlineMatchCoordinator: NSObject,
             self.note("PEER \(displayName): \(word) · \(match.players.count) IN · EXPECTING \(match.expectedPlayerCount)")
             switch state {
             case .connected:
+                // On the link, not merely invited: a table that collapses
+                // before anyone arrives has raced nobody.
+                PilotDirectory.shared.recordRaced(id: playerID)
                 if self.inviteRoster.ticket(id: playerID)?.state.isWaiting == true {
                     self.inviteRoster.answer(id: playerID, with: .accepted)
                     self.inviteNotice = .pilotJoining(name: displayName)
