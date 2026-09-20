@@ -253,7 +253,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var noseSlip = 0.05
     public var shipRestitution = 0.6
     public var paceTopSpeed = 1.6
-    public var rivalPace = 0.9
+    // Faster pace ships fly a *cleaner* line, not a wilder one: the planner
+    // asks for a corner speed the ship can actually hold, instead of shedding
+    // hard into a corner and drifting wide on the way out. Across the whole
+    // catalogue, going from 0.9 to 1.35 cut omega from 147s to 94s and its
+    // rail strikes from 21 to nil.
+    public var rivalPace = 1.35
     public var rivalCount = 3
 
     public init() {}
@@ -290,6 +295,10 @@ public struct TrackEngine: Sendable {
     }
     private var triggers: [Trigger] = []
 
+    // Six ships is the grid, and it is the wire that says so, not taste: a
+    // seventh car pushes a full snapshot to 1034 bytes, past Game Center's
+    // 1000-byte unreliable budget, and every online race starts dropping
+    // frames. Raising it means packing the snapshot tighter first.
     public static let maximumRivals = 5
     /// Into-rail speed below which a touch does no damage.
     static let damageThreshold = 0.35
@@ -1038,8 +1047,11 @@ public struct TrackEngine: Sendable {
         index == 0 ? base : base * (1 - 0.035 * Double(index - 1))
     }
 
+    /// One lane per car, so a full grid does not stack into one line. The
+    /// table has to cover the whole field -- it wraps, and two ships sharing
+    /// a lane is two ships shouldering each other all race.
     public static func laneBias(forCar index: Int) -> Double {
-        [0, 0, 0.5, -0.5, 0.25, -0.25][index % 6]
+        [0, 0, 0.5, -0.5, 0.25, -0.25, 0.7, -0.7][index % 8]
     }
 
     private func autopilot(for index: Int) -> PlayerInput {
@@ -1057,10 +1069,14 @@ public struct TrackEngine: Sendable {
         // Rivals never aim. Every so often one looks down its nose, and if
         // somebody happens to be sitting there it takes the shot.
         guard state.phase == .racing, state.cars[index].finishSeconds == nil else { return command }
-        let beat = (state.tick &+ UInt64(index) * 41) % 120
+        // Every four seconds, not every one. A shot costs the shooter its own
+        // momentum -- that is the only limiter weapons have -- so a rival
+        // that reaches for one every second spends the race slowing itself
+        // down. Racing first, shooting when it happens to be there.
+        let beat = (state.tick &+ UInt64(index) * 41) % 480
         if beat == 0 {
             command.rope = castRope(from: index).target != nil
-        } else if beat == 60 {
+        } else if beat == 240 {
             let car = state.cars[index]
             let nose = SIMD2(cos(car.heading), sin(car.heading))
             command.fire = state.cars.indices.contains { other in

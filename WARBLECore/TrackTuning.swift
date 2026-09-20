@@ -42,9 +42,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public init(
         trackID: String = TrackCatalog.defaultID,
-        laps: Int = 3,
-        rivalCount: Int = 3,
-        rivalPace: Double = 1.1,
+        laps: Int = 5,
+        rivalCount: Int = 5,
+        rivalPace: Double = 1.35,
         terminalSpeed: Double = 1.6,
         turnRate: Double = 3.5,
         friction: Double = 0.75,
@@ -147,9 +147,9 @@ public final class TrackTuningStore {
 
     private enum Keys {
         static let trackID = "warble.trackID"
-        static let laps = "warble.laps"
-        static let rivalCount = "warble.rivalCount"
-        static let rivalPace = "warble.rivalPace"
+        static let laps = "warble.laps2"
+        static let rivalCount = "warble.rivalCount2"
+        static let rivalPace = "warble.rivalPace2"
         static let terminalSpeed = "warble.terminalSpeed2"
         static let turnRate = "warble.turnRate2"
         static let friction = "warble.friction2"

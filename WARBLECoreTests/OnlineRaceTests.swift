@@ -207,6 +207,9 @@ import simd
         var solo = TrackTuningSnapshot.defaults
         solo.trackID = "loop-de-loop"
         solo.laps = 7
+        // Pinned, not defaulted: this test is about which fields survive the
+        // trip, so it must not move when the grid's default size does.
+        solo.rivalCount = 3
         solo.shipScale = 4.2
         solo.drift = 0.9
         solo.turnRate = 12
@@ -232,7 +235,10 @@ import simd
     }
 
     @Test func pilotsStartBehindEveryBot() {
-        let tuning = TrackTuningSnapshot.defaults
+        var tuning = TrackTuningSnapshot.defaults
+        // A four-car grid, whatever the default field size is: this test is
+        // about the order ships are placed in, not how many there are.
+        tuning.rivalCount = 3
         let track = tuning.track
         let solo = TrackEngine(track: track, configuration: tuning.configuration, laps: 3)
         let online = TrackEngine(track: track, configuration: tuning.configuration, laps: 3, pilots: 3)

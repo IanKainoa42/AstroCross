@@ -33,7 +33,7 @@ struct RaceTuningView: View {
                             in: 0 ... TrackEngine.maximumRivals
                         )
                         .accessibilityIdentifier("rivals-stepper")
-                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 1.1, step: 0.01)
+                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 1.8, step: 0.01)
                     }
                 }
                 GroupBox("Flight") {
