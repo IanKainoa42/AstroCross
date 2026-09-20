@@ -644,7 +644,10 @@ final class OnlineMatchCoordinator: NSObject,
             nonisolated(unsafe) let match = match
             let failureReason = error.map { self?.failureReason(from: $0) ?? .matchmakingUnavailable }
             Task { @MainActor in
-                guard let self, generation == self.matchmakingGeneration, case .matching = self.status else { return }
+                // Same rule as an accepted invite: only a newer intent may
+                // cancel this one. A status that drifted must not silently
+                // throw away a match Game Center actually found.
+                guard let self, generation == self.matchmakingGeneration else { return }
                 if let failureReason {
                     self.note("MATCHMAKING FAILED: \(failureReason.userMessage)")
                     self.status = .failed(reason: failureReason)
@@ -1344,20 +1347,27 @@ final class OnlineMatchCoordinator: NSObject,
             return
         }
         note("INVITE ACCEPTED FROM \(senderDisplayName)")
+        // Tear the old table down completely before arming the new join.
+        // Accepting an invite while waiting on one of your own used to cancel
+        // the search and drop the transport but leave the old match's
+        // delegate live: its disconnect landed a moment later, flipped the
+        // status to a failure, and the join below — guarded on `.matching` —
+        // returned without a word. Ian was dropped on the main menu with
+        // nothing said and nothing happening.
+        leaveMatch()
         matchmakingGeneration += 1
         let generation = matchmakingGeneration
-        GKMatchmaker.shared().cancel()
-        if match != nil { disconnectTransport() }
-        lifecycle.reset()
         role = .invitee
-        inviteRoster.removeAll()
         inviteNotice = .joining(hostName: senderDisplayName)
         status = .matching
         GKMatchmaker.shared().match(for: invite) { [weak self] match, error in
             nonisolated(unsafe) let match = match
             let failureReason = error.map { self?.failureReason(from: $0) ?? .inviteOpenFailed }
             Task { @MainActor in
-                guard let self, generation == self.matchmakingGeneration, case .matching = self.status else { return }
+                // Only a newer intent may cancel this one. Status is not a
+                // gate here: a stale failure from the table we just left must
+                // not swallow a join the player asked for.
+                guard let self, generation == self.matchmakingGeneration else { return }
                 if let failureReason {
                     self.note("INVITE JOIN FAILED: \(failureReason.userMessage)")
                     self.status = .failed(reason: failureReason)
