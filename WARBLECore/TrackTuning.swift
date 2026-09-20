@@ -45,24 +45,24 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         laps: Int = 5,
         rivalCount: Int = 5,
         rivalPace: Double = 1.35,
-        terminalSpeed: Double = 1.6,
-        turnRate: Double = 3.5,
-        friction: Double = 0.75,
-        shipScale: Double = 1.8,
-        drift: Double = 0.3,
+        terminalSpeed: Double = 1.35,
+        turnRate: Double = 5.0,
+        friction: Double = 0.4,
+        shipScale: Double = 2.5,
+        drift: Double = 0.2,
         glanceBounce: Double = 0.01,
         headOnBounce: Double = 0.04,
         bendPerHit: Double = 0.007,
         hullDamage: Bool = false,
         damagePerHit: Double = 0.06,
         powerAtWreck: Double = 0.91,
-        rutWearRate: Double = 0.005,
-        rutGrip: Double = 0.1,
+        rutWearRate: Double = 0.003,
+        rutGrip: Double = 0.2,
         rutDrive: Double = 0.08,
-        bermGrab: Double = 0.25,
-        bermDrive: Double = 0.1,
-        kickerLaunch: Double = 0.2,
-        kickerDrive: Double = 0.12
+        bermGrab: Double = 0.35,
+        bermDrive: Double = 0.14,
+        kickerLaunch: Double = 0.4,
+        kickerDrive: Double = 0.14
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -150,12 +150,12 @@ public final class TrackTuningStore {
         static let laps = "warble.laps2"
         static let rivalCount = "warble.rivalCount2"
         static let rivalPace = "warble.rivalPace2"
-        static let terminalSpeed = "warble.terminalSpeed2"
-        static let turnRate = "warble.turnRate2"
-        static let friction = "warble.friction2"
-        static let shipScale = "warble.shipScale2"
+        static let terminalSpeed = "warble.terminalSpeed3"
+        static let turnRate = "warble.turnRate3"
+        static let friction = "warble.friction3"
+        static let shipScale = "warble.shipScale3"
         static let hullDamage = "warble.hullDamage2"
-        static let drift = "warble.drift.v3"
+        static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"
@@ -163,13 +163,13 @@ public final class TrackTuningStore {
         static let bendPerHit = "warble.bendPerHit3"
         static let damagePerHit = "warble.damagePerHit2"
         static let powerAtWreck = "warble.powerAtWreck2"
-        static let rutWearRate = "warble.rutWearRate2"
-        static let rutGrip = "warble.rutGrip2"
+        static let rutWearRate = "warble.rutWearRate3"
+        static let rutGrip = "warble.rutGrip3"
         static let rutDrive = "warble.rutDrive2"
-        static let bermGrab = "warble.bermGrab2"
-        static let bermDrive = "warble.bermDrive2"
-        static let kickerLaunch = "warble.kickerLaunch2"
-        static let kickerDrive = "warble.kickerDrive2"
+        static let bermGrab = "warble.bermGrab3"
+        static let bermDrive = "warble.bermDrive3"
+        static let kickerLaunch = "warble.kickerLaunch3"
+        static let kickerDrive = "warble.kickerDrive3"
     }
 
     public init(defaults: UserDefaults = .standard) {
