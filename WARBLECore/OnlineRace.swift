@@ -51,7 +51,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 7: the tuning carries berm hold, rail hold and rail scrape; a berm holds
     /// the ship rather than the nose, so an older peer would fly different
     /// physics on the same grid.
-    public static let currentVersion: UInt16 = 7
+    /// 8: a berm no longer presses or smooths its rail, so every built-in
+    /// with berms has different rails under the same id.
+    public static let currentVersion: UInt16 = 8
 
     public var version: UInt16
     public var sequence: UInt64

@@ -133,6 +133,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var side: RailSide
         public var from: Spot
         public var to: Spot
+        /// Only whether it is above zero matters now: a berm used to press
+        /// its rail in by this much, and no longer moves the rail at all.
+        /// Kept so saved tracks still read.
         public var depth: Double
 
         public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth) {
@@ -581,14 +584,8 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermRight: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
     public let centerBerm: [Double]
-    /// How far a berm's bank has pressed each rail in, smoothing included.
-    /// The wall a ship strikes on a berm is the rail without it: the bank's
-    /// own ramp is there to ride, never to throw.
-    public let bankLeft: [Double]
-    public let bankRight: [Double]
     /// How far each rail's handles were held short of what they asked,
-    /// measured from the rail the track has with no handles, before any
-    /// berm's bank: positive where a push was cut back (it leaned too
+    /// measured from the rail the track has with no handles: positive where a push was cut back (it leaned too
     /// steep, would have met another stretch, or would fold a corner),
     /// negative where a pull was let out (it leaned too steep, or reached
     /// `pinchFloor`). The builder shows a handle's asked and got from this.
@@ -602,6 +599,13 @@ public struct TrackGeometry: Equatable, Sendable {
     public func berm(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermLeft : bermRight
         return values.indices.contains(index) ? values[index] : 0
+    }
+
+    /// Inside a painted berm, merges and all -- where a berm is drawn. Its
+    /// hold eases on past the painted ends, and drawing that too ran the
+    /// line over whatever came next, the finish line included.
+    public func isBermed(_ side: RailSide, at index: Int) -> Bool {
+        berm(side, at: index) >= 0.99
     }
 
     public func centerBerm(at index: Int) -> Double {
@@ -636,9 +640,9 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
     public static func kick(_ warble: TrackBlueprint.Warble, at u: Double, along span: Double) -> (left: Double, right: Double) {
         switch warble {
-        case let .berm(side, depth):
-            let inset = max(0, depth) * bermEnvelope(at: u, along: span)
-            return side == .left ? (inset, 0) : (0, inset)
+        case .berm:
+            // A berm holds, it never presses: its line is the rail's.
+            return (0, 0)
         case let .alternating(wavelength, depth):
             let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
             let wave = sin(2 * .pi * u / wavelength)
@@ -658,11 +662,6 @@ public struct TrackGeometry: Equatable, Sendable {
             let inset = depth * shape * smoothstep(0, spacing, span - u)
             return side == .left ? (inset, 0) : (0, inset)
         }
-    }
-
-    private static func bermEnvelope(at u: Double, along span: Double) -> Double {
-        guard span > 0 else { return 0 }
-        return smoothstep(0, span * 0.2, u) * smoothstep(0, span * 0.2, span - u)
     }
 
     /// The cyan center berm is shorter than the outer rail berm, concentrated on the apex middle 60%
@@ -700,15 +699,13 @@ public struct TrackGeometry: Equatable, Sendable {
         max(handleReach, abs(offset) * 1.6 / handleLean)
     }
     /// Two painted berms on the same rail with less than this between them
-    /// run as one, so the rail never dips back out and in between them --
-    /// the dip is a ramp, and a ramp throws a ship off.
+    /// run as one, so the hold never lets go and grabs again between them.
     public static let bermJoin = 0.6
-    /// Arc length a berm's bank takes to press in at each end.
-    public static let bermEase = 0.5
-    /// Share of `bermEase` the berm's hold reaches beyond the bank at each
-    /// end, so a ship is already held before the rail starts moving in: a
-    /// ramp taken while held is a berm, not a kicker.
-    public static let bermLead = 0.3
+    /// Arc length the berm's hold eases in over before a painted stretch
+    /// starts and out over after it ends. A berm never moves the rail --
+    /// its line is the rail's, shaped by the handles -- so this is the only
+    /// thing about it with an end to feel.
+    public static let bermLead = 0.15
 
     /// A painted berm in laid units, merged with its neighbours.
     struct BermRun {
@@ -760,26 +757,20 @@ public struct TrackGeometry: Equatable, Sendable {
         return runs
     }
 
-    /// One berm run at `s`: how hard it holds a ship (`strength`, reaching
-    /// past the bank at both ends), how far the rail is pressed in, how far
-    /// the bank's own smoothing is blended in (`shelf`), and the cyan center
-    /// berm on the inside line.
-    static func bermRun(_ run: BermRun, at s: Double, length: Double) -> (strength: Double, inset: Double, shelf: Double, center: Double) {
+    /// One berm run at `s`: how hard it holds a ship (`strength`, easing in
+    /// just past both ends), and the cyan center berm on the inside line.
+    static func bermRun(_ run: BermRun, at s: Double, length: Double) -> (strength: Double, center: Double) {
         if run.ring {
             let u = (s - run.start).truncatingRemainder(dividingBy: length)
-            return (1, run.depth, 1, centerBermEnvelope(at: u < 0 ? u + length : u, along: length))
+            return (1, centerBermEnvelope(at: u < 0 ? u + length : u, along: length))
         }
         let span = run.end - run.start
-        let ease = min(bermEase, span / 3)
-        let lead = ease * bermLead
-        var felt = (strength: 0.0, inset: 0.0, shelf: 0.0, center: 0.0)
+        let lead = min(bermLead, span / 10)
+        var felt = (strength: 0.0, center: 0.0)
         for u in [s - length, s, s + length] where u >= run.start - lead && u <= run.end + lead {
             let strength = smoothstep(run.start - lead, run.start, u) * (1 - smoothstep(run.end, run.end + lead, u))
-            let shelf = smoothstep(0, ease, u - run.start) * smoothstep(0, ease, run.end - u)
             let center = u >= run.start && u <= run.end ? centerBermEnvelope(at: u - run.start, along: span) : 0
             felt.strength = max(felt.strength, strength)
-            felt.shelf = max(felt.shelf, shelf)
-            felt.inset = max(felt.inset, run.depth * shelf)
             felt.center = max(felt.center, center)
         }
         return felt
@@ -971,10 +962,6 @@ public struct TrackGeometry: Equatable, Sendable {
         var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
-        var bankLeft = bermLeft
-        var bankRight = bermLeft
-        var shelfLeft = bermLeft
-        var shelfRight = bermLeft
         var centerBerm = bermLeft
         left.reserveCapacity(count)
         right.reserveCapacity(count)
@@ -1002,12 +989,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 let felt = Self.bermRun(run, at: s, length: laid.length)
                 if run.side == .left {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
-                    bankLeft[index] = max(bankLeft[index], felt.inset)
-                    shelfLeft[index] = max(shelfLeft[index], felt.shelf)
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
-                    bankRight[index] = max(bankRight[index], felt.inset)
-                    shelfRight[index] = max(shelfRight[index], felt.shelf)
                 }
                 centerBerm[index] = max(centerBerm[index], felt.center)
             }
@@ -1067,27 +1050,6 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
 
-        // Smooth only banked furniture, always inside the safe rail. A local
-        // minimum followed by a smaller averaging window stays below the cap
-        // while removing the spline's tiny curvature ripples from the bank.
-        func banked(_ widths: [Double], inset: [Double], strength: [Double]) -> [Double] {
-            guard strength.contains(where: { $0 > 0 }) else { return widths }
-            let radius = 12
-            let low = widths.indices.map { i in
-                (-radius ... radius).map { widths[(i + $0 + count) % count] }.min()!
-            }
-            return widths.indices.map { i in
-                guard strength[i] > 0 else { return widths[i] }
-                let smooth = (-6 ... 6).reduce(0.0) { $0 + low[(i + $1 + count) % count] } / 13
-                return max(Self.pinchFloor, widths[i] * (1 - strength[i]) + smooth * strength[i] - inset[i])
-            }
-        }
-        let flatLeft = left
-        let flatRight = right
-        left = banked(left, inset: bankLeft, strength: shelfLeft)
-        right = banked(right, inset: bankRight, strength: shelfRight)
-        bankLeft = zip(flatLeft, left).map { max(0, $0 - $1) }
-        bankRight = zip(flatRight, right).map { max(0, $0 - $1) }
 
         id = blueprint.id
         name = blueprint.name
@@ -1103,8 +1065,6 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermLeft = bermLeft
         self.bermRight = bermRight
         self.centerBerm = centerBerm
-        self.bankLeft = bankLeft
-        self.bankRight = bankRight
         self.heldLeft = heldLeft
         self.heldRight = heldRight
         let scale = running / laid.length
@@ -1280,22 +1240,14 @@ public struct TrackGeometry: Equatable, Sendable {
 
     /// Unit normal of the rail's own segment, pointing off the track. On a
     /// kicker or a dent this leans away from the centreline's normal, which
-    /// is what throws a ship across the lane. `unbanked` (0...1) takes that
-    /// share of a berm's bank back out first, so the bank's ramp doesn't
-    /// lean it while a handle's shape or a dent still does.
+    /// is what throws a ship across the lane.
     public func railOutward(
         _ side: RailSide,
         at placement: Placement,
-        deformation: RailDeformation? = nil,
-        unbanked: Double = 0
+        deformation: RailDeformation? = nil
     ) -> SIMD2<Double> {
-        let bank = side == .left ? bankLeft : bankRight
-        func point(_ index: Int) -> SIMD2<Double> {
-            railPoint(side, index: index, deformation: deformation)
-                + samples[index].normal * (side.sign * bank[index] * unbanked)
-        }
-        let a = point(placement.sampleIndex)
-        let b = point((placement.sampleIndex + 1) % samples.count)
+        let a = railPoint(side, index: placement.sampleIndex, deformation: deformation)
+        let b = railPoint(side, index: (placement.sampleIndex + 1) % samples.count, deformation: deformation)
         let edge = b - a
         let length = simd_length(edge)
         guard length > 1e-9 else { return placement.normal * side.sign }

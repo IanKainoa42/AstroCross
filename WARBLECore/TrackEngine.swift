@@ -813,7 +813,7 @@ public struct TrackEngine: Sendable {
         let limit = width - configuration.shipRadius
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
-            let outward = track.railOutward(side, at: placement, deformation: deformation, unbanked: b)
+            let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
             let into = simd_dot(car.velocity, outward)
             if into > 0 {

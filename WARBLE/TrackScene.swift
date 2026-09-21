@@ -78,6 +78,9 @@ final class TrackScene: SKScene {
     private let effectLayer = SKNode()
 
     private var chunks: [Chunk] = []
+    /// The samples each chunk draws, and the chunk each sample is in.
+    private var spans: [Range<Int>] = []
+    private var chunkOf: [Int] = []
     private var ships: [Ship] = []
     private var kickerMask: [[Bool]] = [[], []]
     private var drawnLeft: [Double] = []
@@ -143,6 +146,8 @@ final class TrackScene: SKScene {
         let core = SKShapeNode()
         let kickers = SKShapeNode()
         let dents = SKShapeNode()
+        /// Only a deck's, and only while it is on the scene.
+        let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
             [tarmac, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts, bermShelf, bermRibs, bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
@@ -279,25 +284,27 @@ final class TrackScene: SKScene {
         kickerMask = Self.kickers(on: track)
         buildBackdrop()
         let count = track.samples.count
-        let chunkCount = (count + Self.chunkSize - 1) / Self.chunkSize
-        for index in 0 ..< chunkCount {
+        spans = Self.spans(count: count, raised: track.isRaised)
+        chunkOf = Array(repeating: 0, count: count)
+        for (index, span) in spans.enumerated() {
+            for i in span { chunkOf[i] = index }
+        }
+        for (index, span) in spans.enumerated() {
             let chunk = Chunk()
             style(chunk)
             chunk.all.forEach { trackLayer.addChild($0) }
             chunks.append(chunk)
-            draw(chunk: index, deformation: deformation)
-            // A chunk mostly up on a bridge draws over the road and ships
-            // beneath it, and throws a shadow down onto them.
-            let span = (index * Self.chunkSize) ..< min(count, (index + 1) * Self.chunkSize)
-            if span.filter(track.isRaised).count * 2 > span.count {
+            // A chunk up on a bridge draws over the road and ships beneath
+            // it, and throws a shadow down onto them. No chunk is part deck
+            // and part ground: one that was drew ground over the deck.
+            if track.isRaised(span.lowerBound) {
                 chunk.all.forEach { $0.zPosition += Self.deckLift }
-                let shadow = SKShapeNode(path: chunk.tarmac.path ?? CGMutablePath())
-                shadow.fillColor = SKColor(white: 0, alpha: 0.45)
-                shadow.strokeColor = .clear
-                shadow.position = CGPoint(x: 0.03 * pointsPerUnit, y: -0.04 * pointsPerUnit)
-                shadow.zPosition = Self.deckLift - 1
-                trackLayer.addChild(shadow)
+                chunk.shadow.fillColor = SKColor(white: 0, alpha: 0.45)
+                chunk.shadow.strokeColor = .clear
+                chunk.shadow.zPosition = Self.deckLift - 1
+                trackLayer.addChild(chunk.shadow)
             }
+            draw(chunk: index, deformation: deformation)
         }
         drawnLeft = deformation.left
         drawnRight = deformation.right
@@ -337,6 +344,19 @@ final class TrackScene: SKScene {
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
         worldLayer.zRotation = quarterTurn ? .pi / 2 : 0
         worldLayer.position = CGPoint(x: area.midX - placed.x, y: area.midY - placed.y)
+    }
+
+    /// Chunks of at most `chunkSize` samples, cut again wherever the track
+    /// goes up onto a deck or comes down off one.
+    private static func spans(count: Int, raised: (Int) -> Bool) -> [Range<Int>] {
+        guard count > 0 else { return [] }
+        var spans: [Range<Int>] = []
+        var start = 0
+        for i in 1 ... count where i == count || i - start == chunkSize || raised(i) != raised(i - 1) {
+            spans.append(start ..< i)
+            start = i
+        }
+        return spans
     }
 
     /// Where each rail is pressed in by a kicker, for the amber that marks a
@@ -462,19 +482,40 @@ final class TrackScene: SKScene {
     private func draw(chunk index: Int, deformation: RailDeformation) {
         let chunk = chunks[index]
         let count = track.samples.count
-        let start = index * Self.chunkSize
-        let end = min(count, start + Self.chunkSize)
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
         func rail(_ side: RailSide, _ i: Int) -> CGPoint {
             point(track.railPoint(side, index: wrap(i), deformation: deformation))
         }
 
-        // The tarmac overlaps its neighbours by a sample so no seam shows.
+        // The tarmac overlaps its neighbours by a sample so no seam shows --
+        // the ground's slips under a deck, but a deck stops at its own edge,
+        // or it would lap over the road past it.
+        let raised = track.isRaised(start)
+        let before = !raised || track.isRaised(wrap(start - 1)) ? 1 : 0
+        let after = !raised || track.isRaised(wrap(end)) ? 1 : 0
         let tarmac = CGMutablePath()
-        let span = Array((start - 1) ... (end + 1))
+        let span = Array((start - before) ... (end + after))
         tarmac.addLines(between: span.map { rail(.left, $0) } + span.reversed().map { rail(.right, $0) })
         tarmac.closeSubpath()
         chunk.tarmac.path = tarmac
+
+        if raised {
+            // The deck's shadow falls off to the side, never along the road:
+            // shifted down the road too, it laid a dark bar across the ground
+            // where the deck ends.
+            let light = SIMD2<Double>(0.03, -0.04)
+            func shaded(_ side: RailSide, _ i: Int) -> CGPoint {
+                let normal = track.samples[wrap(i)].normal
+                return point(track.railPoint(side, index: wrap(i), deformation: deformation) + normal * simd_dot(light, normal))
+            }
+            let shadow = CGMutablePath()
+            let own = Array(start ... end)
+            shadow.addLines(between: own.map { shaded(.left, $0) } + own.reversed().map { shaded(.right, $0) })
+            shadow.closeSubpath()
+            chunk.shadow.path = shadow
+        }
 
         let rails = CGMutablePath()
         rails.addLines(between: (start ... end).map { rail(.left, $0) })
@@ -519,8 +560,9 @@ final class TrackScene: SKScene {
         for side in RailSide.allCases {
             for i in start ..< end {
                 let next = wrap(i + 1)
+                // Only where it is painted: the hold eases on past the ends.
+                guard track.isBermed(side, at: i), track.isBermed(side, at: next) else { continue }
                 let b = track.berm(side, at: i)
-                guard b > 0.05 else { continue }
                 let r1 = rail(side, i)
                 let r2 = rail(side, next)
                 bermLipPath.move(to: r1)
@@ -622,7 +664,7 @@ final class TrackScene: SKScene {
         guard drawnLeft.count == count, deformation.left.count == count, !chunks.isEmpty else { return }
         var dirty = Set<Int>()
         for i in 0 ..< count where deformation.left[i] != drawnLeft[i] || deformation.right[i] != drawnRight[i] {
-            let chunk = i / Self.chunkSize
+            let chunk = chunkOf[i]
             dirty.insert((chunk - 1 + chunks.count) % chunks.count)
             dirty.insert(chunk)
             dirty.insert((chunk + 1) % chunks.count)
@@ -638,8 +680,8 @@ final class TrackScene: SKScene {
         func lanes(_ i: Int) -> [TrackRutMap.Lane] { known?[i] ?? rutMap.lanes(at: i, threshold: 0.012) }
         let chunk = chunks[index]
         let count = track.samples.count
-        let start = index * Self.chunkSize
-        let end = min(count, start + Self.chunkSize)
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
 
         let rutPath = CGMutablePath()
@@ -796,7 +838,9 @@ final class TrackScene: SKScene {
         let line = SKShapeNode(path: checks)
         line.fillColor = SKColor(white: 1, alpha: 0.9)
         line.strokeColor = .clear
-        line.zPosition = 1.5
+        // Over the rails, berms and kickers, so nothing painted up to the
+        // line runs across it; and up on the deck if the line is on one.
+        line.zPosition = 6.5 + (track.isRaised(0) ? Self.deckLift : 0)
         trackLayer.addChild(line)
     }
 
@@ -964,10 +1008,10 @@ final class TrackScene: SKScene {
             if index == 0, car.speed > 0.08, snapshot.tick >= lastPlayerTrailTick &+ 2 {
                 lastPlayerTrailTick = snapshot.tick
                 let speedRatio = CGFloat(car.speed / max(configuration.terminalSpeed, 0.1))
-                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting, speedRatio: speedRatio)
+                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting, speedRatio: speedRatio, raised: raised)
                 let streaksEnabled = UserDefaults.standard.object(forKey: "speedStreaks") as? Bool ?? true
                 if streaksEnabled && car.speed > 1.25 {
-                    speedStreak(at: position, heading: heading, speedRatio: speedRatio)
+                    speedStreak(at: position, heading: heading, speedRatio: speedRatio, raised: raised)
                 }
             }
 
@@ -1080,7 +1124,9 @@ final class TrackScene: SKScene {
         ]))
     }
 
-    private func speedStreak(at position: CGPoint, heading: CGFloat, speedRatio: CGFloat) {
+    /// Laid on the road the ship is on: in the effect layer, a trail left
+    /// under a bridge drew over the deck.
+    private func speedStreak(at position: CGPoint, heading: CGFloat, speedRatio: CGFloat, raised: Bool) {
         let streak = SKShapeNode()
         let length = (0.09 + 0.18 * speedRatio) * pointsPerUnit
         let lateral = CGFloat.random(in: -0.07 ... 0.07) * pointsPerUnit
@@ -1099,8 +1145,8 @@ final class TrackScene: SKScene {
         streak.strokeColor = SKColor(white: 1.0, alpha: min(0.85, 0.25 + 0.5 * speedRatio))
         streak.lineWidth = max(1.0, 0.003 * pointsPerUnit)
         streak.lineCap = .round
-        streak.zPosition = 16
-        effectLayer.addChild(streak)
+        streak.zPosition = 16 + (raised ? Self.deckLift : 0)
+        trackLayer.addChild(streak)
         streak.run(.sequence([
             .group([
                 .fadeOut(withDuration: 0.18),
@@ -1110,7 +1156,7 @@ final class TrackScene: SKScene {
         ]))
     }
 
-    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool, speedRatio: CGFloat) {
+    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool, speedRatio: CGFloat, raised: Bool) {
         let size = radius * (thrusting ? 0.45 : 0.28) * (1.0 + 0.4 * speedRatio)
         let trail = SKShapeNode(circleOfRadius: size)
         let alpha = min(0.9, (thrusting ? 0.65 : 0.35) + 0.25 * speedRatio)
@@ -1120,8 +1166,8 @@ final class TrackScene: SKScene {
         trail.strokeColor = .clear
         let offset = radius * 0.95
         trail.position = CGPoint(x: position.x - offset * cos(heading), y: position.y - offset * sin(heading))
-        trail.zPosition = 15
-        effectLayer.addChild(trail)
+        trail.zPosition = 15 + (raised ? Self.deckLift : 0)
+        trackLayer.addChild(trail)
         trail.run(.sequence([
             .group([
                 .scale(to: thrusting ? 0.2 : 0.1, duration: 0.36),

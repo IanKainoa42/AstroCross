@@ -179,10 +179,8 @@ struct RailShapeEditor: View {
         let index = track.sampleIndex(atArcLength: arc)
         let rail = track.railPoint(handle.side, index: index)
         let held = handle.side == .left ? track.heldLeft[index] : track.heldRight[index]
-        // A berm's bank is the rail being a berm, not the rail held back.
-        let bank = handle.side == .left ? track.bankLeft[index] : track.bankRight[index]
         let outward = track.samples[index].normal * handle.side.sign
-        return (rail, rail + outward * (held + bank), held, index)
+        return (rail, rail + outward * held, held, index)
     }
 
     private func nearestHandle(to point: CGPoint, _ view: MapView) -> Int? {
@@ -348,43 +346,35 @@ struct RailShapeEditor: View {
         let left = indices.map { view.screen(track.railPoint(.left, index: $0)) }
         let right = indices.map { view.screen(track.railPoint(.right, index: $0)) }
 
-        // The road in short runs, ground first, so a bridge deck is drawn
-        // over the road it crosses instead of cancelling it out.
-        let runs = stride(from: 0, to: indices.count, by: 8).map { start in
-            (start ... min(indices.count, start + 8)).map { $0 % indices.count }
-        }
-        let raised = { (run: [Int]) in track.isRaised(indices[run[run.count / 2]]) }
-        for run in runs.filter({ !raised($0) }) + runs.filter(raised) {
+        // The ground and everything on it first, then the decks, so a
+        // bridge covers the road it crosses -- berms and all.
+        let runs = track.levelRuns(indices, length: 8)
+        for raised in [false, true] {
+            // One fill per level: runs filled one by one each half-cleared
+            // the seam they share, leaving a hairline of the berm beneath.
             var tarmac = Path()
-            tarmac.addLines(run.map { left[$0] } + run.reversed().map { right[$0] })
-            tarmac.closeSubpath()
-            if raised(run) {
+            for run in runs where run.raised == raised {
+                tarmac.addLines(run.slots.map { left[$0] } + run.slots.reversed().map { right[$0] })
+                tarmac.closeSubpath()
+            }
+            if raised {
                 context.blendMode = .clear
                 context.fill(tarmac, with: .color(.black))
                 context.blendMode = .normal
             }
             context.fill(tarmac, with: .color(.white.opacity(0.12)))
-            var rails = Path()
-            rails.addLines(run.map { left[$0] })
-            rails.move(to: right[run[0]])
-            rails.addLines(run.map { right[$0] })
-            context.stroke(rails, with: .color(tint.opacity(0.85)), lineWidth: 1.2)
-        }
-
-        // Berms as the rail actually carries them, merges and all.
-        for side in RailSide.allCases {
-            var berm = Path()
-            var drawing = false
-            for (slot, index) in indices.enumerated() {
-                let point = side == .left ? left[slot] : right[slot]
-                if track.berm(side, at: index) > 0.05 {
-                    if drawing { berm.addLine(to: point) } else { berm.move(to: point) }
-                    drawing = true
-                } else {
-                    drawing = false
-                }
+            for run in runs where run.raised == raised {
+                var rails = Path()
+                rails.addLines(run.slots.map { left[$0] })
+                rails.move(to: right[run.slots[0]])
+                rails.addLines(run.slots.map { right[$0] })
+                context.stroke(rails, with: .color(tint.opacity(0.85)), lineWidth: 1.2)
             }
-            context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            // Berms as the rail actually carries them, merges and all.
+            for side in RailSide.allCases {
+                let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
+                context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            }
         }
 
         // Where each painted stretch starts and ends.

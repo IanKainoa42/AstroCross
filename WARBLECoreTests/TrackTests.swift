@@ -981,7 +981,7 @@ struct BermTests {
         #expect(race.state.deformation.deepest <= race.configuration.bendCap)
     }
 
-    @Test("The bank presses the outside rail of corner sequences")
+    @Test("A berm holds on the outside rail of corner sequences and leaves the rail where it is")
     func outsideBank() {
         let blueprint = TrackCatalog.blueprint(id: "iansmaze")!.migratingPieceBerms()
         let track = TrackGeometry(blueprint: blueprint)
@@ -992,26 +992,24 @@ struct BermTests {
         #expect(Set(blueprint.berms.map(\.side)).count == 2)
         for stretch in blueprint.berms {
             // The middle of each painted berm: on a corner's outside rail,
-            // pressed in, and the inside rail left alone. A short berm run
-            // on into its neighbour sits in the merged run's ease, so short
-            // of the full depth.
+            // holding, and neither rail moved -- the berm's line is the rail's.
             let start = track.arcLength(of: stretch.from)!
             var end = track.arcLength(of: stretch.to)!
             if end <= start { end += track.totalLength }
             let i = track.sampleIndex(atArcLength: (start + end) / 2)
             let other: RailSide = stretch.side == .left ? .right : .left
             #expect(track.curvature[i] * stretch.side.sign < 0, "berm on the inside of a bend at \(i)")
-            #expect(unbanked.halfWidth(stretch.side, index: i) - track.halfWidth(stretch.side, index: i) >= stretch.depth * 0.75)
+            #expect(abs(unbanked.halfWidth(stretch.side, index: i) - track.halfWidth(stretch.side, index: i)) < 1e-9)
             #expect(track.berm(stretch.side, at: i) == 1)
             #expect(track.berm(other, at: i) == 0)
             #expect(abs(unbanked.halfWidth(other, index: i) - track.halfWidth(other, index: i)) < 1e-9)
         }
         for side in RailSide.allCases {
             let bank = TrackBlueprint.Warble.berm(side: side, depth: 0.08)
-            #expect(TrackGeometry.kick(bank, at: 0, along: 1).left == 0)
-            #expect(TrackGeometry.kick(bank, at: 1, along: 1).right == 0)
-            let middle = TrackGeometry.kick(bank, at: 0.5, along: 1)
-            #expect(side == .left ? middle.left == 0.08 && middle.right == 0 : middle.right == 0.08 && middle.left == 0)
+            for u in [0.0, 0.5, 1.0] {
+                let kick = TrackGeometry.kick(bank, at: u, along: 1)
+                #expect(kick.left == 0 && kick.right == 0)
+            }
         }
     }
 }

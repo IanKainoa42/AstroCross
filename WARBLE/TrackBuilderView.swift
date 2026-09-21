@@ -511,7 +511,7 @@ public struct TrackBuilderView: View {
             }
 
             if isSelected {
-                pieceInspector(index: index, piece: piece)
+                pieceInspector(piece: piece)
             }
         }
         .padding(12)
@@ -547,7 +547,7 @@ public struct TrackBuilderView: View {
 
     // MARK: - Detailed Piece Inspector
 
-    private func pieceInspector(index: Int, piece: TrackBlueprint.Piece) -> some View {
+    private func pieceInspector(piece: TrackBlueprint.Piece) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Divider().background(Color.white.opacity(0.1))
 
@@ -560,7 +560,7 @@ public struct TrackBuilderView: View {
                         .frame(width: 70, alignment: .leading)
                     Slider(value: Binding(
                         get: { len },
-                        set: { blueprint.pieces[index].shape = .straight(round($0 * 20) / 20) }
+                        set: { length in update(piece.id) { $0.shape = .straight(round(length * 20) / 20) } }
                     ), in: 0.2 ... 5.0)
                     Text(String(format: "%.2f", len))
                         .font(.system(size: 11, design: .monospaced))
@@ -583,9 +583,9 @@ public struct TrackBuilderView: View {
                             .frame(width: 70, alignment: .leading)
                         Slider(value: Binding(
                             get: { abs(degrees) },
-                            set: {
+                            set: { turn in
                                 let sign = degrees >= 0 ? 1.0 : -1.0
-                                blueprint.pieces[index].shape = .arc(radius: radius, degrees: sign * round($0 / 5) * 5)
+                                update(piece.id) { $0.shape = .arc(radius: radius, degrees: sign * round(turn / 5) * 5) }
                             }
                         ), in: 15 ... 180, step: 5)
                         Text("\(Int(abs(degrees)))°")
@@ -598,8 +598,8 @@ public struct TrackBuilderView: View {
                             .frame(width: 70, alignment: .leading)
                         Slider(value: Binding(
                             get: { radius },
-                            set: {
-                                blueprint.pieces[index].shape = .arc(radius: round($0 * 20) / 20, degrees: degrees)
+                            set: { size in
+                                update(piece.id) { $0.shape = .arc(radius: round(size * 20) / 20, degrees: degrees) }
                             }
                         ), in: 0.4 ... 3.0)
                         Text(String(format: "%.2f", radius))
@@ -615,10 +615,10 @@ public struct TrackBuilderView: View {
                     .font(.system(size: 12))
                     .frame(width: 70, alignment: .leading)
                 Slider(value: Binding(
-                    get: { blueprint.pieces[index].halfWidth },
-                    set: { blueprint.pieces[index].halfWidth = round($0 * 50) / 50 }
+                    get: { piece.halfWidth },
+                    set: { width in update(piece.id) { $0.halfWidth = round(width * 50) / 50 } }
                 ), in: 0.25 ... 1.0)
-                Text(String(format: "%.2f", blueprint.pieces[index].halfWidth))
+                Text(String(format: "%.2f", piece.halfWidth))
                     .font(.system(size: 11, design: .monospaced))
                     .frame(width: 40)
             }
@@ -630,25 +630,25 @@ public struct TrackBuilderView: View {
                     .frame(width: 70, alignment: .leading)
 
                 Button("None") {
-                    blueprint.pieces[index].warble = nil
+                    update(piece.id) { $0.warble = nil }
                 }
                 .buttonStyle(.bordered)
                 .tint(piece.warble == nil ? .cyan : .white.opacity(0.3))
 
                 Button("Left Bunker") {
-                    blueprint.pieces[index].warble = .teeth(side: .left, spacing: 0.35, depth: 0.06)
+                    update(piece.id) { $0.warble = .teeth(side: .left, spacing: 0.35, depth: 0.06) }
                 }
                 .buttonStyle(.bordered)
                 .tint(isTeethSide(piece.warble, .left) ? .orange : .white.opacity(0.3))
 
                 Button("Right Bunker") {
-                    blueprint.pieces[index].warble = .teeth(side: .right, spacing: 0.35, depth: 0.06)
+                    update(piece.id) { $0.warble = .teeth(side: .right, spacing: 0.35, depth: 0.06) }
                 }
                 .buttonStyle(.bordered)
                 .tint(isTeethSide(piece.warble, .right) ? .orange : .white.opacity(0.3))
 
                 Button("Kickers") {
-                    blueprint.pieces[index].warble = .alternating(wavelength: 0.9, depth: 0.04)
+                    update(piece.id) { $0.warble = .alternating(wavelength: 0.9, depth: 0.04) }
                 }
                 .buttonStyle(.bordered)
                 .tint(isKickers(piece.warble) ? .yellow : .white.opacity(0.3))
@@ -657,8 +657,8 @@ public struct TrackBuilderView: View {
 
             // Bridge Toggle
             Toggle("Elevated Bridge Section", isOn: Binding(
-                get: { blueprint.pieces[index].raised },
-                set: { blueprint.pieces[index].raised = $0 }
+                get: { piece.raised },
+                set: { raised in update(piece.id) { $0.raised = raised } }
             ))
             .font(.system(size: 12))
         }
@@ -666,6 +666,14 @@ public struct TrackBuilderView: View {
     }
 
     // MARK: - Actions & Helpers
+
+    /// Edits a piece found by id when the edit runs, not by the row it was
+    /// drawn in: SwiftUI can still read or fire a deleted row's controls
+    /// after the list has shrunk, and a stale index there is out of range.
+    private func update(_ id: UUID, _ change: (inout TrackBlueprint.Piece) -> Void) {
+        guard let index = blueprint.pieces.firstIndex(where: { $0.id == id }) else { return }
+        change(&blueprint.pieces[index])
+    }
 
     private var bermCount: Int {
         blueprint.berms.count
