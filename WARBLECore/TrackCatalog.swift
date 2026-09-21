@@ -386,6 +386,15 @@ public enum TrackCatalog {
         blueprints.contains { $0.id == id }
     }
 
+    /// What races online: the built-ins, never a custom. A custom lives on
+    /// one phone, so a guest handed its id has nothing to draw and would put
+    /// the host's ships on some other track.
+    public static var onlineTracks: [TrackGeometry] { builtInTracks }
+
+    public static func racesOnline(_ id: String) -> Bool {
+        isBuiltIn(id: id)
+    }
+
     public static func blueprint(id: String) -> TrackBlueprint? {
         blueprints.first { $0.id == id }
     }

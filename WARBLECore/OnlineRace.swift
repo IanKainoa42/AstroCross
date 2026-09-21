@@ -445,13 +445,22 @@ public enum OnlineSeating {
     /// Every online race flies on the standard feel, not whatever the host's
     /// solo sliders happen to be set to -- only the format (track, laps,
     /// field size) and the host's cosmetic hull scale are theirs to choose.
+    /// A host sitting on a custom track races the first built-in instead:
+    /// customs stay solo, since no guest has one to draw.
     public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
-        race.trackID = tuning.trackID
+        race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
         race.laps = tuning.laps
         race.shipScale = tuning.shipScale
         race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
         return race
+    }
+
+    /// Why a guest can't race the setup the host sent, if it can't: a track
+    /// this build doesn't have is refused, never swapped for another one
+    /// while the host's ships fly the real one.
+    public static func refusal(of tuning: TrackTuningSnapshot, hostName: String) -> ConnectionFailureReason? {
+        TrackCatalog.racesOnline(tuning.trackID) ? nil : .unknownTrack(hostName: hostName, trackID: tuning.trackID)
     }
 
     /// True once every pilot in the plan other than the local one has sent
@@ -486,16 +495,16 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
         self.secondsLeft = secondsLeft
     }
 
-    /// Votes per track, for tracks this build knows.
+    /// Votes per track, for tracks that race online.
     public var tally: [String: Int] {
-        votes.values.filter(TrackCatalog.contains).reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        votes.values.filter(TrackCatalog.racesOnline).reduce(into: [:]) { $0[$1, default: 0] += 1 }
     }
 
     /// The tracks with the most votes, in catalog order. Empty with no votes.
     public var leaders: [String] {
         let tally = tally
         guard let top = tally.values.max() else { return [] }
-        return TrackCatalog.blueprints.map(\.id).filter { tally[$0] == top }
+        return TrackCatalog.builtInBlueprints.map(\.id).filter { tally[$0] == top }
     }
 
     /// Most votes wins; a tie is settled by `roll` (the host rolls it at

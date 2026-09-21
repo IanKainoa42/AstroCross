@@ -250,6 +250,25 @@ final class OnlineMatchCoordinator: NSObject,
         status = .failed(reason: .gridMismatch)
     }
 
+    /// A guest handed a track it doesn't have leaves and says why, rather
+    /// than drawing the host's ships on some other track.
+    private func refuses(_ tuning: TrackTuningSnapshot, from hostID: String) -> Bool {
+        guard let reason = OnlineSeating.refusal(of: tuning, hostName: nameOf(hostID)) else { return false }
+        note("UNKNOWN TRACK FROM HOST: \(tuning.trackID.uppercased())")
+        leaveMatch()
+        status = .failed(reason: reason)
+        return true
+    }
+
+    /// A host whose garage track is a custom is told it stays solo, rather
+    /// than finding the grid on another track with no word why.
+    private func sayIfSolo(_ requested: String, racing: String?) {
+        guard !TrackCatalog.racesOnline(requested) else { return }
+        let name = TrackCatalog.track(id: requested).name
+        note("SOLO TRACK: \(requested.uppercased())")
+        inviteNotice = .soloTrack(name: name, racing: racing.map { TrackCatalog.track(id: $0).name })
+    }
+
     // MARK: - Log
 
     /// `GameCenter` writes sign-in events here so one log tells the whole
@@ -877,6 +896,7 @@ final class OnlineMatchCoordinator: NSObject,
         seating = OnlineSeating.plan(hostID: localID, peerIDs: peerIDs)
         hostID = localID
         hostTuning = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count)
+        sayIfSolo(preferredTuning.trackID, racing: nil)
         isAuthoritative = true
         startConfiguredMatch()
     }
@@ -1050,7 +1070,7 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     func vote(for trackID: String) {
-        guard stage == .lobby, lifecycle.acceptsGameplayData, TrackCatalog.contains(trackID) else { return }
+        guard stage == .lobby, lifecycle.acceptsGameplayData, TrackCatalog.racesOnline(trackID) else { return }
         localVote = trackID
         if isAuthoritative {
             lobby.votes[GKLocalPlayer.local.gamePlayerID] = trackID
@@ -1069,6 +1089,7 @@ final class OnlineMatchCoordinator: NSObject,
         var setup = preferredTuning
         setup.trackID = lobby.winner(fallback: preferredTuning.trackID, roll: Int.random(in: 0 ..< 1_000_000))
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
+        if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
         note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
         send(.go(race: lobby.race, tuning: hostTuning), mode: .reliable)
         beginRace(lobby.race)
@@ -1208,7 +1229,7 @@ final class OnlineMatchCoordinator: NSObject,
             if buffer.accept(value, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
-                  let car = seating[playerID], !droppedCars.contains(car), TrackCatalog.contains(trackID) else { return }
+                  let car = seating[playerID], !droppedCars.contains(car), TrackCatalog.racesOnline(trackID) else { return }
             lobby.votes[playerID] = trackID
             send(.lobby(lobby), mode: .reliable)
         case let .lobby(update):
@@ -1220,12 +1241,14 @@ final class OnlineMatchCoordinator: NSObject,
             lobby = update
             stage = .lobby
         case let .go(number, tuning):
-            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race else { return }
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race,
+                  !refuses(tuning, from: playerID) else { return }
             hostTuning = tuning
             note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
             beginRace(number)
         case let .seating(plan, tuning):
-            guard lifecycle.phase == .configuring, plan[GKLocalPlayer.local.gamePlayerID] != nil else { return }
+            guard lifecycle.phase == .configuring, plan[GKLocalPlayer.local.gamePlayerID] != nil,
+                  !refuses(tuning, from: playerID) else { return }
             seating = plan
             hostID = playerID
             hostTuning = tuning

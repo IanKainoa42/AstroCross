@@ -20,7 +20,7 @@ struct LobbyView: View {
             VStack(spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
-                        ForEach(TrackCatalog.all, id: \.id) { track in
+                        ForEach(TrackCatalog.onlineTracks, id: \.id) { track in
                             TrackCard(track: track, selected: myVote == track.id, voters: voters(for: track.id)) {
                                 online.vote(for: track.id)
                             }

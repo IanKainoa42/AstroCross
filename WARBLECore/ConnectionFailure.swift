@@ -77,6 +77,8 @@ public enum ConnectionFailureReason: Equatable, Sendable {
     case hostLeft(name: String)
     /// The host's grid and this guest's disagree.
     case gridMismatch
+    /// The host picked a track this guest doesn't have.
+    case unknownTrack(hostName: String, trackID: String)
     /// Failed to send data on the network.
     case sendFailed(detail: String)
     /// Everyone else left; now racing bots.
@@ -168,6 +170,8 @@ public extension ConnectionFailureReason {
             return "\(name) left · race over"
         case .gridMismatch:
             return "Grid mismatch · both update AstroCross"
+        case let .unknownTrack(hostName, _):
+            return "\(hostName) picked a track you don't have · both update AstroCross"
         case let .sendFailed(detail):
             return "Network send failed · \(detail)"
         case .everyoneLeft:
@@ -221,6 +225,9 @@ public enum InviteNotice: Equatable, Sendable {
     case pilotJoining(name: String)
     /// Game Center refused to carry the invite.
     case inviteSendFailed(name: String, detail: String)
+    /// The host's garage track is a custom, which stays solo. `racing` is the
+    /// built-in flown instead, once the lights go with no vote.
+    case soloTrack(name: String, racing: String?)
 
     public var message: String {
         switch self {
@@ -262,6 +269,8 @@ public enum InviteNotice: Equatable, Sendable {
             return "\(name.uppercased()) IS JOINING"
         case let .inviteSendFailed(name, detail):
             return "COULDN'T INVITE \(name.uppercased()) · \(detail.uppercased())"
+        case let .soloTrack(name, racing):
+            return "\(name.uppercased()) IS SOLO ONLY · " + (racing.map { "RACING \($0.uppercased())" } ?? "VOTE A TRACK")
         }
     }
 }

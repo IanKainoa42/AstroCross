@@ -205,7 +205,7 @@ import simd
 
     @Test func raceTuningIgnoresTheHostsPersonalFeelSliders() {
         var solo = TrackTuningSnapshot.defaults
-        solo.trackID = "loop-de-loop"
+        solo.trackID = "serpent"
         solo.laps = 7
         // Pinned, not defaulted: this test is about which fields survive the
         // trip, so it must not move when the grid's default size does.
@@ -220,7 +220,7 @@ import simd
         let race = OnlineSeating.raceTuning(solo, pilots: 3)
 
         // Race format and the host's cosmetic hull scale still come along.
-        #expect(race.trackID == "loop-de-loop")
+        #expect(race.trackID == "serpent")
         #expect(race.laps == 7)
         #expect(race.shipScale == 4.2)
         #expect(race.rivalCount == 3)
@@ -232,6 +232,35 @@ import simd
         #expect(race.friction == defaults.friction)
         #expect(race.hullDamage == defaults.hullDamage)
         #expect(race.bermGrab == defaults.bermGrab)
+    }
+
+    @Test("Customs stay solo: a host on one races a built-in, a guest handed one refuses it")
+    func customTracksStaySolo() {
+        #expect(TrackCatalog.onlineTracks.map(\.id) == TrackCatalog.builtInBlueprints.map(\.id))
+
+        var solo = TrackTuningSnapshot.defaults
+        solo.trackID = "custom_berm_circuit"
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).trackID == TrackCatalog.builtInBlueprints[0].id)
+        solo.trackID = "serpent"
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).trackID == "serpent")
+
+        // What an older host still sends: said and refused, not swapped for
+        // track zero with the host's ships drawn off its rails.
+        var sent = TrackTuningSnapshot.defaults
+        sent.trackID = "custom_iansmaze_1789752301"
+        #expect(OnlineSeating.refusal(of: sent, hostName: "NOKAOI42")
+            == .unknownTrack(hostName: "NOKAOI42", trackID: "custom_iansmaze_1789752301"))
+        sent.trackID = "omega"
+        #expect(OnlineSeating.refusal(of: sent, hostName: "NOKAOI42") == nil)
+
+        #expect(InviteNotice.soloTrack(name: "Berm Odyssey", racing: "Ian's Maze").message
+            == "BERM ODYSSEY IS SOLO ONLY · RACING IAN'S MAZE")
+        #expect(InviteNotice.soloTrack(name: "Berm Odyssey", racing: nil).message
+            == "BERM ODYSSEY IS SOLO ONLY · VOTE A TRACK")
+
+        let lobby = OnlineLobby(race: 1, votes: ["A": "custom_berm_circuit", "B": "oval"])
+        #expect(lobby.tally == ["oval": 1])
+        #expect(lobby.winner(fallback: "iansmaze", roll: 0) == "oval")
     }
 
     @Test func pilotsStartBehindEveryBot() {
