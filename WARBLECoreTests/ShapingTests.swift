@@ -245,6 +245,39 @@ struct ShapingTests {
         #expect(ends.berms == [.init(side: .left, from: .init(piece: 3, along: 0), to: .init(piece: 3, along: 1))])
     }
 
+    @Test("Inserting a piece mid-track keeps every mark on its own piece")
+    func insertPieceRemapsMarks() {
+        var blueprint = Self.blueprint(
+            handles: [
+                .init(side: .left, at: .init(piece: 1, along: 0.5), offset: 0.1),
+                .init(side: .right, at: .init(piece: 4, along: 0.3), offset: -0.2),
+            ],
+            berms: [
+                .init(side: .right, from: .init(piece: 4, along: 0), to: .init(piece: 4, along: 1)),
+                .init(side: .left, from: .init(piece: 2, along: 0.5), to: .init(piece: 3, along: 0.5)),
+            ]
+        )
+        let marked = blueprint.pieces[4]
+        let added = TrackBlueprint.Piece.straight(1.0, 0.45)
+        blueprint.insertPiece(added, at: 3)
+        #expect(blueprint.pieces.count == 9)
+        #expect(blueprint.pieces[3].id == added.id)
+        #expect(blueprint.pieces[5] == marked)
+        #expect(blueprint.handles == [
+            .init(side: .left, at: .init(piece: 1, along: 0.5), offset: 0.1),
+            .init(side: .right, at: .init(piece: 5, along: 0.3), offset: -0.2),
+        ])
+        #expect(blueprint.berms == [
+            .init(side: .right, from: .init(piece: 5, along: 0), to: .init(piece: 5, along: 1)),
+            // Painted across the gap, so it runs across the new piece.
+            .init(side: .left, from: .init(piece: 2, along: 0.5), to: .init(piece: 4, along: 0.5)),
+        ])
+        // Appending moves nothing.
+        let before = blueprint
+        blueprint.insertPiece(.straight(1.0, 0.45), at: blueprint.pieces.count)
+        #expect(blueprint.handles == before.handles && blueprint.berms == before.berms)
+    }
+
     @Test("Moving a piece carries its marks with it")
     func movePieceRemapsMarks() {
         var blueprint = Self.blueprint(
@@ -262,6 +295,44 @@ struct ShapingTests {
         #expect(blueprint.pieces[6] == moved)
         #expect(blueprint.handles[0].at.piece == 6)
         #expect(blueprint.berms[0].from.piece == 1)
+    }
+
+    @Test("A long move never turns a painted berm round the lap")
+    func longMoveKeepsBermsOnTheirPieces() {
+        let across = TrackBlueprint.BermStretch(side: .left, from: .init(piece: 2, along: 0.5), to: .init(piece: 3, along: 0.5))
+        // Dragged far away: each half stays on its own piece.
+        var far = Self.blueprint(berms: [across])
+        far.movePiece(from: 3, to: 7)
+        #expect(far.berms == [
+            .init(side: .left, from: .init(piece: 2, along: 0.5), to: .init(piece: 2, along: 1)),
+            .init(side: .left, from: .init(piece: 7, along: 0), to: .init(piece: 7, along: 0.5)),
+        ])
+        // One chevron step past the stretch's own start.
+        var step = Self.blueprint(berms: [across])
+        step.movePiece(from: 3, to: 2)
+        #expect(step.berms == [
+            .init(side: .left, from: .init(piece: 2, along: 0), to: .init(piece: 2, along: 0.5)),
+            .init(side: .left, from: .init(piece: 3, along: 0.5), to: .init(piece: 3, along: 1)),
+        ])
+        // Pulled out of the middle of a run: the run closes up behind it.
+        let run = TrackBlueprint.BermStretch(side: .right, from: .init(piece: 2, along: 0), to: .init(piece: 4, along: 1))
+        var middle = Self.blueprint(berms: [run])
+        middle.movePiece(from: 3, to: 7)
+        #expect(middle.berms == [
+            .init(side: .right, from: .init(piece: 2, along: 0), to: .init(piece: 3, along: 1)),
+            .init(side: .right, from: .init(piece: 7, along: 0), to: .init(piece: 7, along: 1)),
+        ])
+        // And put back, it's the same track it was.
+        middle.movePiece(from: 7, to: 3)
+        let original = TrackGeometry(blueprint: Self.blueprint(berms: [run]))
+        let restored = TrackGeometry(blueprint: middle)
+        #expect(restored.bermRight == original.bermRight)
+        #expect(restored.rightWidth == original.rightWidth)
+        // A run across the line stays one run when something else moves.
+        let round = TrackBlueprint.BermStretch(side: .left, from: .init(piece: 6, along: 0.5), to: .init(piece: 1, along: 0.5))
+        var other = Self.blueprint(berms: [round])
+        other.movePiece(from: 3, to: 4)
+        #expect(other.berms == [round])
     }
 
     @Test("A spot and its arc length map back to each other")

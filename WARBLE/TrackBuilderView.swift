@@ -13,6 +13,8 @@ public struct TrackBuilderView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var blueprint: TrackBlueprint
     @State private var selectedPieceID: UUID?
+    /// The row a dragged piece is hovering over, lit so the drop is visible.
+    @State private var dropTargetID: UUID?
     @State private var showTemplates = false
     @State private var saveConfirmation = false
     @State private var tool: ShapeTool = .rails
@@ -372,7 +374,8 @@ public struct TrackBuilderView: View {
                     Button("Left Turn 45°") { addPiece(.left(1.2, 45, 0.45)) }
                     Button("Right Turn 45°") { addPiece(.right(1.2, 45, 0.45)) }
                 } label: {
-                    Label("Add Piece", systemImage: "plus.circle.fill")
+                    // New pieces go in after the selected one, so it says where.
+                    Label(selectedIndex.map { "Add after #\($0 + 1)" } ?? "Add Piece", systemImage: "plus.circle.fill")
                         .font(.system(size: 12, weight: .bold))
                 }
                 .buttonStyle(.borderedProminent)
@@ -385,13 +388,19 @@ public struct TrackBuilderView: View {
             Divider().background(Color.white.opacity(0.1))
 
             // Pieces list and active piece inspector
-            ScrollView {
-                VStack(spacing: 12) {
-                    ForEach(Array(blueprint.pieces.enumerated()), id: \.element.id) { index, piece in
-                        pieceRow(index: index, piece: piece)
+            ScrollViewReader { list in
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(Array(blueprint.pieces.enumerated()), id: \.element.id) { index, piece in
+                            pieceRow(index: index, piece: piece)
+                        }
                     }
+                    .padding(16)
                 }
-                .padding(16)
+                .onChange(of: selectedPieceID) { _, id in
+                    guard let id else { return }
+                    withAnimation { list.scrollTo(id, anchor: .top) }
+                }
             }
         }
     }
@@ -403,6 +412,10 @@ public struct TrackBuilderView: View {
 
         return VStack(spacing: 10) {
             HStack(spacing: 10) {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.35))
+
                 Text("#\(index + 1)")
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.4))
@@ -488,6 +501,14 @@ public struct TrackBuilderView: View {
                         .foregroundStyle(.red.opacity(0.8))
                 }
             }
+            // Hold the header and drag it onto another piece to put it there.
+            .contentShape(Rectangle())
+            .draggable(piece.id.uuidString) {
+                Label(title(for: piece.shape), systemImage: iconName(for: piece.shape))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.3)))
+            }
 
             if isSelected {
                 pieceInspector(index: index, piece: piece)
@@ -502,6 +523,20 @@ public struct TrackBuilderView: View {
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isSelected ? Color.cyan.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1)
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.cyan, lineWidth: 3)
+                .opacity(dropTargetID == piece.id ? 1 : 0)
+        )
+        .dropDestination(for: String.self) { ids, _ in
+            dropPiece(ids.first, onto: index)
+        } isTargeted: { over in
+            if over {
+                dropTargetID = piece.id
+            } else if dropTargetID == piece.id {
+                dropTargetID = nil
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             withAnimation(.easeInOut(duration: 0.15)) {
@@ -701,9 +736,24 @@ public struct TrackBuilderView: View {
         return false
     }
 
+    private var selectedIndex: Int? {
+        blueprint.pieces.firstIndex { $0.id == selectedPieceID }
+    }
+
+    /// In after the selected piece, or on the end with nothing selected.
     private func addPiece(_ piece: TrackBlueprint.Piece) {
-        blueprint.pieces.append(piece)
+        blueprint.insertPiece(piece, at: selectedIndex.map { $0 + 1 } ?? blueprint.pieces.count)
         selectedPieceID = piece.id
+    }
+
+    /// A dragged piece takes the place of the one it was dropped on.
+    private func dropPiece(_ id: String?, onto index: Int) -> Bool {
+        dropTargetID = nil
+        guard let id, let from = blueprint.pieces.firstIndex(where: { $0.id.uuidString == id }) else { return false }
+        if from != index {
+            withAnimation(.easeInOut(duration: 0.2)) { movePiece(from: from, to: index) }
+        }
+        return true
     }
 
     private func deletePiece(at index: Int) {

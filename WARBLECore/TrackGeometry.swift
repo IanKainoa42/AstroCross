@@ -248,8 +248,23 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
     }
 
+    /// Puts a piece in at `index`, and moves every mark after it along so
+    /// each stays on the piece it was on. A stretch running across `index`
+    /// runs across the new piece too.
+    public mutating func insertPiece(_ piece: Piece, at index: Int) {
+        pieces.insert(piece, at: index)
+        func shift(_ spot: Spot) -> Spot {
+            spot.piece >= index ? Spot(piece: spot.piece + 1, along: spot.along) : spot
+        }
+        handles = handles.map { RailHandle(side: $0.side, at: shift($0.at), offset: $0.offset) }
+        berms = berms.map { BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth) }
+    }
+
     /// Moves a piece, the way `remove(at:)` then `insert(_:at:)` would, and
-    /// its marks with it.
+    /// its marks with it. A painted stretch is cut at piece ends first, so
+    /// each piece takes its own share of the berm: moving only the ends
+    /// could leave `to` before `from`, and that reads as a berm all the way
+    /// round the lap.
     public mutating func movePiece(from source: Int, to destination: Int) {
         let piece = pieces.remove(at: source)
         pieces.insert(piece, at: destination)
@@ -262,7 +277,63 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             newIndex.indices.contains(spot.piece) ? Spot(piece: newIndex[spot.piece], along: spot.along) : spot
         }
         handles = handles.map { RailHandle(side: $0.side, at: remap($0.at), offset: $0.offset) }
-        berms = berms.map { BermStretch(side: $0.side, from: remap($0.from), to: remap($0.to), depth: $0.depth) }
+        berms = berms.flatMap { stretch -> [BermStretch] in
+            guard stretch.from != stretch.to,
+                  newIndex.indices.contains(stretch.from.piece),
+                  newIndex.indices.contains(stretch.to.piece)
+            else {
+                return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth)]
+            }
+            let shares = Self.shares(of: stretch, count: pieces.count).map {
+                Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
+            }
+            return Self.joined(shares, count: pieces.count).map {
+                BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth)
+            }
+        }
+    }
+
+    private typealias Share = (piece: Int, from: Double, to: Double)
+
+    /// The part of a stretch on each piece it crosses, in lap order.
+    private static func shares(of stretch: BermStretch, count: Int) -> [Share] {
+        let start = stretch.from, end = stretch.to
+        if start.piece == end.piece, end.along > start.along {
+            return [(start.piece, start.along, end.along)]
+        }
+        var shares: [Share] = [(start.piece, start.along, 1)]
+        var piece = (start.piece + 1) % count
+        while piece != end.piece {
+            shares.append((piece, 0, 1))
+            piece = (piece + 1) % count
+        }
+        shares.append((end.piece, 0, end.along))
+        return shares.filter { $0.to - $0.from > 1e-9 }
+    }
+
+    /// Shares that still touch, back together as stretches, across the line too.
+    private static func joined(_ shares: [Share], count: Int) -> [(from: Spot, to: Spot)] {
+        func touches(_ end: Spot, _ share: Share) -> Bool {
+            end.piece == share.piece
+                ? end.along >= share.from - 1e-9
+                : end.piece + 1 == share.piece && end.along >= 1 - 1e-9 && share.from <= 1e-9
+        }
+        var runs: [(from: Spot, to: Spot)] = []
+        for share in shares.sorted(by: { ($0.piece, $0.from) < ($1.piece, $1.from) }) {
+            if let last = runs.last, touches(last.to, share) {
+                let along = last.to.piece == share.piece ? max(last.to.along, share.to) : share.to
+                runs[runs.count - 1].to = Spot(piece: share.piece, along: along)
+            } else {
+                runs.append((Spot(piece: share.piece, along: share.from), Spot(piece: share.piece, along: share.to)))
+            }
+        }
+        if runs.count > 1, let first = runs.first, let last = runs.last,
+           last.to.piece == count - 1, last.to.along >= 1 - 1e-9,
+           first.from.piece == 0, first.from.along <= 1e-9 {
+            runs[runs.count - 1].to = first.to
+            runs.removeFirst()
+        }
+        return runs
     }
 }
 
