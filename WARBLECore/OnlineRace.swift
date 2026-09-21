@@ -48,7 +48,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// all (build 21).
     /// 5: bump bolts and gravity ropes; the angled thrusters are gone from
     /// the pads and the snapshot.
-    public static let currentVersion: UInt16 = 6
+    /// 7: the tuning carries berm hold, rail hold and rail scrape; a berm holds
+    /// the ship rather than the nose, so an older peer would fly different
+    /// physics on the same grid.
+    public static let currentVersion: UInt16 = 7
 
     public var version: UInt16
     public var sequence: UInt64

@@ -215,8 +215,20 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bermGrab = 1.0
     /// Extra along-rail speed a shallow bank contact carries forward.
     public var bermDrive = 0.12
-    /// Extra nose alignment on a fully banked rail.
-    public var bermAlign = 3.0
+    /// Acceleration a fully banked rail holds a riding ship against itself
+    /// with. It holds the hull, never the nose: the pilot steers freely, and
+    /// only a burn aimed off the bank harder than this -- past about
+    /// `asin(bermHold / thrustAcceleration)` -- peels the ship away.
+    public var bermHold = 1.5
+    /// The same hold on a plain rail. Harder than a berm's, and the rail
+    /// also pulls the nose along itself (`railAlignRate`), so a rail is the
+    /// stickier wall to leave. Keep it under `thrustAcceleration` times the
+    /// sine of the furthest a rail lets the nose off (about 57 degrees), or
+    /// a straight rail can never be left.
+    public var railHold = 1.9
+    /// Share of its speed per second a plain rail scrapes off a ship riding
+    /// it. A berm scrapes nothing.
+    public var railScrape = 0.2
     /// Maximum speed above terminal that a bank may carry.
     public var bermSpeedCap = 0.2
     /// How fast lines get carved and darkened into the track per lap.
@@ -227,9 +239,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var rutDrive = 0.12
     /// Half the width of a carved rut: a whole hull sits inside it.
     public var rutHalfWidth = 0.09
-    /// How hard a rail turns a riding ship's nose along itself, per second.
-    /// A pull, not a lock: the nose swings with the rail and the pilot's
-    /// torque still wins.
+    /// How hard a plain rail turns a riding ship's nose along itself, per
+    /// second. A pull, not a lock: the nose swings with the rail and the
+    /// pilot's torque still wins. A berm leaves the nose alone.
     public var railAlignRate = 5.0
     /// Share of the along-rail speed a head-on hit keeps. Glances keep all.
     public var headOnSpeedKept = 0.7
@@ -418,11 +430,37 @@ public struct TrackEngine: Sendable {
     // MARK: Flight
 
     private mutating func integrate(car index: Int, control: PlayerInput) {
-        state.cars[index] = Self.fly(state.cars[index], control: control, configuration: configuration)
+        let car = state.cars[index]
+        let grip = Self.wallGrip(car, track: track, configuration: configuration, deformation: state.deformation)
+        state.cars[index] = Self.fly(car, control: control, configuration: configuration, wallGrip: grip)
     }
 
+    /// How firmly the wall a ship last settled beside has hold of it: all
+    /// of it on the wall, fading to nothing a hull's width off. Nothing for
+    /// a few ticks after a strike, so a bounce, a kicker's launch or a
+    /// tooth's shove is never held back. The host and a predicting guest
+    /// both ask this of the same settled ship, so the two agree on it.
+    static func wallGrip(
+        _ car: CarState,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) -> Double {
+        guard car.strikeCooldown == 0 else { return 0 }
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
+        let gap = limit - abs(car.railOffset)
+        return 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
+    }
+
+    /// How fast a wall draws a held ship back onto itself: under
+    /// `strikeThreshold`, so settling back on is not a strike.
+    static let reseatSpeed = 0.08
+
     /// One tick of flight in open space: steering, burn, retro, drag.
-    static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration) -> CarState {
+    /// `wallGrip` is how firmly a wall holds the ship's path: held, the path
+    /// does not swing after the nose.
+    static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration
         var car = ship
         let power = configuration.power(damage: car.damage)
@@ -464,7 +502,7 @@ public struct TrackEngine: Sendable {
                 let allowance = slip * turning >= 0 ? configuration.tailSlip : configuration.noseSlip
                 let excess = abs(slip) - allowance
                 if excess > 0 {
-                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * power * dt)
+                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * power * dt) * (1 - min(1, wallGrip))
                     let turned = travel + (slip > 0 ? swing : -swing)
                     car.velocity = SIMD2(cos(turned), sin(turned)) * travelSpeed
                 }
@@ -774,9 +812,9 @@ public struct TrackEngine: Sendable {
         let width = track.halfWidth(side, at: placement, deformation: deformation)
         let limit = width - configuration.shipRadius
         if abs(placement.offset) > limit {
-            let outward = track.railOutward(side, at: placement, deformation: deformation)
-            car.position = placement.closest + placement.normal * (side.sign * limit)
             let b = track.berm(side, at: placement.sampleIndex)
+            let outward = track.railOutward(side, at: placement, deformation: deformation, unbanked: b)
+            car.position = placement.closest + placement.normal * (side.sign * limit)
             let into = simd_dot(car.velocity, outward)
             if into > 0 {
                 strike(
@@ -799,6 +837,8 @@ public struct TrackEngine: Sendable {
                 }
             }
             if b > 0, car.speed > bermCap { car.velocity *= bermCap / car.speed }
+            // A plain rail scrapes. A berm carries.
+            car.velocity *= 1 - min(1, configuration.railScrape * (1 - b) * configuration.stepDuration)
             alignAlongRail(&car, outward: outward, berm: b, configuration: configuration)
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
@@ -808,6 +848,29 @@ public struct TrackEngine: Sendable {
         if car.strikeCooldown > 0 { car.strikeCooldown -= 1 }
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
+
+        // A wall holds a ship riding it -- a berm up to `bermHold`, a plain
+        // rail harder, up to `railHold` -- drawing the hull back onto itself
+        // without costing it speed. The outside wall of a bend already holds
+        // a ship by the turn alone, so the hold only makes up what the turn
+        // does not: whatever the corner, a burn aimed off the wall harder
+        // than the hold peels the ship away.
+        let grip = wallGrip(car, track: track, configuration: configuration, deformation: deformation)
+        if grip > 0 {
+            let wallSide: RailSide = placement.offset >= 0 ? .left : .right
+            let toward = placement.normal * wallSide.sign
+            let b = track.berm(wallSide, at: placement.sampleIndex)
+            let along = simd_dot(car.velocity, placement.tangent)
+            let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
+            let hold = max(0, configuration.bermHold * b + configuration.railHold * (1 - b) - along * along * bend)
+            let approach = simd_dot(car.velocity, toward)
+            let speed = car.speed
+            if approach < Self.reseatSpeed, speed > 1e-9 {
+                car.velocity += toward * min(Self.reseatSpeed - approach, hold * grip * configuration.stepDuration)
+                let kept = simd_length(car.velocity)
+                if kept > 1e-9 { car.velocity *= speed / kept }
+            }
+        }
 
         // Gravity Ruts: wear accumulation and channeling
         let halfWidth = max(1e-6, placement.offset >= 0 ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
@@ -933,7 +996,7 @@ public struct TrackEngine: Sendable {
         var error = atan2(along.y, along.x) - car.heading
         error = atan2(sin(error), cos(error))
         guard abs(error) < .pi / 2 else { return }
-        car.heading += error * min(1, configuration.railAlignRate * (1 + berm * configuration.bermAlign) * configuration.stepDuration)
+        car.heading += error * min(1, configuration.railAlignRate * (1 - min(1, berm)) * configuration.stepDuration)
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
@@ -1229,7 +1292,8 @@ public extension TrackEngine {
     ) -> SettledShip {
         // On the grid nothing moves; the host's step does not integrate either.
         guard phase != .countdown else { return SettledShip(car: ship) }
-        let flown = fly(ship, control: control, configuration: configuration)
+        let grip = wallGrip(ship, track: track, configuration: configuration, deformation: deformation)
+        let flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
         return settle(
             flown,
             index: 0,

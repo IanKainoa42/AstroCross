@@ -19,6 +19,11 @@ targets:
       - path: WARBLECore
         excludes:
           - ".build/**"
+          - "Tracks/**"
+      # Built-ins reshaped in the builder and exported, read by TrackCatalog.
+      - path: WARBLECore/Tracks
+        type: folder
+        buildPhase: resources
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

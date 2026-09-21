@@ -1,9 +1,11 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import WARBLECore
 
 /// Interactive in-game track authoring tool for AstroCross.
-/// Allows building circuits piece-by-piece, equipping banked Gravity Berms,
-/// adjusting widths and apexes, and test-driving live.
+/// Allows building circuits piece-by-piece, shaping the rails and painting
+/// banked Gravity Berms on the map, adjusting widths and apexes, and
+/// test-driving live.
 public struct TrackBuilderView: View {
     @Bindable var tuning: TrackTuningStore
     var onTestDrive: () -> Void
@@ -13,6 +15,12 @@ public struct TrackBuilderView: View {
     @State private var selectedPieceID: UUID?
     @State private var showTemplates = false
     @State private var saveConfirmation = false
+    @State private var tool: ShapeTool = .rails
+    @State private var mapExpanded = false
+    @State private var exporting = false
+    @State private var exportFile: TrackFile?
+    @State private var exportError: String?
+    @State private var solver = Solver()
 
     public init(tuning: TrackTuningStore, onTestDrive: @escaping () -> Void) {
         self.tuning = tuning
@@ -20,27 +28,54 @@ public struct TrackBuilderView: View {
         let seed = TrackCatalog.blueprint(id: tuning.trackID) ?? CustomTrackStore.shared.customTracks.first ?? TrackCatalog.blueprint(id: "iansmaze") ?? CustomTrackStore.sampleCustomCircuit
         // Editing a stock track forks it: saving onto a built-in's id would
         // leave the built-in winning every lookup and the edits unraceable.
-        let initial = TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed
+        let initial = (TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed).migratingPieceBerms()
         _blueprint = State(initialValue: initial)
         _selectedPieceID = State(initialValue: initial.pieces.first?.id)
     }
 
     private var validationError: String? {
-        TrackGeometry.validate(blueprint: blueprint)
+        solver.solve(blueprint).error
     }
 
     private var solvedTrack: TrackGeometry? {
-        guard validationError == nil else { return nil }
-        return TrackGeometry(blueprint: blueprint)
+        solver.solve(blueprint).track
+    }
+
+    /// Solves each blueprint once, however many times a render asks: a
+    /// handle drag re-renders every frame.
+    @MainActor
+    private final class Solver {
+        private var solved: TrackBlueprint?
+        private var result: (track: TrackGeometry?, error: String?) = (nil, nil)
+
+        func solve(_ blueprint: TrackBlueprint) -> (track: TrackGeometry?, error: String?) {
+            if blueprint != solved {
+                let error = TrackGeometry.validate(blueprint: blueprint)
+                result = (error == nil ? TrackGeometry(blueprint: blueprint) : nil, error)
+                solved = blueprint
+            }
+            return result
+        }
     }
 
     public var body: some View {
         VStack(spacing: 0) {
             headerBar
             Divider().background(Color.white.opacity(0.15))
+            if let problem = CustomTrackStore.shared.loadError {
+                Text(problem)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.15))
+            }
 
             GeometryReader { proxy in
-                if proxy.size.width > 700 {
+                if mapExpanded {
+                    previewPane
+                } else if proxy.size.width > 700 {
                     HStack(spacing: 0) {
                         previewPane
                             .frame(width: proxy.size.width * 0.46)
@@ -61,6 +96,21 @@ public struct TrackBuilderView: View {
         }
         .background(Color(red: 0.04, green: 0.05, blue: 0.09).ignoresSafeArea())
         .foregroundStyle(.white)
+        .fileExporter(
+            isPresented: $exporting,
+            document: exportFile,
+            contentType: .json,
+            defaultFilename: TrackCatalog.exported(blueprint).id
+        ) { result in
+            if case let .failure(error) = result {
+                exportError = error.localizedDescription
+            }
+        }
+        .alert("Export Failed", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
+        }
         .alert("Track Saved", isPresented: $saveConfirmation) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -71,7 +121,7 @@ public struct TrackBuilderView: View {
                 loadTemplate(id: "iansmaze")
             }
             Button("Berm Odyssey (Continuous Banking)") {
-                blueprint = CustomTrackStore.sampleCustomCircuit
+                blueprint = CustomTrackStore.sampleCustomCircuit.migratingPieceBerms()
                 selectedPieceID = blueprint.pieces.first?.id
             }
             Button("Omega Circuit") {
@@ -104,7 +154,8 @@ public struct TrackBuilderView: View {
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
-                Text("\(blueprint.pieces.count) pieces · ID: \(blueprint.id)")
+                Text("\(blueprint.pieces.count) pieces · ID: \(blueprint.id)\(blueprint.origin.map { " · from \($0)" } ?? "")")
+                    .lineLimit(1)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.45))
             }
@@ -130,8 +181,9 @@ public struct TrackBuilderView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11))
-                    Text(String(format: "Closed · %.0fm · %d Berms", track.totalLength * 100, bermCount))
+                    Text(String(format: "Closed · %.0fm", track.totalLength * 100))
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
@@ -160,6 +212,17 @@ public struct TrackBuilderView: View {
             .tint(.purple)
 
             Button {
+                exportTrack()
+            } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.white.opacity(0.7))
+            .disabled(solvedTrack == nil)
+            .accessibilityLabel("Export track JSON")
+
+            Button {
                 testDrive()
             } label: {
                 Label("Test Drive", systemImage: "play.fill")
@@ -181,8 +244,7 @@ public struct TrackBuilderView: View {
             Color.black.opacity(0.4).ignoresSafeArea()
 
             if let track = solvedTrack {
-                TrackOutlineView(track: track, tint: .cyan)
-                    .padding(24)
+                RailShapeEditor(blueprint: $blueprint, track: track, tool: tool)
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
@@ -206,19 +268,50 @@ public struct TrackBuilderView: View {
                 }
             }
 
+            // Map tools
+            VStack {
+                HStack(spacing: 8) {
+                    Picker("Map Tool", selection: $tool) {
+                        ForEach(ShapeTool.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 240)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { mapExpanded.toggle() }
+                    } label: {
+                        Image(systemName: mapExpanded ? "arrow.down.right.and.arrow.up.left.square" : "arrow.up.left.and.arrow.down.right.square")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 32, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(mapExpanded ? "Shrink map" : "Expand map")
+                    Spacer()
+                }
+                .padding(10)
+                .disabled(solvedTrack == nil)
+                Spacer()
+            }
+
             // Berm & Bunker Legend Overlay
             VStack {
                 Spacer()
                 HStack(spacing: 14) {
                     HStack(spacing: 4) {
                         Circle().fill(Color(red: 0.82, green: 0.35, blue: 1.0)).frame(width: 8, height: 8)
-                        Text("Outside Berms (\(bermCount))")
+                        Text("Berms (\(bermCount))")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.cyan).frame(width: 8, height: 8)
+                        Text("Handles (\(blueprint.handles.count))")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.8))
                     }
                     HStack(spacing: 4) {
                         Circle().fill(Color.orange).frame(width: 8, height: 8)
-                        Text("Inside Bunkers (\(bunkerCount))")
+                        Text("Bunkers (\(bunkerCount))")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.white.opacity(0.8))
                     }
@@ -226,7 +319,8 @@ public struct TrackBuilderView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
                 .background(Capsule().fill(Color.black.opacity(0.75)))
-                .padding(.bottom, 12)
+                .padding(.bottom, 36)
+                .allowsHitTesting(false)
             }
         }
     }
@@ -271,8 +365,8 @@ public struct TrackBuilderView: View {
                     Button("Straight 1.0") { addPiece(.straight(1.0, 0.45)) }
                     Button("Straight 2.5") { addPiece(.straight(2.5, 0.45)) }
                     Divider()
-                    Button("Left Turn 90° (Outside Right Berm)") { addPiece(.left(1.2, 90, 0.45, .berm(side: .right, depth: 0.08))) }
-                    Button("Right Turn 90° (Outside Left Berm)") { addPiece(.right(1.2, 90, 0.45, .berm(side: .left, depth: 0.08))) }
+                    Button("Left Turn 90°") { addPiece(.left(1.2, 90, 0.45)) }
+                    Button("Right Turn 90°") { addPiece(.right(1.2, 90, 0.45)) }
                     Button("Left Turn 90° (Inside Left Bunker)") { addPiece(.left(1.2, 90, 0.45, .teeth(side: .left, spacing: 0.35, depth: 0.06))) }
                     Button("Right Turn 90° (Inside Right Bunker)") { addPiece(.right(1.2, 90, 0.45, .teeth(side: .right, spacing: 0.35, depth: 0.06))) }
                     Button("Left Turn 45°") { addPiece(.left(1.2, 45, 0.45)) }
@@ -326,15 +420,17 @@ public struct TrackBuilderView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(.white.opacity(0.5))
 
+                        ForEach(bermSides(onPiece: index), id: \.self) { side in
+                            Text("BERM \(side == .left ? "L" : "R")")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.purple.opacity(0.35)))
+                                .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 1.0))
+                        }
+
                         if let warble = piece.warble {
                             switch warble {
-                            case let .berm(side, depth):
-                                Text("BERM \(side == .left ? "L" : "R") (\(String(format: "%.2f", depth)))")
-                                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.purple.opacity(0.35)))
-                                    .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 1.0))
                             case .alternating:
                                 Text("KICKERS")
                                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
@@ -366,19 +462,6 @@ public struct TrackBuilderView: View {
                 }
 
                 Spacer()
-
-                // Quick Berm cycle button
-                Button {
-                    cycleBerm(at: index)
-                } label: {
-                    Image(systemName: bermIcon(for: piece.warble))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(piece.warble != nil ? Color.purple : Color.white.opacity(0.3))
-                        .padding(6)
-                        .background(Circle().fill(Color.white.opacity(0.08)))
-                }
-                .buttonStyle(.plain)
-                .help("Toggle Gravity Berm on this corner")
 
                 // Move / Delete controls
                 Button {
@@ -505,9 +588,9 @@ public struct TrackBuilderView: View {
                     .frame(width: 40)
             }
 
-            // Warble / Berm Selector
+            // Warble Selector (berms are painted on the map)
             HStack(spacing: 8) {
-                Text("Berm:")
+                Text("Rail:")
                     .font(.system(size: 12))
                     .frame(width: 70, alignment: .leading)
 
@@ -516,18 +599,6 @@ public struct TrackBuilderView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(piece.warble == nil ? .cyan : .white.opacity(0.3))
-
-                Button("Left Berm") {
-                    blueprint.pieces[index].warble = .berm(side: .left, depth: 0.08)
-                }
-                .buttonStyle(.bordered)
-                .tint(isBermSide(piece.warble, .left) ? .purple : .white.opacity(0.3))
-
-                Button("Right Berm") {
-                    blueprint.pieces[index].warble = .berm(side: .right, depth: 0.08)
-                }
-                .buttonStyle(.bordered)
-                .tint(isBermSide(piece.warble, .right) ? .purple : .white.opacity(0.3))
 
                 Button("Left Bunker") {
                     blueprint.pieces[index].warble = .teeth(side: .left, spacing: 0.35, depth: 0.06)
@@ -562,10 +633,20 @@ public struct TrackBuilderView: View {
     // MARK: - Actions & Helpers
 
     private var bermCount: Int {
-        blueprint.pieces.filter {
-            if case .berm = $0.warble { return true }
-            return false
-        }.count
+        blueprint.berms.count
+    }
+
+    /// The rails a painted berm runs along anywhere on this piece.
+    private func bermSides(onPiece index: Int) -> [RailSide] {
+        let count = blueprint.pieces.count
+        return RailSide.allCases.filter { side in
+            blueprint.berms.contains { stretch in
+                guard stretch.side == side else { return false }
+                let span = (stretch.to.piece - stretch.from.piece + count) % count
+                let into = (index - stretch.from.piece + count) % count
+                return into <= span
+            }
+        }
     }
 
     private var bunkerCount: Int {
@@ -575,17 +656,18 @@ public struct TrackBuilderView: View {
         }.count
     }
 
+    /// A berm painted round the outside of every corner.
     private func equipBermsEverywhere() {
         for i in blueprint.pieces.indices {
-            switch blueprint.pieces[i].shape {
-            case let .arc(_, deg) where deg > 0:
-                // Left turn: outside wall is right
-                blueprint.pieces[i].warble = .berm(side: .right, depth: 0.08)
-            case let .arc(_, deg) where deg < 0:
-                // Right turn: outside wall is left
-                blueprint.pieces[i].warble = .berm(side: .left, depth: 0.08)
-            default:
-                break
+            guard case let .arc(_, deg) = blueprint.pieces[i].shape, deg != 0 else { continue }
+            // Left turn: outside wall is right.
+            let stretch = TrackBlueprint.BermStretch(
+                side: deg > 0 ? .right : .left,
+                from: .init(piece: i, along: 0),
+                to: .init(piece: i, along: 1)
+            )
+            if !blueprint.berms.contains(stretch) {
+                blueprint.berms.append(stretch)
             }
         }
     }
@@ -606,33 +688,7 @@ public struct TrackBuilderView: View {
     }
 
     private func clearAllBerms() {
-        for i in blueprint.pieces.indices {
-            if case .berm = blueprint.pieces[i].warble {
-                blueprint.pieces[i].warble = nil
-            }
-        }
-    }
-
-    private func cycleBerm(at index: Int) {
-        let current = blueprint.pieces[index].warble
-        switch current {
-        case .berm(side: .left, _):
-            blueprint.pieces[index].warble = .berm(side: .right, depth: 0.08)
-        case .berm(side: .right, _):
-            blueprint.pieces[index].warble = nil
-        default:
-            // Match turn direction if arc: outside wall
-            if case let .arc(_, deg) = blueprint.pieces[index].shape, deg < 0 {
-                blueprint.pieces[index].warble = .berm(side: .left, depth: 0.08)
-            } else {
-                blueprint.pieces[index].warble = .berm(side: .right, depth: 0.08)
-            }
-        }
-    }
-
-    private func isBermSide(_ warble: TrackBlueprint.Warble?, _ side: RailSide) -> Bool {
-        if case let .berm(s, _) = warble, s == side { return true }
-        return false
+        blueprint.berms = []
     }
 
     private func isTeethSide(_ warble: TrackBlueprint.Warble?, _ side: RailSide) -> Bool {
@@ -652,15 +708,16 @@ public struct TrackBuilderView: View {
 
     private func deletePiece(at index: Int) {
         guard blueprint.pieces.count > 1 else { return }
-        let removed = blueprint.pieces.remove(at: index)
-        if selectedPieceID == removed.id {
+        let removed = blueprint.pieces[index].id
+        // Takes the piece's handles with it and cuts its berms back.
+        blueprint.removePiece(at: index)
+        if selectedPieceID == removed {
             selectedPieceID = blueprint.pieces.first?.id
         }
     }
 
     private func movePiece(from: Int, to: Int) {
-        let piece = blueprint.pieces.remove(at: from)
-        blueprint.pieces.insert(piece, at: to)
+        blueprint.movePiece(from: from, to: to)
     }
 
     private func saveCurrentBlueprint() {
@@ -668,6 +725,17 @@ public struct TrackBuilderView: View {
         // editor and the race both point at the saved track.
         blueprint = CustomTrackStore.shared.save(blueprint: blueprint)
         tuning.trackID = blueprint.id
+    }
+
+    /// The track as a file for `WARBLECore/Tracks`: a fork of a built-in
+    /// goes back under the built-in's own id and name.
+    private func exportTrack() {
+        do {
+            exportFile = TrackFile(data: try TrackCatalog.exportData(blueprint))
+            exporting = true
+        } catch {
+            exportError = error.localizedDescription
+        }
     }
 
     private func testDrive() {
@@ -678,12 +746,8 @@ public struct TrackBuilderView: View {
 
     private func loadTemplate(id: String) {
         if let bp = TrackCatalog.blueprint(id: id) {
-            blueprint = TrackBlueprint(
-                id: "custom_\(id)_\(Int(Date().timeIntervalSince1970))",
-                name: "\(bp.name) (Custom)",
-                blurb: bp.blurb,
-                pieces: bp.pieces
-            )
+            // Handles, berms and the way home come along with the pieces.
+            blueprint = CustomTrackStore.forked(bp).migratingPieceBerms()
             selectedPieceID = blueprint.pieces.first?.id
         }
     }
@@ -698,14 +762,8 @@ public struct TrackBuilderView: View {
     }
 
     private func pieceColor(for piece: TrackBlueprint.Piece) -> Color {
-        if case .berm = piece.warble { return Color.purple }
         if case .flex = piece.shape { return Color.cyan }
         return Color.white.opacity(0.8)
-    }
-
-    private func bermIcon(for warble: TrackBlueprint.Warble?) -> String {
-        if case .berm = warble { return "shield.lefthalf.filled" }
-        return "shield"
     }
 
     private func title(for shape: TrackBlueprint.Shape) -> String {
@@ -718,5 +776,27 @@ public struct TrackBuilderView: View {
 
     private func subtitle(for piece: TrackBlueprint.Piece) -> String {
         "w: \(String(format: "%.2f", piece.halfWidth))"
+    }
+}
+
+/// A track as a JSON file, for the exporter.
+struct TrackFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+
+    let data: Data
+
+    init(data: Data) {
+        self.data = data
+    }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.data = data
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
     }
 }

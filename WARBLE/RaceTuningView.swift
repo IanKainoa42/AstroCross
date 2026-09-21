@@ -120,6 +120,9 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Rut drive boost", value: $tuning.rutDrive, range: 0 ... 0.3, step: 0.02)
                         TuningSlider(title: "Berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05)
                         TuningSlider(title: "Berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02)
+                        TuningSlider(title: "Berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1)
+                        TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1)
+                        TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05)
                         TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05)
                         TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02)
                     }

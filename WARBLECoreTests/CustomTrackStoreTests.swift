@@ -99,6 +99,109 @@ struct CustomTrackStoreTests {
         }
     }
 
+    @Test("Saved tracks that won't read are set aside, said so, and never written over")
+    func unreadableSaveIsKept() {
+        withStore { _, defaults in
+            let garbage = Data("[{\"id\": 7}]".utf8)
+            defaults.set(garbage, forKey: "AstroCross.CustomTracks")
+
+            let store = CustomTrackStore(defaults: defaults)
+            #expect(store.loadError != nil)
+            #expect(store.customTracks.isEmpty)
+            #expect(defaults.data(forKey: CustomTrackStore.unreadableKey) == garbage)
+            // Loading wrote nothing over it.
+            #expect(defaults.data(forKey: "AstroCross.CustomTracks") == garbage)
+        }
+    }
+
+    @Test("Berms saved on pieces load as painted stretches, on the same track")
+    func pieceBermsMigrateOnLoad() throws {
+        try withStore { _, defaults in
+            let old = TrackBlueprint(
+                id: "custom_old",
+                name: "Old",
+                blurb: "",
+                pieces: [
+                    .flex(0.45, .berm(side: .left, depth: 0.08)),
+                    .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                    .flex(0.45, .berm(side: .left, depth: 0.08)),
+                    .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                    .straight(1.0, 0.45),
+                    .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                    .straight(1.0, 0.45),
+                    .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                ]
+            )
+            defaults.set(try JSONEncoder().encode([old]), forKey: "AstroCross.CustomTracks")
+            let loaded = CustomTrackStore(defaults: defaults).customTracks[0]
+            #expect(loaded.berms.count == 6)
+            #expect(!loaded.pieces.contains { if case .berm = $0.warble { return true }; return false })
+            let before = TrackGeometry(blueprint: old)
+            let after = TrackGeometry(blueprint: loaded)
+            #expect(before.leftWidth == after.leftWidth)
+            #expect(before.bermLeft == after.bermLeft)
+            // Written back, so it isn't migrated every launch.
+            let stored = try JSONDecoder().decode([TrackBlueprint].self, from: defaults.data(forKey: "AstroCross.CustomTracks")!)
+            #expect(stored[0].berms.count == 6)
+            // Berm Odyssey, painted, is the track it was when berms sat on pieces.
+            let odyssey = TrackGeometry(blueprint: CustomTrackStore.sampleCustomCircuit)
+            #expect(odyssey.leftWidth == before.leftWidth)
+            #expect(odyssey.bermLeft == before.bermLeft)
+        }
+    }
+
+    @Test("A fork remembers its built-in, and exports back under the built-in's id and name")
+    func forkExportsHome() throws {
+        let stock = TrackCatalog.builtInBlueprints[0]
+        var fork = CustomTrackStore.forked(stock)
+        #expect(fork.origin == stock.id)
+        #expect(fork.id != stock.id)
+        fork.handles = [.init(side: .left, at: .init(piece: 0, along: 0.5), offset: 0.1)]
+        let back = try JSONDecoder().decode(TrackBlueprint.self, from: TrackCatalog.exportData(fork))
+        #expect(back.id == stock.id)
+        #expect(back.name == stock.name)
+        #expect(back.origin == nil)
+        #expect(back.handles == fork.handles)
+        // A fork of a fork still goes home.
+        #expect(CustomTrackStore.forked(fork).origin == stock.id)
+        // A track built from scratch exports as itself.
+        #expect(TrackCatalog.exported(bermed).id == bermed.id)
+    }
+
+    @Test("A fork saved before forks remembered their built-in still exports home")
+    func legacyForkFindsItsWayHome() throws {
+        try withStore { _, defaults in
+            let stock = TrackCatalog.builtInBlueprints[0]
+            var legacy = stock
+            legacy.id = "custom_\(stock.id)_1789752301"
+            legacy.name = "\(stock.name) (Custom)"
+            var scratch = bermed
+            scratch.id = "custom_berm_circuit_1789752301"
+            defaults.set(try JSONEncoder().encode([legacy, scratch]), forKey: "AstroCross.CustomTracks")
+
+            let loaded = CustomTrackStore(defaults: defaults).customTracks
+            #expect(loaded[0].origin == stock.id)
+            #expect(TrackCatalog.exported(loaded[0]).id == stock.id)
+            #expect(loaded[1].origin == nil)
+        }
+    }
+
+    @Test("Every exported built-in in the bundle reads, and is the one that races")
+    func bundledTracksRead() throws {
+        // Every file in the repo made it into the bundle, so an empty bundle
+        // can't pass this by having nothing to check.
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "WARBLECore/Tracks")
+        let inRepo = try FileManager.default.contentsOfDirectory(atPath: folder.path()).filter { $0.hasSuffix(".json") }
+        #expect(TrackCatalog.bundledTrackFiles.map(\.lastPathComponent) == inRepo.sorted())
+        for url in TrackCatalog.bundledTrackFiles {
+            let blueprint = try TrackCatalog.readBundled(url)
+            #expect(url.deletingPathExtension().lastPathComponent == blueprint.id)
+            #expect(TrackCatalog.builtInBlueprints.first { $0.id == blueprint.id }?.handles == blueprint.handles)
+        }
+        #expect(TrackCatalog.builtInBlueprints.map(\.id) == TrackCatalog.sourceBlueprints.map(\.id))
+    }
+
     @Test("A track carries the pieces it was solved from")
     func geometryCarriesItsBlueprint() {
         let track = TrackGeometry(blueprint: bermed)

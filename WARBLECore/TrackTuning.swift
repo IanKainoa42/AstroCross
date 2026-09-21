@@ -35,6 +35,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bermGrab: Double
     /// Extra along-rail speed a shallow bank contact carries forward.
     public var bermDrive: Double
+    /// How hard a berm holds a riding ship against itself.
+    public var bermHold: Double
+    /// How hard a plain rail holds a riding ship: harder than a berm.
+    public var railHold: Double
+    /// Share of speed per second a plain rail scrapes off a ship riding it.
+    public var railScrape: Double
     /// Cross-track launch impulse velocity when hitting a kicker ramp.
     public var kickerLaunch: Double
     /// Forward drive boost gained when taking an alternating kicker in rhythm.
@@ -61,6 +67,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rutDrive: Double = 0.08,
         bermGrab: Double = 0.35,
         bermDrive: Double = 0.14,
+        bermHold: Double = 1.5,
+        railHold: Double = 1.9,
+        railScrape: Double = 0.2,
         kickerLaunch: Double = 0.4,
         kickerDrive: Double = 0.14
     ) {
@@ -84,6 +93,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.rutDrive = rutDrive
         self.bermGrab = bermGrab
         self.bermDrive = bermDrive
+        self.bermHold = bermHold
+        self.railHold = railHold
+        self.railScrape = railScrape
         self.kickerLaunch = kickerLaunch
         self.kickerDrive = kickerDrive
     }
@@ -110,6 +122,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.rutDrive = rutDrive
         configuration.bermGrab = bermGrab
         configuration.bermDrive = bermDrive
+        configuration.bermHold = bermHold
+        configuration.railHold = railHold
+        configuration.railScrape = railScrape
         configuration.kickerLaunch = kickerLaunch
         configuration.kickerDrive = kickerDrive
         return configuration
@@ -142,6 +157,9 @@ public final class TrackTuningStore {
     public var rutDrive: Double { didSet { defaults.set(rutDrive, forKey: Keys.rutDrive) } }
     public var bermGrab: Double { didSet { defaults.set(bermGrab, forKey: Keys.bermGrab) } }
     public var bermDrive: Double { didSet { defaults.set(bermDrive, forKey: Keys.bermDrive) } }
+    public var bermHold: Double { didSet { defaults.set(bermHold, forKey: Keys.bermHold) } }
+    public var railHold: Double { didSet { defaults.set(railHold, forKey: Keys.railHold) } }
+    public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
     public var kickerDrive: Double { didSet { defaults.set(kickerDrive, forKey: Keys.kickerDrive) } }
 
@@ -168,6 +186,9 @@ public final class TrackTuningStore {
         static let rutDrive = "warble.rutDrive2"
         static let bermGrab = "warble.bermGrab3"
         static let bermDrive = "warble.bermDrive3"
+        static let bermHold = "warble.bermHold1"
+        static let railHold = "warble.railHold1"
+        static let railScrape = "warble.railScrape1"
         static let kickerLaunch = "warble.kickerLaunch3"
         static let kickerDrive = "warble.kickerDrive3"
     }
@@ -199,6 +220,9 @@ public final class TrackTuningStore {
         rutDrive = read(Keys.rutDrive, fallback.rutDrive)
         bermGrab = read(Keys.bermGrab, fallback.bermGrab)
         bermDrive = read(Keys.bermDrive, fallback.bermDrive)
+        bermHold = read(Keys.bermHold, fallback.bermHold)
+        railHold = read(Keys.railHold, fallback.railHold)
+        railScrape = read(Keys.railScrape, fallback.railScrape)
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
         kickerDrive = read(Keys.kickerDrive, fallback.kickerDrive)
     }
@@ -225,6 +249,9 @@ public final class TrackTuningStore {
             rutDrive: rutDrive,
             bermGrab: bermGrab,
             bermDrive: bermDrive,
+            bermHold: bermHold,
+            railHold: railHold,
+            railScrape: railScrape,
             kickerLaunch: kickerLaunch,
             kickerDrive: kickerDrive
         )
@@ -252,6 +279,9 @@ public final class TrackTuningStore {
         rutDrive = fallback.rutDrive
         bermGrab = fallback.bermGrab
         bermDrive = fallback.bermDrive
+        bermHold = fallback.bermHold
+        railHold = fallback.railHold
+        railScrape = fallback.railScrape
         kickerLaunch = fallback.kickerLaunch
         kickerDrive = fallback.kickerDrive
     }

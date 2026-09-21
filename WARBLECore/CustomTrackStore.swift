@@ -7,9 +7,14 @@ public final class CustomTrackStore {
     public static let shared = CustomTrackStore()
 
     private let userDefaultsKey = "AstroCross.CustomTracks"
+    /// Where a save that would not read goes, instead of being written over.
+    public static let unreadableKey = "AstroCross.CustomTracks.unreadable"
     @ObservationIgnored private let defaults: UserDefaults
 
     public private(set) var customTracks: [TrackBlueprint] = []
+    /// Set when the saved tracks could not be read. They are kept aside
+    /// under `unreadableKey`, never overwritten, and the builder says so.
+    public private(set) var loadError: String?
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -17,17 +22,34 @@ public final class CustomTrackStore {
     }
 
     public func load() {
-        if let data = defaults.data(forKey: userDefaultsKey),
-           let tracks = try? JSONDecoder().decode([TrackBlueprint].self, from: data),
-           !tracks.isEmpty {
-            let repaired = Self.freeingBuiltInIDs(tracks)
-            customTracks = repaired
-            if repaired != tracks { saveToDefaults() }
-        } else {
+        loadError = nil
+        defer { TrackCatalog.customBlueprints = customTracks }
+        guard let data = defaults.data(forKey: userDefaultsKey) else {
             customTracks = [Self.sampleCustomCircuit]
             saveToDefaults()
+            return
         }
-        TrackCatalog.customBlueprints = customTracks
+        let tracks: [TrackBlueprint]
+        do {
+            tracks = try JSONDecoder().decode([TrackBlueprint].self, from: data)
+        } catch {
+            // Never write a sample over tracks a pilot built. Put them aside
+            // where a later build can still read them, and say so.
+            defaults.set(data, forKey: Self.unreadableKey)
+            customTracks = []
+            loadError = "Your saved tracks couldn't be read, so they've been set aside rather than lost. (\(error.localizedDescription))"
+            return
+        }
+        guard !tracks.isEmpty else {
+            customTracks = [Self.sampleCustomCircuit]
+            saveToDefaults()
+            return
+        }
+        // Berms saved on pieces become painted stretches, the only kind
+        // the builder edits. The solved track is identical.
+        let repaired = Self.freeingBuiltInIDs(tracks).map { Self.recoveringOrigin($0).migratingPieceBerms() }
+        customTracks = repaired
+        if repaired != tracks { saveToDefaults() }
     }
 
     /// Saves, and hands back what was actually stored: a track saved onto a
@@ -53,10 +75,30 @@ public final class CustomTrackStore {
     /// it came from so the two are tellable apart in the carousel.
     public static func forked(_ blueprint: TrackBlueprint) -> TrackBlueprint {
         var copy = blueprint
+        if copy.origin == nil, TrackCatalog.isBuiltIn(id: blueprint.id) {
+            copy.origin = blueprint.id
+        }
         copy.id = TrackCatalog.freshCustomID(basedOn: blueprint.id)
         if TrackCatalog.builtInBlueprints.contains(where: { $0.name == copy.name }) {
             copy.name = "\(copy.name) (Custom)"
         }
+        return copy
+    }
+
+    /// A fork saved before forks remembered their built-in still carries it
+    /// in its id (`custom_<built-in>_<timestamp>`), so it can export home.
+    static func recoveringOrigin(_ blueprint: TrackBlueprint) -> TrackBlueprint {
+        guard blueprint.origin == nil else { return blueprint }
+        let home = TrackCatalog.sourceBlueprints
+            .map(\.id)
+            .filter { id in
+                let prefix = "custom_\(id)_"
+                return blueprint.id.hasPrefix(prefix)
+                    && blueprint.id.dropFirst(prefix.count).allSatisfy { $0.isNumber || $0 == "_" }
+            }
+            .max { $0.count < $1.count }
+        var copy = blueprint
+        copy.origin = home
         return copy
     }
 
@@ -95,14 +137,19 @@ public final class CustomTrackStore {
             name: "Berm Odyssey",
             blurb: "Banked gravity berms and glowing racing lines on every bend.",
             pieces: [
-                .flex(0.45, .berm(side: .left, depth: 0.08)),
-                .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
-                .flex(0.45, .berm(side: .left, depth: 0.08)),
-                .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                .flex(0.45),
+                .left(1.2, 90, 0.45),
+                .flex(0.45),
+                .left(1.2, 90, 0.45),
                 .straight(1.0, 0.45),
-                .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                .left(1.2, 90, 0.45),
                 .straight(1.0, 0.45),
-                .left(1.2, 90, 0.45, .berm(side: .left, depth: 0.08)),
+                .left(1.2, 90, 0.45),
+            ],
+            berms: [
+                // Round the line from the last bend through the first two.
+                .init(side: .left, from: .init(piece: 7, along: 0), to: .init(piece: 3, along: 1)),
+                .init(side: .left, from: .init(piece: 5, along: 0), to: .init(piece: 5, along: 1)),
             ]
         )
     }

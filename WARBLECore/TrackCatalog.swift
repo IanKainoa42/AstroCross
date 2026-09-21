@@ -45,7 +45,68 @@ public enum TrackCatalog {
         ]
     }
 
-    public static let builtInBlueprints: [TrackBlueprint] = [
+    /// The stock tracks: each as reshaped in the builder and exported into
+    /// `WARBLECore/Tracks/<id>.json` where it has been, otherwise as laid out
+    /// in `sourceBlueprints`. These are what race online, so a reshaped
+    /// built-in ships to every pilot at once.
+    public static let builtInBlueprints: [TrackBlueprint] = {
+        var bundled: [String: TrackBlueprint] = [:]
+        for blueprint in bundledBlueprints where bundled[blueprint.id] == nil {
+            bundled[blueprint.id] = blueprint
+        }
+        return sourceBlueprints.map { bundled[$0.id] ?? $0 }
+    }()
+
+    /// Every exported track file shipped in the bundle.
+    static var bundledTrackFiles: [URL] {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle(for: TrackBundleToken.self)
+        #endif
+        return (bundle.urls(forResourcesWithExtension: "json", subdirectory: "Tracks") ?? [])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    enum BundledTrackError: Error, CustomStringConvertible {
+        case unsolvable(file: String, problem: String)
+        case unknownID(file: String, id: String)
+
+        var description: String {
+            switch self {
+            case let .unsolvable(file, problem): "\(file) does not solve: \(problem)"
+            case let .unknownID(file, id): "\(file) is \(id), which is not a built-in"
+            }
+        }
+    }
+
+    /// One exported track, only if it would race: a built-in's id, and a
+    /// loop that closes.
+    static func readBundled(_ url: URL) throws -> TrackBlueprint {
+        let blueprint = try JSONDecoder().decode(TrackBlueprint.self, from: Data(contentsOf: url))
+        guard sourceBlueprints.contains(where: { $0.id == blueprint.id }) else {
+            throw BundledTrackError.unknownID(file: url.lastPathComponent, id: blueprint.id)
+        }
+        if let problem = TrackGeometry.validate(blueprint: blueprint) {
+            throw BundledTrackError.unsolvable(file: url.lastPathComponent, problem: problem)
+        }
+        return blueprint
+    }
+
+    private static var bundledBlueprints: [TrackBlueprint] {
+        bundledTrackFiles.compactMap { url in
+            do {
+                return try readBundled(url)
+            } catch {
+                // The track as laid out in code races instead. The catalog
+                // tests fail on a file like this, so it never ships.
+                print("AstroCross: skipping bundled track \(url.lastPathComponent): \(error)")
+                return nil
+            }
+        }
+    }
+
+    static let sourceBlueprints: [TrackBlueprint] = [
         // Ian's, from the Track Builder: tapered lanes, teeth, and a Gravity Berm.
         TrackBlueprint(
             id: "iansmaze",
@@ -262,6 +323,24 @@ public enum TrackCatalog {
  
     nonisolated(unsafe) public static var customBlueprints: [TrackBlueprint] = []
 
+    /// A built-in as it goes back into the repo from the builder: under the
+    /// built-in's own id and name, whatever the fork was called.
+    public static func exported(_ blueprint: TrackBlueprint) -> TrackBlueprint {
+        var copy = blueprint
+        if let origin = blueprint.origin, let source = sourceBlueprints.first(where: { $0.id == origin }) {
+            copy.id = origin
+            copy.name = source.name
+        }
+        copy.origin = nil
+        return copy.migratingPieceBerms()
+    }
+
+    public static func exportData(_ blueprint: TrackBlueprint) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(exported(blueprint))
+    }
+
     /// Built-in ids are reserved: a custom track may never take one, or every
     /// lookup here would hand back the built-in and the pilot's edits would
     /// vanish between the builder and the grid.
@@ -315,3 +394,6 @@ public enum TrackCatalog {
         all.first { $0.id == id } ?? builtInTracks[0]
     }
 }
+
+/// Finds the framework's own bundle when built by Xcode rather than SwiftPM.
+private final class TrackBundleToken {}
