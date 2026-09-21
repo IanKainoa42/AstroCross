@@ -199,7 +199,10 @@ final class OnlineMatchCoordinator: NSObject,
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private static let inputExpirySeconds: TimeInterval = 0.5
     /// Deep enough to read back a whole matchmaking attempt.
-    private static let logLines = 120
+    /// Deep enough that a whole session — sign-in, invite, connect, drop,
+    /// reconnect — is still in the transcript when the pilot finally sends
+    /// it. The HUD only ever shows the tail.
+    private static let logLines = 250
     private static let peerSilenceSeconds: TimeInterval = 5
     private static let handshakeTimeoutSeconds = OnlineTimeouts.handshakeSeconds
     private static let connectTimeoutSeconds = OnlineTimeouts.connectSeconds
@@ -257,6 +260,32 @@ final class OnlineMatchCoordinator: NSObject,
         Self.logger.info("\(message, privacy: .public)")
         eventLog.append("\(Self.clock.string(from: .now)) \(message)")
         if eventLog.count > Self.logLines { eventLog.removeFirst(eventLog.count - Self.logLines) }
+    }
+
+    /// The whole log with a header on it, as one sendable block: worth
+    /// reading a week later means knowing which build, which device, which
+    /// pilot.
+    ///
+    /// Game Center cannot run in the simulator, so every multiplayer defect
+    /// this game has ever had was found on hardware, away from a debugger,
+    /// and reported from memory. This is the thing to send instead.
+    func linkTranscript() -> String {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        let device = UIDevice.current
+        var lines = [
+            "ASTROCROSS LINK LOG",
+            "\(Date.now.formatted(date: .abbreviated, time: .standard))",
+            "APP \(version) (\(build)) · WIRE \(WireEnvelope.currentVersion)",
+            "\(device.model) · iOS \(device.systemVersion)",
+            "PILOT \(GKLocalPlayer.local.isAuthenticated ? GKLocalPlayer.local.displayName : "not signed in")",
+            "STATE \(status.label ?? "IDLE")",
+            "",
+            "-- GAME CENTER --",
+        ]
+        lines += eventLog.isEmpty ? ["(nothing yet)"] : eventLog
+        return lines.joined(separator: "\n")
     }
 
     /// Compact, readable description of a GameKit failure: `GK<code> <NAME>`.

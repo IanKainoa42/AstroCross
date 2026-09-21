@@ -37,6 +37,10 @@ targets:
       path: WARBLE/WARBLE.entitlements
       properties:
         com.apple.developer.game-center: true
+        com.apple.developer.icloud-services:
+          - CloudKit
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.ianrichardson.ASTRORACER
     info:
       path: WARBLE/Info.plist
       properties:

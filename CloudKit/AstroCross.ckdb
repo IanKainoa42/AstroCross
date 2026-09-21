@@ -1,0 +1,66 @@
+DEFINE SCHEMA
+
+    RECORD TYPE Pilot (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "activity"      STRING QUERYABLE,
+        "car"           INT64,
+        "name"          STRING,
+        "updatedAt"     TIMESTAMP QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE StandingInvite (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "expiresAt"     TIMESTAMP QUERYABLE SORTABLE,
+        "guestID"       STRING QUERYABLE,
+        "guestName"     STRING,
+        "hostCar"       INT64,
+        "hostID"        STRING QUERYABLE,
+        "hostName"      STRING,
+        "startedAt"     TIMESTAMP QUERYABLE SORTABLE,
+        "updatedAt"     TIMESTAMP QUERYABLE SORTABLE,
+        "withdrawn"     INT64 QUERYABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE StandingInviteReply (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "accepted"      INT64 QUERYABLE,
+        "guestID"       STRING QUERYABLE,
+        "inviteID"      STRING QUERYABLE,
+        "updatedAt"     TIMESTAMP QUERYABLE SORTABLE,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );
+
+    RECORD TYPE Users (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE QUERYABLE,
+        "roles"         LIST<INT64>,
+        GRANT WRITE TO "_creator",
+        GRANT READ TO "_world"
+    );

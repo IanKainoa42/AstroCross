@@ -20,6 +20,7 @@ struct RootView: View {
     }
     @State private var activeModal: HomeModal?
     @State private var showLog = false
+    @State private var isShowingLinkLog = false
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
@@ -27,6 +28,10 @@ struct RootView: View {
     private let gameCenter = GameCenter.shared
     private let online = OnlineMatchCoordinator.shared
     private let directory = PilotDirectory.shared
+    private let lobby = LobbyService.shared
+    @State private var isShowingLobby = false
+    @AppStorage("playerShipColor") private var playerShipColor = 0
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -89,6 +94,43 @@ struct RootView: View {
                 gameCenter.authenticate()
             }
         }
+        .task(id: gameCenter.isSignedIn) {
+            guard gameCenter.isSignedIn else { return }
+            lobby.localCar = playerShipColor
+            lobby.start()
+        }
+        .onChange(of: playerShipColor) { _, colour in lobby.localCar = colour }
+        .onChange(of: scenePhase) { _, phase in
+            // A backgrounded app cannot publish a heartbeat, and a presence
+            // that simply goes stale is how a pilot fades out of the lobby.
+            phase == .active ? lobby.start() : lobby.stop()
+        }
+        .onChange(of: lobbyActivity, initial: true) { _, activity in
+            lobby.setActivity(activity)
+        }
+        .sheet(isPresented: $isShowingLobby) {
+            PilotLobbyView(lobby: lobby, online: online)
+                .preferredColorScheme(.dark)
+        }
+    }
+
+    /// What this pilot is doing, as the lobby publishes it. Derived rather
+    /// than set at each transition, so a screen that forgets to say it has
+    /// closed cannot leave the pilot reading as ON THE GRID forever.
+    private var lobbyActivity: PilotActivity {
+        if onlineRacing { return .racing }
+        if racing { return .solo }
+        if warmingUp || online.status == .matching { return .matching }
+        return .idle
+    }
+
+    private var lobbyLabel: String {
+        let waiting = lobby.standingInviteInbox.count
+        if waiting > 0 { return "PILOTS · \(waiting) INVITE\(waiting == 1 ? "" : "S")" }
+        let here = lobby.snapshot.onlinePilots(
+            at: .now, friends: lobby.friends, excluding: lobby.localID ?? ""
+        ).count
+        return here > 0 ? "PILOTS · \(here) HERE" : "PILOTS"
     }
 
     private var gameCenterStatusColor: Color {
@@ -136,6 +178,20 @@ struct RootView: View {
                     .accessibilityIdentifier("withdraw-invites")
                 }
             }
+            // Who is actually here, and every ask either end is holding.
+            // Game Center's own sheets can only offer friends; this is the
+            // only screen that knows who has the app open right now, and the
+            // only one that can ask somebody who does not.
+            Button {
+                isShowingLobby = true
+            } label: {
+                Label(lobbyLabel, systemImage: "person.3.sequence.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(lobby.standingInviteInbox.isEmpty ? .cyan : .orange)
+            .accessibilityIdentifier("open-lobby")
             Button {
                 online.startQuickMatch()
             } label: {
@@ -210,10 +266,27 @@ struct RootView: View {
                 }
                 ConnectionLogView(lines: online.eventLog, limit: 14)
                     .frame(maxHeight: 120)
+                // Fourteen lines is a peek. A defect found on a real phone
+                // is reported hours later, so the whole transcript has to be
+                // readable and sendable, not just the tail.
+                Button {
+                    isShowingLinkLog = true
+                } label: {
+                    Label("FULL LINK LOG · \(online.eventLog.count)", systemImage: "square.and.arrow.up")
+                        .font(.system(size: 10, weight: .heavy))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.6))
+                .accessibilityIdentifier("home-link-log")
             }
         }
         .padding(.bottom, 6)
         .task(id: gameCenter.isSignedIn) { online.loadInvitees() }
+        .sheet(isPresented: $isShowingLinkLog) {
+            LinkLogView(transcript: online.linkTranscript(), events: online.eventLog)
+        }
     }
 
     /// Friends not already on the invite roster: those have their own rows,
