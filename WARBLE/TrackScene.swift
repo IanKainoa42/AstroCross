@@ -988,8 +988,8 @@ final class TrackScene: SKScene {
             }
             // Up a ramp the hull grows a touch, and over the crest it moves
             // above the road it is crossing.
-            let index = min(max(0, car.sampleIndex), track.samples.count - 1)
-            let raised = track.isRaised(index)
+            let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
+            let raised = track.isRaised(sample)
             if raised != ship.raised {
                 ship.raised = raised
                 let shift = raised ? Self.deckLift : -Self.deckLift
@@ -997,7 +997,7 @@ final class TrackScene: SKScene {
                     node.zPosition += shift
                 }
             }
-            let grow = 1 + 0.2 * CGFloat(track.height[index])
+            let grow = 1 + 0.2 * CGFloat(track.height[sample])
             ship.body.setScale(ship.bodyScale * grow)
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
