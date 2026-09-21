@@ -35,6 +35,9 @@ struct RailShapeEditor: View {
     @State private var panStart: CGSize = .zero
     @State private var dragging: Int?
     @State private var dragFrom = 0.0
+    /// The map's fit, held still while a handle is dragged so the map never
+    /// rescales under the finger as the rail moves out.
+    @State private var dragFit: MapFit?
     @State private var bermStart: BermMark?
     @State private var notice: String?
 
@@ -121,8 +124,8 @@ struct RailShapeEditor: View {
     // MARK: - Map
 
     /// World to screen and back, with the pinch and pan on top of a fit
-    /// that only moves when the pieces do -- so dragging a handle never
-    /// rescales the map under the finger.
+    /// round the rails as they stand -- held still while a handle is being
+    /// dragged, so the map never rescales under the finger.
     struct MapView {
         let fit: MapFit
         let zoom: CGFloat
@@ -146,30 +149,47 @@ struct RailShapeEditor: View {
     }
 
     private func mapView(size: CGSize) -> MapView? {
+        if let dragFit, dragFit.size == size { return MapView(fit: dragFit, zoom: zoom, pan: pan) }
         guard let first = track.samples.first else { return nil }
-        let widest = blueprint.pieces.map { max($0.halfWidth, $0.endHalfWidth ?? 0) }.max() ?? 0.5
-        let margin = widest + TrackGeometry.maximumHandleOffset
+        // Both rails as they stand and every handle's knob, so a rail pushed
+        // a long way out is still on the map at the widest zoom.
         var low = first.point
         var high = first.point
-        for sample in track.samples {
-            low = simd_min(low, sample.point)
-            high = simd_max(high, sample.point)
+        for index in track.samples.indices {
+            for side in RailSide.allCases {
+                let point = track.railPoint(side, index: index)
+                low = simd_min(low, point)
+                high = simd_max(high, point)
+            }
         }
+        for handle in blueprint.handles {
+            guard let knob = handlePoint(handle)?.knob else { continue }
+            low = simd_min(low, knob)
+            high = simd_max(high, knob)
+        }
+        let margin = 0.1
         guard let fit = MapFit(points: [low - margin, high + margin], size: size, inset: 12) else { return nil }
         return MapView(fit: fit, zoom: zoom, pan: pan)
     }
 
-    private func handlePoint(_ handle: TrackBlueprint.RailHandle) -> (point: SIMD2<Double>, index: Int)? {
+    /// Where a handle's rail landed, where the handle asked for it (the
+    /// knob), how far the geometry held it short, and the sample it's on.
+    private func handlePoint(_ handle: TrackBlueprint.RailHandle) -> (rail: SIMD2<Double>, knob: SIMD2<Double>, held: Double, index: Int)? {
         guard let arc = track.arcLength(of: handle.at) else { return nil }
         let index = track.sampleIndex(atArcLength: arc)
-        return (track.railPoint(handle.side, index: index), index)
+        let rail = track.railPoint(handle.side, index: index)
+        let held = handle.side == .left ? track.heldLeft[index] : track.heldRight[index]
+        // A berm's bank is the rail being a berm, not the rail held back.
+        let bank = handle.side == .left ? track.bankLeft[index] : track.bankRight[index]
+        let outward = track.samples[index].normal * handle.side.sign
+        return (rail, rail + outward * (held + bank), held, index)
     }
 
     private func nearestHandle(to point: CGPoint, _ view: MapView) -> Int? {
         var best: (index: Int, distance: CGFloat)?
         for (index, handle) in blueprint.handles.enumerated() {
             guard let spot = handlePoint(handle) else { continue }
-            let distance = point.distance(to: view.screen(spot.point))
+            let distance = point.distance(to: view.screen(spot.knob))
             if distance < Self.reach, distance < (best?.distance ?? .infinity) {
                 best = (index, distance)
             }
@@ -266,6 +286,7 @@ struct RailShapeEditor: View {
             if tool == .rails, let index = nearestHandle(to: start, view) {
                 dragging = index
                 dragFrom = blueprint.handles[index].offset
+                dragFit = view.fit
             } else {
                 panStart = pan
             }
@@ -274,14 +295,16 @@ struct RailShapeEditor: View {
                 let handle = blueprint.handles[index]
                 guard let spot = handlePoint(handle) else { return }
                 let outward = track.samples[spot.index].normal * handle.side.sign
+                // No limit: whatever the rail can't take, the geometry eases
+                // back and the knob shows as asked → got.
                 let offset = dragFrom + simd_dot(view.world(move), outward)
-                let limit = TrackGeometry.maximumHandleOffset
-                blueprint.handles[index].offset = (min(limit, max(-limit, offset)) * 200).rounded() / 200
+                blueprint.handles[index].offset = (offset * 200).rounded() / 200
             } else if dragging == nil {
                 pan = CGSize(width: panStart.width + move.width, height: panStart.height + move.height)
             }
         default:
             dragging = nil
+            dragFit = nil
         }
     }
 
@@ -382,28 +405,39 @@ struct RailShapeEditor: View {
             }
         }
 
-        // Handles: a stalk from where the rail would be to where it is.
+        // Handles: a stalk from where the rail would be to the knob, where
+        // the handle asks it to be. Held short, a ring marks where the rail
+        // actually landed and the label reads asked → got.
         for (index, handle) in blueprint.handles.enumerated() {
             guard let spot = handlePoint(handle) else { continue }
-            let point = view.screen(spot.point)
+            let knob = view.screen(spot.knob)
             let outward = track.samples[spot.index].normal * handle.side.sign
-            let rest = view.screen(spot.point - outward * handle.offset)
+            let rest = view.screen(spot.knob - outward * handle.offset)
             let colour: Color = handle.offset > 0.004 ? .cyan : handle.offset < -0.004 ? .orange : .white
             let active = tool == .rails
+            let heldBack = abs(spot.held) > 0.01
             var stalk = Path()
             stalk.move(to: rest)
-            stalk.addLine(to: point)
+            stalk.addLine(to: knob)
             context.stroke(stalk, with: .color(colour.opacity(active ? 0.8 : 0.35)), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+            if heldBack {
+                let landed = view.screen(spot.rail)
+                let ring = Path(ellipseIn: CGRect(x: landed.x - 5, y: landed.y - 5, width: 10, height: 10))
+                context.stroke(ring, with: .color(.yellow.opacity(active ? 1 : 0.4)), lineWidth: 2)
+            }
             let radius: CGFloat = dragging == index ? 11 : active ? 8 : 5
-            let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+            let dot = Path(ellipseIn: CGRect(x: knob.x - radius, y: knob.y - radius, width: radius * 2, height: radius * 2))
             context.fill(dot, with: .color(colour.opacity(active ? 1 : 0.4)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
-            if dragging == index {
+            if active, dragging == index || heldBack {
+                let label = heldBack
+                    ? String(format: "%+.2f → %+.2f", handle.offset, handle.offset - spot.held)
+                    : String(format: "%+.2f", handle.offset)
                 context.draw(
-                    Text(String(format: "%+.2f", handle.offset))
+                    Text(label)
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(colour),
-                    at: CGPoint(x: point.x, y: point.y - 22)
+                        .foregroundStyle(heldBack ? .yellow : colour),
+                    at: CGPoint(x: knob.x, y: knob.y - 22)
                 )
             }
         }

@@ -13,6 +13,9 @@ struct TrackView: View {
     /// A solo race flown while an invite or search is out, like ASTROSPIKE's
     /// warm-up bay. Leaving it withdraws the invite.
     let warmup: OnlineMatchCoordinator?
+    /// Set for a test drive from the Track Builder: a way straight back to
+    /// the track being built, instead of out to the garage.
+    let backToBuilder: (() -> Void)?
 
     @State private var session: TrackSession
     @State private var showLeaveConfirmation = false
@@ -26,11 +29,13 @@ struct TrackView: View {
         tuning: TrackTuningStore,
         online: OnlineMatchCoordinator? = nil,
         warmup: OnlineMatchCoordinator? = nil,
+        backToBuilder: (() -> Void)? = nil,
         exit: @escaping () -> Void
     ) {
         self.tuning = tuning
         self.online = online
         self.warmup = warmup
+        self.backToBuilder = backToBuilder
         self.exit = exit
         _session = State(initialValue: TrackSession(tuning: tuning.snapshot, online: online))
     }
@@ -89,6 +94,7 @@ struct TrackView: View {
                     RaceResultsOverlay(
                         session: session,
                         again: online == nil ? { session.restart() } : nil,
+                        builder: backToBuilder.map { _ in toBuilder },
                         exit: leave
                     )
                 }
@@ -100,6 +106,7 @@ struct TrackView: View {
                         tuning: tuning,
                         resume: applyAndResume,
                         restart: { session.apply(tuning.snapshot) },
+                        builder: backToBuilder.map { _ in toBuilder },
                         leave: { showLeaveConfirmation = true }
                     )
                 }
@@ -110,6 +117,9 @@ struct TrackView: View {
                 isPresented: $showLeaveConfirmation,
                 titleVisibility: .visible
             ) {
+                if backToBuilder != nil {
+                    Button("Back to Builder", action: toBuilder)
+                }
                 if warmup != nil {
                     // Waiting in the garage must not cost the invite: the
                     // whole point is that one ask stands until they answer.
@@ -181,6 +191,13 @@ struct TrackView: View {
         online?.leaveMatch()
         warmup?.cancelMatchmaking()
         exit()
+    }
+
+    /// Out of a test drive and back to the track it drove, which the
+    /// builder saved before the grid.
+    private func toBuilder() {
+        session.stop()
+        backToBuilder?()
     }
 
     /// A guest whose host has gone has nothing left to draw.
@@ -444,6 +461,8 @@ private struct RacePauseOverlay: View {
     @Bindable var tuning: TrackTuningStore
     let resume: () -> Void
     let restart: () -> Void
+    /// Set on a test drive.
+    let builder: (() -> Void)?
     let leave: () -> Void
 
     var body: some View {
@@ -455,6 +474,12 @@ private struct RacePauseOverlay: View {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Resume", action: resume)
                                 .accessibilityIdentifier("resume-race")
+                        }
+                        if let builder {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("Back to Builder", action: builder)
+                                    .accessibilityIdentifier("back-to-builder-paused")
+                            }
                         }
                         ToolbarItem(placement: .primaryAction) {
                             Button("Leave", role: .destructive, action: leave)
@@ -476,6 +501,8 @@ private struct RaceResultsOverlay: View {
     let session: TrackSession
     /// Nil online: the grid belongs to the whole table.
     let again: (() -> Void)?
+    /// Set on a test drive.
+    let builder: (() -> Void)?
     let exit: () -> Void
 
     var body: some View {
@@ -515,6 +542,14 @@ private struct RaceResultsOverlay: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.cyan)
                     .accessibilityIdentifier("race-again")
+                }
+                if let builder {
+                    Button(action: builder) {
+                        Text("BACK TO BUILDER").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("results-builder")
                 }
                 Button(action: exit) {
                     Text(again == nil ? "LEAVE MATCH" : "LEAVE").frame(minWidth: 90, minHeight: 34).contentShape(Rectangle())

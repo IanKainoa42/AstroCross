@@ -111,7 +111,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// centreline. It never moves the centreline, so a shaped track closes
     /// exactly as its pieces do. Handles on the same rail within
     /// `TrackGeometry.handleReach` of each other blend into one shape;
-    /// further apart, each eases back to the piece's own width.
+    /// further apart, each eases back to the piece's own width. Any offset
+    /// is taken: what the rail can't carry -- a lean past
+    /// `TrackGeometry.handleLean`, a push into another stretch, a pull past
+    /// the floor -- the geometry eases back, and says so in `heldLeft`/`heldRight`.
     public struct RailHandle: Codable, Equatable, Sendable {
         public var side: RailSide
         public var at: Spot
@@ -512,6 +515,14 @@ public struct TrackGeometry: Equatable, Sendable {
     /// own ramp is there to ride, never to throw.
     public let bankLeft: [Double]
     public let bankRight: [Double]
+    /// How far each rail's handles were held short of what they asked,
+    /// measured from the rail the track has with no handles, before any
+    /// berm's bank: positive where a push was cut back (it leaned too
+    /// steep, would have met another stretch, or would fold a corner),
+    /// negative where a pull was let out (it leaned too steep, or reached
+    /// `pinchFloor`). The builder shows a handle's asked and got from this.
+    public let heldLeft: [Double]
+    public let heldRight: [Double]
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
@@ -597,12 +608,26 @@ public struct TrackGeometry: Equatable, Sendable {
 
     // MARK: Handles and painted berms
 
-    /// How far along the lap one handle's pull reaches before the rail is
-    /// back to the piece's own width. Two handles closer than this on the
-    /// same rail blend straight into each other.
+    /// How far along the lap a small handle's pull reaches before the rail
+    /// is back to the piece's own width; a big pull reaches further. Two
+    /// handles closer than this on the same rail blend straight into each other.
     public static let handleReach = 1.2
-    /// The furthest a handle may push a rail out or pull it in.
-    public static let maximumHandleOffset = 0.35
+    /// The steepest a handle leans its rail out of line, width per unit
+    /// along. Steeper is a step a ship gets snapped past rather than a
+    /// wall it hits, so a steeper pull is eased back to this.
+    public static let handleLean = 1.0
+    /// Least room a pushed-out rail leaves the rail of another stretch of
+    /// the lap, over and above the bend each may take.
+    public static let railClearance = 0.08
+    /// Road closer than this along the lap is one stretch: a corner's walls
+    /// are kept apart by `pinchInsideWalls`, not by `clearRails`.
+    static let sameStretch = 1.2
+
+    /// How far one handle's pull reaches: `handleReach`, or further for a
+    /// pull big enough that its rail would otherwise lean past `handleLean`.
+    static func handleReach(for offset: Double) -> Double {
+        max(handleReach, abs(offset) * 1.6 / handleLean)
+    }
     /// Two painted berms on the same rail with less than this between them
     /// run as one, so the rail never dips back out and in between them --
     /// the dip is a ramp, and a ramp throws a ship off.
@@ -690,7 +715,7 @@ public struct TrackGeometry: Equatable, Sendable {
     }
 
     /// How far a rail's handles move it at `s`: the handle behind and the
-    /// handle ahead, each easing out over `handleReach` or the gap between
+    /// handle ahead, each easing out over its own reach or the gap between
     /// them, whichever is shorter -- so close handles blend into one line
     /// and far ones each leave a bump. `marks` is sorted, in laid units.
     static func railShape(_ marks: [(at: Double, offset: Double)], at s: Double, length: Double) -> Double {
@@ -699,9 +724,22 @@ public struct TrackGeometry: Equatable, Sendable {
         let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset)
         let gap = ahead.at - behind.at
         guard gap > 1e-9 else { return ahead.offset }
-        let reach = min(gap, handleReach)
-        return behind.offset * (1 - smoothstep(0, reach, s - behind.at))
-            + ahead.offset * (1 - smoothstep(0, reach, ahead.at - s))
+        return behind.offset * (1 - smoothstep(0, min(gap, handleReach(for: behind.offset)), s - behind.at))
+            + ahead.offset * (1 - smoothstep(0, min(gap, handleReach(for: ahead.offset)), ahead.at - s))
+    }
+
+    /// A rail's pull eased so the rail leans no steeper than `handleLean`,
+    /// only ever giving pull back: a push comes in, a pull lets out. Two
+    /// handles set close together with far-apart pulls meet part way.
+    static func leaningAtMost(_ pull: [Double], segments: [Double]) -> [Double] {
+        guard pull.contains(where: { $0 != 0 }) else { return pull }
+        var out = pull.map { max(0, $0) }
+        ease(&out, segments: segments, slope: handleLean)
+        // A pull eases out from where the push ends, not from zero, so the
+        // rail leans no steeper where one turns into the other.
+        var inward = zip(pull, out).map { $1 > 0 ? -$1 : max(0, -$0) }
+        ease(&inward, segments: segments, slope: handleLean)
+        return zip(out, inward).map { $0 - max(0, $1) }
     }
 
     /// Where on the lap a spot sits, in arc length. Nil for a piece the
@@ -844,15 +882,22 @@ public struct TrackGeometry: Equatable, Sendable {
         let marks = RailSide.allCases.map { side in
             blueprint.handles
                 .filter { $0.side == side }
-                .compactMap { handle in
-                    laidArc(handle.at).map { (at: $0, offset: min(Self.maximumHandleOffset, max(-Self.maximumHandleOffset, handle.offset))) }
-                }
+                .compactMap { handle in laidArc(handle.at).map { (at: $0, offset: handle.offset) } }
                 .sorted { $0.at < $1.at }
         }
         let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length)
+        // What each rail's handles ask for, and what they get to lean.
+        let asked = marks.map { marks in
+            samples.map { Self.railShape(marks, at: $0.arcLength / running * laid.length, length: laid.length) }
+        }
+        let pulled = asked.map { Self.leaningAtMost($0, segments: segments) }
 
         var left: [Double] = []
         var right: [Double] = []
+        // The rails without any handle at all: a fix never takes back more
+        // than a handle gave.
+        var naturalLeft: [Double] = []
+        var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
         var bankLeft = bermLeft
@@ -876,10 +921,12 @@ public struct TrackGeometry: Equatable, Sendable {
                     (inLeft, inRight) = Self.kick(warble, at: s - bounds.start, along: bounds.end - bounds.start)
                 }
             }
-            let shapedLeft = Self.railShape(marks[RailSide.left.rawValue], at: s, length: laid.length)
-            let shapedRight = Self.railShape(marks[RailSide.right.rawValue], at: s, length: laid.length)
+            let shapedLeft = pulled[RailSide.left.rawValue][index]
+            let shapedRight = pulled[RailSide.right.rawValue][index]
             left.append(max(Self.pinchFloor, base + shapedLeft - inLeft))
             right.append(max(Self.pinchFloor, base + shapedRight - inRight))
+            naturalLeft.append(max(Self.pinchFloor, base - inLeft))
+            naturalRight.append(max(Self.pinchFloor, base - inRight))
             for run in stretches {
                 let felt = Self.bermRun(run, at: s, length: laid.length)
                 if run.side == .left {
@@ -908,27 +955,6 @@ public struct TrackGeometry: Equatable, Sendable {
             curvature[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(walked, 1e-9)
         }
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
-        // Smooth only banked furniture, always inside the safe rail. A local
-        // minimum followed by a smaller averaging window stays below the cap
-        // while removing the spline's tiny curvature ripples from the bank.
-        func banked(_ widths: [Double], inset: [Double], strength: [Double]) -> [Double] {
-            guard strength.contains(where: { $0 > 0 }) else { return widths }
-            let radius = 12
-            let low = widths.indices.map { i in
-                (-radius ... radius).map { widths[(i + $0 + count) % count] }.min()!
-            }
-            return widths.indices.map { i in
-                guard strength[i] > 0 else { return widths[i] }
-                let smooth = (-6 ... 6).reduce(0.0) { $0 + low[(i + $1 + count) % count] } / 13
-                return max(Self.pinchFloor, widths[i] * (1 - strength[i]) + smooth * strength[i] - inset[i])
-            }
-        }
-        let flatLeft = left
-        let flatRight = right
-        left = banked(left, inset: bankLeft, strength: shelfLeft)
-        right = banked(right, inset: bankRight, strength: shelfRight)
-        bankLeft = zip(flatLeft, left).map { max(0, $0 - $1) }
-        bankRight = zip(flatRight, right).map { max(0, $0 - $1) }
 
         // Each run of raised pieces ramps up over its first stretch and back
         // down over its last, wrapping past the line.
@@ -954,6 +980,44 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
 
+        var heldLeft = Array(repeating: 0.0, count: count)
+        var heldRight = heldLeft
+        if !blueprint.handles.isEmpty {
+            Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)
+            Self.clearRails(
+                left: &left, right: &right,
+                naturalLeft: naturalLeft, naturalRight: naturalRight,
+                samples: samples, segments: segments, height: height, length: running
+            )
+            // What each rail's handles asked for, less how far it moved.
+            for index in 0 ..< count {
+                heldLeft[index] = asked[RailSide.left.rawValue][index] - (left[index] - naturalLeft[index])
+                heldRight[index] = asked[RailSide.right.rawValue][index] - (right[index] - naturalRight[index])
+            }
+        }
+
+        // Smooth only banked furniture, always inside the safe rail. A local
+        // minimum followed by a smaller averaging window stays below the cap
+        // while removing the spline's tiny curvature ripples from the bank.
+        func banked(_ widths: [Double], inset: [Double], strength: [Double]) -> [Double] {
+            guard strength.contains(where: { $0 > 0 }) else { return widths }
+            let radius = 12
+            let low = widths.indices.map { i in
+                (-radius ... radius).map { widths[(i + $0 + count) % count] }.min()!
+            }
+            return widths.indices.map { i in
+                guard strength[i] > 0 else { return widths[i] }
+                let smooth = (-6 ... 6).reduce(0.0) { $0 + low[(i + $1 + count) % count] } / 13
+                return max(Self.pinchFloor, widths[i] * (1 - strength[i]) + smooth * strength[i] - inset[i])
+            }
+        }
+        let flatLeft = left
+        let flatRight = right
+        left = banked(left, inset: bankLeft, strength: shelfLeft)
+        right = banked(right, inset: bankRight, strength: shelfRight)
+        bankLeft = zip(flatLeft, left).map { max(0, $0 - $1) }
+        bankRight = zip(flatRight, right).map { max(0, $0 - $1) }
+
         id = blueprint.id
         name = blueprint.name
         blurb = blueprint.blurb
@@ -970,6 +1034,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.centerBerm = centerBerm
         self.bankLeft = bankLeft
         self.bankRight = bankRight
+        self.heldLeft = heldLeft
+        self.heldRight = heldRight
         let scale = running / laid.length
         pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
     }
@@ -1024,18 +1090,81 @@ public struct TrackGeometry: Equatable, Sendable {
         }
     }
 
+    /// A rail a handle pushed out far enough to meet another stretch of the
+    /// lap stops short of it, leaving `railClearance` and room for both to
+    /// bend. Only the push is taken back, shared between the two walls by how
+    /// far each was pushed -- never the track's own width -- and the stop
+    /// eases in along the rail like a pinch, so it carries no kink.
+    static func clearRails(
+        left: inout [Double],
+        right: inout [Double],
+        naturalLeft: [Double],
+        naturalRight: [Double],
+        samples: [Sample],
+        segments: [Double],
+        height: [Double],
+        length: Double
+    ) {
+        let count = samples.count
+        let pushLeft = (0 ..< count).map { max(0, left[$0] - naturalLeft[$0]) }
+        let pushRight = (0 ..< count).map { max(0, right[$0] - naturalRight[$0]) }
+        let pushed = (0 ..< count).filter { pushLeft[$0] > 0 || pushRight[$0] > 0 }
+        guard !pushed.isEmpty else { return }
+        let room = railClearance + 2 * bendCap
+        let widest = max(left.max() ?? 0, right.max() ?? 0)
+        var capLeft = Array(repeating: Double.infinity, count: count)
+        var capRight = capLeft
+        func cap(_ index: Int, left isLeft: Bool, to width: Double) {
+            if isLeft { capLeft[index] = min(capLeft[index], width) } else { capRight[index] = min(capRight[index], width) }
+        }
+        for i in pushed {
+            let reach = max(left[i], right[i]) + widest + room
+            for j in 0 ..< count where j != i {
+                let gap = samples[j].point - samples[i].point
+                let squared = simd_length_squared(gap)
+                guard squared < reach * reach, squared > 1e-18 else { continue }
+                let along = abs(samples[j].arcLength - samples[i].arcLength)
+                guard min(along, length - along) > sameStretch else { continue }
+                // A bridge deck over the road below is meant to cross it.
+                guard abs(height[i] - height[j]) < 0.99 else { continue }
+                let distance = squared.squareRoot()
+                let toward = gap / distance
+                // Each stretch reaches out only with the wall facing the
+                // other, and only as far as that wall sticks out towards it.
+                let a = simd_dot(toward, samples[i].normal)
+                let b = -simd_dot(toward, samples[j].normal)
+                let wallI = a >= 0 ? left[i] : right[i]
+                let wallJ = b >= 0 ? left[j] : right[j]
+                let pushI = a >= 0 ? pushLeft[i] : pushRight[i]
+                let pushJ = b >= 0 ? pushLeft[j] : pushRight[j]
+                let need = abs(a) * wallI + abs(b) * wallJ + room - distance
+                let give = abs(a) * pushI + abs(b) * pushJ
+                guard need > 0, give > 1e-12 else { continue }
+                let share = min(1, need / give)
+                if pushI > 0 { cap(i, left: a >= 0, to: wallI - share * pushI) }
+                if pushJ > 0 { cap(j, left: b >= 0, to: wallJ - share * pushJ) }
+            }
+        }
+        ease(&capLeft, segments: segments)
+        ease(&capRight, segments: segments)
+        for index in 0 ..< count {
+            left[index] = min(left[index], max(capLeft[index], naturalLeft[index]))
+            right[index] = min(right[index], max(capRight[index], naturalRight[index]))
+        }
+    }
+
     /// Limits how fast a cap may change along the loop, only ever lowering it.
-    private static func ease(_ cap: inout [Double], segments: [Double]) {
+    private static func ease(_ cap: inout [Double], segments: [Double], slope: Double = pinchSlope) {
         let count = cap.count
         for _ in 0 ..< 2 {
             for step in 1 ... count {
                 let index = step % count
                 let previous = (index - 1 + count) % count
-                cap[index] = min(cap[index], cap[previous] + pinchSlope * segments[previous])
+                cap[index] = min(cap[index], cap[previous] + slope * segments[previous])
             }
             for step in stride(from: count - 1, through: 0, by: -1) {
                 let next = (step + 1) % count
-                cap[step] = min(cap[step], cap[next] + pinchSlope * segments[step])
+                cap[step] = min(cap[step], cap[next] + slope * segments[step])
             }
         }
     }

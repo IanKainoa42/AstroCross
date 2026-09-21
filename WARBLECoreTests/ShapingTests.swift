@@ -42,15 +42,112 @@ struct ShapingTests {
         }
     }
 
-    @Test("A handle is clamped to the most a rail may move")
-    func handleIsClamped() {
+    /// The lab with its far side pulled in: two long straights 2.7 apart,
+    /// centre to centre, and open ground between them.
+    static var narrow: TrackBlueprint {
+        TrackBlueprint(
+            id: "narrow",
+            name: "Narrow",
+            blurb: "",
+            pieces: [
+                .flex(0.45),
+                .left(1.2, 90, 0.45),
+                .flex(0.45),
+                .left(1.2, 90, 0.45),
+                .straight(8.0, 0.45),
+                .left(1.2, 90, 0.45),
+                .straight(0.3, 0.45),
+                .left(1.2, 90, 0.45),
+            ]
+        )
+    }
+
+    /// The least room between the walls of two stretches of the lap, bends
+    /// allowed for -- the same measure `neverTouchesItself` holds the
+    /// catalog to.
+    static func clearance(_ track: TrackGeometry) -> Double {
+        func wall(_ i: Int, towards gap: SIMD2<Double>) -> SIMD2<Double> {
+            let sample = track.samples[i]
+            let side: RailSide = simd_dot(gap, sample.normal) >= 0 ? .left : .right
+            return sample.point + sample.normal * (side.sign * track.halfWidth(side, index: i))
+        }
+        var worst = Double.greatestFiniteMagnitude
+        for i in track.samples.indices {
+            for j in (i + 1) ..< track.samples.count {
+                let along = track.samples[j].arcLength - track.samples[i].arcLength
+                guard min(along, track.totalLength - along) > 1.2 else { continue }
+                let gap = track.samples[j].point - track.samples[i].point
+                let clearance = simd_dot(wall(j, towards: -gap) - wall(i, towards: gap), simd_normalize(gap))
+                worst = min(worst, clearance - 2 * TrackGeometry.bendCap)
+            }
+        }
+        return worst
+    }
+
+    @Test("A handle pushes a rail as far as it's asked where there's room, and reaches further for it")
+    func bigPushIsKept() {
         let at = TrackBlueprint.Spot(piece: Self.straight, along: 0.5)
         let plain = TrackGeometry(blueprint: Self.blueprint())
-        let far = TrackGeometry(blueprint: Self.blueprint(handles: [.init(side: .left, at: at, offset: 5)]))
+        // The outside rail of the lab's long straight: nothing out there.
+        let far = TrackGeometry(blueprint: Self.blueprint(handles: [.init(side: .right, at: at, offset: 3)]))
         let middle = Self.index(far, piece: Self.straight, along: 0.5)
-        #expect(abs(far.leftWidth[middle] - plain.leftWidth[middle] - TrackGeometry.maximumHandleOffset) < 0.01)
+        #expect(abs(far.rightWidth[middle] - plain.rightWidth[middle] - 3) < 0.01)
+        #expect(abs(far.heldRight[middle]) < 0.01)
+        // A small pull's reach would have it back already; this one is
+        // still well out, so the rail leans no steeper than it may.
+        let beyond = far.sampleIndex(atArcLength: far.samples[middle].arcLength + TrackGeometry.handleReach + 0.1)
+        #expect(far.rightWidth[beyond] - plain.rightWidth[beyond] > 2)
+        for i in far.samples.indices {
+            let next = (i + 1) % far.samples.count
+            #expect(abs(far.rightWidth[next] - far.rightWidth[i]) <= TrackGeometry.handleLean * far.segmentLength[i] + 1e-9)
+        }
+    }
+
+    @Test("A pull stops at the floor, and says how far it was let out")
+    func bigPullStopsAtTheFloor() {
+        let at = TrackBlueprint.Spot(piece: Self.straight, along: 0.5)
         let pulled = TrackGeometry(blueprint: Self.blueprint(handles: [.init(side: .left, at: at, offset: -5)]))
-        #expect(pulled.leftWidth[middle] >= TrackGeometry.pinchFloor)
+        let middle = Self.index(pulled, piece: Self.straight, along: 0.5)
+        #expect(pulled.leftWidth[middle] == TrackGeometry.pinchFloor)
+        #expect(abs(pulled.heldLeft[middle] - (0.45 - 5 - TrackGeometry.pinchFloor)) < 0.01)
+    }
+
+    @Test("A push that would meet another stretch stops short of it, keeping what room there is")
+    func pushStopsShortOfTheNextStretch() {
+        let at = TrackBlueprint.Spot(piece: Self.straight, along: 0.5)
+        var blueprint = Self.narrow
+        #expect(TrackGeometry.validate(blueprint: blueprint) == nil)
+        let plain = TrackGeometry(blueprint: blueprint)
+        // The inside rail, pushed clean across to the straight opposite.
+        blueprint.handles = [.init(side: .left, at: at, offset: 2.5)]
+        let pushed = TrackGeometry(blueprint: blueprint)
+        let middle = Self.index(pushed, piece: Self.straight, along: 0.5)
+        #expect(Self.clearance(pushed) >= TrackGeometry.railClearance - 1e-6)
+        #expect(pushed.leftWidth[middle] - plain.leftWidth[middle] > 1.5)
+        #expect(pushed.heldLeft[middle] > 0.5)
+        // Only the push was given back: the straight opposite is untouched.
+        #expect(pushed.rightWidth == plain.rightWidth)
+        for i in pushed.samples.indices {
+            #expect(pushed.leftWidth[i] >= plain.leftWidth[i] - 1e-12)
+        }
+    }
+
+    @Test("Handles set close with far-apart pulls meet part way, never leaning past the limit")
+    func steepHandlesMeetPartWay() {
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        let push = TrackBlueprint.RailHandle(side: .right, at: .init(piece: Self.straight, along: 0.5), offset: 1)
+        let pull = TrackBlueprint.RailHandle(side: .right, at: .init(piece: Self.straight, along: 0.54), offset: -0.3)
+        let shaped = TrackGeometry(blueprint: Self.blueprint(handles: [push, pull]))
+        let pushed = Self.index(shaped, piece: Self.straight, along: 0.5)
+        let pulled = Self.index(shaped, piece: Self.straight, along: 0.54)
+        #expect(shaped.heldRight[pushed] > 0.05)
+        #expect(shaped.heldRight[pulled] < -0.05)
+        #expect(shaped.rightWidth[pushed] > plain.rightWidth[pushed])
+        #expect(shaped.rightWidth[pulled] < plain.rightWidth[pulled])
+        for i in shaped.samples.indices {
+            let next = (i + 1) % shaped.samples.count
+            #expect(abs(shaped.rightWidth[next] - shaped.rightWidth[i]) <= TrackGeometry.handleLean * shaped.segmentLength[i] + 1e-9)
+        }
     }
 
     @Test("Close handles on one rail blend into one line")

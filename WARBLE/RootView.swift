@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var showLog = false
     @State private var isShowingLinkLog = false
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
+    /// The solo race on screen came from the builder's Test Drive.
+    @State private var testDriving = false
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("haptics") private var haptics = true
@@ -52,11 +54,20 @@ struct RootView: View {
                 TrackView(tuning: tuning, warmup: online) { warmingUp = false }
                     .id("warmup")
             } else if racing {
-                TrackView(tuning: tuning) { racing = false }
+                TrackView(tuning: tuning, backToBuilder: testDriving ? {
+                    racing = false
+                    showTrackBuilder = true
+                } : nil) { racing = false }
                     .id("solo-\(tuning.trackID)-\(tuning.laps)-\(TrackCatalog.track(id: tuning.trackID).totalLength)")
             } else {
                 home
             }
+        }
+        // Any way out of the race ends the test drive, so the next race from
+        // the garage has no way "back" to a builder it never came from. Up
+        // here, not on `home`: home isn't on screen while the race is.
+        .onChange(of: racing) { _, racing in
+            if !racing { testDriving = false }
         }
         .onChange(of: online.isMatchReady) { _, ready in
             // An accepted invite takes over whatever was on screen, a solo
@@ -424,6 +435,7 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showTrackBuilder) {
             TrackBuilderView(tuning: tuning) {
+                testDriving = true
                 racing = true
             }
         }
