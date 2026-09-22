@@ -53,7 +53,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// physics on the same grid.
     /// 8: a berm no longer presses or smooths its rail, so every built-in
     /// with berms has different rails under the same id.
-    public static let currentVersion: UInt16 = 8
+    /// 9: decoupled rotation (no lateral friction on coast), heavy bolts, 
+    /// charge-cast lasso (fire on release).
+    public static let currentVersion: UInt16 = 10
 
     public var version: UInt16
     public var sequence: UInt64
@@ -122,8 +124,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     /// Bolts in flight, flat: x, y, vx, vy. Whose they are stays with the
     /// host: nothing a guest draws depends on it, and the packet is tight.
     public var bolts: [Float]
-    /// Holding ropes, flat: owner, target.
-    public var ropes: [UInt8]
+    public var ropes: [Float]
 
     public init(_ state: TrackState, race: Int = 0, inputTicks: [Int: UInt64] = [:]) {
         self.race = race
@@ -136,7 +137,14 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         bolts = state.bolts.flatMap { bolt -> [Float] in
             [Float(bolt.position.x), Float(bolt.position.y), Float(bolt.velocity.x), Float(bolt.velocity.y)]
         }
-        ropes = state.ropes.flatMap { [UInt8(clamping: $0.owner), UInt8(clamping: $0.target)] }
+        ropes = state.ropes.flatMap { rope -> [Float] in
+            switch rope.target {
+            case .car(let target):
+                return [Float(rope.owner), 0, Float(target), 0]
+            case .wall(let anchor):
+                return [Float(rope.owner), 1, Float(anchor.x), Float(anchor.y)]
+            }
+        }
         cars = state.cars.flatMap { car -> [Float] in
             [
                 Float(car.position.x), Float(car.position.y),
@@ -213,8 +221,14 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 ticksLeft: 0
             )
         }
-        state.ropes = stride(from: 0, to: ropes.count - 1, by: 2).map { at in
-            Rope(owner: Int(ropes[at]), target: Int(ropes[at + 1]), ticksLeft: 0)
+        state.ropes = stride(from: 0, to: ropes.count - 3, by: 4).map { at in
+            let owner = Int(ropes[at])
+            let type = Int(ropes[at + 1])
+            if type == 0 {
+                return Rope(owner: owner, target: .car(Int(ropes[at + 2])), ticksLeft: 0)
+            } else {
+                return Rope(owner: owner, target: .wall(SIMD2<Double>(Double(ropes[at + 2]), Double(ropes[at + 3]))), ticksLeft: 0)
+            }
         }
         return state
     }
@@ -368,7 +382,7 @@ public extension TrackState {
         }
         for at in local.ropes.indices {
             local.ropes[at].owner = OnlineSeating.localCar(ropes[at].owner, seat: seat)
-            local.ropes[at].target = OnlineSeating.localCar(ropes[at].target, seat: seat)
+            local.ropes[at].target = local.ropes[at].target.mapped { OnlineSeating.localCar($0, seat: seat) }
         }
         if phase != .countdown {
             local.phase = cars[seat].finishSeconds == nil ? .racing : .finished
@@ -400,9 +414,9 @@ public extension Array where Element == TrackEvent {
             case let .boltHit(car, target, position):
                 local.append(.boltHit(car: map(car), target: map(target), position: position))
             case let .ropeCast(car, target, from, to):
-                local.append(.ropeCast(car: map(car), target: target.map(map), from: from, to: to))
+                local.append(.ropeCast(car: map(car), target: target?.mapped(map), from: from, to: to))
             case let .ropeSnapped(car, target):
-                local.append(.ropeSnapped(car: map(car), target: map(target)))
+                local.append(.ropeSnapped(car: map(car), target: target.mapped(map)))
             case .raceFinished:
                 break
             }

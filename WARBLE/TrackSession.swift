@@ -496,8 +496,12 @@ final class TrackSession {
             // hard knock, a rope either way a light one.
             case let .boltHit(car, target, position) where car == 0 || target == 0:
                 FeedbackCenter.shared.shipContact(severity: target == 0 ? 0.9 : 0.4, positionX: scene.pan(at: position))
-            case let .ropeCast(car, target?, from, _) where car == 0 || target == 0:
-                FeedbackCenter.shared.shipContact(severity: 0.3, positionX: scene.pan(at: from))
+            case let .ropeCast(car, target, from, _):
+                var hitsPlayer = car == 0
+                if case .car(let t) = target, t == 0 { hitsPlayer = true }
+                if hitsPlayer, target != nil {
+                    FeedbackCenter.shared.shipContact(severity: 0.3, positionX: scene.pan(at: from))
+                }
             case let .lapCompleted(car, _, _) where car == 0:
                 FeedbackCenter.shared.tap()
             case let .raceFinished(place):

@@ -86,7 +86,7 @@ import simd
         }
         // Every ship with a bolt in the air and a rope on somebody.
         state.bolts = state.cars.indices.map { Bolt(owner: $0, position: state.cars[$0].position, velocity: state.cars[$0].velocity * 2.3, sampleIndex: 0, ticksLeft: 9) }
-        state.ropes = state.cars.indices.map { Rope(owner: $0, target: ($0 + 1) % state.cars.count, ticksLeft: 9) }
+        state.ropes = state.cars.indices.map { Rope(owner: $0, target: .car(($0 + 1) % state.cars.count), ticksLeft: 9) }
         // Three guests deep into a long race, so the acknowledged ticks are
         // as wide as they get.
         let snapshot = RaceSnapshot(state, inputTicks: [1: 3_000_000, 2: 3_000_000, 3: 3_000_000])
@@ -104,7 +104,7 @@ import simd
         state.cars[3].retroing = true
         state.cars[2].spin = -2.5
         state.bolts = [Bolt(owner: -1, position: SIMD2(1, 2), velocity: SIMD2(3, -1), sampleIndex: 0, ticksLeft: 0)]
-        state.ropes = [Rope(owner: 1, target: 3, ticksLeft: 0)]
+        state.ropes = [Rope(owner: 1, target: .car(3), ticksLeft: 0)]
         state.cars[1].railContact = true
         state.finishOrder = [1]
         #expect(RaceSnapshot(state, race: 4).race == 4)

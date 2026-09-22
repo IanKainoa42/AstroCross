@@ -161,6 +161,8 @@ final class TrackScene: SKScene {
         let retro: SKShapeNode
         let ring: SKShapeNode?
         let tag: SKLabelNode
+        let velocityLine: SKShapeNode
+        let lassoCharge: SKShapeNode
         var drawnDamage = -1.0
         /// The tick this ship last left heat on a rail.
         var heatTick: UInt64 = 0
@@ -174,7 +176,9 @@ final class TrackScene: SKScene {
             flame: SKShapeNode,
             retro: SKShapeNode,
             ring: SKShapeNode?,
-            tag: SKLabelNode
+            tag: SKLabelNode,
+            velocityLine: SKShapeNode,
+            lassoCharge: SKShapeNode
         ) {
             self.tag = tag
             self.body = body
@@ -182,6 +186,8 @@ final class TrackScene: SKScene {
             self.flame = flame
             self.retro = retro
             self.ring = ring
+            self.velocityLine = velocityLine
+            self.lassoCharge = lassoCharge
         }
     }
 
@@ -919,15 +925,30 @@ final class TrackScene: SKScene {
             tag.isHidden = true
             actorLayer.addChild(tag)
 
+            let velocityLine = SKShapeNode()
+            velocityLine.strokeColor = tint.withAlphaComponent(0.4)
+            velocityLine.lineWidth = 1.0
+            velocityLine.zPosition = 10
+            velocityLine.isHidden = true
+            actorLayer.addChild(velocityLine)
+            
+            let lassoCharge = SKShapeNode(circleOfRadius: 2.0)
+            lassoCharge.fillColor = .white
+            lassoCharge.strokeColor = .clear
+            lassoCharge.zPosition = 12
+            lassoCharge.isHidden = true
+            actorLayer.addChild(lassoCharge)
+
             for node in [glow, flame, retro, body] + (ring.map { [$0] } ?? []) {
                 actorLayer.addChild(node)
             }
             // Rivals sit under the pilot, so the pilot's hull is never lost in a pack.
             let lift = CGFloat(fieldSize - car) * 0.01
-            for node in [glow, flame, retro, body] { node.zPosition += lift }
+            for node in [glow, flame, retro, body, velocityLine, lassoCharge] { node.zPosition += lift }
             let ship = Ship(
                 body: body, glow: glow, flame: flame, retro: retro,
-                ring: ring, tag: tag
+                ring: ring, tag: tag, velocityLine: velocityLine,
+                lassoCharge: lassoCharge
             )
             ship.bodyScale = scale
             ships.append(ship)
@@ -985,6 +1006,32 @@ final class TrackScene: SKScene {
                 ship.tag.position = CGPoint(x: position.x - drop * sin(turn), y: position.y - drop * cos(turn))
                 ship.tag.zRotation = -turn
             }
+            
+            // Ghost Line (Velocity Telemetry)
+            if car.speed > 0.05 {
+                let velocityAngle = CGFloat(atan2(car.velocity.y, car.velocity.x))
+                let lineLength = CGFloat(car.speed) * 20.0
+                let path = CGMutablePath()
+                path.move(to: .zero)
+                path.addLine(to: CGPoint(x: lineLength, y: 0))
+                ship.velocityLine.path = path
+                ship.velocityLine.position = position
+                ship.velocityLine.zRotation = velocityAngle
+                ship.velocityLine.isHidden = false
+            } else {
+                ship.velocityLine.isHidden = true
+            }
+
+            // Lasso Charge Indicator
+            if car.ropeCharge > 0.05 {
+                ship.lassoCharge.setScale(1.0 + CGFloat(car.ropeCharge) * 1.5)
+                ship.lassoCharge.alpha = CGFloat(car.ropeCharge)
+                ship.lassoCharge.position = position
+                ship.lassoCharge.isHidden = false
+            } else {
+                ship.lassoCharge.isHidden = true
+            }
+
             // Up a ramp the hull grows a touch, and over the crest it moves
             // above the road it is crossing.
             let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
@@ -992,7 +1039,7 @@ final class TrackScene: SKScene {
             if raised != ship.raised {
                 ship.raised = raised
                 let shift = raised ? Self.deckLift : -Self.deckLift
-                for node in [ship.body, ship.glow, ship.flame, ship.retro] + (ship.ring.map { [$0] } ?? []) {
+                for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.velocityLine, ship.lassoCharge] + (ship.ring.map { [$0] } ?? []) {
                     node.zPosition += shift
                 }
             }
@@ -1081,16 +1128,23 @@ final class TrackScene: SKScene {
         // A rebuilt scene empties the effect layer.
         for node in [boltNode, ropeNode] where node.parent == nil { effectLayer.addChild(node) }
         let bolts = CGMutablePath()
-        let size = max(3, CGFloat(configuration.boltRadius) * pointsPerUnit)
+        // Dense pixel bolts:
+        let size = max(1.5, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.75)
         for bolt in snapshot.bolts {
             let at = point(bolt.position)
-            bolts.addEllipse(in: CGRect(x: at.x - size, y: at.y - size, width: size * 2, height: size * 2))
+            bolts.addRect(CGRect(x: at.x - size, y: at.y - size, width: size * 2, height: size * 2))
         }
         boltNode.path = bolts
         let ropes = CGMutablePath()
-        for rope in snapshot.ropes where snapshot.cars.indices.contains(rope.owner) && snapshot.cars.indices.contains(rope.target) {
+        for rope in snapshot.ropes where snapshot.cars.indices.contains(rope.owner) {
             ropes.move(to: point(snapshot.cars[rope.owner].position))
-            ropes.addLine(to: point(snapshot.cars[rope.target].position))
+            switch rope.target {
+            case .car(let target):
+                guard snapshot.cars.indices.contains(target) else { continue }
+                ropes.addLine(to: point(snapshot.cars[target].position))
+            case .wall(let anchor):
+                ropes.addLine(to: point(anchor))
+            }
         }
         ropeNode.path = ropes
         ropeNode.lineWidth = .random(in: 1.5 ... 2.5)
