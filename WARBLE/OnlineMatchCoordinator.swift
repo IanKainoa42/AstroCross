@@ -56,6 +56,11 @@ final class OnlineMatchCoordinator: NSObject,
             }
         }
     }
+    /// Apple's invite picker is up. The warm-up waits for it to close:
+    /// swapping the garage for a race while the picker was still presenting
+    /// left no picker and an invisible layer over the race eating every tap,
+    /// pause included (build 31, iOS 27).
+    private(set) var isPresentingMatchmaker = false
     /// Every pilot in the plan has said `.ready`: time to go to the grid.
     private(set) var isMatchReady = false
     private(set) var isAuthoritative = false
@@ -540,8 +545,10 @@ final class OnlineMatchCoordinator: NSObject,
         matchmakingGeneration += 1
         inviteNotice = nil
         note("MATCHMAKER: INVITE PICKER OPEN")
+        isPresentingMatchmaker = true
         status = .matching
         if !GameCenter.shared.present(controller) {
+            isPresentingMatchmaker = false
             status = .failed(reason: .pickerUnavailable)
         }
     }
@@ -1298,21 +1305,32 @@ final class OnlineMatchCoordinator: NSObject,
 
     func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) {
         note("MATCHMAKER: CANCELLED")
-        viewController.dismiss(animated: true)
+        closePicker(viewController)
         if lifecycle.phase == .idle { status = .idle }
     }
 
     func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFailWithError error: Error) {
         let reason = failureReason(from: error)
         note("MATCHMAKER FAILED: \(reason.userMessage)")
-        viewController.dismiss(animated: true)
+        closePicker(viewController)
         status = .failed(reason: reason)
     }
 
     func matchmakerViewController(_ viewController: GKMatchmakerViewController, didFind match: GKMatch) {
         note("PICKER MATCH: [\(match.players.map(\.displayName).joined(separator: ", "))]")
-        viewController.dismiss(animated: true)
+        closePicker(viewController)
         configure(match)
+    }
+
+    /// The warm-up may only start once the picker is fully off the screen.
+    private func closePicker(_ viewController: GKMatchmakerViewController) {
+        guard viewController.presentingViewController != nil else {
+            isPresentingMatchmaker = false
+            return
+        }
+        viewController.dismiss(animated: true) { [weak self] in
+            self?.isPresentingMatchmaker = false
+        }
     }
 
     nonisolated func match(_ match: GKMatch, didReceive data: Data, fromRemotePlayer player: GKPlayer) {
