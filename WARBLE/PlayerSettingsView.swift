@@ -20,7 +20,6 @@ struct PlayerSettingsView: View {
     // Display & FX
     @AppStorage("speedUnit") private var speedUnit = "KM/H"
     @AppStorage("screenShake") private var screenShake = true
-    @AppStorage("speedStreaks") private var speedStreaks = true
 
     // Controls & Handling
     /// A new key from `steeringSensitivity`: that one ran to 2x for the old
@@ -193,10 +192,6 @@ struct PlayerSettingsView: View {
                         Toggle("Screen Shake on Impact", isOn: $screenShake)
                             .tint(.cyan)
                             .accessibilityIdentifier("screen-shake-toggle")
-
-                        Toggle("Mach Speed Wind Streaks", isOn: $speedStreaks)
-                            .tint(.cyan)
-                            .accessibilityIdentifier("speed-streaks-toggle")
                     }
                     .padding(4)
                 } label: {
@@ -261,7 +256,6 @@ struct PlayerSettingsView: View {
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
-                    speedStreaks = true
                     steeringStrength = 1.0
                     autoThrust = false
                     invertSteering = false

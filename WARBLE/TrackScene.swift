@@ -107,7 +107,6 @@ final class TrackScene: SKScene {
     private var pointsPerUnit: CGFloat = 90
     private var isBuilt = false
     private var lastTick: UInt64?
-    private var lastPlayerTrailTick: UInt64 = 0
     private var shake: CGFloat = 0
 
     private static let chunkSize = 24
@@ -1005,16 +1004,6 @@ final class TrackScene: SKScene {
                 ship.heatTick = snapshot.tick
                 heat(under: car, deformation: snapshot.deformation)
             }
-            if index == 0, car.speed > 0.08, snapshot.tick >= lastPlayerTrailTick &+ 2 {
-                lastPlayerTrailTick = snapshot.tick
-                let speedRatio = CGFloat(car.speed / max(configuration.terminalSpeed, 0.1))
-                playerTrail(at: position, heading: heading, radius: radius, thrusting: car.thrusting, speedRatio: speedRatio, raised: raised)
-                let streaksEnabled = UserDefaults.standard.object(forKey: "speedStreaks") as? Bool ?? true
-                if streaksEnabled && car.speed > 1.25 {
-                    speedStreak(at: position, heading: heading, speedRatio: speedRatio, raised: raised)
-                }
-            }
-
             // Damage never recolours the ship -- its colour is who flies it.
             // It arcs more the worse it gets, and smokes past half.
             let damage = CGFloat(car.damage)
@@ -1121,59 +1110,6 @@ final class TrackScene: SKScene {
                 .fadeOut(withDuration: 0.32)
             ]),
             .removeFromParent()
-        ]))
-    }
-
-    /// Laid on the road the ship is on: in the effect layer, a trail left
-    /// under a bridge drew over the deck.
-    private func speedStreak(at position: CGPoint, heading: CGFloat, speedRatio: CGFloat, raised: Bool) {
-        let streak = SKShapeNode()
-        let length = (0.09 + 0.18 * speedRatio) * pointsPerUnit
-        let lateral = CGFloat.random(in: -0.07 ... 0.07) * pointsPerUnit
-        let normal = heading + .pi / 2
-        let startPt = CGPoint(
-            x: position.x + cos(normal) * lateral,
-            y: position.y + sin(normal) * lateral
-        )
-        let path = CGMutablePath()
-        path.move(to: startPt)
-        path.addLine(to: CGPoint(
-            x: startPt.x - cos(heading) * length,
-            y: startPt.y - sin(heading) * length
-        ))
-        streak.path = path
-        streak.strokeColor = SKColor(white: 1.0, alpha: min(0.85, 0.25 + 0.5 * speedRatio))
-        streak.lineWidth = max(1.0, 0.003 * pointsPerUnit)
-        streak.lineCap = .round
-        streak.zPosition = 16 + (raised ? Self.deckLift : 0)
-        trackLayer.addChild(streak)
-        streak.run(.sequence([
-            .group([
-                .fadeOut(withDuration: 0.18),
-                .move(by: CGVector(dx: -cos(heading) * length * 0.4, dy: -sin(heading) * length * 0.4), duration: 0.18)
-            ]),
-            .removeFromParent()
-        ]))
-    }
-
-    private func playerTrail(at position: CGPoint, heading: CGFloat, radius: CGFloat, thrusting: Bool, speedRatio: CGFloat, raised: Bool) {
-        let size = radius * (thrusting ? 0.45 : 0.28) * (1.0 + 0.4 * speedRatio)
-        let trail = SKShapeNode(circleOfRadius: size)
-        let alpha = min(0.9, (thrusting ? 0.65 : 0.35) + 0.25 * speedRatio)
-        trail.fillColor = speedRatio > 0.95
-            ? SKColor(red: 1.0, green: 0.55, blue: 0.15, alpha: alpha)
-            : SKColor(red: 0.30, green: 0.86, blue: 1.00, alpha: alpha)
-        trail.strokeColor = .clear
-        let offset = radius * 0.95
-        trail.position = CGPoint(x: position.x - offset * cos(heading), y: position.y - offset * sin(heading))
-        trail.zPosition = 15 + (raised ? Self.deckLift : 0)
-        trackLayer.addChild(trail)
-        trail.run(.sequence([
-            .group([
-                .scale(to: thrusting ? 0.2 : 0.1, duration: 0.36),
-                .fadeOut(withDuration: 0.36),
-            ]),
-            .removeFromParent(),
         ]))
     }
 
