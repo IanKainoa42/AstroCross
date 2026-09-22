@@ -265,11 +265,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var noseSlip = 0.05
     public var shipRestitution = 0.6
     public var paceTopSpeed = 1.6
-    // Faster pace ships fly a *cleaner* line, not a wilder one: the planner
-    // asks for a corner speed the ship can actually hold, instead of shedding
-    // hard into a corner and drifting wide on the way out. Across the whole
-    // catalogue, going from 0.9 to 1.35 cut omega from 147s to 94s and its
-    // rail strikes from 21 to nil.
+    // Past about 1.1 a pace ship is flat out everywhere on the catalogue;
+    // more pace cuts harder to the inside of the bends (`paceCommand`). At
+    // 1.35 a lone pace ship beats an always-gas ship steering down the middle
+    // by 10-17% on every track; in build 32 it lost to one by 17-27%,
+    // and it was a pilot holding the gas who never lost. A four-ship field
+    // at 1.35 takes omega's two laps in about 62s, not 94s, with no strikes.
     public var rivalPace = 1.35
     public var rivalCount = 3
 
@@ -1172,10 +1173,16 @@ public struct TrackEngine: Sendable {
         // can no longer hold and wrecks itself further.
         let thrust = configuration.thrustAcceleration * power
         let terminal = configuration.cruiseSpeed * power + thrust / configuration.dragRate
-        let topSpeed = min(configuration.paceTopSpeed * pace, terminal * 0.96)
-        // Cornering speed goes as the root of the sideways push, so squaring
-        // pace makes the corners `pace` times slower too.
-        let lateral = max(0.1, thrust * corneringShare) * pace * pace
+        // Flat out from a pace a little over one: nothing but drag holds a
+        // ship back on a straight, so a pace ship that lifts short of
+        // terminal is just slow.
+        let topSpeed = min(configuration.paceTopSpeed * pace, terminal)
+        // Cornering is rate-limited, not force-limited: the path swings after
+        // the nose at up to `driftGrip * driftRate`, plus what a sideways burn
+        // adds, with no v-squared anywhere. The old square-root law braked
+        // to 1.1 for bends the ship could hold at 1.9.
+        let turnRate = configuration.driftGrip * configuration.driftRate * power
+        let margin = turnShare * pace
         let shedding = max(0.1, configuration.retroAcceleration * power)
 
         // How fast it may go here: for every bend ahead, the speed it could
@@ -1186,7 +1193,7 @@ public struct TrackEngine: Sendable {
         while ahead < brakingHorizon {
             let bend = abs(track.curvature[index])
             if bend > 1e-6 {
-                let corner = min(topSpeed, cornerMargin * (lateral / bend).squareRoot())
+                let corner = min(topSpeed, (margin * turnRate + ((margin * turnRate) * (margin * turnRate) + 4 * bend * margin * thrust).squareRoot()) / (2 * bend))
                 wanted = min(wanted, (corner * corner + 2 * shedding * ahead).squareRoot())
             }
             ahead += track.segmentLength[index]
@@ -1213,7 +1220,26 @@ public struct TrackEngine: Sendable {
         let targetIndex = track.index(from: placement.sampleIndex, advancing: lookahead)
         let targetSample = track.samples[targetIndex]
         let room = max(0, track.minimumHalfWidth(at: targetIndex) - configuration.shipRadius - 0.02)
-        var aim = laneBias * room
+
+        // The line: cut to the inside of the bends ahead, the harder the
+        // faster the pace. Hugging the inside is the shortest way round, and
+        // it is what a pilot who beats the field does. Measured against the
+        // narrowest road on the way to the aim point, not just at it -- on
+        // omega's tight esses, cutting to the aim point's width put ships
+        // into the inside rail. Clean to 0.8 across the catalogue; wrecking
+        // on omega by 0.9.
+        var turning = 0.0
+        index = placement.sampleIndex
+        ahead = 0
+        while ahead < apexWindow {
+            turning += track.curvature[index] * track.segmentLength[index]
+            ahead += track.segmentLength[index]
+            index = (index + 1) % count
+        }
+        let inside = max(-1, min(1, turning / apexFullTurn))
+        let apex = min(apexMost, max(0, (pace - 0.85) * 1.2))
+        let apexRoom = max(0, min(track.minimumHalfWidth(at: targetIndex), narrowest) - configuration.shipRadius - 0.02)
+        var aim = laneBias * (1 - apex) * room + inside * apex * apexRoom
 
         // Traffic: go round on the side with more road, or queue where there
         // is no road to go round on.
@@ -1241,7 +1267,13 @@ public struct TrackEngine: Sendable {
         let reach = simd_length(toward)
         toward = reach > 1e-9 ? toward / reach : placement.tangent
         let nose = SIMD2(cos(car.heading), sin(car.heading))
-        var burn = (toward * wanted - car.velocity) * velocityGain
+        // Under the speed it wants, ask for more than that. Asking for
+        // exactly `wanted` leaves only the sideways correction in the burn as
+        // the ship gets there, so the nose swung across the road and the
+        // thrust went into it.
+        let flat = wanted >= terminal * 0.999
+        let speed = simd_length(car.velocity)
+        var burn = (toward * (flat || speed < wanted ? wanted * underAsk : wanted) - car.velocity) * velocityGain
         if simd_length(burn) < 1e-9 { burn = nose }
 
         let wantHeading = atan2(burn.y, burn.x)
@@ -1250,17 +1282,28 @@ public struct TrackEngine: Sendable {
         let perTick = configuration.torqueRate * power * configuration.stepDuration
         let torque = max(-1, min(1, headingError / max(perTick, 1e-9)))
 
+        // Burn whenever it is under the speed it wants. The deadband alone
+        // cut the engine ~0.29 short of `wanted`, so a pace ship never
+        // reached its own top speed.
         let push = simd_dot(nose, burn)
-        let lit = push > thrust * thrustDeadband && abs(headingError) < 1.0
+        let lit = abs(headingError) < 1.0 && (push > thrust * thrustDeadband || speed < wanted * 0.98 || flat)
+        // Retro pushes back along the nose, so it only brakes a ship whose
+        // nose is still down its path.
         let retro = !lit
-            && simd_length(car.velocity) > wanted * 1.25
-            && simd_dot(nose, car.velocity) < 0
+            && speed > wanted * 1.1
+            && simd_dot(nose, car.velocity) > 0
 
         return PlayerInput(tick: tick, torque: torque, thrust: lit, fire: false, tractor: retro)
     }
 
-    private static let corneringShare = 0.62
-    private static let cornerMargin = 0.90
+    /// Share of the path's turn rate a pace-one ship plans a corner on.
+    private static let turnShare = 0.67
+    private static let underAsk = 1.5
+    /// Road looked down for the bends to cut, and the turn over it that
+    /// counts as a whole bend.
+    private static let apexWindow = 0.6
+    private static let apexFullTurn = 0.4
+    private static let apexMost = 0.8
     private static let brakingHorizon = 0.9
     private static let velocityGain = 3.2
     private static let thrustDeadband = 0.34

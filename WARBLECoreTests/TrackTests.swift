@@ -842,6 +842,32 @@ struct TrackRaceTests {
         #expect(race.state.phase == .finished)
         #expect(Set(race.state.standings) == Set(0 ..< 4))
     }
+
+    /// Holding the gas and steering at the middle of the road ahead: the
+    /// least a player does. Pace ships used to lose to it by a fifth.
+    @Test("A pace ship at the default pace beats a ship that just holds the gas", arguments: trackIDs)
+    func paceBeatsGas(id: String) {
+        func finish(_ fly: (TrackEngine) -> PlayerInput) -> Double {
+            var race = engine(id)
+            while race.state.finishOrder.isEmpty, race.state.elapsed < 240 {
+                race.step(input: fly(race))
+            }
+            return race.state.player.finishSeconds ?? .infinity
+        }
+        let pace = finish { race in
+            TrackEngine.paceCommand(track: race.track, car: race.state.player, configuration: race.configuration, pace: race.configuration.rivalPace, tick: race.state.tick)
+        }
+        let gas = finish { race in
+            let car = race.state.player
+            let here = race.track.placement(of: car.position, near: car.sampleIndex)
+            let target = race.track.samples[race.track.index(from: here.sampleIndex, advancing: 0.35)].point
+            var error = atan2(target.y - car.position.y, target.x - car.position.x) - car.heading
+            error = atan2(sin(error), cos(error))
+            return PlayerInput(tick: race.state.tick, torque: error > 0.08 ? 1 : (error < -0.08 ? -1 : 0), thrust: true, fire: false, tractor: false)
+        }
+        print("pace vs gas \(id): \(String(format: "%.1f / %.1f", pace, gas))")
+        #expect(pace < gas * 0.95, "\(id): pace ship \(pace)s, holding the gas \(gas)s")
+    }
 }
 
 // MARK: - Tuning
