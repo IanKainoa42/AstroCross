@@ -119,11 +119,81 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var side: RailSide
         public var at: Spot
         public var offset: Double
+        /// How far along the rail, each way, the handle's shape eases back
+        /// to the piece's own width. Nil is `TrackGeometry.handleReach`; a
+        /// big push always reaches at least far enough not to lean past
+        /// `TrackGeometry.handleLean`. Longer reads as a long, smooth
+        /// bulge; shorter as a tight pocket.
+        public var reach: Double?
 
-        public init(side: RailSide, at: Spot, offset: Double) {
+        public init(side: RailSide, at: Spot, offset: Double, reach: Double? = nil) {
             self.side = side
             self.at = at
             self.offset = offset
+            self.reach = reach
+        }
+
+        /// The same handle pinned to another spot.
+        public func moved(to spot: Spot) -> RailHandle {
+            RailHandle(side: side, at: spot, offset: offset, reach: reach)
+        }
+    }
+
+    /// A rhythm section: `count` pockets bulged out of alternating rails
+    /// along one piece, each a berm, so a pilot carries one pocket's berm
+    /// and hops across to the next. Two is a double, three a triple. It is
+    /// laid as handles and painted berms when the track is solved, so the
+    /// pockets stay live to their sliders instead of being baked in.
+    public struct Rhythm: Codable, Equatable, Sendable {
+        public var piece: Int
+        /// Pockets along the piece, 2 or more.
+        public var count: Int
+        /// The rail the first pocket bulges out of.
+        public var startSide: RailSide
+        /// How far each pocket pushes its rail out.
+        public var depth: Double
+        /// Arc length each pocket runs, centre eased to centre eased.
+        public var width: Double
+        /// Whether each pocket is painted as a berm.
+        public var bermed: Bool
+
+        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true) {
+            self.piece = piece
+            self.count = max(2, count)
+            self.startSide = startSide
+            self.depth = depth
+            self.width = width
+            self.bermed = bermed
+        }
+
+        /// Where along the piece each pocket sits, 0...1, evenly spread.
+        public var centres: [Double] {
+            (0 ..< max(2, count)).map { (Double($0) + 0.5) / Double(max(2, count)) }
+        }
+
+        public func side(ofPocket index: Int) -> RailSide {
+            index.isMultiple(of: 2) ? startSide : (startSide == .left ? .right : .left)
+        }
+
+        /// The handles and berms this rhythm lays on a piece `pieceLength` long.
+        public func marks(pieceLength: Double) -> (handles: [RailHandle], berms: [BermStretch]) {
+            guard pieceLength > 1e-9 else { return ([], []) }
+            let half = max(0.05, width / 2)
+            let alongHalf = half / pieceLength
+            var handles: [RailHandle] = []
+            var berms: [BermStretch] = []
+            for (index, centre) in centres.enumerated() {
+                let side = side(ofPocket: index)
+                handles.append(RailHandle(side: side, at: Spot(piece: piece, along: centre), offset: depth, reach: half))
+                if bermed {
+                    berms.append(BermStretch(
+                        side: side,
+                        from: Spot(piece: piece, along: max(0, centre - alongHalf)),
+                        to: Spot(piece: piece, along: min(1, centre + alongHalf))
+                    ))
+                }
+            }
+            return (handles, berms)
         }
     }
 
@@ -154,6 +224,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     public var pieces: [Piece]
     public var handles: [RailHandle]
     public var berms: [BermStretch]
+    /// Inside berms -- the cyan line down the middle of the road -- painted
+    /// from spot to spot like a rail berm (`side` is unused). Nil on a track
+    /// saved before they could be painted: the geometry then draws one down
+    /// the middle stretch of every painted rail berm, as it always did.
+    public var insideBerms: [BermStretch]?
+    /// Rhythm sections, at most one per piece.
+    public var rhythms: [Rhythm]
     /// The built-in this track was forked from, so an export can go back in
     /// under the built-in's own id.
     public var origin: String?
@@ -165,6 +242,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pieces: [Piece],
         handles: [RailHandle] = [],
         berms: [BermStretch] = [],
+        insideBerms: [BermStretch]? = nil,
+        rhythms: [Rhythm] = [],
         origin: String? = nil
     ) {
         self.id = id
@@ -173,11 +252,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.pieces = pieces
         self.handles = handles
         self.berms = berms
+        self.insideBerms = insideBerms
+        self.rhythms = rhythms
         self.origin = origin
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, origin
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, origin
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -190,6 +271,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pieces = try container.decode([Piece].self, forKey: .pieces)
         handles = try container.decodeIfPresent([RailHandle].self, forKey: .handles) ?? []
         berms = try container.decodeIfPresent([BermStretch].self, forKey: .berms) ?? []
+        insideBerms = try container.decodeIfPresent([BermStretch].self, forKey: .insideBerms)
+        rhythms = try container.decodeIfPresent([Rhythm].self, forKey: .rhythms) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
     }
 
@@ -201,6 +284,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         try container.encode(pieces, forKey: .pieces)
         try container.encode(handles, forKey: .handles)
         try container.encode(berms, forKey: .berms)
+        try container.encodeIfPresent(insideBerms, forKey: .insideBerms)
+        if !rhythms.isEmpty { try container.encode(rhythms, forKey: .rhythms) }
         try container.encodeIfPresent(origin, forKey: .origin)
     }
 
@@ -223,6 +308,55 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         return copy
     }
 
+    /// The rhythm on a piece, if it has one.
+    public func rhythm(onPiece index: Int) -> Rhythm? {
+        rhythms.first { $0.piece == index }
+    }
+
+    /// The handles and berms every rhythm lays, given each piece's length.
+    public func rhythmMarks(pieceLengths: [Double]) -> (handles: [RailHandle], berms: [BermStretch]) {
+        var handles: [RailHandle] = []
+        var berms: [BermStretch] = []
+        for rhythm in rhythms where pieceLengths.indices.contains(rhythm.piece) {
+            let marks = rhythm.marks(pieceLength: pieceLengths[rhythm.piece])
+            handles += marks.handles
+            berms += marks.berms
+        }
+        return (handles, berms)
+    }
+
+    /// The same track with its inside berms painted on explicitly, where a
+    /// track saved before they could be painted had them drawn down the
+    /// middle of every rail berm. Reads them off the solved track, so the
+    /// painted lines land where the drawn ones were. A track that already
+    /// has them is returned as is.
+    public func paintingInsideBerms(from track: TrackGeometry) -> TrackBlueprint {
+        guard insideBerms == nil else { return self }
+        var copy = self
+        copy.insideBerms = track.insideBermRuns().map { run in
+            BermStretch(side: .left, from: track.spot(atArcLength: run.start), to: track.spot(atArcLength: run.end))
+        }
+        return copy
+    }
+
+    /// Every mark on the lap through one remap of its spots: handles keep
+    /// their reach, stretches their side and depth.
+    private mutating func remapMarks(
+        handle: (RailHandle) -> RailHandle?,
+        stretch: (BermStretch) -> [BermStretch],
+        piece: (Int) -> Int?
+    ) {
+        handles = handles.compactMap(handle)
+        berms = berms.flatMap(stretch)
+        insideBerms = insideBerms.map { $0.flatMap(stretch) }
+        rhythms = rhythms.compactMap { rhythm in
+            guard let moved = piece(rhythm.piece) else { return nil }
+            var copy = rhythm
+            copy.piece = moved
+            return copy
+        }
+    }
+
     /// Takes a piece out, and the marks with it: handles on it go, and a
     /// stretch that started or ended on it is cut back to its neighbours.
     public mutating func removePiece(at index: Int) {
@@ -231,24 +365,28 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         guard count > 0 else {
             handles = []
             berms = []
+            insideBerms = insideBerms.map { _ in [] }
+            rhythms = []
             return
         }
         func shift(_ spot: Spot) -> Spot {
             spot.piece > index ? Spot(piece: spot.piece - 1, along: spot.along) : spot
         }
-        handles = handles.filter { $0.at.piece != index }
-            .map { RailHandle(side: $0.side, at: shift($0.at), offset: $0.offset) }
-        berms = berms.compactMap { stretch in
-            let fromGone = stretch.from.piece == index
-            let toGone = stretch.to.piece == index
-            if fromGone, toGone { return nil }
-            var from = shift(stretch.from)
-            var to = shift(stretch.to)
-            // The piece after the removed one now sits at `index`.
-            if fromGone { from = Spot(piece: index % count, along: 0) }
-            if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
-            return BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth)
-        }
+        remapMarks(
+            handle: { $0.at.piece == index ? nil : $0.moved(to: shift($0.at)) },
+            stretch: { stretch in
+                let fromGone = stretch.from.piece == index
+                let toGone = stretch.to.piece == index
+                if fromGone, toGone { return [] }
+                var from = shift(stretch.from)
+                var to = shift(stretch.to)
+                // The piece after the removed one now sits at `index`.
+                if fromGone { from = Spot(piece: index % count, along: 0) }
+                if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
+                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth)]
+            },
+            piece: { $0 == index ? nil : ($0 > index ? $0 - 1 : $0) }
+        )
     }
 
     /// Puts a piece in at `index`, and moves every mark after it along so
@@ -259,8 +397,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         func shift(_ spot: Spot) -> Spot {
             spot.piece >= index ? Spot(piece: spot.piece + 1, along: spot.along) : spot
         }
-        handles = handles.map { RailHandle(side: $0.side, at: shift($0.at), offset: $0.offset) }
-        berms = berms.map { BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth) }
+        remapMarks(
+            handle: { $0.moved(to: shift($0.at)) },
+            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth)] },
+            piece: { $0 >= index ? $0 + 1 : $0 }
+        )
     }
 
     /// Moves a piece, the way `remove(at:)` then `insert(_:at:)` would, and
@@ -279,21 +420,25 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         func remap(_ spot: Spot) -> Spot {
             newIndex.indices.contains(spot.piece) ? Spot(piece: newIndex[spot.piece], along: spot.along) : spot
         }
-        handles = handles.map { RailHandle(side: $0.side, at: remap($0.at), offset: $0.offset) }
-        berms = berms.flatMap { stretch -> [BermStretch] in
-            guard stretch.from != stretch.to,
-                  newIndex.indices.contains(stretch.from.piece),
-                  newIndex.indices.contains(stretch.to.piece)
-            else {
-                return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth)]
-            }
-            let shares = Self.shares(of: stretch, count: pieces.count).map {
-                Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
-            }
-            return Self.joined(shares, count: pieces.count).map {
-                BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth)
-            }
-        }
+        let count = pieces.count
+        remapMarks(
+            handle: { $0.moved(to: remap($0.at)) },
+            stretch: { stretch in
+                guard stretch.from != stretch.to,
+                      newIndex.indices.contains(stretch.from.piece),
+                      newIndex.indices.contains(stretch.to.piece)
+                else {
+                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth)]
+                }
+                let shares = Self.shares(of: stretch, count: count).map {
+                    Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
+                }
+                return Self.joined(shares, count: count).map {
+                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth)
+                }
+            },
+            piece: { newIndex.indices.contains($0) ? newIndex[$0] : $0 }
+        )
     }
 
     private typealias Share = (piece: Int, from: Double, to: Double)
@@ -591,6 +736,9 @@ public struct TrackGeometry: Equatable, Sendable {
     /// `pinchFloor`). The builder shows a handle's asked and got from this.
     public let heldLeft: [Double]
     public let heldRight: [Double]
+    /// The handles the rhythm sections laid, for the builder to draw; they
+    /// move with their sliders, not by hand.
+    public let rhythmHandles: [TrackBlueprint.RailHandle]
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
@@ -610,6 +758,32 @@ public struct TrackGeometry: Equatable, Sendable {
 
     public func centerBerm(at index: Int) -> Double {
         centerBerm.indices.contains(index) ? centerBerm[index] : 0
+    }
+
+    /// Where an inside berm is drawn, as arc-length runs round the lap,
+    /// wrapping past the line. Whether painted or drawn down a rail berm.
+    public func insideBermRuns() -> [(start: Double, end: Double)] {
+        let count = samples.count
+        guard count > 0 else { return [] }
+        func on(_ index: Int) -> Bool { centerBerm[index] >= 0.5 }
+        if !centerBerm.contains(where: { $0 < 0.5 }) { return [(0, totalLength)] }
+        guard let first = (0 ..< count).first(where: { on($0) && !on(($0 - 1 + count) % count) }) else { return [] }
+        var runs: [(start: Double, end: Double)] = []
+        var index = first
+        var seen = 0
+        while seen < count {
+            if on(index) {
+                let start = samples[index].arcLength
+                while on((index + 1) % count), seen < count {
+                    index = (index + 1) % count
+                    seen += 1
+                }
+                runs.append((start, samples[index].arcLength))
+            }
+            index = (index + 1) % count
+            seen += 1
+        }
+        return runs
     }
 
     /// Arc length a bridge takes to climb up or come back down.
@@ -693,10 +867,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// are kept apart by `pinchInsideWalls`, not by `clearRails`.
     static let sameStretch = 1.2
 
-    /// How far one handle's pull reaches: `handleReach`, or further for a
-    /// pull big enough that its rail would otherwise lean past `handleLean`.
-    static func handleReach(for offset: Double) -> Double {
-        max(handleReach, abs(offset) * 1.6 / handleLean)
+    /// How far one handle's pull reaches: `handleReach`, or the reach the
+    /// handle asks for, or further for a pull big enough that its rail
+    /// would otherwise lean past `handleLean`.
+    static func handleReach(for offset: Double, asked: Double? = nil) -> Double {
+        max(asked ?? handleReach, abs(offset) * 1.6 / handleLean)
     }
     /// Two painted berms on the same rail with less than this between them
     /// run as one, so the hold never lets go and grabs again between them.
@@ -780,14 +955,16 @@ public struct TrackGeometry: Equatable, Sendable {
     /// handle ahead, each easing out over its own reach or the gap between
     /// them, whichever is shorter -- so close handles blend into one line
     /// and far ones each leave a bump. `marks` is sorted, in laid units.
-    static func railShape(_ marks: [(at: Double, offset: Double)], at s: Double, length: Double) -> Double {
+    typealias Mark = (at: Double, offset: Double, reach: Double)
+
+    static func railShape(_ marks: [Mark], at s: Double, length: Double) -> Double {
         guard let first = marks.first, let last = marks.last else { return 0 }
-        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset)
-        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset)
+        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.reach)
+        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.reach)
         let gap = ahead.at - behind.at
         guard gap > 1e-9 else { return ahead.offset }
-        return behind.offset * (1 - smoothstep(0, min(gap, handleReach(for: behind.offset)), s - behind.at))
-            + ahead.offset * (1 - smoothstep(0, min(gap, handleReach(for: ahead.offset)), ahead.at - s))
+        return behind.offset * (1 - smoothstep(0, min(gap, behind.reach), s - behind.at))
+            + ahead.offset * (1 - smoothstep(0, min(gap, ahead.reach), ahead.at - s))
     }
 
     /// A rail's pull eased so the rail leans no steeper than `handleLean`,
@@ -941,13 +1118,22 @@ public struct TrackGeometry: Equatable, Sendable {
             let bounds = laid.bounds[spot.piece]
             return bounds.start + (bounds.end - bounds.start) * min(1, max(0, spot.along))
         }
+        // Rhythm sections lay their own handles and berms on top of the
+        // pilot's, each piece's pockets spread by its laid length.
+        let rhythm = blueprint.rhythmMarks(pieceLengths: laid.bounds.map { $0.end - $0.start })
+        let allHandles = blueprint.handles + rhythm.handles
         let marks = RailSide.allCases.map { side in
-            blueprint.handles
+            allHandles
                 .filter { $0.side == side }
-                .compactMap { handle in laidArc(handle.at).map { (at: $0, offset: handle.offset) } }
+                .compactMap { handle in
+                    laidArc(handle.at).map { (at: $0, offset: handle.offset, reach: Self.handleReach(for: handle.offset, asked: handle.reach)) }
+                }
                 .sorted { $0.at < $1.at }
         }
-        let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length)
+        let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms + rhythm.berms, arc: laidArc, length: laid.length)
+        // Painted inside berms hold like a rail berm does, easing in over
+        // `bermLead`; a track without any painted takes the drawn ones.
+        let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1) }, arc: laidArc, length: laid.length) }
         // What each rail's handles ask for, and what they get to lean.
         let asked = marks.map { marks in
             samples.map { Self.railShape(marks, at: $0.arcLength / running * laid.length, length: laid.length) }
@@ -992,7 +1178,12 @@ public struct TrackGeometry: Equatable, Sendable {
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
                 }
-                centerBerm[index] = max(centerBerm[index], felt.center)
+                if insideRuns == nil {
+                    centerBerm[index] = max(centerBerm[index], felt.center)
+                }
+            }
+            for run in insideRuns ?? [] {
+                centerBerm[index] = max(centerBerm[index], Self.bermRun(run, at: s, length: laid.length).strength)
             }
         }
 
@@ -1036,7 +1227,7 @@ public struct TrackGeometry: Equatable, Sendable {
 
         var heldLeft = Array(repeating: 0.0, count: count)
         var heldRight = heldLeft
-        if !blueprint.handles.isEmpty {
+        if !allHandles.isEmpty {
             Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)
             Self.clearRails(
                 left: &left, right: &right,
@@ -1067,6 +1258,7 @@ public struct TrackGeometry: Equatable, Sendable {
         self.centerBerm = centerBerm
         self.heldLeft = heldLeft
         self.heldRight = heldRight
+        rhythmHandles = rhythm.handles
         let scale = running / laid.length
         pieceSpans = laid.bounds.map { ($0.start * scale) ... ($0.end * scale) }
     }

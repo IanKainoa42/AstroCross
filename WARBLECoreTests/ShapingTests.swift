@@ -349,3 +349,132 @@ struct ShapingTests {
         #expect(track.arcLength(of: .init(piece: 99, along: 0)) == nil)
     }
 }
+
+/// Handle reach, rhythm sections and painted inside berms.
+@Suite("Rhythm and reach")
+struct RhythmTests {
+    static let straight = RailFeelTests.straight
+    static func blueprint() -> TrackBlueprint { ShapingTests.blueprint() }
+    static func index(_ track: TrackGeometry, piece: Int, along: Double) -> Int {
+        ShapingTests.index(track, piece: piece, along: along)
+    }
+
+    @Test("A longer reach carries a handle's bulge further along the rail, a shorter one tucks it in")
+    func reachShapesTheBulge() {
+        let at = TrackBlueprint.Spot(piece: Self.straight, along: 0.5)
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        var short = Self.blueprint()
+        short.handles = [.init(side: .right, at: at, offset: 0.2, reach: 0.4)]
+        var long = Self.blueprint()
+        long.handles = [.init(side: .right, at: at, offset: 0.2, reach: 2.5)]
+        let tight = TrackGeometry(blueprint: short)
+        let wide = TrackGeometry(blueprint: long)
+        let centre = tight.arcLength(of: at)!
+        // Both put the rail where it was asked at the handle.
+        let middle = Self.index(tight, piece: Self.straight, along: 0.5)
+        #expect(abs(tight.rightWidth[middle] - plain.rightWidth[middle] - 0.2) < 0.01)
+        #expect(abs(wide.rightWidth[middle] - plain.rightWidth[middle] - 0.2) < 0.01)
+        // A unit along, the tight one is back on the piece; the wide one is still well out.
+        let beyond = tight.sampleIndex(atArcLength: centre + 1.0)
+        #expect(abs(tight.rightWidth[beyond] - plain.rightWidth[beyond]) < 0.01)
+        #expect(wide.rightWidth[beyond] - plain.rightWidth[beyond] > 0.1)
+        // And the wide one never leans steeper than the tight one anywhere.
+        func steepest(_ track: TrackGeometry) -> Double {
+            track.samples.indices.map { i in
+                abs(track.rightWidth[(i + 1) % track.samples.count] - track.rightWidth[i]) / max(track.segmentLength[i], 1e-9)
+            }.max() ?? 0
+        }
+        #expect(steepest(wide) < steepest(tight))
+    }
+
+    @Test("A triple lays three pockets on alternating rails, each a berm, and the road stays clear")
+    func tripleLaysPockets() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(piece: Self.straight, count: 3, startSide: .left, depth: 0.25, width: 1.2)]
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        let track = TrackGeometry(blueprint: blueprint)
+        #expect(track.rhythmHandles.count == 3)
+        #expect(track.rhythmHandles.map(\.side) == [.left, .right, .left])
+        for (pocket, centre) in blueprint.rhythms[0].centres.enumerated() {
+            let i = Self.index(track, piece: Self.straight, along: centre)
+            let side: RailSide = pocket.isMultiple(of: 2) ? .left : .right
+            let out = side == .left ? track.leftWidth[i] - plain.leftWidth[i] : track.rightWidth[i] - plain.rightWidth[i]
+            let other = side == .left ? track.rightWidth[i] - plain.rightWidth[i] : track.leftWidth[i] - plain.leftWidth[i]
+            #expect(abs(out - 0.25) < 0.02, "pocket \(pocket) bulges its rail")
+            #expect(abs(other) < 0.02, "pocket \(pocket) leaves the other rail")
+            #expect(track.isBermed(side, at: i), "pocket \(pocket) is a berm")
+            #expect(!track.isBermed(side == .left ? .right : .left, at: i))
+        }
+        // Between pockets, neither rail is bermed: the pilot has to hop.
+        let between = Self.index(track, piece: Self.straight, along: 1.0 / 3)
+        #expect(!track.isBermed(.left, at: between) && !track.isBermed(.right, at: between))
+        #expect(ShapingTests.clearance(track) > 0)
+        // No berm means no berm; the pockets stay.
+        blueprint.rhythms[0].bermed = false
+        let bare = TrackGeometry(blueprint: blueprint)
+        #expect(bare.leftWidth == track.leftWidth)
+        #expect(!bare.bermLeft.contains { $0 > 0 } && !bare.bermRight.contains { $0 > 0 })
+    }
+
+    @Test("A rhythm moves with its piece and goes with it")
+    func rhythmFollowsItsPiece() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(piece: Self.straight, count: 2)]
+        blueprint.insertPiece(.straight(1, 0.45), at: 0)
+        #expect(blueprint.rhythms[0].piece == Self.straight + 1)
+        blueprint.movePiece(from: Self.straight + 1, to: 1)
+        #expect(blueprint.rhythms[0].piece == 1)
+        blueprint.removePiece(at: 0)
+        #expect(blueprint.rhythms[0].piece == 0)
+        blueprint.removePiece(at: 0)
+        #expect(blueprint.rhythms.isEmpty)
+    }
+
+    @Test("A painted inside berm holds where it's painted; a track without any keeps the drawn ones")
+    func insideBermsPaint() {
+        let cornerBerm = RailFeelTests.cornerBerm
+        var legacy = Self.blueprint()
+        legacy.berms = [cornerBerm]
+        let drawn = TrackGeometry(blueprint: legacy)
+        #expect(drawn.centerBerm.contains { $0 > 0.99 })
+        // Painting them on explicitly lands them where they were drawn.
+        let painted = legacy.paintingInsideBerms(from: drawn)
+        #expect(painted.insideBerms?.count == 1)
+        let same = TrackGeometry(blueprint: painted)
+        let drawnRuns = drawn.insideBermRuns()
+        let paintedRuns = same.insideBermRuns()
+        #expect(drawnRuns.count == 1 && paintedRuns.count == 1)
+        #expect(abs(drawnRuns[0].start - paintedRuns[0].start) < 0.1)
+        #expect(abs(drawnRuns[0].end - paintedRuns[0].end) < 0.1)
+        // Once painted, the rail berm draws nothing of its own down the middle.
+        var bare = legacy
+        bare.insideBerms = []
+        #expect(!TrackGeometry(blueprint: bare).centerBerm.contains { $0 > 0 })
+        // And one down a straight holds there, eased in like a rail berm.
+        var straight = Self.blueprint()
+        straight.insideBerms = [.init(side: .left, from: .init(piece: Self.straight, along: 0.2), to: .init(piece: Self.straight, along: 0.8))]
+        let held = TrackGeometry(blueprint: straight)
+        #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.5)) > 0.99)
+        #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.05)) == 0)
+        #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.95)) == 0)
+        #expect(held.bermLeft == TrackGeometry(blueprint: Self.blueprint()).bermLeft)
+    }
+
+    @Test("Reach, rhythms and inside berms round-trip, and an old save reads without them")
+    func roundTrip() throws {
+        var blueprint = Self.blueprint()
+        blueprint.handles = [.init(side: .left, at: .init(piece: 4, along: 0.25), offset: 0.1, reach: 2)]
+        blueprint.rhythms = [.init(piece: 6, count: 3, startSide: .right, depth: 0.3, width: 0.9, bermed: false)]
+        blueprint.insideBerms = [.init(side: .left, from: .init(piece: 1, along: 0.2), to: .init(piece: 1, along: 0.8))]
+        let data = try JSONEncoder().encode(blueprint)
+        let back = try JSONDecoder().decode(TrackBlueprint.self, from: data)
+        #expect(back == blueprint)
+        let old = try JSONDecoder().decode([TrackBlueprint].self, from: Data(ShapingTests.fixture.utf8))[0]
+        #expect(old.insideBerms == nil && old.rhythms.isEmpty)
+        #expect(old.handles.allSatisfy { $0.reach == nil })
+        // A save without rhythms carries no key for them.
+        var plain = Self.blueprint()
+        plain.rhythms = []
+        #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("rhythms"))
+    }
+}

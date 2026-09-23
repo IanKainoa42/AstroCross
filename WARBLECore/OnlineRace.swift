@@ -55,7 +55,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// with berms has different rails under the same id.
     /// 9: decoupled rotation (no lateral friction on coast), heavy bolts, 
     /// charge-cast lasso (fire on release).
-    public static let currentVersion: UInt16 = 10
+    /// 11: an inside berm on a straight holds the middle of the road; before
+    /// it only ever held a corner's inside line.
+    public static let currentVersion: UInt16 = 11
 
     public var version: UInt16
     public var sequence: UInt64

@@ -30,9 +30,18 @@ public struct TrackBuilderView: View {
         let seed = TrackCatalog.blueprint(id: tuning.trackID) ?? CustomTrackStore.shared.customTracks.first ?? TrackCatalog.blueprint(id: "iansmaze") ?? CustomTrackStore.sampleCustomCircuit
         // Editing a stock track forks it: saving onto a built-in's id would
         // leave the built-in winning every lookup and the edits unraceable.
-        let initial = (TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed).migratingPieceBerms()
+        let initial = Self.prepared(TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed)
         _blueprint = State(initialValue: initial)
         _selectedPieceID = State(initialValue: initial.pieces.first?.id)
+    }
+
+    /// A track as the builder edits it: piece berms lifted into painted
+    /// stretches, and inside berms painted on where they were drawn, so
+    /// every mark on the map is one the pilot can take hold of.
+    private static func prepared(_ blueprint: TrackBlueprint) -> TrackBlueprint {
+        let migrated = blueprint.migratingPieceBerms()
+        guard TrackGeometry.canSolve(blueprint: migrated) else { return migrated }
+        return migrated.paintingInsideBerms(from: TrackGeometry(blueprint: migrated))
     }
 
     private var validationError: String? {
@@ -123,7 +132,7 @@ public struct TrackBuilderView: View {
                 loadTemplate(id: "iansmaze")
             }
             Button("Berm Odyssey (Continuous Banking)") {
-                blueprint = CustomTrackStore.sampleCustomCircuit.migratingPieceBerms()
+                blueprint = Self.prepared(CustomTrackStore.sampleCustomCircuit)
                 selectedPieceID = blueprint.pieces.first?.id
             }
             Button("Omega Circuit") {
@@ -312,6 +321,18 @@ public struct TrackBuilderView: View {
                             .foregroundStyle(.white.opacity(0.8))
                     }
                     HStack(spacing: 4) {
+                        Circle().fill(RailShapeEditor.insideBlue).frame(width: 8, height: 8)
+                        Text("Inside (\(blueprint.insideBerms?.count ?? 0))")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    HStack(spacing: 4) {
+                        Circle().fill(RailShapeEditor.mint).frame(width: 8, height: 8)
+                        Text("Rhythm (\(blueprint.rhythms.count))")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    HStack(spacing: 4) {
                         Circle().fill(Color.orange).frame(width: 8, height: 8)
                         Text("Bunkers (\(bunkerCount))")
                             .font(.system(size: 11, weight: .medium))
@@ -461,6 +482,15 @@ public struct TrackBuilderView: View {
                             default:
                                 EmptyView()
                             }
+                        }
+
+                        if let rhythm = blueprint.rhythm(onPiece: index) {
+                            Text(rhythm.count == 2 ? "DOUBLE" : rhythm.count == 3 ? "TRIPLE" : "RHYTHM ×\(rhythm.count)")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(RailShapeEditor.mint.opacity(0.25)))
+                                .foregroundStyle(RailShapeEditor.mint)
                         }
 
                         if piece.raised {
@@ -655,6 +685,8 @@ public struct TrackBuilderView: View {
             }
             .font(.system(size: 11))
 
+            rhythmControls(piece: piece)
+
             // Bridge Toggle
             Toggle("Elevated Bridge Section", isOn: Binding(
                 get: { piece.raised },
@@ -663,6 +695,110 @@ public struct TrackBuilderView: View {
             .font(.system(size: 12))
         }
         .padding(.top, 4)
+    }
+
+    // MARK: - Rhythm (doubles and triples)
+
+    /// Pockets bulged out of alternating rails along this piece, each a
+    /// berm: carry one, hop to the next. Live to its sliders.
+    @ViewBuilder
+    private func rhythmControls(piece: TrackBlueprint.Piece) -> some View {
+        if let index = blueprint.pieces.firstIndex(where: { $0.id == piece.id }) {
+            if let slot = blueprint.rhythms.firstIndex(where: { $0.piece == index }) {
+                let rhythm = blueprint.rhythms[slot]
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("Rhythm:")
+                            .font(.system(size: 12))
+                            .frame(width: 70, alignment: .leading)
+                        Picker("Pockets", selection: Binding(
+                            get: { rhythm.count },
+                            set: { count in updateRhythm(slot) { $0.count = count } }
+                        )) {
+                            Text("Double").tag(2)
+                            Text("Triple").tag(3)
+                            Text("Quad").tag(4)
+                            Text("Five").tag(5)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 260)
+                        Button {
+                            blueprint.rhythms.remove(at: slot)
+                        } label: {
+                            Image(systemName: "trash").font(.system(size: 11))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.red.opacity(0.8))
+                        .accessibilityLabel("Remove rhythm")
+                    }
+                    HStack(spacing: 8) {
+                        Text("First:")
+                            .font(.system(size: 12))
+                            .frame(width: 70, alignment: .leading)
+                        Picker("First pocket", selection: Binding(
+                            get: { rhythm.startSide },
+                            set: { side in updateRhythm(slot) { $0.startSide = side } }
+                        )) {
+                            Text("Left").tag(RailSide.left)
+                            Text("Right").tag(RailSide.right)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: 140)
+                        Toggle("Berms", isOn: Binding(
+                            get: { rhythm.bermed },
+                            set: { on in updateRhythm(slot) { $0.bermed = on } }
+                        ))
+                        .font(.system(size: 12))
+                        .frame(maxWidth: 110)
+                    }
+                    rhythmSlider("Depth", value: Binding(
+                        get: { rhythm.depth },
+                        set: { depth in updateRhythm(slot) { $0.depth = (depth * 100).rounded() / 100 } }
+                    ), in: 0.05 ... 0.6)
+                    rhythmSlider("Width", value: Binding(
+                        get: { rhythm.width },
+                        set: { width in updateRhythm(slot) { $0.width = (width * 20).rounded() / 20 } }
+                    ), in: 0.3 ... 4)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(RailShapeEditor.mint.opacity(0.08)))
+            } else {
+                HStack(spacing: 8) {
+                    Text("Rhythm:")
+                        .font(.system(size: 12))
+                        .frame(width: 70, alignment: .leading)
+                    Button("Add Double") {
+                        blueprint.rhythms.append(.init(piece: index, count: 2))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(RailShapeEditor.mint)
+                    Button("Add Triple") {
+                        blueprint.rhythms.append(.init(piece: index, count: 3))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(RailShapeEditor.mint)
+                }
+                .font(.system(size: 11))
+            }
+        }
+    }
+
+    private func rhythmSlider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+        HStack {
+            Text("\(label):")
+                .font(.system(size: 12))
+                .frame(width: 70, alignment: .leading)
+            Slider(value: value, in: range)
+                .tint(RailShapeEditor.mint)
+            Text(String(format: "%.2f", value.wrappedValue))
+                .font(.system(size: 11, design: .monospaced))
+                .frame(width: 40)
+        }
+    }
+
+    private func updateRhythm(_ slot: Int, _ change: (inout TrackBlueprint.Rhythm) -> Void) {
+        guard blueprint.rhythms.indices.contains(slot) else { return }
+        change(&blueprint.rhythms[slot])
     }
 
     // MARK: - Actions & Helpers
@@ -805,7 +941,7 @@ public struct TrackBuilderView: View {
     private func loadTemplate(id: String) {
         if let bp = TrackCatalog.blueprint(id: id) {
             // Handles, berms and the way home come along with the pieces.
-            blueprint = CustomTrackStore.forked(bp).migratingPieceBerms()
+            blueprint = Self.prepared(CustomTrackStore.forked(bp))
             selectedPieceID = blueprint.pieces.first?.id
         }
     }

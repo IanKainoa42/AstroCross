@@ -283,6 +283,16 @@ public struct TrackEngine: Sendable {
     }
     private var triggers: [Trigger] = []
 
+    /// Winds a pilot's rope up as if they had held the pad this many ticks,
+    /// so a test can cast without flying the hold. Test hook.
+    mutating func chargeRope(_ car: Int, ticks: Int) {
+        if triggers.count != state.cars.count {
+            triggers = Array(repeating: Trigger(), count: state.cars.count)
+        }
+        triggers[car].ropeChargeTicks = ticks
+        triggers[car].ropeHeld = true
+    }
+
     public static let maximumRivals = 5
     static let damageThreshold = 0.35
     static let bendThreshold = 0.1
@@ -892,13 +902,18 @@ public struct TrackEngine: Sendable {
         }
 
         // Center Berm Ridge: provides banking grip and drive along the inside line of corners
+        // A painted one on a straight holds the middle of the road instead
+        // of a corner's inside line.
         let cb = track.centerBerm(at: placement.sampleIndex)
         if cb > 0.05, !car.railContact, abs(normU) < 0.35 {
             let curv = track.curvature[placement.sampleIndex]
-            if abs(curv) > 0.08 {
-                let isInsideLine = (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
+            let bent = abs(curv) > 0.08
+            let isInsideLine = bent
+                ? (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
+                : abs(normU) <= 0.08
+            do {
                 if isInsideLine {
-                    let outwardVelocity = simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0)
+                    let outwardVelocity = bent ? simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0) : 0
                     if outwardVelocity > 0 {
                         car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * 8.0 * dt))
                     }

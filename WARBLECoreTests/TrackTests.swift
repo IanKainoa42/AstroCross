@@ -617,7 +617,7 @@ struct TrackPhysicsTests {
     func ropeIsThin() {
         var race = chase(across: TrackConfiguration().shipRadius)
         let speed = race.state.cars[0].speed
-        race.state.cars[0].ropeChargeTicks = 30
+        race.chargeRope(0, ticks: 30)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.isEmpty)
         #expect(race.lastEvents.contains { if case .ropeCast(0, nil, _, _) = $0 { return true }; return false })
@@ -628,7 +628,7 @@ struct TrackPhysicsTests {
     func ropeDrains() {
         // Slow enough that the owner stays under cruise, where nothing drags.
         var race = chase(speed: 0.8)
-        race.state.cars[0].ropeChargeTicks = 30
+        race.chargeRope(0, ticks: 30)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes == [Rope(owner: 0, target: .car(1), ticksLeft: race.state.ropes.first?.ticksLeft ?? 0)])
         let before = momentum(race)
@@ -643,7 +643,7 @@ struct TrackPhysicsTests {
     @Test("A rope lets go: out of time, or once the pair have closed up")
     func ropeLetsGo() {
         var race = chase()
-        race.state.cars[0].ropeChargeTicks = 30
+        race.chargeRope(0, ticks: 30)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
         var snapped = false
         for _ in 0 ..< 200 {

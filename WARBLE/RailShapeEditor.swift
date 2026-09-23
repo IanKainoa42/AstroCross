@@ -7,13 +7,15 @@ import simd
 enum ShapeTool: String, CaseIterable, Identifiable {
     case rails = "Shape Rails"
     case berms = "Paint Berms"
+    case inside = "Paint Inside"
 
     var id: Self { self }
 
     var hint: String {
         switch self {
-        case .rails: "Tap a rail: handle · drag it in/out · hold: remove"
+        case .rails: "Tap a rail: handle · drag it in/out · tap it: push & reach · hold: remove"
         case .berms: "Tap two points on a rail: berm · hold a berm: remove"
+        case .inside: "Tap two points down the middle: inside berm · hold one: remove"
         }
     }
 }
@@ -39,6 +41,10 @@ struct RailShapeEditor: View {
     /// rescales under the finger as the rail moves out.
     @State private var dragFit: MapFit?
     @State private var bermStart: BermMark?
+    /// The first tap of an inside berm being painted, in arc length.
+    @State private var insideStart: Double?
+    /// The handle whose push and reach sliders are up.
+    @State private var selected: Int?
     @State private var notice: String?
 
     /// The first tap of a berm being painted.
@@ -48,6 +54,8 @@ struct RailShapeEditor: View {
     }
 
     static let violet = Color(red: 0.82, green: 0.35, blue: 1.0)
+    static let insideBlue = Color(red: 0.35, green: 0.85, blue: 1.0)
+    static let mint = Color(red: 0.45, green: 1.0, blue: 0.75)
     static let maximumZoom: CGFloat = 12
     /// How close, in points, a tap has to land to a rail or a handle.
     static let reach: CGFloat = 26
@@ -69,6 +77,12 @@ struct RailShapeEditor: View {
                 zoomControls
                     .padding(10)
             }
+            .overlay(alignment: .bottomTrailing) {
+                if tool == .rails, let index = selected, blueprint.handles.indices.contains(index) {
+                    handlePanel(index)
+                        .padding(10)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 Text(notice ?? tool.hint)
                     .font(.system(size: 10, weight: .semibold, design: .rounded))
@@ -83,8 +97,54 @@ struct RailShapeEditor: View {
             }
         }
         .clipped()
-        .onChange(of: tool) { bermStart = nil; notice = nil }
-        .onChange(of: blueprint.pieces) { bermStart = nil }
+        .onChange(of: tool) { bermStart = nil; insideStart = nil; selected = nil; notice = nil }
+        .onChange(of: blueprint.pieces) { bermStart = nil; insideStart = nil; selected = nil }
+    }
+
+    /// Push and reach for the selected handle: how far it moves its rail,
+    /// and how far along the rail the bulge eases out each way.
+    private func handlePanel(_ index: Int) -> some View {
+        let handle = blueprint.handles[index]
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Handle \(index + 1) · \(handle.side == .left ? "left" : "right") rail")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                Spacer()
+                Button {
+                    selected = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close handle sliders")
+            }
+            slider("Push", value: Binding(
+                get: { blueprint.handles[index].offset },
+                set: { blueprint.handles[index].offset = ($0 * 100).rounded() / 100 }
+            ), in: -0.4 ... 1.5, format: "%+.2f")
+            slider("Reach", value: Binding(
+                get: { blueprint.handles[index].reach ?? TrackGeometry.handleReach },
+                set: { blueprint.handles[index].reach = ($0 * 20).rounded() / 20 }
+            ), in: 0.2 ... 5, format: "%.2f")
+        }
+        .padding(10)
+        .frame(width: 230)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.78)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.cyan.opacity(0.5), lineWidth: 1))
+        .foregroundStyle(.white)
+    }
+
+    private func slider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, format: String) -> some View {
+        HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 40, alignment: .leading)
+            Slider(value: value, in: range)
+                .tint(.cyan)
+            Text(String(format: format, value.wrappedValue))
+                .font(.system(size: 10, design: .monospaced))
+                .frame(width: 40, alignment: .trailing)
+        }
     }
 
     private var zoomControls: some View {
@@ -195,6 +255,27 @@ struct RailShapeEditor: View {
         return best?.index
     }
 
+    /// The nearest point down the middle of the road, in arc length.
+    private func nearestCentre(to point: CGPoint, _ view: MapView) -> Double? {
+        var best: (arc: Double, distance: CGFloat)?
+        for index in track.samples.indices {
+            let distance = point.distance(to: view.screen(track.samples[index].point))
+            if distance < Self.reach, distance < (best?.distance ?? .infinity) {
+                best = (track.samples[index].arcLength, distance)
+            }
+        }
+        return best?.arc
+    }
+
+    /// Two taps round the lap as a stretch the short way round.
+    private func stretch(from start: Double, to end: Double) -> (from: Double, to: Double)? {
+        let length = track.totalLength
+        var ahead = (end - start).truncatingRemainder(dividingBy: length)
+        if ahead < 0 { ahead += length }
+        guard min(ahead, length - ahead) > 0.1 else { return nil }
+        return ahead <= length / 2 ? (start, end) : (end, start)
+    }
+
     private func nearestRail(to point: CGPoint, _ view: MapView) -> BermMark? {
         var best: (mark: BermMark, distance: CGFloat)?
         for index in track.samples.indices {
@@ -214,12 +295,16 @@ struct RailShapeEditor: View {
         notice = nil
         switch tool {
         case .rails:
-            guard nearestHandle(to: point, view) == nil else {
-                notice = "Drag the handle in or out · hold it to remove"
+            if let index = nearestHandle(to: point, view) {
+                selected = selected == index ? nil : index
                 return
             }
-            guard let mark = nearestRail(to: point, view) else { return }
+            guard let mark = nearestRail(to: point, view) else {
+                selected = nil
+                return
+            }
             blueprint.handles.append(.init(side: mark.side, at: track.spot(atArcLength: mark.arc), offset: 0))
+            selected = blueprint.handles.count - 1
         case .berms:
             guard let mark = nearestRail(to: point, view) else {
                 bermStart = nil
@@ -229,21 +314,40 @@ struct RailShapeEditor: View {
                 bermStart = mark
                 return
             }
-            let length = track.totalLength
-            var ahead = (mark.arc - start.arc).truncatingRemainder(dividingBy: length)
-            if ahead < 0 { ahead += length }
-            guard min(ahead, length - ahead) > 0.1 else {
+            guard let run = stretch(from: start.arc, to: mark.arc) else {
                 notice = "Tap further along the rail to end the berm"
                 return
             }
-            // The short way round between the two taps.
-            let (from, to) = ahead <= length / 2 ? (start.arc, mark.arc) : (mark.arc, start.arc)
             blueprint.berms.append(.init(
                 side: mark.side,
-                from: track.spot(atArcLength: from),
-                to: track.spot(atArcLength: to)
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to)
             ))
             bermStart = nil
+        case .inside:
+            guard let arc = nearestCentre(to: point, view) else {
+                insideStart = nil
+                return
+            }
+            guard let start = insideStart else {
+                insideStart = arc
+                return
+            }
+            guard let run = stretch(from: start, to: arc) else {
+                notice = "Tap further along the road to end the inside berm"
+                return
+            }
+            // A track still drawing its inside berms off the rail berms
+            // takes them on as painted first, so this one adds to them.
+            if blueprint.insideBerms == nil {
+                blueprint = blueprint.paintingInsideBerms(from: track)
+            }
+            blueprint.insideBerms?.append(.init(
+                side: .left,
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to)
+            ))
+            insideStart = nil
         }
     }
 
@@ -256,6 +360,7 @@ struct RailShapeEditor: View {
                 return
             }
             blueprint.handles.remove(at: index)
+            selected = nil
             FeedbackCenter.shared.controlPressed()
         case .berms:
             guard let mark = nearestRail(to: point, view) else { return }
@@ -265,6 +370,19 @@ struct RailShapeEditor: View {
                 notice = "No berm painted there"
             } else {
                 bermStart = nil
+                FeedbackCenter.shared.controlPressed()
+            }
+        case .inside:
+            guard let arc = nearestCentre(to: point, view) else { return }
+            if blueprint.insideBerms == nil {
+                blueprint = blueprint.paintingInsideBerms(from: track)
+            }
+            let before = blueprint.insideBerms?.count ?? 0
+            blueprint.insideBerms?.removeAll { covers($0, arc) }
+            if (blueprint.insideBerms?.count ?? 0) == before {
+                notice = "No inside berm painted there"
+            } else {
+                insideStart = nil
                 FeedbackCenter.shared.controlPressed()
             }
         }
@@ -283,6 +401,7 @@ struct RailShapeEditor: View {
             notice = nil
             if tool == .rails, let index = nearestHandle(to: start, view) {
                 dragging = index
+                selected = index
                 dragFrom = blueprint.handles[index].offset
                 dragFit = view.fit
             } else {
@@ -375,6 +494,48 @@ struct RailShapeEditor: View {
                 let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
                 context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             }
+            // Inside berms down the middle, where they hold.
+            var inside = Path()
+            for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+                let next = indices[(slot + 1) % indices.count]
+                guard track.centerBerm(at: index) >= 0.5, track.centerBerm(at: next) >= 0.5 else { continue }
+                inside.move(to: view.screen(track.samples[index].point))
+                inside.addLine(to: view.screen(track.samples[next].point))
+            }
+            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: tool == .inside ? 3 : 2, lineCap: .round))
+        }
+
+        // Where each painted inside berm starts and ends.
+        if tool == .inside {
+            for stretch in blueprint.insideBerms ?? [] {
+                for spot in [stretch.from, stretch.to] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let point = view.screen(track.samples[track.sampleIndex(atArcLength: arc)].point)
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(.white))
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.insideBlue), lineWidth: 2)
+                }
+            }
+            if let start = insideStart {
+                let point = view.screen(track.samples[track.sampleIndex(atArcLength: start)].point)
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(Self.insideBlue))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        // Rhythm pockets: laid by their piece's sliders, not by hand.
+        for handle in track.rhythmHandles {
+            guard let spot = handlePoint(handle) else { continue }
+            let knob = view.screen(spot.knob)
+            let outward = track.samples[spot.index].normal * handle.side.sign
+            let rest = view.screen(spot.knob - outward * handle.offset)
+            var stalk = Path()
+            stalk.move(to: rest)
+            stalk.addLine(to: knob)
+            context.stroke(stalk, with: .color(Self.mint.opacity(0.6)), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+            let dot = Path(ellipseIn: CGRect(x: knob.x - 5, y: knob.y - 5, width: 10, height: 10))
+            context.fill(dot, with: .color(Self.mint.opacity(0.9)))
+            context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
         }
 
         // Where each painted stretch starts and ends.
@@ -419,6 +580,10 @@ struct RailShapeEditor: View {
             let dot = Path(ellipseIn: CGRect(x: knob.x - radius, y: knob.y - radius, width: radius * 2, height: radius * 2))
             context.fill(dot, with: .color(colour.opacity(active ? 1 : 0.4)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
+            if active, selected == index {
+                let ring = Path(ellipseIn: CGRect(x: knob.x - radius - 4, y: knob.y - radius - 4, width: (radius + 4) * 2, height: (radius + 4) * 2))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
             if active, dragging == index || heldBack {
                 let label = heldBack
                     ? String(format: "%+.2f → %+.2f", handle.offset, handle.offset - spot.held)
