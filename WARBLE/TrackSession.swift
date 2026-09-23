@@ -35,6 +35,9 @@ final class TrackSession {
     private var accumulator = 0.0
     private var tick: UInt64 = 0
     private var scores = LeaderboardTracker()
+    /// Solo: the Grand Prix this grid is a round of, cars as on this grid.
+    /// Online the coordinator holds it, in host car indices.
+    private(set) var soloSeries: GrandPrix
 
     // Host.
     private var sentRailRevision: UInt64 = 0
@@ -99,6 +102,11 @@ final class TrackSession {
         seat = online?.localCar ?? 0
         let engine = Self.engine(for: tuning, pilots: online?.seating.count ?? 1)
         self.engine = engine
+        soloSeries = GrandPrix(
+            rounds: online == nil ? tuning.races : 1,
+            cars: engine.state.cars.count,
+            trackIDs: GrandPrix.schedule(first: tuning.trackID, rounds: tuning.races, catalog: TrackCatalog.all.map(\.id))
+        )
         rails = engine.state.deformation
         ruts = engine.state.rutMap
         let localized = engine.state.localized(for: seat)
@@ -137,6 +145,32 @@ final class TrackSession {
     /// so every phone at the table agrees.
     func color(ofCar car: Int) -> Color {
         ShipPalette.color(OnlineSeating.localCar(car, seat: seat))
+    }
+
+    /// The points table in this board's car indices, before this race is
+    /// counted. Online it is the host's, with our car swapped into zero.
+    var series: GrandPrix {
+        guard let online else { return soloSeries }
+        var table = online.series
+        table.results = table.results.map { $0.map { OnlineSeating.localCar($0, seat: seat) } }
+        return table
+    }
+
+    /// The table as the results card shows it: this race's order counted.
+    var seriesAfterThisRace: GrandPrix { series.recording(state.standings) }
+
+    /// This race's finishing order as the host sees it, for the host's
+    /// table. Only meaningful on the host, where local is host order.
+    var hostFinishingOrder: [Int] { state.standings }
+
+    /// Solo: counts this race and drops onto the next round's grid, or, once
+    /// the series is over, starts it again from round one.
+    func nextRound() {
+        guard !isOnline else { return }
+        soloSeries.record(state.standings)
+        if soloSeries.isComplete { soloSeries = soloSeries.restarted() }
+        if let next = soloSeries.nextTrackID { tuning.trackID = next }
+        restart()
     }
 
     /// Host only: every pilot still at the table has taken the flag.
@@ -226,13 +260,18 @@ final class TrackSession {
     func apply(_ tuning: TrackTuningSnapshot) {
         guard !isOnline else { return }
         self.tuning = tuning
+        soloSeries = GrandPrix(
+            rounds: tuning.races,
+            cars: max(1, tuning.configuration.rivalCount + 1),
+            trackIDs: GrandPrix.schedule(first: tuning.trackID, rounds: tuning.races, catalog: TrackCatalog.all.map(\.id))
+        )
         restart()
     }
 
     /// Updates live race tuning without resetting the race grid if track and field size are unchanged.
     func updateLiveTuning(_ newTuning: TrackTuningSnapshot) {
         guard !isOnline else { return }
-        if newTuning.trackID != tuning.trackID || newTuning.laps != tuning.laps || newTuning.rivalCount != tuning.rivalCount {
+        if newTuning.trackID != tuning.trackID || newTuning.laps != tuning.laps || newTuning.rivalCount != tuning.rivalCount || newTuning.races != tuning.races {
             apply(newTuning)
         } else {
             tuning = newTuning

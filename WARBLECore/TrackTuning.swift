@@ -5,6 +5,8 @@ import Observation
 public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var trackID: String
     public var laps: Int
+    /// Races in a Grand Prix; one is a plain race.
+    public var races: Int
     public var rivalCount: Int
     public var rivalPace: Double
     public var terminalSpeed: Double
@@ -49,6 +51,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public init(
         trackID: String = TrackCatalog.defaultID,
         laps: Int = 5,
+        races: Int = 4,
         rivalCount: Int = 5,
         rivalPace: Double = 1.35,
         terminalSpeed: Double = 1.35,
@@ -75,6 +78,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     ) {
         self.trackID = trackID
         self.laps = laps
+        self.races = races
         self.rivalCount = rivalCount
         self.rivalPace = rivalPace
         self.terminalSpeed = terminalSpeed
@@ -139,6 +143,7 @@ public final class TrackTuningStore {
 
     public var trackID: String { didSet { defaults.set(trackID, forKey: Keys.trackID) } }
     public var laps: Int { didSet { defaults.set(laps, forKey: Keys.laps) } }
+    public var races: Int { didSet { defaults.set(races, forKey: Keys.races) } }
     public var rivalCount: Int { didSet { defaults.set(rivalCount, forKey: Keys.rivalCount) } }
     public var rivalPace: Double { didSet { defaults.set(rivalPace, forKey: Keys.rivalPace) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
@@ -166,6 +171,7 @@ public final class TrackTuningStore {
     private enum Keys {
         static let trackID = "warble.trackID"
         static let laps = "warble.laps2"
+        static let races = "warble.races1"
         static let rivalCount = "warble.rivalCount2"
         static let rivalPace = "warble.rivalPace2"
         static let terminalSpeed = "warble.terminalSpeed3"
@@ -202,6 +208,7 @@ public final class TrackTuningStore {
         let savedTrack = defaults.string(forKey: Keys.trackID) ?? fallback.trackID
         trackID = TrackCatalog.contains(savedTrack) ? savedTrack : fallback.trackID
         laps = defaults.object(forKey: Keys.laps) as? Int ?? fallback.laps
+        races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
         terminalSpeed = read(Keys.terminalSpeed, fallback.terminalSpeed)
@@ -231,6 +238,7 @@ public final class TrackTuningStore {
         TrackTuningSnapshot(
             trackID: trackID,
             laps: laps,
+            races: races,
             rivalCount: rivalCount,
             rivalPace: rivalPace,
             terminalSpeed: terminalSpeed,
@@ -261,6 +269,7 @@ public final class TrackTuningStore {
     public func reset() {
         let fallback = TrackTuningSnapshot.defaults
         laps = fallback.laps
+        races = fallback.races
         rivalCount = fallback.rivalCount
         rivalPace = fallback.rivalPace
         terminalSpeed = fallback.terminalSpeed

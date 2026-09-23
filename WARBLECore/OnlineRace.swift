@@ -31,7 +31,7 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's pick for the next race.
     case vote(trackID: String)
     /// Host to every board, reliable: the vote is over, race on this setup.
-    case go(race: Int, tuning: TrackTuningSnapshot)
+    case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix)
 }
 
 public struct WireEnvelope: Codable, Equatable, Sendable {
@@ -57,7 +57,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// charge-cast lasso (fire on release).
     /// 11: an inside berm on a straight holds the middle of the road; before
     /// it only ever held a corner's inside line.
-    public static let currentVersion: UInt16 = 11
+    /// 12: the Grand Prix. The lobby and the go carry the series table; the
+    /// tuning carries the race count.
+    public static let currentVersion: UInt16 = 12
 
     public var version: UInt16
     public var sequence: UInt64
@@ -469,6 +471,7 @@ public enum OnlineSeating {
         var race = TrackTuningSnapshot.defaults
         race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
         race.laps = tuning.laps
+        race.races = tuning.races
         race.shipScale = tuning.shipScale
         race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
         return race
@@ -506,11 +509,20 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
     public var votes: [String: String]
     /// Until the lights, on the host's clock.
     public var secondsLeft: Int
+    /// The points table so far, in host car indices. A complete series is
+    /// shown with its champion; the next go starts a fresh one.
+    public var series: GrandPrix
 
-    public init(race: Int, votes: [String: String] = [:], secondsLeft: Int = OnlineLobby.waitSeconds) {
+    public init(
+        race: Int,
+        votes: [String: String] = [:],
+        secondsLeft: Int = OnlineLobby.waitSeconds,
+        series: GrandPrix = GrandPrix(rounds: 1, cars: 1)
+    ) {
         self.race = race
         self.votes = votes
         self.secondsLeft = secondsLeft
+        self.series = series
     }
 
     /// Votes per track, for tracks that race online.

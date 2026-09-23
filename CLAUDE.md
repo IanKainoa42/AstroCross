@@ -55,6 +55,7 @@ Two-layer split, enforced by the package boundary:
 - **`Hulls.swift`** — cosmetic-only ship shapes; every hull collides as the same circle.
 - **`Controls.swift`** — `PlayerInput`, the wire/local input type shared by pads and keyboard.
 - **`TrackTuning.swift`** — race setup (laps, rival count, etc.) as a `Codable` snapshot; sliders only take effect on a fresh grid, not mid-race.
+- **`GrandPrix.swift`** — the points series (default 4 rounds, 10·8·6·5·4·3·2·1). `races == 1` is a plain race. Solo: `TrackSession.soloSeries` walks the catalog from the chosen track. Online: the host records each race's `standings` in `openLobby(recording:)` and the table rides `OnlineLobby.series` / `.go`, in host car indices; a finished series shows its champion in the lobby and the next go starts a fresh one.
 - **`Leaderboards.swift`**, **`CustomTrackStore.swift`** — Game Center leaderboard submission tracking and user-authored track persistence.
 
 ### Online racing (`OnlineRace.swift`, `OnlineMatchCoordinator.swift`, `TrackSession.swift`)

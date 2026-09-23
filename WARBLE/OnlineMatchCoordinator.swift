@@ -109,6 +109,9 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var lobby = OnlineLobby(race: 1)
     /// The race on the grid, counting from one; zero before the first.
     private(set) var race = 0
+    /// The points table this table is racing for, in host car indices. The
+    /// host keeps it; guests hear it with every lobby and every go.
+    private(set) var series = GrandPrix(rounds: 1, cars: 1)
     /// This board's own pick, shown at once while the host hears about it.
     private(set) var localVote: String?
 
@@ -803,6 +806,7 @@ final class OnlineMatchCoordinator: NSObject,
         lobbyTask = nil
         stage = .none
         lobby = OnlineLobby(race: 1)
+        series = GrandPrix(rounds: 1, cars: 1)
         race = 0
         localVote = nil
         isMatchReady = false
@@ -1034,12 +1038,16 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// The host opens the vote: once every pilot has shaken hands, and again
     /// after each race.
-    func openLobby() {
+    /// `finishingOrder` is the race just run, host car indices, for the
+    /// points table; nil before the first race.
+    func openLobby(recording finishingOrder: [Int]? = nil) {
         guard isAuthoritative, lifecycle.acceptsGameplayData, stage != .lobby else { return }
-        lobby = OnlineLobby(race: race + 1)
+        if race == 0 { series = freshSeries() }
+        if let finishingOrder, stage == .racing { series.record(finishingOrder) }
+        lobby = OnlineLobby(race: race + 1, series: series)
         localVote = nil
         stage = .lobby
-        note("LOBBY OPEN · VOTING FOR RACE \(lobby.race)")
+        note("LOBBY OPEN · VOTING FOR RACE \(lobby.race)" + (series.isComplete ? " · SERIES OVER" : " · ROUND \(series.nextRound)/\(series.rounds)"))
         send(.lobby(lobby), mode: .reliable)
         beginLobbyClock()
     }
@@ -1087,18 +1095,27 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
+    /// The series the host's garage asks for, on the grid the host will fly.
+    private func freshSeries() -> GrandPrix {
+        let grid = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count)
+        return GrandPrix(rounds: preferredTuning.races, cars: grid.rivalCount + 1)
+    }
+
     /// The host ends the vote: the winning track, the host's own laps and
     /// field, to every board.
     func startRace() {
         guard isAuthoritative, stage == .lobby, lifecycle.acceptsGameplayData else { return }
         lobbyTask?.cancel()
         lobbyTask = nil
+        // A finished series stays on the lobby to be read; the next go
+        // starts a new one.
+        if series.isComplete { series = freshSeries() }
         var setup = preferredTuning
         setup.trackID = lobby.winner(fallback: preferredTuning.trackID, roll: Int.random(in: 0 ..< 1_000_000))
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
         note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
-        send(.go(race: lobby.race, tuning: hostTuning), mode: .reliable)
+        send(.go(race: lobby.race, tuning: hostTuning, series: series), mode: .reliable)
         beginRace(lobby.race)
     }
 
@@ -1246,11 +1263,13 @@ final class OnlineMatchCoordinator: NSObject,
                 note("LOBBY · VOTING FOR RACE \(update.race)")
             }
             lobby = update
+            series = update.series
             stage = .lobby
-        case let .go(number, tuning):
+        case let .go(number, tuning, table):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race,
                   !refuses(tuning, from: playerID) else { return }
             hostTuning = tuning
+            series = table
             note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
             beginRace(number)
         case let .seating(plan, tuning):

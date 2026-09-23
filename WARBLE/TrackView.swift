@@ -37,7 +37,10 @@ struct TrackView: View {
         self.warmup = warmup
         self.backToBuilder = backToBuilder
         self.exit = exit
-        _session = State(initialValue: TrackSession(tuning: tuning.snapshot, online: online))
+        // The warm-up is one race over and over, never a series.
+        var snapshot = tuning.snapshot
+        if warmup != nil { snapshot.races = 1 }
+        _session = State(initialValue: TrackSession(tuning: snapshot, online: online))
     }
 
     var body: some View {
@@ -93,7 +96,7 @@ struct TrackView: View {
                 if session.state.phase == .finished, warmup == nil {
                     RaceResultsOverlay(
                         session: session,
-                        again: online == nil ? { session.restart() } : nil,
+                        again: online == nil ? { session.nextRound() } : nil,
                         builder: backToBuilder.map { _ in toBuilder },
                         exit: leave
                     )
@@ -162,7 +165,7 @@ struct TrackView: View {
                     }
                     try? await Task.sleep(for: .seconds(6))
                     guard !Task.isCancelled else { return }
-                    online.openLobby()
+                    online.openLobby(recording: session.hostFinishingOrder)
                     return
                 }
                 // The warm-up never ends on a results card: a results exit
@@ -509,13 +512,45 @@ private struct RaceResultsOverlay: View {
         let state = session.state
         let place = state.place(of: 0)
         let solo = session.fieldSize == 1
+        let series = session.seriesAfterThisRace
+        let seriesOver = !series.isSingleRace && series.isComplete
+        let seriesPlace = (series.standings.firstIndex(of: 0) ?? 0) + 1
         VStack(spacing: 14) {
-            Text(solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
-                .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
-                .foregroundStyle(place == 1 ? Color.cyan : .orange)
+            VStack(spacing: 2) {
+                if seriesOver {
+                    Text(solo ? "GRAND PRIX OVER" : seriesPlace == 1 ? "CHAMPION" : "GRAND PRIX P\(seriesPlace)")
+                        .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                        .foregroundStyle(seriesPlace == 1 ? Color.yellow : .orange)
+                    Text(solo ? "TIME TRIAL" : place == 1 ? "FINAL ROUND · WON" : "FINAL ROUND · P\(place)")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else {
+                    Text(solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                        .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                        .foregroundStyle(place == 1 ? Color.cyan : .orange)
+                    if !series.isSingleRace {
+                        Text("GRAND PRIX · ROUND \(series.roundsDone) OF \(series.rounds)"
+                             + (solo ? "" : " · YOU ARE P\(seriesPlace) ON \(series.points(of: 0)) PTS"))
+                            .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                }
+            }
             VStack(spacing: 6) {
-                ForEach(Array(state.standings.enumerated()), id: \.element) { position, car in
-                    row(place: position + 1, car: car, state: state)
+                if !series.isSingleRace {
+                    HStack(spacing: 10) {
+                        Spacer(minLength: 0)
+                        Text("RACE").frame(width: 70, alignment: .trailing)
+                        Text("BEST LAP").frame(width: 96, alignment: .trailing)
+                        Text("+PTS").frame(width: 46, alignment: .trailing)
+                        Text("TOTAL").frame(width: 52, alignment: .trailing)
+                    }
+                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.5))
+                }
+                let order = seriesOver ? series.standings : state.standings
+                ForEach(Array(order.enumerated()), id: \.element) { position, car in
+                    row(place: position + 1, car: car, state: state, series: series.isSingleRace ? nil : series)
                 }
             }
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
@@ -528,7 +563,7 @@ private struct RaceResultsOverlay: View {
             }
             HStack(spacing: 12) {
                 if let online = session.online, online.isAuthoritative {
-                    Button { online.openLobby() } label: {
+                    Button { online.openLobby(recording: session.hostFinishingOrder) } label: {
                         Text("VOTE NEXT TRACK").frame(minWidth: 150, minHeight: 34).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderedProminent)
@@ -537,7 +572,8 @@ private struct RaceResultsOverlay: View {
                 }
                 if let again {
                     Button(action: again) {
-                        Text("RACE AGAIN").frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
+                        Text(series.isSingleRace ? "RACE AGAIN" : seriesOver ? "NEW GRAND PRIX" : "NEXT RACE")
+                            .frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.cyan)
@@ -568,10 +604,11 @@ private struct RaceResultsOverlay: View {
         .accessibilityIdentifier("race-results")
     }
 
-    private func row(place: Int, car index: Int, state: TrackState) -> some View {
+    private func row(place: Int, car index: Int, state: TrackState, series: GrandPrix?) -> some View {
         let car = state.cars[index]
         let result = car.finishSeconds.map { String(format: "%.2f", $0) }
             ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))"
+        let racePlace = state.place(of: index)
         return HStack(spacing: 10) {
             Text("P\(place)").frame(width: 34, alignment: .leading)
             Circle().fill(session.color(ofCar: index)).frame(width: 10, height: 10)
@@ -582,6 +619,13 @@ private struct RaceResultsOverlay: View {
             Text(result).frame(width: 70, alignment: .trailing)
             Text(TrackHUD.clock(car.bestLapSeconds)).frame(width: 96, alignment: .trailing)
                 .foregroundStyle(.white.opacity(0.7))
+            if let series {
+                Text("+\(GrandPrix.points(forPlace: racePlace))").frame(width: 46, alignment: .trailing)
+                    .foregroundStyle(.white.opacity(0.7))
+                Text("\(series.points(of: index))").frame(width: 52, alignment: .trailing)
+                    .fontWeight(.black)
+                    .foregroundStyle(series.isComplete && series.leader == index ? Color.yellow : .white)
+            }
             if session.tuning.hullDamage {
                 Text("\(Int((max(0, 1 - car.damage) * 100).rounded()))%").frame(width: 42, alignment: .trailing)
                     .foregroundStyle(.white.opacity(0.7))

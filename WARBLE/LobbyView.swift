@@ -52,6 +52,13 @@ struct LobbyView: View {
                 .font(.system(size: 20, weight: .black, design: .rounded))
                 .tracking(1.5)
                 .foregroundStyle(.cyan)
+            if let line = seriesLine {
+                Text(line)
+                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(online.series.isComplete ? .yellow : .white.opacity(0.8))
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(statusLine)
                 .font(.caption2.monospaced().weight(.bold))
                 .foregroundStyle(isFailed ? .orange : .white.opacity(0.7))
@@ -123,6 +130,9 @@ struct LobbyView: View {
                         .lineLimit(1)
                     if pilot.isLocal { badge("YOU", .cyan) }
                     if pilot.isHost { badge("HOST", .yellow) }
+                    if !online.series.isSingleRace, online.series.isComplete, online.series.leader == pilot.car {
+                        badge("CHAMPION", .yellow)
+                    }
                 }
                 Text(voteLine(pilot))
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -130,6 +140,14 @@ struct LobbyView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if !online.series.isSingleRace, online.stage == .lobby {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(online.series.points(of: pilot.car))")
+                        .font(.system(size: 15, weight: .black, design: .rounded)).monospacedDigit()
+                    Text("P\((online.series.standings.firstIndex(of: pilot.car) ?? 0) + 1)")
+                        .font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.5))
+                }
+            }
         }
         .padding(.vertical, 5)
         .padding(.horizontal, 8)
@@ -214,6 +232,16 @@ struct LobbyView: View {
         case 1: return "LEADING · \(TrackCatalog.track(id: leaders[0]).name.uppercased())"
         default: return "TIED · " + leaders.map { TrackCatalog.track(id: $0).name.uppercased() }.joined(separator: " / ")
         }
+    }
+
+    /// Where the series stands, for the top of the pilot column.
+    private var seriesLine: String? {
+        let series = online.series
+        guard online.stage == .lobby, !series.isSingleRace else { return nil }
+        if series.isComplete {
+            return "GRAND PRIX OVER · NEXT RACE STARTS A NEW ONE"
+        }
+        return "GRAND PRIX · ROUND \(series.nextRound) OF \(series.rounds) · 10·8·6·5·4·3·2·1 PTS"
     }
 
     private var isFailed: Bool {

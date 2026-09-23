@@ -58,7 +58,7 @@ struct RootView: View {
                     racing = false
                     showTrackBuilder = true
                 } : nil) { racing = false }
-                    .id("solo-\(tuning.trackID)-\(tuning.laps)-\(TrackCatalog.track(id: tuning.trackID).totalLength)")
+                    .id("solo-\(tuning.trackID)-\(tuning.laps)-\(tuning.races)-\(TrackCatalog.track(id: tuning.trackID).totalLength)")
             } else {
                 home
             }
@@ -332,6 +332,12 @@ struct RootView: View {
                         .foregroundStyle(.white.opacity(0.65))
                         .padding(.bottom, 6)
                     onlineSection
+                    Stepper(
+                        tuning.races == 1 ? "Single race" : "Grand Prix: \(tuning.races) races",
+                        value: $tuning.races,
+                        in: 1 ... GrandPrix.maximumRounds
+                    )
+                    .accessibilityIdentifier("home-races")
                     Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
                         .accessibilityIdentifier("home-laps")
                     Stepper(
@@ -402,7 +408,9 @@ struct RootView: View {
                 Button {
                     racing = true
                 } label: {
-                    Text("RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
+                    Text(tuning.races == 1
+                        ? "RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())"
+                        : "GRAND PRIX · \(tuning.races) ROUNDS FROM \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
                         .font(.system(size: 20, weight: .black, design: .rounded))
                         .tracking(2)
                         .frame(maxWidth: .infinity, minHeight: 50)

@@ -28,6 +28,12 @@ struct RaceTuningView: View {
                         Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
                             .accessibilityIdentifier("laps-stepper")
                         Stepper(
+                            tuning.races == 1 ? "Races: 1 (single race)" : "Races: \(tuning.races) (Grand Prix)",
+                            value: $tuning.races,
+                            in: 1 ... GrandPrix.maximumRounds
+                        )
+                        .accessibilityIdentifier("races-stepper")
+                        Stepper(
                             tuning.rivalCount == 0 ? "Rivals: none (time trial)" : "Rivals: \(tuning.rivalCount)",
                             value: $tuning.rivalCount,
                             in: 0 ... TrackEngine.maximumRivals
