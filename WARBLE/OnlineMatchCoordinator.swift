@@ -91,6 +91,9 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var pingMilliseconds: Int?
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     private(set) var droppedCars: Set<Int> = []
+    /// Every pilot's hull, by host car, as they said it. A pilot who has not
+    /// said yet, and every bot, takes the grid order (`Hull.grid`).
+    private(set) var hulls: [Int: Hull] = [:]
     /// Rolling on-device log of Game Center events, oldest first.
     private(set) var eventLog: [String] = []
 
@@ -117,7 +120,8 @@ final class OnlineMatchCoordinator: NSObject,
 
     struct Pilot: Identifiable, Equatable {
         let id: String
-        /// On the host's grid: also the ship's colour and hull on every board.
+        /// On the host's grid: also the ship's colour on every board. The
+        /// hull is the pilot's own, see `hull(forCar:)`.
         let car: Int
         let name: String
         let isLocal: Bool
@@ -795,6 +799,7 @@ final class OnlineMatchCoordinator: NSObject,
         unreadablePeers = []
         inputBuffers = [:]
         droppedCars = []
+        hulls = [:]
         pendingEvents = []
         pendingRails = nil
         pendingRuts = []
@@ -965,6 +970,23 @@ final class OnlineMatchCoordinator: NSObject,
             send(.seating(plan: seating, tuning: hostTuning), mode: .reliable)
         }
         send(.ready, mode: .reliable)
+        announceHull()
+    }
+
+    /// Tell the table which hull this board flies. Sent with the handshake
+    /// once seated, and again whenever the hangar changes the pick, so a
+    /// hull bought between races shows on every phone for the next one.
+    func announceHull() {
+        guard match != nil, let car = seating[GKLocalPlayer.local.gamePlayerID] else { return }
+        let hull = PilotProfileStore.shared.flownHull(allowedBy: HullEntitlements.shared)
+        hulls[car] = hull
+        send(.profile(seat: car, hull: hull), mode: .reliable)
+    }
+
+    /// The hull a car on the host's grid is drawn as, on every board.
+    func hull(forCar car: Int) -> Hull {
+        guard car >= 0 else { return .default }
+        return Hull.grid(cars: max(seating.count, car + 1), pilots: hulls)[car]
     }
 
     private func beginHeartbeat() {
@@ -1308,6 +1330,15 @@ final class OnlineMatchCoordinator: NSObject,
                 if isAuthoritative { openLobby() }
             }
             if status != .connected, droppedCars.isEmpty { status = .connected }
+        case let .profile(seat, hull):
+            // Only a seated pilot can name a car, and only their own; a
+            // profile that lands before the seating plan is dropped and
+            // comes round again with the next handshake.
+            guard lifecycle.acceptsNetworkMessages, seating[playerID] == seat else { return }
+            if hulls[seat] != hull {
+                hulls[seat] = hull
+                note("\((pilotNames[seat] ?? "A PILOT").uppercased()) FLIES THE \(hull.spec.name.uppercased())")
+            }
         case let .ping(sentAt):
             guard lifecycle.acceptsNetworkMessages else { return }
             guard !ownPings.contains(sentAt) else {

@@ -32,6 +32,10 @@ public enum WirePayload: Codable, Equatable, Sendable {
     case vote(trackID: String)
     /// Host to every board, reliable: the vote is over, race on this setup.
     case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix)
+    /// A pilot's hull, by their car on the host's grid. Every board says its
+    /// own with the handshake, and again if the hangar changes it at the
+    /// table, so every phone draws the ship its pilot chose or bought.
+    case profile(seat: Int, hull: Hull)
 }
 
 public struct WireEnvelope: Codable, Equatable, Sendable {
@@ -59,7 +63,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// it only ever held a corner's inside line.
     /// 12: the Grand Prix. The lobby and the go carry the series table; the
     /// tuning carries the race count.
-    public static let currentVersion: UInt16 = 12
+    /// 13: every pilot's hull rides the wire (`profile`); before, hulls
+    /// followed car numbers and the hangar did not exist.
+    public static let currentVersion: UInt16 = 13
 
     public var version: UInt16
     public var sequence: UInt64

@@ -121,6 +121,7 @@ final class TrackSession {
             shipScale: tuning.shipScale
         )
         scene.colorSeat = seat
+        scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
         scene.snapshot = state
     }
 
@@ -187,6 +188,25 @@ final class TrackSession {
             tags[car] = car == 0 ? "YOU" : String(name.uppercased().prefix(12))
         }
         if scene.tags != tags { scene.tags = tags }
+    }
+
+    /// The hull each car is drawn as, in this board's car numbers: the local
+    /// pilot's pick in car zero, every other pilot's as they said it on the
+    /// wire, and the bots from whatever is left.
+    private static func gridHulls(cars: Int, seat: Int, online: OnlineMatchCoordinator?) -> [Hull] {
+        var pilots: [Int: Hull] = [:]
+        if let online {
+            for (hostCar, hull) in online.hulls { pilots[OnlineSeating.localCar(hostCar, seat: seat)] = hull }
+        }
+        pilots[0] = PilotProfileStore.shared.flownHull(allowedBy: HullEntitlements.shared)
+        return Hull.grid(cars: cars, pilots: pilots)
+    }
+
+    /// Online, a guest's profile can land after the grid was drawn.
+    private func refreshHulls() {
+        guard online != nil else { return }
+        let hulls = Self.gridHulls(cars: state.cars.count, seat: seat, online: online)
+        if scene.hulls != hulls { scene.hulls = hulls }
     }
 
     var isOnline: Bool { online != nil }
@@ -357,6 +377,7 @@ final class TrackSession {
             GameCenter.shared.record(scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count))
         }
         refreshTags()
+        refreshHulls()
         scene.snapshot = state
 
         guard let online else { return }
@@ -467,6 +488,7 @@ final class TrackSession {
         }
         state = shown
         refreshTags()
+        refreshHulls()
         scene.snapshot = state
     }
 

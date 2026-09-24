@@ -53,6 +53,14 @@ final class TrackScene: SKScene {
     var colorSeat = 0
     /// Names over the ships that have pilots, by this board's car numbers.
     var tags: [Int: String] = [:]
+    /// The hull each car is drawn as, by this board's car numbers. Set by the
+    /// session; a change reshapes the ships in place, no rebuild.
+    var hulls: [Hull] = [] {
+        didSet {
+            guard hulls != oldValue else { return }
+            reshapeShips()
+        }
+    }
 
     /// Points from each edge of the view the lap must stay clear of: the HUD
     /// and the rounded corners. The pads float over the track.
@@ -245,8 +253,7 @@ final class TrackScene: SKScene {
         self.shipScale = CGFloat(shipScale)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         for (index, ship) in ships.enumerated() {
-            let hostCar = OnlineSeating.localCar(index, seat: colorSeat)
-            let path = Hull.forCar(hostCar).spec.outline.cgPath
+            let path = hull(forCar: index).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             let scaleMultiplier: CGFloat = index == 0 ? 1.25 : 1.0
@@ -854,7 +861,7 @@ final class TrackScene: SKScene {
         for car in 0 ..< fieldSize {
             let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
             let tint = ShipPalette.sk(hostCar)
-            let path = Hull.forCar(hostCar).spec.outline.cgPath
+            let path = hull(forCar: car).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             let scaleMultiplier: CGFloat = car == 0 ? 1.25 : 1.0
@@ -952,6 +959,28 @@ final class TrackScene: SKScene {
             )
             ship.bodyScale = scale
             ships.append(ship)
+        }
+    }
+
+    private func hull(forCar car: Int) -> Hull {
+        car < hulls.count ? hulls[car] : Hull.forCar(OnlineSeating.localCar(car, seat: colorSeat))
+    }
+
+    /// Swap hull outlines on the ships already on the track, keeping every
+    /// other node: a guest's profile landing after the grid was drawn must
+    /// not rebuild the rails under a race in progress.
+    private func reshapeShips() {
+        guard isBuilt else { return }
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        for (car, ship) in ships.enumerated() {
+            let path = hull(forCar: car).spec.outline.cgPath
+            guard ship.body.path != path else { continue }
+            let box = path.boundingBoxOfPath
+            let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
+            let scaleMultiplier: CGFloat = car == 0 ? 1.25 : 1.0
+            ship.body.path = path
+            ship.bodyScale = radius * shipScale * scaleMultiplier / extent
+            ship.body.lineWidth = 0.6 / ship.bodyScale
         }
     }
 

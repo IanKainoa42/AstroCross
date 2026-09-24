@@ -36,6 +36,13 @@ targets:
     platform: iOS
     sources:
       - path: WARBLE
+        excludes:
+          - WARBLE.storekit
+      # Local hull prices for Run-from-Xcode / the simulator only;
+      # `buildPhase: none` keeps it out of the shipped bundle. The real
+      # products live in App Store Connect under the same identifiers.
+      - path: WARBLE/WARBLE.storekit
+        buildPhase: none
     dependencies:
       - target: WARBLECore
     entitlements:
@@ -90,6 +97,9 @@ schemes:
         WARBLECore: all
     run:
       config: Debug
+      # StoreKit Testing is driven by the Run action, so it does not apply to
+      # `xcodebuild test`.
+      storeKitConfiguration: WARBLE/WARBLE.storekit
     test:
       config: Debug
       gatherCoverageData: true

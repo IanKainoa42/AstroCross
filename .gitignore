@@ -9,3 +9,4 @@ WARBLE.xcodeproj/
 *.profraw
 previews/resized/
 fastlane/AuthKey.json
+.swiftpm/

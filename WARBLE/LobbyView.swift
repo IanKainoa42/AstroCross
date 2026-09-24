@@ -120,7 +120,7 @@ struct LobbyView: View {
     private func pilotRow(_ pilot: OnlineMatchCoordinator.Pilot) -> some View {
         let tint = ShipPalette.color(pilot.car)
         return HStack(spacing: 8) {
-            HullBadge(hull: Hull.forCar(pilot.car), tint: tint, glow: false)
+            HullBadge(hull: online.hull(forCar: pilot.car), tint: tint, glow: false)
                 .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {

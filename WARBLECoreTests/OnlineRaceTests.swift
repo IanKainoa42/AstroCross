@@ -58,6 +58,7 @@ import simd
             .lobby(OnlineLobby(race: 2, votes: ["G:a": "oval", "G:b": "serpent"], secondsLeft: 17)),
             .vote(trackID: "serpent"),
             .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2)),
+            .profile(seat: 1, hull: .wraith),
         ]
         for (sequence, payload) in payloads.enumerated() {
             let envelope = WireEnvelope(sequence: UInt64(sequence), payload: payload)

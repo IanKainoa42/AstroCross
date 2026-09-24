@@ -16,6 +16,7 @@ struct RootView: View {
     private enum HomeModal: String, Identifiable {
         case settings
         case tuning
+        case hangar
         var id: String { rawValue }
     }
     @State private var activeModal: HomeModal?
@@ -31,6 +32,9 @@ struct RootView: View {
     private let online = OnlineMatchCoordinator.shared
     private let directory = PilotDirectory.shared
     private let lobby = LobbyService.shared
+    private let profile = PilotProfileStore.shared
+    private let entitlements = HullEntitlements.shared
+    private let hullStore = HullStore.shared
     @State private var isShowingLobby = false
     @AppStorage("playerShipColor") private var playerShipColor = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -117,6 +121,11 @@ struct RootView: View {
         .onChange(of: lobbyActivity, initial: true) { _, activity in
             lobby.setActivity(activity)
         }
+        // Up here rather than in the hangar: an Ask to Buy approval or a
+        // refund lands whether or not the hangar is open.
+        .task { await hullStore.start() }
+        .onChange(of: profile.selectedHull) { _, _ in online.announceHull() }
+        .onChange(of: entitlements.unlockedProductIDs) { _, _ in online.announceHull() }
         .sheet(isPresented: $isShowingLobby) {
             PilotLobbyView(lobby: lobby, online: online)
                 .preferredColorScheme(.dark)
@@ -350,6 +359,21 @@ struct RootView: View {
                     Toggle("Large controls", isOn: $largeControls)
                     Toggle("Left-handed", isOn: $leftHanded)
                     Button {
+                        activeModal = .hangar
+                    } label: {
+                        HStack(spacing: 10) {
+                            HullBadge(hull: profile.flownHull(allowedBy: entitlements), tint: ShipPalette.color(0), glow: false)
+                                .frame(width: 26, height: 26)
+                            Text("Hangar · \(profile.flownHull(allowedBy: entitlements).spec.name)")
+                            Spacer(minLength: 0)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("open-hangar")
+                    Button {
                         activeModal = .settings
                     } label: {
                         Label("Player & Sound Settings", systemImage: "gearshape.fill")
@@ -431,6 +455,15 @@ struct RootView: View {
                 switch modal {
                 case .settings:
                     PlayerSettingsView()
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { activeModal = nil }
+                            }
+                        }
+                case .hangar:
+                    HangarView(profile: profile, entitlements: entitlements, store: hullStore)
+                        .navigationTitle("Hangar")
+                        .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
                                 Button("Done") { activeModal = nil }
