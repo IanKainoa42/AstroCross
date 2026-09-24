@@ -825,6 +825,72 @@ public struct TrackEngine: Sendable {
             car.railContact = false
         }
         if car.strikeCooldown > 0 { car.strikeCooldown -= 1 }
+
+        // Islands are solid: round one, or bounce off it.
+        for block in track.blocks where track.sameLevel(placement.sampleIndex, block.sampleIndex) {
+            var gap = track.samples[placement.sampleIndex].arcLength - track.samples[block.sampleIndex].arcLength
+            gap -= track.totalLength * (gap / track.totalLength).rounded()
+            guard abs(gap) < block.reach + configuration.shipRadius + 0.1 else { continue }
+            let closest = block.closest(to: car.position)
+            let away = car.position - closest
+            let distance = simd_length(away)
+            let reach = block.radius + configuration.shipRadius
+            guard distance < reach else { continue }
+            let normal = distance > 1e-9 ? away / distance : -placement.tangent
+            car.position = closest + normal * reach
+            let into = -simd_dot(car.velocity, normal)
+            guard into > 0 else { continue }
+            let speed = max(simd_length(car.velocity), 1e-9)
+            let angle = into / speed
+            let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
+            let restitution = configuration.glanceRestitution
+                + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
+            let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
+            let across = car.velocity + normal * into
+            car.velocity = across * kept + normal * (into * restitution)
+            let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
+            car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor)
+            if into > Self.strikeThreshold, car.strikeCooldown == 0 {
+                events.append(.railStrike(
+                    car: index,
+                    position: closest + normal * block.radius,
+                    severity: min(1, into / 1.2) * (0.3 + 0.7 * headOn),
+                    angle: angle,
+                    impactSpeed: into
+                ))
+                car.strikeCooldown = 10
+            }
+            placement = track.placement(of: car.position, near: placement.sampleIndex)
+        }
+
+        // Leaving a rhythm pocket's berm throws the ship at the next
+        // pocket's landing, as hard as the rhythm's toss asks. Nothing
+        // here reads the pilot, so bots and guests are thrown the same.
+        // Leaving is the tick the ship comes half a hull off the rail it rode.
+        // Only a ship moving off it counts: a rail that falls away into the
+        // pocket under a ship flying straight has not been left.
+        if let toss = track.toss(at: placement.sampleIndex), toss.side.sign * placement.offset > 0,
+           -toss.side.sign * simd_dot(car.velocity, placement.normal) > 0.05 * car.speed,
+           track.halfWidth(toss.side, index: ship.sampleIndex, deformation: deformation) - toss.side.sign * ship.railOffset
+               < configuration.shipRadius * 1.5,
+           track.halfWidth(toss.side, at: placement, deformation: deformation) - toss.side.sign * placement.offset
+               >= configuration.shipRadius * 1.5 {
+            let landing = track.samples[toss.landing]
+            let width = track.halfWidth(toss.landingSide, index: toss.landing, deformation: deformation)
+            let target = landing.point + landing.normal * (toss.landingSide.sign * max(0, width - 2 * configuration.shipRadius))
+            let speed = car.speed
+            let aim = target - car.position
+            if speed > 1e-6, simd_length(aim) > 1e-6 {
+                let desired = simd_normalize(aim)
+                if simd_dot(desired, placement.tangent) > 0.2, simd_dot(car.velocity, placement.tangent) > 0 {
+                    let travel = atan2(car.velocity.y, car.velocity.x)
+                    var turn = atan2(desired.y, desired.x) - travel
+                    turn = atan2(sin(turn), cos(turn))
+                    let thrown = travel + turn * toss.strength
+                    car.velocity = SIMD2(cos(thrown), sin(thrown)) * speed
+                }
+            }
+        }
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
@@ -904,13 +970,18 @@ public struct TrackEngine: Sendable {
         // Center Berm Ridge: provides banking grip and drive along the inside line of corners
         // A painted one on a straight holds the middle of the road instead
         // of a corner's inside line.
+        // A drawn line runs wherever it was drawn across the road: the
+        // window is measured from the line, and it holds along the line.
         let cb = track.centerBerm(at: placement.sampleIndex)
-        if cb > 0.05, !car.railContact, abs(normU) < 0.35 {
+        let lineOffset = track.centerOffset(at: placement.sampleIndex)
+        let drawn = lineOffset != 0
+        let lineU = drawn ? max(-1.0, min(1.0, (placement.offset - lineOffset) / halfWidth)) : normU
+        if cb > 0.05, !car.railContact, abs(lineU) < 0.35 {
             let curv = track.curvature[placement.sampleIndex]
-            let bent = abs(curv) > 0.08
+            let bent = !drawn && abs(curv) > 0.08
             let isInsideLine = bent
                 ? (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
-                : abs(normU) <= 0.08
+                : abs(lineU) <= 0.08
             do {
                 if isInsideLine {
                     let outwardVelocity = bent ? simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0) : 0
@@ -918,7 +989,8 @@ public struct TrackEngine: Sendable {
                         car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * 8.0 * dt))
                     }
                     let travel = atan2(car.velocity.y, car.velocity.x)
-                    let trackDir = atan2(placement.tangent.y, placement.tangent.x)
+                    let lineDirection = drawn ? track.insideBermDirection(at: placement.sampleIndex) : placement.tangent
+                    let trackDir = atan2(lineDirection.y, lineDirection.x)
                     var error = trackDir - travel
                     error = atan2(sin(error), cos(error))
                     if abs(error) < .pi / 2 {
@@ -1243,6 +1315,20 @@ public struct TrackEngine: Sendable {
                 aim = otherOffset < 0 ? max(aim, otherOffset + dodge) : min(aim, otherOffset - dodge)
             }
         }
+        // Islands: steer round on the side with more road, from well
+        // before one until its tail is past.
+        let here = track.samples[placement.sampleIndex].arcLength
+        for block in track.blocks where track.sameLevel(car.sampleIndex, block.sampleIndex) {
+            var gap = track.samples[block.sampleIndex].arcLength - here
+            gap -= track.totalLength * (gap / track.totalLength).rounded(.down)
+            if gap > track.totalLength / 2 { gap -= track.totalLength }
+            guard gap < block.reach + islandLookahead, gap > -block.reach else { continue }
+            let clear = block.radius + configuration.shipRadius + islandMargin
+            let low = block.offset - clear
+            let high = block.offset + clear
+            guard aim > low, aim < high else { continue }
+            aim = room - high >= low + room ? high : low
+        }
         aim = max(-room, min(room, aim))
         let target = targetSample.point + targetSample.normal * aim
 
@@ -1278,6 +1364,11 @@ public struct TrackEngine: Sendable {
 
         return PlayerInput(tick: tick, torque: torque, thrust: lit, fire: false, tractor: retro)
     }
+
+    /// How far ahead of an island a pace ship starts steering round it, and
+    /// how much room it leaves it.
+    static let islandLookahead = 1.2
+    static let islandMargin = 0.03
 
     /// Share of the path's turn rate a pace-one ship plans a corner on.
     private static let turnShare = 0.67

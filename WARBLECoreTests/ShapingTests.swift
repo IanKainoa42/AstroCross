@@ -395,7 +395,7 @@ struct RhythmTests {
         let track = TrackGeometry(blueprint: blueprint)
         #expect(track.rhythmHandles.count == 3)
         #expect(track.rhythmHandles.map(\.side) == [.left, .right, .left])
-        for (pocket, centre) in blueprint.rhythms[0].centres.enumerated() {
+        for (pocket, centre) in TrackBlueprint.Rhythm.centres(count: 3).enumerated() {
             let i = Self.index(track, piece: Self.straight, along: centre)
             let side: RailSide = pocket.isMultiple(of: 2) ? .left : .right
             let out = side == .left ? track.leftWidth[i] - plain.leftWidth[i] : track.rightWidth[i] - plain.rightWidth[i]
@@ -416,16 +416,122 @@ struct RhythmTests {
         #expect(!bare.bermLeft.contains { $0 > 0 } && !bare.bermRight.contains { $0 > 0 })
     }
 
+    @Test("Pockets are pins: slid anywhere, across pieces, their sides alternate in lap order")
+    func pocketsArePins() {
+        var blueprint = Self.blueprint()
+        // Listed out of order and spread over the corner and the straight after it.
+        blueprint.rhythms = [.init(pockets: [
+            .init(piece: Self.straight, along: 0.6),
+            .init(piece: Self.straight - 1, along: 0.5),
+            .init(piece: Self.straight, along: 0.2),
+        ], startSide: .left, depth: 0.2, width: 0.8)]
+        let track = TrackGeometry(blueprint: blueprint)
+        let pockets = track.rhythmPockets.sorted { $0.sampleIndex < $1.sampleIndex }
+        #expect(pockets.map(\.pocket) == [1, 2, 0])
+        #expect(pockets.map(\.side) == [.left, .right, .left])
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        let second = Self.index(track, piece: Self.straight, along: 0.2)
+        #expect(abs(track.rightWidth[second] - plain.rightWidth[second] - 0.2) < 0.02)
+        #expect(track.isBermed(.right, at: second))
+        // A quad is four.
+        blueprint.rhythms = [.init(piece: Self.straight, count: 4)]
+        #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
+    }
+
+    @Test("Resizing a rhythm adds pins after the last at its own spacing and drops them off the end")
+    func resizingKeepsSpacing() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(pockets: [
+            .init(piece: Self.straight, along: 0.3),
+            .init(piece: Self.straight, along: 0.1),
+        ])]
+        let track = TrackGeometry(blueprint: blueprint)
+        let quad = track.resizing(blueprint.rhythms[0], to: 4)
+        let arcs = track.lapOrder(of: quad).map(\.at)
+        #expect(arcs.count == 4)
+        let gaps = zip(arcs.dropFirst(), arcs).map { $0 - $1 }
+        #expect(gaps.allSatisfy { abs($0 - gaps[0]) < 0.02 }, "gaps \(gaps)")
+        #expect(Array(quad.pockets.prefix(2)) == blueprint.rhythms[0].pockets)
+        let double = track.resizing(quad, to: 2)
+        #expect(double.pockets == blueprint.rhythms[0].pockets)
+        #expect(track.resizing(quad, to: 9).count == 4)
+    }
+
+    @Test("A chicane pulls the other rail in opposite each pocket, so no straight line runs through")
+    func chicaneClosesTheStraightLine() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(piece: Self.straight, count: 2, startSide: .left, depth: 0.2, width: 1.2)]
+        let open = TrackGeometry(blueprint: blueprint)
+        blueprint.rhythms[0].chicane = 1
+        let closed = TrackGeometry(blueprint: blueprint)
+        let ship = TrackConfiguration().shipRadius
+        // Across the rhythm, the band a ship can hold without steering.
+        func straightBand(_ track: TrackGeometry) -> Double {
+            let from = Self.index(track, piece: Self.straight, along: 0.25)
+            let to = Self.index(track, piece: Self.straight, along: 0.75)
+            let low = (from ... to).map { -track.rightWidth[$0] + ship }.max()!
+            let high = (from ... to).map { track.leftWidth[$0] - ship }.min()!
+            return high - low
+        }
+        #expect(straightBand(open) > 0)
+        #expect(straightBand(closed) < 0)
+        // The other rail comes in to the floor, opposite the pocket, and half a chicane half way.
+        let first = Self.index(closed, piece: Self.straight, along: 0.25)
+        #expect(abs(closed.rightWidth[first] - TrackGeometry.chicaneFloor) < 0.01)
+        blueprint.rhythms[0].chicane = 0.5
+        let half = TrackGeometry(blueprint: blueprint)
+        #expect(abs(half.rightWidth[first] - (0.45 + TrackGeometry.chicaneFloor) / 2) < 0.01)
+        #expect(ShapingTests.clearance(closed) > 0)
+    }
+
+    @Test("A drawn inside line runs where it was drawn across the road")
+    func drawnInsideLine() {
+        var blueprint = Self.blueprint()
+        blueprint.insideLines = [.init(points: [
+            .init(at: .init(piece: Self.straight, along: 0.2), across: 0.5),
+            .init(at: .init(piece: Self.straight, along: 0.8), across: -0.5),
+        ])]
+        let track = TrackGeometry(blueprint: blueprint)
+        let start = Self.index(track, piece: Self.straight, along: 0.2)
+        let middle = Self.index(track, piece: Self.straight, along: 0.5)
+        let end = Self.index(track, piece: Self.straight, along: 0.8)
+        #expect(track.centerBerm(at: middle) > 0.99)
+        #expect(abs(track.centerOffset(at: start) - 0.5 * track.leftWidth[start]) < 0.01)
+        #expect(abs(track.centerOffset(at: middle)) < 0.01)
+        #expect(abs(track.centerOffset(at: end) + 0.5 * track.rightWidth[end]) < 0.01)
+        // Drawn backwards, it is the same line.
+        blueprint.insideLines[0].points.reverse()
+        #expect(TrackGeometry(blueprint: blueprint).centerOffset == track.centerOffset)
+        // Nothing drawn, nothing held.
+        #expect(!TrackGeometry(blueprint: Self.blueprint()).centerBerm.contains { $0 > 0 })
+    }
+
+    @Test("An island stands where it is set, as long and wide as asked")
+    func islandBlock() {
+        var blueprint = Self.blueprint()
+        blueprint.islands = [.init(at: .init(piece: Self.straight, along: 0.5), across: 0.4, length: 1.0, width: 0.1)]
+        let track = TrackGeometry(blueprint: blueprint)
+        #expect(track.blocks.count == 1)
+        let block = track.blocks[0]
+        let middle = Self.index(track, piece: Self.straight, along: 0.5)
+        let sample = track.samples[middle]
+        let expected = sample.point + sample.normal * 0.4 * track.leftWidth[middle]
+        #expect(simd_length(block.closest(to: expected) - expected) < 0.02)
+        #expect(abs(block.radius - 0.05) < 1e-9)
+        let spine = simd_length(block.spine.first! - block.spine.last!)
+        #expect(abs(spine - 0.9) < 0.05)
+    }
+
     @Test("A rhythm moves with its piece and goes with it")
     func rhythmFollowsItsPiece() {
         var blueprint = Self.blueprint()
         blueprint.rhythms = [.init(piece: Self.straight, count: 2)]
         blueprint.insertPiece(.straight(1, 0.45), at: 0)
-        #expect(blueprint.rhythms[0].piece == Self.straight + 1)
+        #expect(blueprint.rhythms[0].pockets.map(\.piece) == [Self.straight + 1, Self.straight + 1])
         blueprint.movePiece(from: Self.straight + 1, to: 1)
-        #expect(blueprint.rhythms[0].piece == 1)
+        #expect(blueprint.rhythms[0].pockets.map(\.piece) == [1, 1])
         blueprint.removePiece(at: 0)
-        #expect(blueprint.rhythms[0].piece == 0)
+        #expect(blueprint.rhythms[0].pockets.map(\.piece) == [0, 0])
         blueprint.removePiece(at: 0)
         #expect(blueprint.rhythms.isEmpty)
     }
@@ -472,6 +578,19 @@ struct RhythmTests {
         let old = try JSONDecoder().decode([TrackBlueprint].self, from: Data(ShapingTests.fixture.utf8))[0]
         #expect(old.insideBerms == nil && old.rhythms.isEmpty)
         #expect(old.handles.allSatisfy { $0.reach == nil })
+        // A rhythm saved before pockets were pins reads back spread along its piece.
+        let legacy = try JSONDecoder().decode(
+            TrackBlueprint.Rhythm.self,
+            from: Data(#"{"piece":6,"count":3,"startSide":1,"depth":0.3,"width":0.9,"bermed":false}"#.utf8)
+        )
+        #expect(legacy == .init(piece: 6, count: 3, startSide: .right, depth: 0.3, width: 0.9, bermed: false))
+        #expect(legacy.chicane == 0 && legacy.toss == 0)
+        // Pins, chicanes, tosses, drawn lines and islands all come back.
+        var full = Self.blueprint()
+        full.rhythms = [.init(pockets: [.init(piece: 4, along: 0.9), .init(piece: 5, along: 0.3)], chicane: 0.1, toss: 0.7)]
+        full.insideLines = [.init(points: [.init(at: .init(piece: 4, along: 0.1), across: 0.5), .init(at: .init(piece: 4, along: 0.6), across: -0.2)])]
+        full.islands = [.init(at: .init(piece: 6, along: 0.5), across: 0.3, length: 0.8, width: 0.12)]
+        #expect(try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(full)) == full)
         // A save without rhythms carries no key for them.
         var plain = Self.blueprint()
         plain.rhythms = []

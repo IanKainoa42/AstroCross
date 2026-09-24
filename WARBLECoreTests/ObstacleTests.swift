@@ -1,0 +1,232 @@
+import Foundation
+import Testing
+import simd
+@testable import WARBLECore
+
+/// Rhythm tosses, drawn inside lines and islands, as flown.
+@Suite("Tosses, lines and islands")
+struct ObstacleTests {
+    static let straight = RailFeelTests.straight
+
+    static func track(_ shape: (inout TrackBlueprint) -> Void) -> TrackGeometry {
+        var blueprint = RailFeelTests.lab().blueprint
+        shape(&blueprint)
+        return TrackGeometry(blueprint: blueprint)
+    }
+
+    /// A ship at `along` the straight, `offset` across it, flying down it.
+    static func flying(_ track: TrackGeometry, along: Double, offset: Double, speed: Double) -> TrackEngine {
+        let configuration = RailFeelTests.configuration()
+        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+        let index = ShapingTests.index(track, piece: straight, along: along)
+        let sample = track.samples[index]
+        let position = sample.point + sample.normal * offset
+        let placement = track.placement(of: position, near: index)
+        race.state.cars[0].position = position
+        race.state.cars[0].velocity = sample.tangent * speed
+        race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x)
+        race.state.cars[0].sampleIndex = placement.sampleIndex
+        race.state.cars[0].lastProgress = placement.progress
+        race.state.cars[0].lapProgress = placement.progress
+        race.state.cars[0].railOffset = placement.offset
+        race.state.phase = .racing
+        return race
+    }
+
+    @Test("A full toss throws a ship leaving a pocket at the next one's landing; none leaves it to the pilot")
+    func tossAimsAtTheLanding() {
+        func leave(toss: Double) -> (aim: Double, landed: Double?, pocket: Double) {
+            let track = Self.track {
+                $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: toss)]
+            }
+            var race = RailFeelTests.riding(track, piece: Self.straight, along: 0.25, speed: 1.2, configuration: RailFeelTests.configuration())
+            let landing = track.rhythmPockets[1]
+            let pocket = track.samples[landing.sampleIndex].arcLength
+            let width = track.halfWidth(.left, index: landing.sampleIndex)
+            let target = track.samples[landing.sampleIndex].point
+                + track.samples[landing.sampleIndex].normal * (width - 2 * race.configuration.shipRadius)
+            // Steer off the rail until it is half a hull clear.
+            var aim = -1.0
+            for _ in 0 ..< 240 {
+                race.step(input: PlayerInput(tick: 0, torque: RailFeelTests.noseOff(race) < 0.5 ? 1 : 0, thrust: true))
+                if RailFeelTests.gap(race) >= 0.5 {
+                    let car = race.state.player
+                    aim = simd_dot(simd_normalize(car.velocity), simd_normalize(target - car.position))
+                    break
+                }
+            }
+            // Then coast across and see where it meets the left rail.
+            for _ in 0 ..< 600 {
+                race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+                let car = race.state.player
+                if car.railContact, car.railOffset > 0 {
+                    return (aim, track.samples[car.sampleIndex].arcLength, pocket)
+                }
+            }
+            return (aim, nil, pocket)
+        }
+        let thrown = leave(toss: 1)
+        let flown = leave(toss: 0)
+        #expect(thrown.aim > 0.999)
+        #expect(flown.aim < thrown.aim)
+        #expect(thrown.landed.map { abs($0 - thrown.pocket) < 0.35 } == true, "landed at \(String(describing: thrown.landed)), pocket at \(thrown.pocket)")
+        if let thrownAt = thrown.landed, let flownAt = flown.landed {
+            #expect(abs(thrownAt - thrown.pocket) < abs(flownAt - flown.pocket))
+        }
+    }
+
+    @Test("A drawn line holds and drives a ship on it, wherever across the road it runs")
+    func drawnLineHoldsOffCentre() {
+        let lined = Self.track {
+            $0.insideLines = [.init(points: [
+                .init(at: .init(piece: Self.straight, along: 0.1), across: 0.6),
+                .init(at: .init(piece: Self.straight, along: 0.9), across: 0.6),
+            ])]
+        }
+        let plain = Self.track { _ in }
+        let index = ShapingTests.index(lined, piece: Self.straight, along: 0.5)
+        let on = lined.centerOffset(at: index)
+        #expect(abs(on - 0.6 * lined.leftWidth[index]) < 0.01)
+        func gained(_ track: TrackGeometry, offset: Double) -> Double {
+            var race = Self.flying(track, along: 0.5, offset: offset, speed: 0.8)
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+            return race.state.player.speed
+        }
+        #expect(gained(lined, offset: on) > gained(plain, offset: on) + 1e-4)
+        // The middle of the road is nowhere near it now.
+        #expect(abs(gained(lined, offset: 0) - gained(plain, offset: 0)) < 1e-9)
+    }
+
+    @Test("An island is solid: a ship flown into it bounces off and never gets inside")
+    func islandIsSolid() {
+        let track = Self.track {
+            $0.islands = [.init(at: .init(piece: Self.straight, along: 0.5), across: 0, length: 0.6, width: 0.16)]
+        }
+        let block = track.blocks[0]
+        var race = Self.flying(track, along: 0.2, offset: 0, speed: 1.2)
+        var struck = false
+        var closest = Double.infinity
+        for _ in 0 ..< 240 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+            let car = race.state.player
+            closest = min(closest, simd_distance(block.closest(to: car.position), car.position))
+            struck = struck || !RailFeelTests.strikes(race.lastEvents).isEmpty
+        }
+        #expect(struck)
+        #expect(closest >= block.radius + race.configuration.shipRadius - 1e-6)
+        // Without it, the same line is clear.
+        var open = Self.flying(Self.track { _ in }, along: 0.2, offset: 0, speed: 1.2)
+        var clear = true
+        for _ in 0 ..< 240 {
+            open.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+            clear = clear && RailFeelTests.strikes(open.lastEvents).isEmpty
+        }
+        #expect(clear)
+    }
+
+    @Test("A pace ship steers round an island in its lane", arguments: [-0.3, 0.0, 0.3])
+    func paceShipsRoundIslands(across: Double) {
+        let track = Self.track {
+            $0.islands = [.init(at: .init(piece: Self.straight, along: 0.5), across: across, length: 0.8, width: 0.16)]
+        }
+        let block = track.blocks[0]
+        var race = Self.flying(track, along: 0.05, offset: block.offset, speed: 1.0)
+        let end = track.pieceSpans[Self.straight].upperBound
+        var closest = Double.infinity
+        for _ in 0 ..< 1200 {
+            let input = TrackEngine.paceCommand(
+                track: race.track, car: race.state.player, configuration: race.configuration,
+                pace: race.configuration.rivalPace, tick: race.state.tick
+            )
+            race.step(input: input)
+            let car = race.state.player
+            closest = min(closest, simd_distance(block.closest(to: car.position), car.position))
+            if track.samples[car.sampleIndex].arcLength >= end { break }
+        }
+        #expect(track.samples[race.state.player.sampleIndex].arcLength >= end - 0.05, "the pace ship got down the straight")
+        #expect(closest > block.radius + race.configuration.shipRadius, "the pace ship touched the island")
+    }
+
+    @Test("A pace ship rounds an island on a corner and one hard by a rail", arguments: [
+        (piece: 5, along: 0.5, across: -0.3),
+        (piece: 5, along: 0.5, across: 0.4),
+        (piece: 4, along: 0.5, across: 0.7),
+        (piece: 4, along: 0.5, across: -0.7),
+    ])
+    func paceShipsRoundHardIslands(spot: (piece: Int, along: Double, across: Double)) {
+        let track = Self.track {
+            $0.islands = [.init(at: .init(piece: spot.piece, along: spot.along), across: spot.across, length: 0.6, width: 0.14)]
+        }
+        let block = track.blocks[0]
+        var race = Self.flying(track, along: 0.1, offset: 0, speed: 1.0)
+        var closest = Double.infinity
+        let start = race.state.player.lapProgress
+        for _ in 0 ..< 2400 {
+            let input = TrackEngine.paceCommand(
+                track: race.track, car: race.state.player, configuration: race.configuration,
+                pace: race.configuration.rivalPace, tick: race.state.tick
+            )
+            race.step(input: input)
+            closest = min(closest, simd_distance(block.closest(to: race.state.player.position), race.state.player.position))
+            if race.state.player.lapProgress > start + 1 { break }
+        }
+        #expect(race.state.player.lapProgress > start + 1, "the pace ship got round")
+        #expect(closest > block.radius + race.configuration.shipRadius, "the pace ship touched the island")
+    }
+
+    @Test("A full field with traffic gets round a track of islands without touching one")
+    func fieldRoundsIslands() {
+        let track = Self.track {
+            $0.islands = [
+                .init(at: .init(piece: 4, along: 0.35), across: 0, length: 0.8, width: 0.14),
+                .init(at: .init(piece: 6, along: 0.6), across: 0.55, length: 0.6, width: 0.12),
+                .init(at: .init(piece: 5, along: 0.5), across: -0.35, length: 0.5, width: 0.12),
+            ]
+        }
+        var configuration = TrackConfiguration()
+        configuration.rivalCount = 3
+        var race = TrackEngine(track: track, configuration: configuration, laps: 2)
+        var closest = Double.infinity
+        while race.state.finishOrder.count < 4, race.state.elapsed < 240 {
+            var traffic = race.state.cars
+            traffic.removeFirst()
+            race.step(input: TrackEngine.paceCommand(
+                track: race.track, car: race.state.player, configuration: race.configuration,
+                pace: race.configuration.rivalPace, traffic: traffic, tick: race.state.tick
+            ))
+            guard race.state.phase == .racing || race.state.phase == .finished else { continue }
+            for car in race.state.cars {
+                for block in track.blocks {
+                    closest = min(closest, simd_distance(block.closest(to: car.position), car.position))
+                }
+            }
+        }
+        #expect(race.state.finishOrder.count == 4, "not everyone finished")
+        #expect(closest > track.blocks[0].radius + configuration.shipRadius - 0.02, "closest approach \(closest)")
+        #expect(track.blocks.allSatisfy { closest > $0.radius + configuration.shipRadius })
+    }
+
+    @Test("Riding into a tossing pocket along its rail throws nothing")
+    func tossWaitsForThePilot() {
+        func ride(toss: Double) -> [SIMD2<Double>] {
+            let track = Self.track {
+                $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: toss)]
+            }
+            var race = RailFeelTests.riding(track, piece: Self.straight, along: 0.1, speed: 1.0, configuration: RailFeelTests.configuration())
+            // Into the pocket, up to its deepest point: the exit ramp after
+            // is the jump itself, and throws.
+            let pocketEnd = track.arcLength(of: .init(piece: Self.straight, along: 0.25))!
+            var path: [SIMD2<Double>] = []
+            while track.samples[race.state.player.sampleIndex].arcLength < pocketEnd, path.count < 600 {
+                let off = RailFeelTests.noseOff(race)
+                race.step(input: PlayerInput(tick: 0, torque: off < -0.02 ? 1 : off > 0.02 ? -1 : 0, thrust: false))
+                path.append(race.state.player.position)
+            }
+            return path
+        }
+        let tossed = ride(toss: 1)
+        let plain = ride(toss: 0)
+        #expect(tossed.count == plain.count)
+        #expect(zip(tossed, plain).allSatisfy { simd_distance($0, $1) < 1e-12 })
+    }
+}

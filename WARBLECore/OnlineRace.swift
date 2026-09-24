@@ -65,7 +65,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// tuning carries the race count.
     /// 13: every pilot's hull rides the wire (`profile`); before, hulls
     /// followed car numbers and the hangar did not exist.
-    public static let currentVersion: UInt16 = 13
+    /// 14: rhythm pockets are free pins with chicanes and tosses, inside
+    /// berms are drawn anywhere across the road, and islands stand on it --
+    /// all in the track, and all flown by the engine.
+    public static let currentVersion: UInt16 = 14
 
     public var version: UInt16
     public var sequence: UInt64

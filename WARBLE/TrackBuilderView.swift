@@ -704,7 +704,7 @@ public struct TrackBuilderView: View {
     @ViewBuilder
     private func rhythmControls(piece: TrackBlueprint.Piece) -> some View {
         if let index = blueprint.pieces.firstIndex(where: { $0.id == piece.id }) {
-            if let slot = blueprint.rhythms.firstIndex(where: { $0.piece == index }) {
+            if let slot = blueprint.rhythms.firstIndex(where: { $0.touches(piece: index) }) {
                 let rhythm = blueprint.rhythms[slot]
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
@@ -713,15 +713,18 @@ public struct TrackBuilderView: View {
                             .frame(width: 70, alignment: .leading)
                         Picker("Pockets", selection: Binding(
                             get: { rhythm.count },
-                            set: { count in updateRhythm(slot) { $0.count = count } }
+                            set: { count in
+                                guard let track = solvedTrack else { return }
+                                updateRhythm(slot) { $0 = track.resizing($0, to: count) }
+                            }
                         )) {
                             Text("Double").tag(2)
                             Text("Triple").tag(3)
                             Text("Quad").tag(4)
-                            Text("Five").tag(5)
                         }
                         .pickerStyle(.segmented)
-                        .frame(maxWidth: 260)
+                        .frame(maxWidth: 220)
+                        .disabled(solvedTrack == nil)
                         Button {
                             blueprint.rhythms.remove(at: slot)
                         } label: {
@@ -731,6 +734,9 @@ public struct TrackBuilderView: View {
                         .tint(.red.opacity(0.8))
                         .accessibilityLabel("Remove rhythm")
                     }
+                    Text("Drag its pins in Shape Rails → Jumps to space them anywhere on the lap.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         Text("First:")
                             .font(.system(size: 12))
@@ -750,6 +756,12 @@ public struct TrackBuilderView: View {
                         ))
                         .font(.system(size: 12))
                         .frame(maxWidth: 110)
+                        Toggle("Chicane", isOn: Binding(
+                            get: { rhythm.chicane > 0 },
+                            set: { on in updateRhythm(slot) { $0.chicane = on ? 0.8 : 0 } }
+                        ))
+                        .font(.system(size: 12))
+                        .frame(maxWidth: 130)
                     }
                     rhythmSlider("Depth", value: Binding(
                         get: { rhythm.depth },
@@ -759,6 +771,16 @@ public struct TrackBuilderView: View {
                         get: { rhythm.width },
                         set: { width in updateRhythm(slot) { $0.width = (width * 20).rounded() / 20 } }
                     ), in: 0.3 ... 4)
+                    if rhythm.chicane > 0 {
+                        rhythmSlider("Chicane", value: Binding(
+                            get: { rhythm.chicane },
+                            set: { share in updateRhythm(slot) { $0.chicane = (share * 20).rounded() / 20 } }
+                        ), in: 0.05 ... 1, percent: true)
+                    }
+                    rhythmSlider("Toss", value: Binding(
+                        get: { rhythm.toss },
+                        set: { toss in updateRhythm(slot) { $0.toss = (toss * 20).rounded() / 20 } }
+                    ), in: 0 ... 1, percent: true)
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8).fill(RailShapeEditor.mint.opacity(0.08)))
@@ -767,30 +789,27 @@ public struct TrackBuilderView: View {
                     Text("Rhythm:")
                         .font(.system(size: 12))
                         .frame(width: 70, alignment: .leading)
-                    Button("Add Double") {
-                        blueprint.rhythms.append(.init(piece: index, count: 2))
+                    ForEach([(2, "Add Double"), (3, "Add Triple"), (4, "Add Quad")], id: \.0) { count, title in
+                        Button(title) {
+                            blueprint.rhythms.append(.init(piece: index, count: count))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(RailShapeEditor.mint)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(RailShapeEditor.mint)
-                    Button("Add Triple") {
-                        blueprint.rhythms.append(.init(piece: index, count: 3))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(RailShapeEditor.mint)
                 }
                 .font(.system(size: 11))
             }
         }
     }
 
-    private func rhythmSlider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>) -> some View {
+    private func rhythmSlider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, percent: Bool = false) -> some View {
         HStack {
             Text("\(label):")
                 .font(.system(size: 12))
                 .frame(width: 70, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(RailShapeEditor.mint)
-            Text(String(format: "%.2f", value.wrappedValue))
+            Text(percent ? "\(Int((value.wrappedValue * 100).rounded()))%" : String(format: "%.2f", value.wrappedValue))
                 .font(.system(size: 11, design: .monospaced))
                 .frame(width: 40)
         }
