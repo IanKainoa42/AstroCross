@@ -751,11 +751,9 @@ struct RailShapeEditor: View {
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
         case .jumps:
             guard let pin = nearestPin(to: start, view) else { return nil }
-            selectedRhythm = pin.rhythm
             return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
-            selectedIsland = island
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
         case .inside:
             guard let placement = roadPlacement(start, view) else { return nil }
@@ -927,7 +925,7 @@ struct RailShapeEditor: View {
             var inside = Path()
             for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
                 let next = indices[(slot + 1) % indices.count]
-                guard track.centerBerm(at: index) >= 0.5, track.centerBerm(at: next) >= 0.5 else { continue }
+                guard track.centerBerm(at: index) > 0.05, track.centerBerm(at: next) > 0.05 else { continue }
                 inside.move(to: view.screen(track.insideBermPoint(at: index)))
                 inside.addLine(to: view.screen(track.insideBermPoint(at: next)))
             }

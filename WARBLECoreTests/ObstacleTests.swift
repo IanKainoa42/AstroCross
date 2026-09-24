@@ -174,6 +174,25 @@ struct ObstacleTests {
         #expect(closest > block.radius + race.configuration.shipRadius, "the pace ship touched the island")
     }
 
+    @Test("A pace ship gets through a full chicane and a full toss", arguments: [0.0, 1.0])
+    func paceShipsThroughChicanes(toss: Double) {
+        let track = Self.track {
+            $0.rhythms = [.init(piece: Self.straight, count: 3, startSide: .left, depth: 0.2, width: 1.2, chicane: 1, toss: toss)]
+        }
+        var race = Self.flying(track, along: 0.02, offset: 0, speed: 1.0)
+        let end = track.pieceSpans[Self.straight].upperBound
+        var ticks = 0
+        while track.samples[race.state.player.sampleIndex].arcLength < end, ticks < 1200 {
+            race.step(input: TrackEngine.paceCommand(
+                track: race.track, car: race.state.player, configuration: race.configuration,
+                pace: race.configuration.rivalPace, tick: race.state.tick
+            ))
+            ticks += 1
+        }
+        #expect(track.samples[race.state.player.sampleIndex].arcLength >= end, "stalled after \(ticks) ticks")
+        #expect(ticks < 900, "took \(ticks) ticks")
+    }
+
     @Test("A full field with traffic gets round a track of islands without touching one")
     func fieldRoundsIslands() {
         let track = Self.track {
