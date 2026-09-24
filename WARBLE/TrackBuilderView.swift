@@ -19,6 +19,7 @@ public struct TrackBuilderView: View {
     @State private var saveConfirmation = false
     @State private var tool: ShapeTool = .rails
     @State private var mapExpanded = false
+    @State private var shapePanelOpen = false
     @State private var exporting = false
     @State private var exportFile: TrackFile?
     @State private var exportError: String?
@@ -256,6 +257,7 @@ public struct TrackBuilderView: View {
 
             if let track = solvedTrack {
                 RailShapeEditor(blueprint: $blueprint, track: track, tool: tool)
+                    .onPreferenceChange(ShapePanelOpen.self) { shapePanelOpen = $0 }
             } else {
                 VStack(spacing: 12) {
                     Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
@@ -286,7 +288,7 @@ public struct TrackBuilderView: View {
                         ForEach(ShapeTool.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .frame(maxWidth: 240)
+                    .frame(maxWidth: 360)
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { mapExpanded.toggle() }
                     } label: {
@@ -307,42 +309,19 @@ public struct TrackBuilderView: View {
             // Berm & Bunker Legend Overlay
             VStack {
                 Spacer()
-                HStack(spacing: 14) {
-                    HStack(spacing: 4) {
-                        Circle().fill(Color(red: 0.82, green: 0.35, blue: 1.0)).frame(width: 8, height: 8)
-                        Text("Berms (\(bermCount))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.cyan).frame(width: 8, height: 8)
-                        Text("Handles (\(blueprint.handles.count))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    HStack(spacing: 4) {
-                        Circle().fill(RailShapeEditor.insideBlue).frame(width: 8, height: 8)
-                        Text("Inside (\(blueprint.insideBerms?.count ?? 0))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    HStack(spacing: 4) {
-                        Circle().fill(RailShapeEditor.mint).frame(width: 8, height: 8)
-                        Text("Rhythm (\(blueprint.rhythms.count))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    HStack(spacing: 4) {
-                        Circle().fill(Color.orange).frame(width: 8, height: 8)
-                        Text("Bunkers (\(bunkerCount))")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(96), spacing: 6, alignment: .leading), count: 3), alignment: .leading, spacing: 3) {
+                    legendItem(Color(red: 0.82, green: 0.35, blue: 1.0), "Berms", bermCount)
+                    legendItem(.cyan, "Handles", blueprint.handles.count)
+                    legendItem(RailShapeEditor.insideBlue, "Inside", (blueprint.insideBerms?.count ?? 0) + blueprint.insideLines.count)
+                    legendItem(RailShapeEditor.mint, "Rhythm", blueprint.rhythms.count)
+                    legendItem(RailShapeEditor.rock, "Islands", blueprint.islands.count)
+                    legendItem(.orange, "Bunkers", bunkerCount)
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Capsule().fill(Color.black.opacity(0.75)))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.75)))
                 .padding(.bottom, 36)
+                .opacity(shapePanelOpen ? 0 : 1)
                 .allowsHitTesting(false)
             }
         }
@@ -697,6 +676,16 @@ public struct TrackBuilderView: View {
         .padding(.top, 4)
     }
 
+    private func legendItem(_ colour: Color, _ label: String, _ count: Int) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(colour).frame(width: 8, height: 8)
+            Text("\(label) (\(count))")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(1)
+        }
+    }
+
     // MARK: - Rhythm (doubles and triples)
 
     /// Pockets bulged out of alternating rails along this piece, each a
@@ -734,7 +723,7 @@ public struct TrackBuilderView: View {
                         .tint(.red.opacity(0.8))
                         .accessibilityLabel("Remove rhythm")
                     }
-                    Text("Drag its pins in Shape Rails → Jumps to space them anywhere on the lap.")
+                    Text("Drag its pins with the map's Jumps tool to space them anywhere on the lap.")
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {

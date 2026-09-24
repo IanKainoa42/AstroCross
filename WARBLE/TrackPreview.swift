@@ -83,11 +83,17 @@ struct TrackOutlineView: View {
                     let next = (i + 4) % count
                     if track.centerBerm(at: i) > 0.05 {
                         var centerPath = Path()
-                        centerPath.move(to: fit.map(track.samples[i].point))
-                        centerPath.addLine(to: fit.map(track.samples[next].point))
+                        centerPath.move(to: fit.map(track.insideBermPoint(at: i)))
+                        centerPath.addLine(to: fit.map(track.insideBermPoint(at: next)))
                         context.stroke(centerPath, with: .color(Color(red: 0.35, green: 0.85, blue: 1.0).opacity(0.85)), lineWidth: 1.8)
                     }
                 }
+            }
+            // Islands, solid and rounded at both ends.
+            for block in track.blocks {
+                var spine = Path()
+                spine.addLines(block.spine.map { fit.map($0) })
+                context.stroke(spine, with: .color(Color(red: 0.78, green: 0.74, blue: 0.68)), style: StrokeStyle(lineWidth: max(2, CGFloat(block.radius * 2 * fit.scale)), lineCap: .round, lineJoin: .round))
             }
 
             var start = Path()

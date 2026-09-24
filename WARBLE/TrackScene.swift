@@ -321,8 +321,36 @@ final class TrackScene: SKScene {
         drawnLeft = deformation.left
         drawnRight = deformation.right
         drawnRevision = deformation.revision
+        addIslands()
         addStartLine()
         buildShips()
+    }
+
+    /// Islands: solid blocks on the road, rimmed like the rails so they
+    /// read as something to go round.
+    private func addIslands() {
+        for block in track.blocks where !block.spine.isEmpty {
+            let path = CGMutablePath()
+            path.move(to: point(block.spine[0]))
+            for spot in block.spine.dropFirst() { path.addLine(to: point(spot)) }
+            if block.spine.count == 1 { path.addLine(to: point(block.spine[0])) }
+            let width = CGFloat(block.radius * 2) * pointsPerUnit
+            let lift: CGFloat = block.raised ? Self.deckLift : 0
+            let rim = SKShapeNode(path: path)
+            rim.strokeColor = Self.railColor.withAlphaComponent(0.95)
+            rim.lineWidth = width + stroke(0.02, atLeast: 2)
+            rim.lineCap = .round
+            rim.lineJoin = .round
+            rim.zPosition = 3.5 + lift
+            let body = SKShapeNode(path: path)
+            body.strokeColor = SKColor(red: 0.20, green: 0.21, blue: 0.26, alpha: 1)
+            body.lineWidth = width
+            body.lineCap = .round
+            body.lineJoin = .round
+            body.zPosition = 3.6 + lift
+            trackLayer.addChild(rim)
+            trackLayer.addChild(body)
+        }
     }
 
     /// Scales and turns the lap to fill the play area. The bounds take in a
@@ -605,8 +633,8 @@ final class TrackScene: SKScene {
             let next = wrap(i + 1)
             let cb = track.centerBerm(at: i)
             guard cb > 0.05 else { continue }
-            let p1 = point(track.samples[i].point)
-            let p2 = point(track.samples[next].point)
+            let p1 = point(track.insideBermPoint(at: i))
+            let p2 = point(track.insideBermPoint(at: next))
             centerGlowPath.move(to: p1)
             centerGlowPath.addLine(to: p2)
             centerLinePath.move(to: p1)
