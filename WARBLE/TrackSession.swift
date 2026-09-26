@@ -175,9 +175,16 @@ final class TrackSession {
     }
 
     /// Host only: every pilot still at the table has taken the flag.
-    var everyPilotFinished: Bool {
-        guard let online else { return true }
-        return online.pilotNames.keys.allSatisfy { $0 < state.cars.count && state.cars[$0].finishSeconds != nil }
+    var everyPilotFinished: Bool { pilotsStillRacing == 0 }
+
+    /// Pilots at the table who have not crossed the line yet. Bots are never
+    /// waited on; a pilot who drops is a bot.
+    var pilotsStillRacing: Int {
+        guard let online else { return 0 }
+        return online.pilotNames.keys.filter { hostCar in
+            let car = OnlineSeating.localCar(hostCar, seat: seat)
+            return car >= state.cars.count || state.cars[car].finishSeconds == nil
+        }.count
     }
 
     private func refreshTags() {

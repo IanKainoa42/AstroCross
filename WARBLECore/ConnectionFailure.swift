@@ -209,7 +209,9 @@ public enum InviteNotice: Equatable, Sendable {
     case incompatible(name: String)
     case unableToConnect(name: String)
     case noAnswer(name: String)
-    case wireMismatch(name: String)
+    /// A pilot on another build. `theyNeedUpdate` when theirs is the older
+    /// one; otherwise this phone is behind.
+    case wireMismatch(name: String, theyNeedUpdate: Bool)
     case unreadablePacket(name: String)
     case pilotDropped(name: String)
     case pilotBack(name: String)
@@ -247,8 +249,10 @@ public enum InviteNotice: Equatable, Sendable {
             return "\(name.uppercased()) · COULDN'T CONNECT"
         case let .noAnswer(name):
             return "\(name.uppercased()) · NO ANSWER"
-        case let .wireMismatch(name):
-            return "\(name.uppercased()) · DIFFERENT BUILD · UPDATE BOTH"
+        case let .wireMismatch(name, theyNeedUpdate):
+            return theyNeedUpdate
+                ? "\(name.uppercased()) NEEDS THE UPDATE · CAN'T JOIN"
+                : "\(name.uppercased()) HAS A NEWER BUILD · UPDATE ASTROCROSS"
         case let .unreadablePacket(name):
             return "CAN'T READ \(name.uppercased()) · UPDATE BOTH"
         case let .pilotDropped(name):

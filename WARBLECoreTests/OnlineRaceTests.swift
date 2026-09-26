@@ -53,6 +53,7 @@ import simd
             .rails(RailSnapshot(engine.state.deformation, inputTicks: [1: 5, 2: 9_000_000])),
             .ruts(RutSnapshot(engine.state.rutMap, inputTicks: [1: 7])),
             .ready,
+            .hello,
             .seating(plan: ["G:a": 0, "G:b": 1], tuning: tuning),
             .ping(nanoseconds: 123_456_789),
             .lobby(OnlineLobby(race: 2, votes: ["G:a": "oval", "G:b": "serpent"], secondsLeft: 17)),

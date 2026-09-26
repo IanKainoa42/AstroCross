@@ -21,6 +21,10 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// Reliable, about once a second: the ruts carved since the last one.
     case ruts(RutSnapshot)
     case ready
+    /// Said by every board the moment it joins a table, before any seating:
+    /// the envelope's version is the point, so a pilot on another build is
+    /// turned away at the door rather than seated and lost at the lights.
+    case hello
     /// The host's seating plan, Game Center player ID to car, and the whole
     /// race setup, so every board draws the same track and field.
     case seating(plan: [String: Int], tuning: TrackTuningSnapshot)
@@ -71,7 +75,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 15: Crossover and Kidney reshaped; Warble, Shark Bait, Treble Cliffs,
     /// Bristler and Led Tasso added to the built-ins that race online; drawn
     /// inside lines smoothed.
-    public static let currentVersion: UInt16 = 15
+    /// 16: `hello`, so a pilot on another build is found before the grid.
+    public static let currentVersion: UInt16 = 16
 
     public var version: UInt16
     public var sequence: UInt64

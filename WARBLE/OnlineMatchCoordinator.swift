@@ -240,6 +240,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// Uptime the current table started waiting for someone to connect.
     private var waitingSince: TimeInterval?
     private var mismatchedPeers: Set<String> = []
+    /// Who sent the invite this phone joined on: the host-to-be, before any
+    /// seating has said so.
+    private var inviterID: String?
     /// Pilots whose packets could not be read, each said once.
     private var unreadablePeers: Set<String> = []
     private var sendFailureNoted = false
@@ -785,6 +788,7 @@ final class OnlineMatchCoordinator: NSObject,
         lifecycle.beginConfiguration()
         match.delegate = self
         status = .matching
+        sayHello()
         note("TABLE: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount) · \(role)")
         beginDoorWatch()
         tryStartAsHost()
@@ -851,6 +855,9 @@ final class OnlineMatchCoordinator: NSObject,
                 let peersHere = !(self.match?.players.isEmpty ?? true)
 
                 if peersHere {
+                    // Said again every second: GameKit drops a message that
+                    // lands before the peer's delegate is up.
+                    self.sayHello()
                     self.doorSecondsRemaining = nil
                     if waited >= OnlineTimeouts.seatWithWhoIsHereSeconds {
                         self.note("SEATING WITH WHO IS HERE AFTER \(waited)s")
@@ -899,12 +906,13 @@ final class OnlineMatchCoordinator: NSObject,
             if let summary = inviteRoster.waitingSummary(at: Self.now) { note(summary) }
             return
         }
-        guard !match.players.isEmpty else {
+        // A pilot on another build never takes a seat.
+        let peerIDs = match.players.map(\.gamePlayerID).filter { !mismatchedPeers.contains($0) }
+        guard !peerIDs.isEmpty else {
             note("WAITING FOR A PILOT TO CONNECT")
             return
         }
         let localID = GKLocalPlayer.local.gamePlayerID
-        let peerIDs = match.players.map(\.gamePlayerID)
         guard OnlineSeating.localHosts(localID: localID, peerIDs: peerIDs, role: role) else {
             note("WAITING FOR HOST TO SEAT THE GRID")
             return
@@ -937,9 +945,23 @@ final class OnlineMatchCoordinator: NSObject,
         if isMatchReady, isAuthoritative { openLobby() }
     }
 
+    /// The table is on once every seat still flying has shaken hands --
+    /// checked on each hello back, and again whenever a seat goes to a bot,
+    /// since that can leave nobody left to wait for.
+    private func startIfEveryoneReady() {
+        guard allPeersReady else { return }
+        if !isMatchReady {
+            isMatchReady = true
+            if isAuthoritative { openLobby() }
+        }
+        if status != .connected, droppedCars.isEmpty { status = .connected }
+    }
+
     private var allPeersReady: Bool {
         guard match != nil, lifecycle.phase == .active else { return false }
-        return OnlineSeating.allPeersReady(seating: seating, localID: GKLocalPlayer.local.gamePlayerID, readyPeers: readyPeers)
+        // A seat that has dropped or was turned away is a bot: nobody waits on it.
+        let flying = seating.filter { !droppedCars.contains($0.value) }
+        return OnlineSeating.allPeersReady(seating: flying, localID: GKLocalPlayer.local.gamePlayerID, readyPeers: readyPeers)
     }
 
     /// GameKit drops a message sent before the peer's delegate is installed,
@@ -1030,12 +1052,68 @@ final class OnlineMatchCoordinator: NSObject,
         match?.players.first { $0.gamePlayerID == playerID }?.displayName ?? "PILOT"
     }
 
+    /// Every board's build, said to everyone the moment it joins a table.
+    /// Quiet: a hello that fails to send is said again next second, and must
+    /// never end the table.
+    private func sayHello() {
+        sendQuietly(.hello, mode: .reliable)
+    }
+
+    /// A pilot on another build can't race this table. They are never
+    /// seated, a seat they already hold goes to a bot, and every board --
+    /// each hears the other build for itself -- says who needs the update.
+    /// Only a host on another build ends the table for this phone.
+    private func turnAway(_ playerID: String, version: UInt16) {
+        guard mismatchedPeers.insert(playerID).inserted else { return }
+        let name = nameOf(playerID)
+        let local = WireEnvelope.currentVersion
+        note("WIRE MISMATCH: \(name) ON WIRE \(version), WE ARE \(local) · NOT SEATED")
+        inviteNotice = .wireMismatch(name: name, theyNeedUpdate: version < local)
+        readyPeers.remove(playerID)
+        let failure = ConnectionFailureReason.wireMismatch(peerName: name, peerVersion: version, localVersion: local)
+        let anyoneElse = match?.players.contains { !mismatchedPeers.contains($0.gamePlayerID) } ?? false
+        switch lifecycle.phase {
+        case .configuring:
+            // The pilot who asked us is the one who would seat us.
+            guard playerID == inviterID || (!anyoneElse && !inviteRoster.isAnyoneComing) else {
+                tryStartAsHost()
+                return
+            }
+            leaveMatch()
+            status = .failed(reason: failure)
+        case .active:
+            if playerID == hostID {
+                heartbeatTask?.cancel()
+                lifecycle.finish()
+                disconnectTransport()
+                status = .failed(reason: failure)
+                return
+            }
+            guard let car = seating[playerID], car != 0, droppedCars.insert(car).inserted else { return }
+            inputBuffers[car] = nil
+            if isAuthoritative, droppedCars.count >= seating.count - 1 {
+                status = .failed(reason: failure)
+            }
+            startIfEveryoneReady()
+        default:
+            break
+        }
+    }
+
     /// Host gone: the guest's race is over. Guest gone: their car is a bot.
     private func pilotLeft(_ playerID: String, name: String) {
         guard lifecycle.acceptsGameplayData else { return }
         readyPeers.remove(playerID)
         if !isAuthoritative {
-            guard playerID == hostID else { return }
+            guard playerID == hostID else {
+                // A fellow guest: their car is the host's bot now. Said here
+                // too, so the whole table knows, and not waited on.
+                guard let car = seating[playerID], droppedCars.insert(car).inserted else { return }
+                note("\(name) DROPPED · CAR \(car) TO A BOT")
+                inviteNotice = .pilotDropped(name: name)
+                startIfEveryoneReady()
+                return
+            }
             note("HOST \(name) LEFT")
             heartbeatTask?.cancel()
             lifecycle.finish()
@@ -1054,6 +1132,7 @@ final class OnlineMatchCoordinator: NSObject,
         if droppedCars.count >= seating.count - 1 {
             status = .failed(reason: .everyoneLeft)
         }
+        startIfEveryoneReady()
     }
 
     // MARK: - Lobby
@@ -1239,15 +1318,7 @@ final class OnlineMatchCoordinator: NSObject,
         do {
             envelope = try codec.decode(data)
         } catch WireProtocolError.unsupportedVersion(let version) {
-            if mismatchedPeers.insert(playerID).inserted {
-                let name = nameOf(playerID)
-                note("WIRE MISMATCH: \(name) ON WIRE \(version), WE ARE \(WireEnvelope.currentVersion)")
-                inviteNotice = .wireMismatch(name: name)
-                if lifecycle.phase == .configuring || !isMatchReady {
-                    leaveMatch()
-                    status = .failed(reason: .wireMismatch(peerName: name, peerVersion: version, localVersion: WireEnvelope.currentVersion))
-                }
-            }
+            turnAway(playerID, version: version)
             return
         } catch {
             // Said, not swallowed: an unreadable pad is a ship that flies itself.
@@ -1316,6 +1387,9 @@ final class OnlineMatchCoordinator: NSObject,
         case let .ruts(ruts):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
             if let onRuts { onRuts(ruts) } else { pendingRuts.append(ruts) }
+        case .hello:
+            // The envelope decoding is the whole message: same build.
+            break
         case .ready:
             guard lifecycle.acceptsNetworkMessages else { return }
             let firstHearing = readyPeers.insert(playerID).inserted
@@ -1324,12 +1398,7 @@ final class OnlineMatchCoordinator: NSObject,
                 note("HANDSHAKE: \(nameOf(playerID)) READY (\(readyPeers.count)/\(max(1, seating.count - 1)))")
                 sendHandshake()
             }
-            guard allPeersReady else { return }
-            if !isMatchReady {
-                isMatchReady = true
-                if isAuthoritative { openLobby() }
-            }
-            if status != .connected, droppedCars.isEmpty { status = .connected }
+            startIfEveryoneReady()
         case let .profile(seat, hull):
             // Only a seated pilot can name a car, and only their own; a
             // profile that lands before the seating plan is dropped and
@@ -1405,6 +1474,7 @@ final class OnlineMatchCoordinator: NSObject,
                 // On the link, not merely invited: a table that collapses
                 // before anyone arrives has raced nobody.
                 PilotDirectory.shared.recordRaced(id: playerID)
+                self.sayHello()
                 if self.inviteRoster.ticket(id: playerID)?.state.isWaiting == true {
                     self.inviteRoster.answer(id: playerID, with: .accepted)
                     self.inviteNotice = .pilotJoining(name: displayName)
@@ -1478,6 +1548,7 @@ final class OnlineMatchCoordinator: NSObject,
         matchmakingGeneration += 1
         let generation = matchmakingGeneration
         role = .invitee
+        inviterID = invite.sender.gamePlayerID
         inviteNotice = .joining(hostName: senderDisplayName)
         status = .matching
         GKMatchmaker.shared().match(for: invite) { [weak self] match, error in
@@ -1526,6 +1597,7 @@ final class OnlineMatchCoordinator: NSObject,
         waitingSince = nil
         openRequest = nil
         inviteRoster.removeAll()
+        inviterID = nil
         heartbeatTask?.cancel()
         heartbeatTask = nil
         lifecycle.reset()

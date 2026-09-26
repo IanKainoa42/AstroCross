@@ -93,7 +93,13 @@ struct TrackView: View {
                     CountdownView(value: max(1, Int(session.countdownSecondsRemaining.rounded(.up))))
                         .allowsHitTesting(false)
                 }
-                if session.state.phase == .finished, warmup == nil {
+                if session.state.phase == .finished, warmup == nil, !session.everyPilotFinished {
+                    LiveFinishBoard(session: session)
+                        .padding(.top, hudBottom + 10)
+                        .padding(.trailing, max(geometry.safeAreaInsets.trailing, 16))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .allowsHitTesting(false)
+                } else if session.state.phase == .finished, warmup == nil {
                     RaceResultsOverlay(
                         session: session,
                         again: online == nil ? { session.nextRound() } : nil,
@@ -154,14 +160,12 @@ struct TrackView: View {
                 }
             }
             .task(id: session.state.phase) {
-                // Online, the table goes back to the lobby by itself: a few
-                // seconds after every pilot is in, or soon after the host is
-                // if someone is still out there. Nobody re-invites anybody.
+                // Online, the table goes back to the lobby by itself a few
+                // seconds after the last pilot is in -- never before, however
+                // long they take. Nobody re-invites anybody.
                 if let online, online.isAuthoritative, session.state.phase == .finished {
-                    var waited = 0
-                    while !Task.isCancelled, waited < 40, !session.everyPilotFinished {
+                    while !Task.isCancelled, !session.everyPilotFinished {
                         try? await Task.sleep(for: .seconds(1))
-                        waited += 1
                     }
                     try? await Task.sleep(for: .seconds(6))
                     guard !Task.isCancelled else { return }
@@ -419,6 +423,12 @@ private struct TrackHUD: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// A finishing time the way a board shows it: 1:23.45.
+    static func raceClock(_ seconds: Double) -> String {
+        let hundredths = Int((seconds * 100).rounded())
+        return String(format: "%d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+    }
+
     static func clock(_ seconds: Double?) -> String {
         guard let seconds else { return "BEST LAP --.--s" }
         return String(format: "BEST LAP %.2fs", seconds)
@@ -555,9 +565,7 @@ private struct RaceResultsOverlay: View {
             }
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
             if let online = session.online {
-                Text(online.isAuthoritative
-                    ? "SAME TABLE · BACK TO THE VOTE ONCE EVERY PILOT IS IN"
-                    : "SAME TABLE · BACK TO THE VOTE WHEN THE HOST IS IN")
+                Text("EVERY PILOT IS IN · SAME TABLE · BACK TO THE VOTE")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -606,7 +614,7 @@ private struct RaceResultsOverlay: View {
 
     private func row(place: Int, car index: Int, state: TrackState, series: GrandPrix?) -> some View {
         let car = state.cars[index]
-        let result = car.finishSeconds.map { String(format: "%.2f", $0) }
+        let result = car.finishSeconds.map(TrackHUD.raceClock)
             ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))"
         let racePlace = state.place(of: index)
         return HStack(spacing: 10) {
@@ -632,6 +640,58 @@ private struct RaceResultsOverlay: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Mario Kart's finish: the race runs on behind a narrow board, and each
+/// pilot's time drops into it as they cross. The full results card, and the
+/// vote after it, wait for the last pilot at the table.
+private struct LiveFinishBoard: View {
+    let session: TrackSession
+
+    var body: some View {
+        let state = session.state
+        let place = state.place(of: 0)
+        let waiting = session.pilotsStillRacing
+        VStack(alignment: .leading, spacing: 8) {
+            Text(place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                .font(.system(size: 20, weight: .black, design: .rounded)).tracking(1.5)
+                .foregroundStyle(place == 1 ? Color.cyan : .orange)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(state.standings.enumerated()), id: \.element) { position, index in
+                    row(place: position + 1, car: index, state: state)
+                }
+            }
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .animation(.spring(duration: 0.35), value: state.finishOrder)
+            Text(waiting == 1 ? "WAITING ON 1 PILOT" : "WAITING ON \(waiting) PILOTS")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .padding(14)
+        .frame(width: 250, alignment: .leading)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.2)))
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("live-finish-board")
+    }
+
+    private func row(place: Int, car index: Int, state: TrackState) -> some View {
+        let car = state.cars[index]
+        let finished = car.finishSeconds != nil
+        return HStack(spacing: 6) {
+            Text("P\(place)").frame(width: 26, alignment: .leading)
+            Circle().fill(session.color(ofCar: index)).frame(width: 8, height: 8)
+            Text(index == 0 ? "YOU" : session.pilotName(ofCar: index)?.uppercased() ?? "BOT \(index)")
+                .lineLimit(1)
+                .fontWeight(index == 0 ? .black : .semibold)
+            Spacer(minLength: 6)
+            Text(car.finishSeconds.map(TrackHUD.raceClock)
+                 ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
+                .foregroundStyle(finished ? .white : .white.opacity(0.5))
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
     }
 }
 
