@@ -20,6 +20,7 @@ import simd
             "astrocross.bestlap.sharkbait",
             "astrocross.bestlap.treblecliffs",
             "astrocross.bestlap.warble",
+            "astrocross.bestlap.wetzel",
         ])
         #expect(Leaderboards.winsID == "astrocross.wins")
     }

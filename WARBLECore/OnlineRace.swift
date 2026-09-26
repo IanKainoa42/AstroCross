@@ -76,7 +76,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// Bristler and Led Tasso added to the built-ins that race online; drawn
     /// inside lines smoothed.
     /// 16: `hello`, so a pilot on another build is found before the grid.
-    public static let currentVersion: UInt16 = 16
+    public static let currentVersion: UInt16 = 17
 
     public var version: UInt16
     public var sequence: UInt64
