@@ -14,6 +14,11 @@ import simd
             "astrocross.bestlap.oval",
             "astrocross.bestlap.wedge",
             "astrocross.bestlap.kidney",
+            "astrocross.bestlap.bristler",
+            "astrocross.bestlap.ledtasso",
+            "astrocross.bestlap.sharkbait",
+            "astrocross.bestlap.treblecliffs",
+            "astrocross.bestlap.warble",
         ])
         #expect(Leaderboards.winsID == "astrocross.wins")
     }

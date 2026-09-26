@@ -1,0 +1,553 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 2
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 2
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 8
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 11
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 11
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 14
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 14
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 16
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 16
+      }
+    }
+  ],
+  "blurb" : "A figure eight with a bridge over the middle and four hairpins.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.4938778137575423,
+        "piece" : 16
+      },
+      "offset" : 0.145,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.8492371329091015,
+        "piece" : 14
+      },
+      "offset" : -0.25,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.8275874206414734,
+        "piece" : 15
+      },
+      "offset" : -0.095,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.2279025586401664,
+        "piece" : 16
+      },
+      "offset" : 0.095,
+      "side" : 0
+    }
+  ],
+  "id" : "crossover",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.28611096670296565,
+        "piece" : 14
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7147385380508695,
+        "piece" : 14
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.27801347874214444,
+        "piece" : 16
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.722439966085297,
+        "piece" : 16
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.7197934709041132,
+        "piece" : 16
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.055504279518312966,
+        "piece" : 17
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.2833215110951237,
+        "piece" : 2
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.2620544480253817,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.714376650834567,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.04381823142983994,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.12504285464788079,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8854406637826594,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.6459567271395193,
+        "piece" : 8
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.5000624947452268,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.577628825844995,
+        "piece" : 10
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.6868284457861414,
+        "piece" : 10
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.8872336907052777,
+        "piece" : 11
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.5832770732365088,
+        "piece" : 12
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.02458620313844373,
+        "piece" : 11
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.6961086056380006,
+        "piece" : 11
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.08728983720567791,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.3452337013044184,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.9842794787336343,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.30557754194825754,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.831618357670915,
+        "piece" : 15
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.2499487550708528,
+        "piece" : 16
+      }
+    }
+  ],
+  "name" : "Crossover",
+  "pieces" : [
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.52,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 70,
+          "radius" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.42,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.65
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -165,
+          "radius" : 1.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.36,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.52,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 155,
+          "radius" : 1.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 40,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.44,
+      "raised" : true,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 1.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -25,
+          "radius" : 1.5
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.4,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.95
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 95,
+          "radius" : 2.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -15,
+          "radius" : 1.5
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.33,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -155,
+          "radius" : 1.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.6
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "chicane" : 0.05,
+      "depth" : 0.27,
+      "pockets" : [
+        {
+          "along" : 0.589491160715985,
+          "piece" : 9
+        },
+        {
+          "along" : 0.46103781460152027,
+          "piece" : 10
+        },
+        {
+          "along" : 0.9179833719901684,
+          "piece" : 10
+        },
+        {
+          "along" : 0.24670025167802279,
+          "piece" : 10
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 3
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.23,
+      "pockets" : [
+        {
+          "along" : 0.17189179708142982,
+          "piece" : 5
+        },
+        {
+          "along" : 0.35821708327484836,
+          "piece" : 4
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 1.65
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.26,
+      "pockets" : [
+        {
+          "along" : 0.9233765684416211,
+          "piece" : 3
+        },
+        {
+          "along" : 0.6967347848059524,
+          "piece" : 4
+        }
+      ],
+      "startSide" : 1,
+      "width" : 1.9
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.26,
+      "pockets" : [
+        {
+          "along" : 0.04657596167757858,
+          "piece" : 17
+        },
+        {
+          "along" : 0.7119694990238883,
+          "piece" : 17
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 0.5,
+      "width" : 4
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.14,
+      "pockets" : [
+        {
+          "along" : 0.9829326457603941,
+          "piece" : 12
+        },
+        {
+          "along" : 0.22128969005898885,
+          "piece" : 12
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 0.25,
+      "width" : 1.3
+    }
+  ]
+}

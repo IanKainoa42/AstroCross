@@ -1,0 +1,678 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 13
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 13
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 14
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 14
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 16
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 16
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 17
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 17
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 20
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 20
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 21
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 21
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 23
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 23
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 27
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 27
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 3
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.9607633182419376,
+        "piece" : 0
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 0
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 4
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.13234368832116666,
+        "piece" : 5
+      }
+    }
+  ],
+  "blurb" : "The long one: crossovers, bridges and a double to throw you.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.9204664719531767,
+        "piece" : 4
+      },
+      "offset" : 0,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.8102140545429052,
+        "piece" : 6
+      },
+      "offset" : 1.31,
+      "reach" : 4.1,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.9815359446593386,
+        "piece" : 6
+      },
+      "offset" : 1.115,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.23267086475234222,
+        "piece" : 7
+      },
+      "offset" : 0.865,
+      "side" : 0
+    }
+  ],
+  "id" : "warble",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.2754787543728285,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7245518510552585,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.7500241603154366,
+        "piece" : 13
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.5644019862502998,
+        "piece" : 14
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.877767680550403,
+        "piece" : 16
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.598955829198287,
+        "piece" : 17
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.4366765053911476,
+        "piece" : 20
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.2555804842173923,
+        "piece" : 21
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.2777819342717293,
+        "piece" : 23
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7222194488491311,
+        "piece" : 23
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.27941502501654164,
+        "piece" : 27
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7205764842155815,
+        "piece" : 27
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.14065280836914545,
+        "piece" : 8
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8281548864834163,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.9652916836460675,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7102370429137468,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.9900526214980498,
+        "piece" : 28
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8993094089754827,
+        "piece" : 30
+      }
+    }
+  ],
+  "name" : "Warble",
+  "pieces" : [
+    {
+      "halfWidth" : 0.82,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.82,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.45
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 165,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.9,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.55,
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -135,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.94,
+      "halfWidth" : 0.66,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -65,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.88,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 60,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.84,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.55
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 2.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -70,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 70,
+          "radius" : 2.1
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 2.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -55,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 55,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 120,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -120,
+          "radius" : 2.3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 1.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.3
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 2.55
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.95
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.6
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 2.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 2.15
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 3
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 1,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 3
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "depth" : 0.36,
+      "pockets" : [
+        {
+          "along" : 0.7658696850204395,
+          "piece" : 18
+        },
+        {
+          "along" : 0.4457676094503918,
+          "piece" : 19
+        },
+        {
+          "along" : 0.11086266140187358,
+          "piece" : 20
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 0.4,
+      "width" : 3.25
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.6,
+      "pockets" : [
+        {
+          "along" : 9.14422998180241e-06,
+          "piece" : 4
+        },
+        {
+          "along" : 0.7632375054722078,
+          "piece" : 0
+        },
+        {
+          "along" : 0.5932741807108315,
+          "piece" : 1
+        },
+        {
+          "along" : 0.22060803694538766,
+          "piece" : 3
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 4
+    }
+  ]
+}

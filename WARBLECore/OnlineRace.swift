@@ -68,7 +68,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 14: rhythm pockets are free pins with chicanes and tosses, inside
     /// berms are drawn anywhere across the road, and islands stand on it --
     /// all in the track, and all flown by the engine.
-    public static let currentVersion: UInt16 = 14
+    /// 15: Crossover and Kidney reshaped; Warble, Shark Bait, Treble Cliffs,
+    /// Bristler and Led Tasso added to the built-ins that race online; drawn
+    /// inside lines smoothed.
+    public static let currentVersion: UInt16 = 15
 
     public var version: UInt16
     public var sequence: UInt64

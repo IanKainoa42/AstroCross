@@ -506,6 +506,23 @@ struct RhythmTests {
         #expect(!TrackGeometry(blueprint: Self.blueprint()).centerBerm.contains { $0 > 0 })
     }
 
+    @Test("A shakily drawn inside line still runs smooth")
+    func drawnInsideLineIsSmooth() {
+        var blueprint = Self.blueprint()
+        // A zigzag scrawled every 0.05 from rail to rail.
+        blueprint.insideLines = [.init(points: (0 ... 12).map { step in
+            .init(at: .init(piece: Self.straight, along: 0.2 + 0.05 * Double(step)), across: step % 2 == 0 ? 0.6 : -0.6)
+        })]
+        let track = TrackGeometry(blueprint: blueprint)
+        let from = Self.index(track, piece: Self.straight, along: 0.3)
+        let to = Self.index(track, piece: Self.straight, along: 0.7)
+        for index in from + 1 ... to {
+            #expect(abs(track.centerOffset(at: index) - track.centerOffset(at: index - 1)) < 0.02)
+            // Rail to rail every 0.05 averages out to the middle.
+            #expect(abs(track.centerOffset(at: index)) < 0.02)
+        }
+    }
+
     @Test("An island stands where it is set, as long and wide as asked")
     func islandBlock() {
         var blueprint = Self.blueprint()

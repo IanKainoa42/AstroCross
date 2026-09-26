@@ -199,7 +199,8 @@ struct CustomTrackStoreTests {
             #expect(url.deletingPathExtension().lastPathComponent == blueprint.id)
             #expect(TrackCatalog.builtInBlueprints.first { $0.id == blueprint.id }?.handles == blueprint.handles)
         }
-        #expect(TrackCatalog.builtInBlueprints.map(\.id) == TrackCatalog.sourceBlueprints.map(\.id))
+        #expect(Array(TrackCatalog.builtInBlueprints.map(\.id).prefix(TrackCatalog.sourceBlueprints.count)) == TrackCatalog.sourceBlueprints.map(\.id))
+        #expect(Set(TrackCatalog.builtInBlueprints.map(\.id)).count == TrackCatalog.builtInBlueprints.count)
     }
 
     @Test("A track carries the pieces it was solved from")

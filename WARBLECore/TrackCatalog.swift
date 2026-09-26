@@ -47,15 +47,22 @@ public enum TrackCatalog {
 
     /// The stock tracks: each as reshaped in the builder and exported into
     /// `WARBLECore/Tracks/<id>.json` where it has been, otherwise as laid out
-    /// in `sourceBlueprints`. These are what race online, so a reshaped
+    /// in `sourceBlueprints`, then every exported track with an id of its own
+    /// after them. These are what race online, so a reshaped or added
     /// built-in ships to every pilot at once.
     public static let builtInBlueprints: [TrackBlueprint] = {
         var bundled: [String: TrackBlueprint] = [:]
+        var added: [TrackBlueprint] = []
         for blueprint in bundledBlueprints where bundled[blueprint.id] == nil {
             bundled[blueprint.id] = blueprint
+            if !sourceBlueprints.contains(where: { $0.id == blueprint.id }) { added.append(blueprint) }
         }
-        return sourceBlueprints.map { bundled[$0.id] ?? $0 }
+        return sourceBlueprints.map { bundled[$0.id] ?? $0 } + added
     }()
+
+    /// The basic layouts, as laid out in code before any reshape: what the
+    /// builder offers to start a track from.
+    public static var templates: [TrackBlueprint] { sourceBlueprints }
 
     /// Every exported track file shipped in the bundle.
     static var bundledTrackFiles: [URL] {
@@ -71,21 +78,26 @@ public enum TrackCatalog {
     enum BundledTrackError: Error, CustomStringConvertible {
         case unsolvable(file: String, problem: String)
         case unknownID(file: String, id: String)
+        case misnamed(file: String, id: String)
 
         var description: String {
             switch self {
             case let .unsolvable(file, problem): "\(file) does not solve: \(problem)"
-            case let .unknownID(file, id): "\(file) is \(id), which is not a built-in"
+            case let .unknownID(file, id): "\(file) is \(id), a custom track's id"
+            case let .misnamed(file, id): "\(file) holds \(id), so it should be \(id).json"
             }
         }
     }
 
-    /// One exported track, only if it would race: a built-in's id, and a
-    /// loop that closes.
+    /// One exported track, only if it would race: a built-in's own id (a
+    /// stock one, or a new one named after its file), and a loop that closes.
     static func readBundled(_ url: URL) throws -> TrackBlueprint {
         let blueprint = try JSONDecoder().decode(TrackBlueprint.self, from: Data(contentsOf: url))
-        guard sourceBlueprints.contains(where: { $0.id == blueprint.id }) else {
+        guard !blueprint.id.hasPrefix("custom_") else {
             throw BundledTrackError.unknownID(file: url.lastPathComponent, id: blueprint.id)
+        }
+        guard url.deletingPathExtension().lastPathComponent == blueprint.id else {
+            throw BundledTrackError.misnamed(file: url.lastPathComponent, id: blueprint.id)
         }
         if let problem = TrackGeometry.validate(blueprint: blueprint) {
             throw BundledTrackError.unsolvable(file: url.lastPathComponent, problem: problem)
@@ -327,7 +339,7 @@ public enum TrackCatalog {
     /// built-in's own id and name, whatever the fork was called.
     public static func exported(_ blueprint: TrackBlueprint) -> TrackBlueprint {
         var copy = blueprint
-        if let origin = blueprint.origin, let source = sourceBlueprints.first(where: { $0.id == origin }) {
+        if let origin = blueprint.origin, let source = builtInBlueprints.first(where: { $0.id == origin }) {
             copy.id = origin
             copy.name = source.name
         }

@@ -14,3 +14,8 @@ it is what races solo and online.
    older build can't meet it on the grid.
 
 Delete a file to go back to the track as laid out in code.
+
+A file whose id isn't one of `sourceBlueprints` is a **new** built-in: it
+races online after the stock tracks. Its file must be named `<id>.json` and
+the id must not start with `custom_`. Give it a Game Center leaderboard
+`astrocross.bestlap.<id>` in App Store Connect, or its best laps go nowhere.

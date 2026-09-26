@@ -1265,6 +1265,45 @@ public struct TrackGeometry: Equatable, Sendable {
         validate(blueprint: blueprint) == nil
     }
 
+    /// A piece of a track that will not close, laid where it falls.
+    public struct SketchPiece: Sendable {
+        public var points: [SIMD2<Double>]
+        public var halfWidth: Double
+        public var isFlex: Bool
+    }
+
+    /// A blueprint that will not close, laid end to end anyway so the
+    /// builder can still show what is wrong with it. The flex straights take
+    /// whatever lengths bring the end nearest the start, clamped to a sliver
+    /// when the loop cannot close; the gap from `end` back to the origin is
+    /// what is left to fix.
+    public static func sketch(blueprint: TrackBlueprint) -> (pieces: [SketchPiece], end: SIMD2<Double>) {
+        let pieces = blueprint.pieces
+        let probe = lay(pieces, flex: Array(repeating: 0, count: pieces.count))
+        var flex = Array(repeating: 1.0, count: probe.flexDirections.count)
+        if probe.flexDirections.count == 2 {
+            let first = probe.flexDirections[0]
+            let second = probe.flexDirections[1]
+            let determinant = first.x * second.y - first.y * second.x
+            if abs(determinant) > 1e-3 {
+                let gap = -probe.end
+                let a = (gap.x * second.y - gap.y * second.x) / determinant
+                let b = (first.x * gap.y - first.y * gap.x) / determinant
+                flex = [min(8, max(0.15, a)), min(8, max(0.15, b))]
+            }
+        }
+        let laid = lay(pieces, flex: flex)
+        let sketched = pieces.indices.map { index -> SketchPiece in
+            let from = laid.pieceStarts[index]
+            let to = index + 1 < pieces.count ? laid.pieceStarts[index + 1] : laid.points.count
+            let tail = index + 1 < pieces.count ? laid.points[to] : laid.end
+            var isFlex = false
+            if case .flex = pieces[index].shape { isFlex = true }
+            return SketchPiece(points: Array(laid.points[from ..< to]) + [tail], halfWidth: pieces[index].halfWidth, isFlex: isFlex)
+        }
+        return (sketched, laid.end)
+    }
+
     public init(blueprint: TrackBlueprint) {
         let pieces = blueprint.pieces
         let probe = Self.lay(pieces, flex: [0, 0])
@@ -1641,7 +1680,41 @@ public struct TrackGeometry: Equatable, Sendable {
             kept.append(point)
         }
         guard kept.count >= 2, kept[kept.count - 1].at - kept[0].at > 0.05 else { return nil }
-        return LaidLine(points: kept)
+        return LaidLine(points: smoothed(kept))
+    }
+
+    /// Spacing a drawn line is resampled at before it is smoothed.
+    static let lineStep = 0.04
+    /// How far either way each smoothing pass averages a drawn line.
+    static let lineSmoothing = 0.3
+
+    /// A drawn line however shakily drawn, as a smooth one: resampled evenly
+    /// along the lap, then averaged three times over `lineSmoothing` either
+    /// way, the window shrinking to nothing at the ends so they stay where
+    /// they were drawn.
+    static func smoothed(_ points: [(at: Double, across: Double)]) -> [(at: Double, across: Double)] {
+        guard let first = points.first, let last = points.last else { return points }
+        let steps = max(2, Int(((last.at - first.at) / lineStep).rounded(.up)))
+        var next = 1
+        var across = (0 ... steps).map { step -> Double in
+            let at = first.at + (last.at - first.at) * Double(step) / Double(steps)
+            while next < points.count - 1, points[next].at < at { next += 1 }
+            let a = points[next - 1], b = points[next]
+            let t = max(0, min(1, (at - a.at) / max(b.at - a.at, 1e-9)))
+            return a.across + (b.across - a.across) * t
+        }
+        let reach = max(1, Int((lineSmoothing / ((last.at - first.at) / Double(steps))).rounded()))
+        for _ in 0 ..< 3 {
+            var sums = [0.0]
+            for value in across { sums.append(sums[sums.count - 1] + value) }
+            across = across.indices.map { index in
+                let r = min(reach, index, across.count - 1 - index)
+                return (sums[index + r + 1] - sums[index - r]) / Double(2 * r + 1)
+            }
+        }
+        return across.enumerated().map { step, value in
+            (first.at + (last.at - first.at) * Double(step) / Double(steps), value)
+        }
     }
 
     /// A drawn line at `s`: how hard it holds (easing in and out over
@@ -1984,6 +2057,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var heading = 0.0
         var flexDirections: [SIMD2<Double>] = []
         var length = 0.0
+        /// Where each piece's points begin in `points`.
+        var pieceStarts: [Int] = []
     }
 
     private static func lay(_ pieces: [TrackBlueprint.Piece], flex: [Double]) -> Laid {
@@ -1993,6 +2068,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var distance = 0.0
         for piece in pieces {
             let start = distance
+            laid.pieceStarts.append(laid.points.count)
             switch piece.shape {
             case .straight, .flex:
                 let direction = SIMD2(cos(heading), sin(heading))

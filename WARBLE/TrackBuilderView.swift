@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import simd
 import WARBLECore
 
 /// Interactive in-game track authoring tool for AstroCross.
@@ -129,19 +130,12 @@ public struct TrackBuilderView: View {
             Text("\"\(blueprint.name)\" is saved to your custom tracks and ready to race.")
         }
         .confirmationDialog("Preset Track Templates", isPresented: $showTemplates) {
-            Button("Ian's Maze (Full Berms Everywhere)") {
-                loadTemplate(id: "iansmaze")
+            // The basic layouts, as laid out in code: a plain start to make
+            // harder, whatever the built-in has since been reshaped into.
+            ForEach(TrackCatalog.templates, id: \.id) { template in
+                Button(template.name) { loadTemplate(template) }
             }
-            Button("Berm Odyssey (Continuous Banking)") {
-                blueprint = Self.prepared(CustomTrackStore.sampleCustomCircuit)
-                selectedPieceID = blueprint.pieces.first?.id
-            }
-            Button("Omega Circuit") {
-                loadTemplate(id: "omega")
-            }
-            Button("Kidney Circuit") {
-                loadTemplate(id: "kidney")
-            }
+            Button("Berm Odyssey") { loadTemplate(CustomTrackStore.sampleCustomCircuit) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -259,25 +253,19 @@ public struct TrackBuilderView: View {
                 RailShapeEditor(blueprint: $blueprint, track: track, tool: tool)
                     .onPreferenceChange(ShapePanelOpen.self) { shapePanelOpen = $0 }
             } else {
-                VStack(spacing: 12) {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
-                        .font(.system(size: 40))
-                        .foregroundStyle(.orange.opacity(0.8))
-                    Text("Loop Not Closed")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                OpenLoopSketch(blueprint: blueprint, selectedPieceID: $selectedPieceID)
+                VStack {
+                    Spacer().frame(height: 52)
                     if let err = validationError {
-                        Text(err)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.6))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 32)
+                        Label(err, systemImage: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.75)))
+                            .allowsHitTesting(false)
                     }
-                    Text("Tip: AstroCross tracks require exactly two non-parallel flex straights and 360° of total turns.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.cyan.opacity(0.8))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
+                    Spacer()
                 }
             }
 
@@ -946,12 +934,10 @@ public struct TrackBuilderView: View {
         onTestDrive()
     }
 
-    private func loadTemplate(id: String) {
-        if let bp = TrackCatalog.blueprint(id: id) {
-            // Handles, berms and the way home come along with the pieces.
-            blueprint = Self.prepared(CustomTrackStore.forked(bp))
-            selectedPieceID = blueprint.pieces.first?.id
-        }
+    private func loadTemplate(_ template: TrackBlueprint) {
+        // Handles, berms and the way home come along with the pieces.
+        blueprint = Self.prepared(CustomTrackStore.forked(template))
+        selectedPieceID = blueprint.pieces.first?.id
     }
 
     private func iconName(for shape: TrackBlueprint.Shape) -> String {
@@ -1000,5 +986,86 @@ struct TrackFile: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+/// A track that will not close, drawn as far as it goes: the pieces laid
+/// end to end, flex straights dashed, and a red gap from where the road
+/// stops back to the start line -- so the pilot can see what to fix
+/// rather than work it out. Tap a piece to select it.
+private struct OpenLoopSketch: View {
+    let blueprint: TrackBlueprint
+    @Binding var selectedPieceID: UUID?
+
+    var body: some View {
+        let sketch = TrackGeometry.sketch(blueprint: blueprint)
+        GeometryReader { proxy in
+            let fit = Fit(sketch: sketch, size: proxy.size)
+            Canvas { context, _ in
+                for (index, piece) in sketch.pieces.enumerated() {
+                    var path = Path()
+                    path.addLines(piece.points.map(fit.screen))
+                    let selected = blueprint.pieces.indices.contains(index) && blueprint.pieces[index].id == selectedPieceID
+                    let width = max(3, CGFloat(piece.halfWidth * 2 * fit.scale))
+                    context.stroke(path, with: .color(selected ? .cyan.opacity(0.55) : .white.opacity(0.16)),
+                                   style: StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .round))
+                    context.stroke(path, with: .color(piece.isFlex ? .yellow.opacity(0.9) : .white.opacity(0.7)),
+                                   style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: piece.isFlex ? [5, 4] : []))
+                }
+                var gap = Path()
+                gap.move(to: fit.screen(sketch.end))
+                gap.addLine(to: fit.screen(.zero))
+                context.stroke(gap, with: .color(.red), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [6, 5]))
+                let start = fit.screen(.zero)
+                context.fill(Path(ellipseIn: CGRect(x: start.x - 6, y: start.y - 6, width: 12, height: 12)), with: .color(.green))
+                let end = fit.screen(sketch.end)
+                context.fill(Path(ellipseIn: CGRect(x: end.x - 6, y: end.y - 6, width: 12, height: 12)), with: .color(.red))
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { location in
+                var best: (index: Int, distance: CGFloat)?
+                for (index, piece) in sketch.pieces.enumerated() {
+                    for point in piece.points {
+                        let screen = fit.screen(point)
+                        let distance = hypot(screen.x - location.x, screen.y - location.y)
+                        if distance < (best?.distance ?? 44) { best = (index, distance) }
+                    }
+                }
+                if let best, blueprint.pieces.indices.contains(best.index) {
+                    selectedPieceID = blueprint.pieces[best.index].id
+                }
+            }
+        }
+    }
+
+    /// The whole sketch, gap included, fitted to the pane with y up.
+    private struct Fit {
+        let scale: Double
+        let centre: SIMD2<Double>
+        let middle: CGPoint
+
+        init(sketch: (pieces: [TrackGeometry.SketchPiece], end: SIMD2<Double>), size: CGSize) {
+            var low = SIMD2<Double>(0, 0)
+            var high = SIMD2<Double>(0, 0)
+            for piece in sketch.pieces {
+                for point in piece.points {
+                    low = simd_min(low, point - piece.halfWidth)
+                    high = simd_max(high, point + piece.halfWidth)
+                }
+            }
+            low = simd_min(low, sketch.end)
+            high = simd_max(high, sketch.end)
+            let span = simd_max(high - low, SIMD2(0.5, 0.5))
+            // Room for the tool bar on top and the legend underneath.
+            let room = CGSize(width: max(40, size.width - 40), height: max(40, size.height - 170))
+            scale = min(Double(room.width) / span.x, Double(room.height) / span.y)
+            centre = (low + high) / 2
+            middle = CGPoint(x: size.width / 2, y: size.height / 2 - 10)
+        }
+
+        func screen(_ point: SIMD2<Double>) -> CGPoint {
+            CGPoint(x: middle.x + CGFloat((point.x - centre.x) * scale),
+                    y: middle.y - CGFloat((point.y - centre.y) * scale))
+        }
     }
 }
