@@ -182,10 +182,7 @@ struct TrackGeometryTests {
                 }
             }
         }
-        // Warble's ramp on piece 6 climbs past the edge of piece 1's deck,
-        // 0.1 into it, halfway up. Ian's layout, shipped as he built it.
-        let allowed = id == "warble" ? -0.11 : 0.06
-        #expect(worst > allowed, "\(id): clearance \(worst) between samples \(worstAt)")
+        #expect(worst > 0.06, "\(id): clearance \(worst) between samples \(worstAt)")
     }
 
     // Widths vary piece to piece now (tapers and pinches from the Track

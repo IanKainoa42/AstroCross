@@ -16,6 +16,7 @@ import simd
             "astrocross.bestlap.kidney",
             "astrocross.bestlap.bristler",
             "astrocross.bestlap.ledtasso",
+            "astrocross.bestlap.plove",
             "astrocross.bestlap.sharkbait",
             "astrocross.bestlap.treblecliffs",
             "astrocross.bestlap.warble",
