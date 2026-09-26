@@ -204,6 +204,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Acceleration along a holding rope: the target's loss is the owner's
     /// gain, tick for tick.
     public var ropePull = 1.4
+    /// Sideways acceleration on a gravity slope painted at full strength,
+    /// toward its low rail. About half a full burn: a pilot can fight it,
+    /// but not for free.
+    public var slopePull = 1.4
     /// Seconds a weapon pad stays dead after a shot.
     public var refireSeconds = 0.4
     /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
@@ -921,6 +925,13 @@ public struct TrackEngine: Sendable {
         let halfWidth = max(1e-6, placement.offset >= 0 ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
         let normU = max(-1.0, min(1.0, placement.offset / halfWidth))
         let dt = configuration.stepDuration
+
+        // A gravity slope tips the road toward one rail and everything on
+        // it slides that way, pilot input or not -- bots and guests alike.
+        let slope = track.slope(at: placement.sampleIndex)
+        if slope != 0, phase == .racing || phase == .finished {
+            car.velocity += placement.normal * (slope * configuration.slopePull * dt)
+        }
 
         // A rut is as wide as a hull whatever the road's width, so its
         // radius in bins moves with the road.

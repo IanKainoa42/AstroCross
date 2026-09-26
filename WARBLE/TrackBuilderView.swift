@@ -272,11 +272,31 @@ public struct TrackBuilderView: View {
             // Map tools
             VStack {
                 HStack(spacing: 8) {
-                    Picker("Map Tool", selection: $tool) {
-                        ForEach(ShapeTool.allCases) { Text($0.rawValue).tag($0) }
+                    // Compact chips rather than a segmented picker: six tools
+                    // truncated to "Ber…" in the half-width map.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 2) {
+                            ForEach(ShapeTool.allCases) { choice in
+                                Button { tool = choice } label: {
+                                    Text(choice.rawValue)
+                                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .padding(.horizontal, 4)
+                                        .frame(minHeight: 28)
+                                        .background(Capsule().fill(tool == choice ? Color.white.opacity(0.25) : .clear))
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(tool == choice ? .white : .white.opacity(0.7))
+                                .accessibilityAddTraits(tool == choice ? .isSelected : [])
+                            }
+                        }
+                        .padding(2)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 360)
+                    .background(Capsule().fill(Color.black.opacity(0.6)))
+                    .clipShape(Capsule())
+                    .fixedSize(horizontal: false, vertical: true)
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) { mapExpanded.toggle() }
                     } label: {
@@ -303,6 +323,7 @@ public struct TrackBuilderView: View {
                     legendItem(RailShapeEditor.insideBlue, "Inside", (blueprint.insideBerms?.count ?? 0) + blueprint.insideLines.count)
                     legendItem(RailShapeEditor.mint, "Rhythm", blueprint.rhythms.count)
                     legendItem(RailShapeEditor.rock, "Islands", blueprint.islands.count)
+                    legendItem(RailShapeEditor.slopeGreen, "Slopes", blueprint.slopes.count)
                     legendItem(.orange, "Bunkers", bunkerCount)
                 }
                 .padding(.horizontal, 12)

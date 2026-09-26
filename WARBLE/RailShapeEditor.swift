@@ -10,6 +10,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case inside = "Inside"
     case jumps = "Jumps"
     case islands = "Islands"
+    case slopes = "Slopes"
 
     var id: Self { self }
 
@@ -20,6 +21,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
         case .jumps: "Tap a rail: add a double · drag a pin anywhere · tap a pin: sliders · hold: remove pin"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
+        case .slopes: "Tap two points on a rail: gravity pulls toward it · tap a slope: strength · hold: remove"
         }
     }
 }
@@ -66,6 +68,8 @@ struct RailShapeEditor: View {
     /// The rhythm, or the island, whose sliders are up.
     @State private var selectedRhythm: Int?
     @State private var selectedIsland: Int?
+    /// The gravity slope whose strength slider is up.
+    @State private var selectedSlope: Int?
     @State private var notice: String?
 
     /// What a one-finger drag has hold of.
@@ -97,6 +101,8 @@ struct RailShapeEditor: View {
     static let insideBlue = Color(red: 0.35, green: 0.85, blue: 1.0)
     static let mint = Color(red: 0.45, green: 1.0, blue: 0.75)
     static let rock = Color(red: 0.78, green: 0.74, blue: 0.68)
+    /// The race's slope green, so a slope reads the same in both places.
+    static let slopeGreen = Color(red: 0.40, green: 1.0, blue: 0.50)
     static let maximumZoom: CGFloat = 12
     /// How close, in points, a tap has to land to a rail or a handle.
     static let reach: CGFloat = 26
@@ -128,6 +134,9 @@ struct RailShapeEditor: View {
                 } else if tool == .islands, let index = selectedIsland, blueprint.islands.indices.contains(index) {
                     islandPanel(index)
                         .padding(10)
+                } else if tool == .slopes, let index = selectedSlope, blueprint.slopes.indices.contains(index) {
+                    slopePanel(index)
+                        .padding(10)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -152,6 +161,7 @@ struct RailShapeEditor: View {
         .onChange(of: blueprint.handles.count) { old, new in if new < old { selected = nil } }
         .onChange(of: blueprint.rhythms.count) { old, new in if new < old { selectedRhythm = nil } }
         .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
+        .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
     }
 
     private var panelOpen: Bool {
@@ -159,6 +169,7 @@ struct RailShapeEditor: View {
         case .rails: selected.map(blueprint.handles.indices.contains) ?? false
         case .jumps: selectedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
+        case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
         case .berms, .inside: false
         }
     }
@@ -169,6 +180,7 @@ struct RailShapeEditor: View {
         selected = nil
         selectedRhythm = nil
         selectedIsland = nil
+        selectedSlope = nil
         stroke = []
     }
 
@@ -278,6 +290,37 @@ struct RailShapeEditor: View {
             }
             .buttonStyle(.bordered)
             .tint(.red)
+        }
+    }
+
+    /// A slope's pull: which rail it tips toward and how hard.
+    private func slopePanel(_ index: Int) -> some View {
+        func update(_ change: (inout TrackBlueprint.BermStretch) -> Void) {
+            guard blueprint.slopes.indices.contains(index) else { return }
+            change(&blueprint.slopes[index])
+        }
+        let slope = blueprint.slopes[index]
+        return panel("Slope \(index + 1) · pulls \(slope.side == .left ? "left" : "right")", close: { selectedSlope = nil }, accent: Self.slopeGreen) {
+            HStack(spacing: 6) {
+                Picker("Toward", selection: Binding(get: { slope.side }, set: { side in update { $0.side = side } })) {
+                    Text("Left rail").tag(RailSide.left)
+                    Text("Right rail").tag(RailSide.right)
+                }
+                .pickerStyle(.segmented)
+                Button {
+                    blueprint.slopes.remove(at: index)
+                    selectedSlope = nil
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.red)
+                .accessibilityLabel("Remove slope")
+            }
+            slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... 1, format: "%.0f%%", scale: 100)
         }
     }
 
@@ -555,6 +598,14 @@ struct RailShapeEditor: View {
         return best?.line
     }
 
+    /// The painted slope over the road under a tap -- the last painted,
+    /// where two overlap -- or nil.
+    private func slopeUnder(_ point: CGPoint, _ view: MapView) -> Int? {
+        guard let placement = roadPlacement(point, view) else { return nil }
+        let arc = placement.progress * track.totalLength
+        return blueprint.slopes.indices.last { covers(blueprint.slopes[$0], arc) }
+    }
+
     /// Two arc lengths apart the short way round the lap.
     private func lapGap(_ a: Double, _ b: Double) -> Double {
         let length = track.totalLength
@@ -657,6 +708,37 @@ struct RailShapeEditor: View {
                 across: (across * 50).rounded() / 50
             ))
             selectedIsland = blueprint.islands.count - 1
+        case .slopes:
+            // A tap on the road over a slope picks it, before the rail
+            // gets a look: zoomed out, every spot on the road is within
+            // reach of a rail. Start a slope inside another from off the road.
+            if bermStart == nil, let slope = slopeUnder(point, view) {
+                selectedSlope = selectedSlope == slope ? nil : slope
+                return
+            }
+            guard let mark = nearestRail(to: point, view) else {
+                notice = bermStart == nil ? "Tap on the rail gravity should pull toward" : "Slope cancelled"
+                bermStart = nil
+                selectedSlope = nil
+                return
+            }
+            guard let start = bermStart, start.side == mark.side else {
+                bermStart = mark
+                selectedSlope = nil
+                return
+            }
+            guard let run = stretch(from: start.arc, to: mark.arc) else {
+                notice = "Tap further along the rail to end the slope"
+                return
+            }
+            blueprint.slopes.append(.init(
+                side: mark.side,
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to),
+                depth: 0.6
+            ))
+            bermStart = nil
+            selectedSlope = blueprint.slopes.count - 1
         }
     }
 
@@ -727,6 +809,22 @@ struct RailShapeEditor: View {
             blueprint.islands.remove(at: island)
             selectedIsland = nil
             FeedbackCenter.shared.controlPressed()
+        case .slopes:
+            let arc = nearestRail(to: point, view)?.arc
+                ?? roadPlacement(point, view).map { $0.progress * track.totalLength }
+            guard let arc else {
+                notice = "No slope there to remove"
+                return
+            }
+            let before = blueprint.slopes.count
+            blueprint.slopes.removeAll { covers($0, arc) }
+            if blueprint.slopes.count == before {
+                notice = "No slope painted there"
+            } else {
+                bermStart = nil
+                selectedSlope = nil
+                FeedbackCenter.shared.controlPressed()
+            }
         }
     }
 
@@ -755,6 +853,8 @@ struct RailShapeEditor: View {
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
+        case .slopes:
+            return nil
         case .inside:
             guard let placement = roadPlacement(start, view) else { return nil }
             insideStart = nil
@@ -884,6 +984,57 @@ struct RailShapeEditor: View {
 
     // MARK: - Drawing
 
+    /// Gravity slopes on one level: green deepening toward the low rail,
+    /// as far across as the pull is strong, and arrows pointing downhill.
+    private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], raised: Bool) {
+        let alpha = tool == .slopes ? 1.0 : 0.6
+        var shade = Path()
+        for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+            let next = indices[(slot + 1) % indices.count]
+            let slope = track.slope(at: index), onward = track.slope(at: next)
+            guard abs(slope) > 0.02, slope.sign == onward.sign, track.isRaised(next) == raised else { continue }
+            let low: RailSide = slope > 0 ? .left : .right
+            func reach(_ at: Int, _ pull: Double) -> SIMD2<Double> {
+                let rail = track.railPoint(low, index: at)
+                return rail + (track.railPoint(low == .left ? .right : .left, index: at) - rail) * min(1, abs(pull))
+            }
+            shade.addLines([
+                view.screen(track.railPoint(low, index: index)),
+                view.screen(track.railPoint(low, index: next)),
+                view.screen(reach(next, onward)),
+                view.screen(reach(index, slope)),
+            ])
+            shade.closeSubpath()
+        }
+        context.fill(shade, with: .color(Self.slopeGreen.opacity(0.28 * alpha)))
+
+        // Arrows every so often down the middle of the road.
+        var arrows = Path()
+        var last = -Double.infinity
+        for index in indices where track.isRaised(index) == raised {
+            let slope = track.slope(at: index)
+            let arc = track.samples[index].arcLength
+            guard abs(slope) > 0.05 else { continue }
+            // Spaced on screen, so the arrows never pile into a zigzag zoomed out.
+            guard arc - last > max(0.5, 30 / view.perUnit) || arc < last else { continue }
+            last = arc
+            let sample = track.samples[index]
+            let centre = view.screen(sample.point)
+            let downhill = view.screen(sample.point + sample.normal * (slope > 0 ? 1 : -1))
+            var direction = CGVector(dx: downhill.x - centre.x, dy: downhill.y - centre.y)
+            let length = max(0.001, hypot(direction.dx, direction.dy))
+            direction = CGVector(dx: direction.dx / length, dy: direction.dy / length)
+            let road = CGFloat((track.halfWidth(.left, index: index) + track.halfWidth(.right, index: index)) * view.perUnit)
+            let size = min(4 + 5 * CGFloat(min(1, abs(slope))), max(3, road * 0.3))
+            let tip = CGPoint(x: centre.x + direction.dx * size, y: centre.y + direction.dy * size)
+            let back = CGPoint(x: centre.x - direction.dx * size * 0.4, y: centre.y - direction.dy * size * 0.4)
+            arrows.move(to: CGPoint(x: back.x - direction.dy * size * 0.8, y: back.y + direction.dx * size * 0.8))
+            arrows.addLine(to: tip)
+            arrows.addLine(to: CGPoint(x: back.x + direction.dy * size * 0.8, y: back.y - direction.dx * size * 0.8))
+        }
+        context.stroke(arrows, with: .color(Self.slopeGreen.opacity(0.95 * alpha)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+    }
+
     private func draw(in context: inout GraphicsContext, view: MapView) {
         let count = track.samples.count
         let step = zoom > 3 ? 1 : 2
@@ -908,6 +1059,7 @@ struct RailShapeEditor: View {
                 context.blendMode = .normal
             }
             context.fill(tarmac, with: .color(.white.opacity(0.12)))
+            drawSlopes(in: &context, view: view, indices: indices, raised: raised)
             for run in runs where run.raised == raised {
                 var rails = Path()
                 rails.addLines(run.slots.map { left[$0] })
@@ -1029,6 +1181,26 @@ struct RailShapeEditor: View {
                 let point = view.screen(track.railPoint(start.side, index: track.sampleIndex(atArcLength: start.arc)))
                 let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
                 context.fill(ring, with: .color(Self.violet))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        if tool == .slopes {
+            for (number, stretch) in blueprint.slopes.enumerated() {
+                let chosen = selectedSlope == number
+                for spot in [stretch.from, stretch.to] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let point = view.screen(track.railPoint(stretch.side, index: track.sampleIndex(atArcLength: arc)))
+                    let radius: CGFloat = chosen ? 6 : 4
+                    let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                    context.fill(dot, with: .color(.white))
+                    context.stroke(dot, with: .color(Self.slopeGreen), lineWidth: 2)
+                }
+            }
+            if let start = bermStart {
+                let point = view.screen(track.railPoint(start.side, index: track.sampleIndex(atArcLength: start.arc)))
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(Self.slopeGreen))
                 context.stroke(ring, with: .color(.white), lineWidth: 2)
             }
         }

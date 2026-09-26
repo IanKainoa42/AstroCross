@@ -33,6 +33,46 @@ struct ObstacleTests {
         return race
     }
 
+    @Test("A gravity slope pulls every ship toward its low rail; the road beside it pulls nothing")
+    func slopePullsTowardItsRail() {
+        func drift(_ side: RailSide?, depth: Double = 1) -> Double {
+            let track = Self.track { blueprint in
+                blueprint.slopes = side.map {
+                    [.init(side: $0, from: .init(piece: Self.straight, along: 0.1), to: .init(piece: Self.straight, along: 0.9), depth: depth)]
+                } ?? []
+            }
+            var race = Self.flying(track, along: 0.3, offset: 0, speed: 1)
+            for _ in 0 ..< 30 { race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false)) }
+            return track.placement(of: race.state.player.position, near: race.state.player.sampleIndex).offset
+        }
+        let flat = drift(nil)
+        #expect(abs(flat) < 0.005)
+        let left = drift(.left)
+        let right = drift(.right)
+        #expect(left > flat + 0.02)
+        #expect(right < flat - 0.02)
+        // Half strength, less pull.
+        #expect(drift(.left, depth: 0.5) < left)
+        // Only where it is painted.
+        let track = Self.track {
+            $0.slopes = [.init(side: .left, from: .init(piece: Self.straight, along: 0.4), to: .init(piece: Self.straight, along: 0.6), depth: 0.8)]
+        }
+        #expect(abs(track.slope(at: ShapingTests.index(track, piece: Self.straight, along: 0.5)) - 0.8) < 1e-9)
+        #expect(track.slope(at: ShapingTests.index(track, piece: Self.straight, along: 0.1)) == 0)
+    }
+
+    @Test("Slopes round-trip, and move with their piece")
+    func slopesRoundTrip() throws {
+        var blueprint = RailFeelTests.lab().blueprint
+        blueprint.slopes = [.init(side: .right, from: .init(piece: Self.straight, along: 0.2), to: .init(piece: Self.straight, along: 0.7), depth: 0.6)]
+        #expect(try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint)) == blueprint)
+        blueprint.insertPiece(.straight(1, 0.45), at: 0)
+        #expect(blueprint.slopes[0].from.piece == Self.straight + 1 && blueprint.slopes[0].side == .right && blueprint.slopes[0].depth == 0.6)
+        var plain = RailFeelTests.lab().blueprint
+        plain.slopes = []
+        #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("slopes"))
+    }
+
     @Test("A full toss throws a ship leaving a pocket at the next one's landing; none leaves it to the pilot")
     func tossAimsAtTheLanding() {
         func leave(toss: Double) -> (aim: Double, landed: Double?, pocket: Double) {

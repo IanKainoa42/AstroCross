@@ -313,6 +313,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     public var insideLines: [InsideLine]
     /// Solid blocks set on the road.
     public var islands: [Island]
+    /// Gravity slopes: stretches of road tipped toward one rail, painted
+    /// like a berm. `side` is the rail every ship on it is pulled toward,
+    /// `depth` how hard, 0...1 of `TrackConfiguration.slopePull`.
+    public var slopes: [BermStretch]
     /// The built-in this track was forked from, so an export can go back in
     /// under the built-in's own id.
     public var origin: String?
@@ -328,6 +332,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         rhythms: [Rhythm] = [],
         insideLines: [InsideLine] = [],
         islands: [Island] = [],
+        slopes: [BermStretch] = [],
         origin: String? = nil
     ) {
         self.id = id
@@ -340,11 +345,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.rhythms = rhythms
         self.insideLines = insideLines
         self.islands = islands
+        self.slopes = slopes
         self.origin = origin
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, origin
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, origin
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -361,6 +367,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         rhythms = try container.decodeIfPresent([Rhythm].self, forKey: .rhythms) ?? []
         insideLines = try container.decodeIfPresent([InsideLine].self, forKey: .insideLines) ?? []
         islands = try container.decodeIfPresent([Island].self, forKey: .islands) ?? []
+        slopes = try container.decodeIfPresent([BermStretch].self, forKey: .slopes) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
     }
 
@@ -376,6 +383,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !rhythms.isEmpty { try container.encode(rhythms, forKey: .rhythms) }
         if !insideLines.isEmpty { try container.encode(insideLines, forKey: .insideLines) }
         if !islands.isEmpty { try container.encode(islands, forKey: .islands) }
+        if !slopes.isEmpty { try container.encode(slopes, forKey: .slopes) }
         try container.encodeIfPresent(origin, forKey: .origin)
     }
 
@@ -426,6 +434,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         handles = handles.compactMap { handle in spot(handle.at).map { handle.moved(to: $0) } }
         berms = berms.flatMap(stretch)
         insideBerms = insideBerms.map { $0.flatMap(stretch) }
+        slopes = slopes.flatMap(stretch)
         // A rhythm or a line left with fewer than two points is gone.
         rhythms = rhythms.compactMap { rhythm in
             var copy = rhythm
@@ -457,6 +466,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             rhythms = []
             insideLines = []
             islands = []
+            slopes = []
             return
         }
         func shift(_ spot: Spot) -> Spot {
@@ -816,6 +826,9 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermRight: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
     public let centerBerm: [Double]
+    /// How hard a gravity slope pulls a ship across the road here, 0...1 of
+    /// `slopePull`: positive toward the left rail, negative the right.
+    public let slope: [Double]
     /// How far each rail's handles were held short of what they asked,
     /// measured from the rail the track has with no handles: positive where a push was cut back (it leaned too
     /// steep, would have met another stretch, or would fold a corner),
@@ -902,6 +915,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// line over whatever came next, the finish line included.
     public func isBermed(_ side: RailSide, at index: Int) -> Bool {
         berm(side, at: index) >= 0.99
+    }
+
+    public func slope(at index: Int) -> Double {
+        slope.indices.contains(index) ? slope[index] : 0
     }
 
     public func centerBerm(at index: Int) -> Double {
@@ -1398,6 +1415,8 @@ public struct TrackGeometry: Equatable, Sendable {
         let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length, adding: rhythm.berms)
         // Painted inside berms hold like a rail berm does, easing in over
         // `bermLead`; a track without any painted takes the drawn ones.
+        // Slopes merge and ease in like berms, each side on its own.
+        let slopeRuns = Self.bermRuns(blueprint.slopes, arc: laidArc, length: laid.length)
         let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1) }, arc: laidArc, length: laid.length) }
         // What each rail's handles ask for, and what they get to lean.
         let asked = marks.map { marks in
@@ -1421,6 +1440,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
         var centerBerm = bermLeft
+        var slopeLeft = bermLeft
+        var slopeRight = bermLeft
         // Across the road, -1...1, for drawn lines; widths are known later.
         var centerAcross = bermLeft
         let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length) }
@@ -1455,6 +1476,14 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
                 if insideRuns == nil {
                     centerBerm[index] = max(centerBerm[index], felt.center)
+                }
+            }
+            for run in slopeRuns {
+                let felt = Self.bermRun(run, at: s, length: laid.length).strength * min(1, run.depth)
+                if run.side == .left {
+                    slopeLeft[index] = max(slopeLeft[index], felt)
+                } else {
+                    slopeRight[index] = max(slopeRight[index], felt)
                 }
             }
             for run in insideRuns ?? [] {
@@ -1536,6 +1565,7 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermLeft = bermLeft
         self.bermRight = bermRight
         self.centerBerm = centerBerm
+        slope = zip(slopeLeft, slopeRight).map { $0 - $1 }
         self.heldLeft = heldLeft
         self.heldRight = heldRight
         rhythmHandles = rhythm.handles
