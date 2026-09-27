@@ -12,6 +12,7 @@ struct PlayerSettingsView: View {
     @AppStorage("sfxVolume2") private var sfxVolume = 0.55
     @AppStorage("uiVolume") private var uiVolume = 0.90
     @AppStorage("haptics") private var haptics = true
+    @AppStorage("glanceHaptics") private var glanceHaptics = 1.0
 
     // Pilot & Customization
     @AppStorage("pilotCallsign") private var pilotCallsign = ""
@@ -106,6 +107,14 @@ struct PlayerSettingsView: View {
                         Toggle("Haptic Feedback", isOn: $haptics)
                             .tint(.cyan)
                             .accessibilityIdentifier("haptics-toggle")
+                        TuningSlider(
+                            title: "Glance Haptics",
+                            value: $glanceHaptics,
+                            range: 0 ... 2,
+                            step: 0.05,
+                            readout: { $0 == 0 ? "OFF" : "\(Int(($0 * 100).rounded()))%" }
+                        )
+                        .disabled(!haptics)
                     }
                     .padding(4)
                 } label: {
@@ -252,6 +261,7 @@ struct PlayerSettingsView: View {
                     sfxVolume = 0.55
                     uiVolume = 0.90
                     haptics = true
+                    glanceHaptics = 1.0
                     pilotCallsign = ""
                     playerShipColor = 0
                     speedUnit = "KM/H"

@@ -78,8 +78,11 @@ final class FeedbackCenter {
         } else if severity > 0.15 {
             // Shallow graze
             SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.1 + 0.3 * severity))
-            guard hapticsEnabled else { return }
-            scuff.impactOccurred(intensity: 0.2 + 0.3 * severity)
+            // The settings' Glance Haptics slider; 0 leaves glances silent
+            // in the hand.
+            let strength = UserDefaults.standard.object(forKey: "glanceHaptics") as? Double ?? 1
+            guard hapticsEnabled, strength > 0 else { return }
+            scuff.impactOccurred(intensity: min(1, (0.2 + 0.3 * severity) * strength))
             scuff.prepare()
         }
     }
@@ -113,6 +116,13 @@ final class FeedbackCenter {
         guard hapticsEnabled else { return }
         selection.selectionChanged()
         selection.prepare()
+    }
+
+    /// A start light: a firm tick for 3, 2, 1 and a full thump for GO.
+    func startLight(go: Bool) {
+        guard hapticsEnabled else { return }
+        slam.impactOccurred(intensity: go ? 1 : 0.55)
+        slam.prepare()
     }
 
     func win() {

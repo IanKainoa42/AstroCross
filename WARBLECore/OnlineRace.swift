@@ -79,7 +79,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 18: Crash Out (the tuning's `crashOutMode`, a wrecked bit in the
     /// snapshot, `carWrecked`), a longer, wider, faster rope and a heavier
     /// bolt.
-    public static let currentVersion: UInt16 = 18
+    /// 19: Crash Out takes any hard hit, rails included, and says how close
+    /// each one came (`impact`).
+    public static let currentVersion: UInt16 = 19
 
     public var version: UInt16
     public var sequence: UInt64
@@ -445,6 +447,8 @@ public extension Array where Element == TrackEvent {
             case let .carWrecked(car, position, place):
                 local.append(.carWrecked(car: map(car), position: position, place: place))
                 if car == seat { local.append(.raceFinished(place: place)) }
+            case let .impact(car, share):
+                local.append(.impact(car: map(car), share: share))
             case .raceFinished:
                 break
             }

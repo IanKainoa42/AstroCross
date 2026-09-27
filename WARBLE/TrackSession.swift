@@ -25,6 +25,17 @@ final class TrackSession {
     /// How long the rope pad has been held, for the aim drawn on the board.
     private var ropeHeld = 0.0
     private var previousThrust = false
+    /// The start light called last: 3, 2, 1 through the countdown, 0 for GO.
+    /// Worked out from the phase every frame, so a restart or the next
+    /// round of a Grand Prix calls it again with nothing to reset.
+    private var startCall: Int?
+    /// How long GO has stayed up after the lights.
+    private var goShown = 0.0
+    /// GO on screen for a beat once the race is live.
+    private(set) var showingGo = false
+    /// FINAL LAP on screen for a beat as the pilot starts the last lap.
+    private(set) var showingFinalLap = false
+    private var finalLapShown = 0.0
 
     let scene: TrackScene
     /// What this grid was built from. Sliders only bite on a fresh grid.
@@ -346,6 +357,8 @@ final class TrackSession {
             hostFrame(timestamp: timestamp, elapsed: elapsed)
         }
 
+        callTheStart(elapsed: elapsed)
+
         // The engine winds the rope up the same way from the pads, so the
         // aim drawn is the cast a release would throw.
         let aiming = rope && state.phase == .racing
@@ -363,6 +376,38 @@ final class TrackSession {
             positionX: 0,
             dt: elapsed
         )
+    }
+
+    /// Beep 3, 2, 1 and a higher, longer GO, each with a tick in the hand,
+    /// so the start can be heard with eyes on the pads.
+    private func callTheStart(elapsed: Double) {
+        let call: Int? = switch state.phase {
+        case .countdown: max(1, Int(countdownSecondsRemaining.rounded(.up)))
+        case .racing: 0
+        default: nil
+        }
+        if call != startCall {
+            if let call, call > 0 {
+                SpatialAudioCenter.shared.play(frequency: 660, duration: 0.16, positionX: 0)
+                FeedbackCenter.shared.startLight(go: false)
+            } else if call == 0, startCall == 1 {
+                // Only off the back of a 1: a guest joining a race already
+                // under way hears no GO.
+                SpatialAudioCenter.shared.play(frequency: 1320, duration: 0.45, positionX: 0)
+                FeedbackCenter.shared.startLight(go: true)
+                showingGo = true
+                goShown = 0
+            }
+            startCall = call
+        }
+        if showingGo {
+            goShown += elapsed
+            if goShown > 0.8 || state.phase != .racing { showingGo = false }
+        }
+        if showingFinalLap {
+            finalLapShown += elapsed
+            if finalLapShown > 1.6 || state.phase != .racing { showingFinalLap = false }
+        }
     }
 
     /// Solo, or hosting: step the engine, then tell the table.
@@ -578,8 +623,19 @@ final class TrackSession {
                 if hitsPlayer, target != nil {
                     FeedbackCenter.shared.shipContact(severity: 0.3, positionX: scene.pan(at: from))
                 }
-            case let .lapCompleted(car, _, _) where car == 0:
-                FeedbackCenter.shared.tap()
+            case let .lapCompleted(car, lap, _) where car == 0:
+                if state.lapsToWin > 1, lap == state.lapsToWin - 1, state.player.finishSeconds == nil {
+                    // Two rising notes and a banner: one more lap.
+                    SpatialAudioCenter.shared.play(frequency: 880, duration: 0.14, positionX: 0)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                        SpatialAudioCenter.shared.play(frequency: 1175, duration: 0.3, positionX: 0)
+                    }
+                    FeedbackCenter.shared.startLight(go: false)
+                    showingFinalLap = true
+                    finalLapShown = 0
+                } else {
+                    FeedbackCenter.shared.tap()
+                }
             case let .raceFinished(place):
                 SoundBank.shared.stopEverything()
                 let wrecked = events.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false }

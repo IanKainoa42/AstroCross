@@ -562,6 +562,33 @@ final class OnlineMatchCoordinator: NSObject,
         if !GameCenter.shared.present(controller) {
             isPresentingMatchmaker = false
             status = .failed(reason: .pickerUnavailable)
+            return
+        }
+        watchPicker(controller)
+    }
+
+    /// Every way out of the picker should come back through a delegate
+    /// callback. When it closes without one — no friend picked, no cancel —
+    /// the garage would sit on FINDING PILOT forever with nothing sent, so
+    /// say so and put the menu back.
+    private func watchPicker(_ controller: GKMatchmakerViewController) {
+        let generation = matchmakingGeneration
+        Task { @MainActor [weak self, weak controller] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(500))
+                guard let self, self.isPresentingMatchmaker,
+                      self.matchmakingGeneration == generation else { return }
+                // A delegate callback clears the delegate on its way out.
+                if let controller, controller.matchmakerDelegate == nil { return }
+                if let controller, controller.presentingViewController != nil { continue }
+                self.note("PICKER CLOSED WITH NO ANSWER FROM GAME CENTER")
+                self.isPresentingMatchmaker = false
+                if self.lifecycle.phase == .idle {
+                    self.status = .idle
+                    self.inviteNotice = .pickerClosed
+                }
+                return
+            }
         }
     }
 
@@ -1459,6 +1486,7 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// The warm-up may only start once the picker is fully off the screen.
     private func closePicker(_ viewController: GKMatchmakerViewController) {
+        viewController.matchmakerDelegate = nil
         guard viewController.presentingViewController != nil else {
             isPresentingMatchmaker = false
             return

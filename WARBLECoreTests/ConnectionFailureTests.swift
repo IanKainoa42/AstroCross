@@ -158,6 +158,7 @@ import Testing
         #expect(InviteNotice.pilotBack(name: "Nate").message.contains("BACK"))
         #expect(InviteNotice.inviteWhileRacing(name: "Olivia").message.contains("LEAVE"))
         #expect(InviteNotice.alreadyInMatch.message.contains("CANCEL"))
+        #expect(InviteNotice.pickerClosed.message.contains("TRY AGAIN"))
     }
 
     // MARK: - Equatable

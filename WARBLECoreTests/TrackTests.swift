@@ -608,17 +608,57 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].position == parked, "a wreck moved")
     }
 
-    @Test("Crash Out spares a slow head-on, a rear-ender, and a race with it off")
+    @Test("Crash Out spares a slow hit and a race with it off, and says how close each came")
     func crashOutSpares() {
         var slow = meeting(speed: 0.5, other: -0.5)
-        _ = fly(&slow)
+        let events = fly(&slow)
         #expect(!slow.state.cars.contains { $0.wrecked })
+        let shares = events.compactMap { if case let .impact(0, share) = $0 { return share }; return nil }
+        #expect(shares.count == 1)
+        #expect(abs((shares.first ?? 0) - 1.0 / slow.configuration.crashOutClosingSpeed) < 0.05)
+        var off = meeting(speed: 1.2, other: -1.2, crashOut: false)
+        let quiet = fly(&off)
+        #expect(!off.state.cars.contains { $0.wrecked })
+        #expect(!quiet.contains { if case .impact = $0 { return true }; return false })
+    }
+
+    @Test("Crash Out takes any hard hit: a rear-ender at speed wrecks both")
+    func crashOutRearEnd() {
         var rearEnd = meeting(speed: 2.4, other: 0.2)
         _ = fly(&rearEnd)
-        #expect(!rearEnd.state.cars.contains { $0.wrecked })
-        var off = meeting(speed: 1.2, other: -1.2, crashOut: false)
-        _ = fly(&off)
-        #expect(!off.state.cars.contains { $0.wrecked })
+        #expect(rearEnd.state.cars.allSatisfy { $0.wrecked })
+    }
+
+    /// The pilot alone on the flat, flying `along` down the lane and `into`
+    /// straight at the left rail.
+    private func railRun(along: Double, into: Double) -> (TrackEngine, [TrackEvent]) {
+        var race = engine(flatTrack) { $0.crashOutEnabled = true }
+        let spot = Spot(race.track, arc: flatMiddle(race.track))
+        race.place(0, at: spot.point, velocity: spot.tangent * along + spot.normal * into)
+        var events: [TrackEvent] = []
+        for _ in 0 ..< 240 {
+            race.step(input: .idle(tick: 0))
+            events += race.lastEvents
+        }
+        return (race, events)
+    }
+
+    @Test("Crash Out: square into a rail too fast blows the ship up where it hit")
+    func crashOutWallSlam() {
+        let (race, events) = railRun(along: 0.3, into: 3.0)
+        #expect(race.state.cars[0].wrecked)
+        #expect(race.state.phase == .finished)
+        #expect(events.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false })
+        #expect(events.contains { if case let .impact(0, share) = $0 { return share > 1 }; return false })
+    }
+
+    @Test("Crash Out: a fast glance off a rail only scores the hit")
+    func crashOutWallGlance() {
+        let (race, events) = railRun(along: 1.8, into: 0.5)
+        #expect(!race.state.cars[0].wrecked)
+        #expect(!strikes(events).isEmpty)
+        let shares = events.compactMap { if case let .impact(0, share) = $0 { return share }; return nil }
+        #expect(!shares.isEmpty && shares.allSatisfy { $0 < 1 })
     }
 
     @Test("A wreck is ranked by how far it got")

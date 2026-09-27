@@ -217,6 +217,9 @@ public enum InviteNotice: Equatable, Sendable {
     case pilotBack(name: String)
     case inviteWhileRacing(name: String)
     case alreadyInMatch
+    /// Apple's invite picker went away without GameKit saying why — no
+    /// friend picked, no cancel. Nothing was sent.
+    case pickerClosed
     /// The invite is out and the table is holding a seat for them.
     case inviteSent(name: String)
     /// Asked again, from this end.
@@ -263,6 +266,8 @@ public enum InviteNotice: Equatable, Sendable {
             return "\(name.uppercased()) INVITED YOU · LEAVE THIS RACE FIRST"
         case .alreadyInMatch:
             return "ALREADY IN A MATCH · CANCEL IT FIRST"
+        case .pickerClosed:
+            return "INVITE CLOSED · NOBODY ASKED · TRY AGAIN"
         case let .inviteSent(name):
             return "INVITE SENT TO \(name.uppercased()) · SEAT HELD"
         case let .inviteResent(name):

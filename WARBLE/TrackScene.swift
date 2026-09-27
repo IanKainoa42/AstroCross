@@ -84,6 +84,8 @@ final class TrackScene: SKScene {
     private let trackLayer = SKNode()
     private let actorLayer = SKNode()
     private let effectLayer = SKNode()
+    /// Crash Out's near-miss gauge, riding on the pilot's ship.
+    private let impactMeter = SKNode()
 
     private var chunks: [Chunk] = []
     /// The samples each chunk draws, and the chunk each sample is in.
@@ -252,6 +254,8 @@ final class TrackScene: SKScene {
         worldLayer.addChild(trackLayer)
         worldLayer.addChild(actorLayer)
         worldLayer.addChild(effectLayer)
+        impactMeter.zPosition = 21
+        effectLayer.addChild(impactMeter)
         addChild(worldLayer)
         addChild(cameraNode)
         camera = cameraNode
@@ -273,6 +277,8 @@ final class TrackScene: SKScene {
         shake = 0
         drawnRutRevision = 0
         effectLayer.removeAllChildren()
+        impactMeter.removeAllChildren()
+        effectLayer.addChild(impactMeter)
         snapshot = state
     }
 
@@ -1191,6 +1197,7 @@ final class TrackScene: SKScene {
         }
         drawWeapons(snapshot)
         drawAim(snapshot)
+        if let pilot = snapshot.cars.first { impactMeter.position = point(pilot.position) }
         var dt = 1.0 / 60
         if let lastTick, snapshot.tick > lastTick {
             dt = min(0.1, Double(snapshot.tick - lastTick) * configuration.stepDuration)
@@ -1305,8 +1312,10 @@ final class TrackScene: SKScene {
     func present(_ events: [TrackEvent]) {
         for event in events {
             switch event {
-            case let .railStrike(car, position, severity, _, impactSpeed):
-                if severity < 0.35 && impactSpeed > 0.4 {
+            case let .railStrike(car, position, severity, angle, impactSpeed):
+                // Yellow means a kicker threw the ship. Only a kicker's
+                // launch reports angle 0; a berm or a soft glance never does.
+                if angle == 0 && impactSpeed > 0.4 {
                     kickerLaunchRing(at: point(position), heading: 0)
                 }
                 // A glance throws hot sparks and leaves the view alone; only
@@ -1333,7 +1342,9 @@ final class TrackScene: SKScene {
                 explode(at: point(position), colour: ShipPalette.sk(car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
                 if car == 0, shakeEnabled { shake = max(shake, 5) }
-            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished:
+            case let .impact(car, share) where car == 0:
+                showImpact(share: share)
+            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact:
                 break
             }
         }
@@ -1420,6 +1431,38 @@ final class TrackScene: SKScene {
             aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.35)
             aimMark.isHidden = true
         }
+    }
+
+    /// Crash Out: an arc round the pilot's ship, as full as the hit came to
+    /// the limit, green to red. A full ring is a wreck; most of one says so.
+    private func showImpact(share: Double) {
+        guard share >= 0.2 else { return }
+        let fill = min(1, share)
+        let colour = SKColor(hue: CGFloat(0.33 * (1 - fill)), saturation: 0.95, brightness: 1, alpha: 1)
+        let radius = max(14, 0.09 * pointsPerUnit)
+        impactMeter.removeAllChildren()
+        impactMeter.removeAllActions()
+        impactMeter.alpha = 1
+        let track = SKShapeNode(circleOfRadius: radius)
+        track.strokeColor = SKColor.white.withAlphaComponent(0.18)
+        track.lineWidth = 3
+        impactMeter.addChild(track)
+        let arc = CGMutablePath()
+        arc.addArc(center: .zero, radius: radius, startAngle: .pi / 2, endAngle: .pi / 2 - 2 * .pi * CGFloat(fill), clockwise: true)
+        let gauge = SKShapeNode(path: arc)
+        gauge.strokeColor = colour
+        gauge.lineWidth = 4
+        gauge.lineCap = .round
+        impactMeter.addChild(gauge)
+        if share >= 0.8 && share < 1 {
+            let label = SKLabelNode(text: "NEAR MISS \(Int((share * 100).rounded()))%")
+            label.fontName = "Menlo-Bold"
+            label.fontSize = 11
+            label.fontColor = colour
+            label.position = CGPoint(x: 0, y: radius + 8)
+            impactMeter.addChild(label)
+        }
+        impactMeter.run(.sequence([.wait(forDuration: share >= 0.8 ? 1.0 : 0.55), .fadeOut(withDuration: 0.35)]))
     }
 
     /// Crash Out: the ship goes up in its own colour.

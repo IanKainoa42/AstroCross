@@ -196,7 +196,7 @@ struct LobbyView: View {
                 .tint(.orange)
                 .accessibilityIdentifier("lobby-crash-out")
             Text(tuning.crashOutMode
-                 ? "Head-ons at speed blow up both ships. Furthest along wins."
+                 ? "Slam a wall or a ship too hard and you blow up. Furthest along wins."
                  : formatOpen ? "Bots fill the empty seats." : "Ships and races lock until the Grand Prix ends.")
                 .font(.caption2)
                 .foregroundStyle(tuning.crashOutMode ? .orange : .white.opacity(0.5))

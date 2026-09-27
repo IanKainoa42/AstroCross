@@ -92,6 +92,21 @@ struct TrackView: View {
                 if session.state.phase == .countdown {
                     CountdownView(value: max(1, Int(session.countdownSecondsRemaining.rounded(.up))))
                         .allowsHitTesting(false)
+                } else if session.showingGo {
+                    CountdownView(value: 0)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                } else if session.showingFinalLap {
+                    Text("FINAL LAP")
+                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .tracking(3)
+                        .foregroundStyle(.yellow)
+                        .shadow(color: .black.opacity(0.6), radius: 6)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, hudBottom + 14)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("final-lap")
                 }
                 if session.state.phase == .finished, warmup == nil, !session.everyPilotFinished {
                     LiveFinishBoard(session: session)

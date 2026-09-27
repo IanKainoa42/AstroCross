@@ -174,8 +174,11 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     /// A rope cast from `from` to `to`; `target` is nil for a miss.
     case ropeCast(car: Int, target: RopeTarget?, from: SIMD2<Double>, to: SIMD2<Double>)
     case ropeSnapped(car: Int, target: RopeTarget)
-    /// Crash Out: a head-on hit at speed blew this ship up.
+    /// Crash Out: a hit too hard -- a rail or another ship -- blew this ship up.
     case carWrecked(car: Int, position: SIMD2<Double>, place: Int)
+    /// Crash Out: how close one hit came to blowing the ship up, as a share
+    /// of the limit. One and over is a wreck.
+    case impact(car: Int, share: Double)
     /// The pilot took the flag.
     case raceFinished(place: Int)
 }
@@ -267,13 +270,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     // at 1.35 takes omega's two laps in about 62s, not 94s, with no strikes.
     public var rivalPace = 1.35
     public var rivalCount = 3
-    /// Crash Out: two ships meeting head-on this fast both blow up.
+    /// Crash Out: any hit too hard blows the ship up.
     public var crashOutEnabled = false
-    /// Closing speed along the line between the hulls that wrecks both.
-    public var crashOutClosingSpeed = 1.6
-    /// How opposed the two ships' travel must be: their directions' dot
-    /// product under minus this. 0.6 is about 127 degrees apart.
-    public var crashOutHeadOnDot = 0.6
+    /// Closing speed along the line between two hulls that wrecks both,
+    /// whichever way they were going.
+    public var crashOutClosingSpeed = 1.5
+    /// Speed straight into a rail that wrecks a ship. Measured over a full
+    /// bot field, rail hits run about 0.7 typical, 1.3 at the 90th
+    /// percentile, 2.1 at worst: 1.5 is a real slam, not a corner clipped.
+    public var crashOutWallSpeed = 1.5
 
     public init() {}
 
@@ -731,6 +736,12 @@ public struct TrackEngine: Sendable {
                 state.cars[a].position -= normal * (overlap / 2)
                 state.cars[b].position += normal * (overlap / 2)
                 let closing = simd_dot(state.cars[a].velocity - state.cars[b].velocity, normal)
+                if crashOutLive, state.touchingPairs & bit == 0,
+                   case let share = closing / configuration.crashOutClosingSpeed, share >= Self.impactShareFloor {
+                    for car in [a, b] where state.cars[car].finishSeconds == nil {
+                        events.append(.impact(car: car, share: share))
+                    }
+                }
                 if crashesOut(a, b, closing: closing) {
                     let at = state.cars[a].position + normal * configuration.shipRadius
                     for car in [a, b] { wreck(car, at: at, events: &events) }
@@ -759,16 +770,33 @@ public struct TrackEngine: Sendable {
         }
     }
 
-    /// Crash Out: both still racing, meeting nose to nose, fast.
+    /// A touch this far under the limit is not worth a gauge, or a reliable
+    /// message to every guest.
+    static let impactShareFloor = 0.2
+
+    private var crashOutLive: Bool { configuration.crashOutEnabled && state.phase != .countdown }
+
+    /// Crash Out: both still racing, and they met too hard -- head-on,
+    /// T-bone or rear-end alike.
     private func crashesOut(_ a: Int, _ b: Int, closing: Double) -> Bool {
-        guard configuration.crashOutEnabled, state.phase != .countdown,
-              closing > configuration.crashOutClosingSpeed,
-              state.cars[a].finishSeconds == nil, state.cars[b].finishSeconds == nil else { return false }
-        let speedA = state.cars[a].speed
-        let speedB = state.cars[b].speed
-        guard speedA > 1e-6, speedB > 1e-6 else { return false }
-        let travel = simd_dot(state.cars[a].velocity / speedA, state.cars[b].velocity / speedB)
-        return travel < -configuration.crashOutHeadOnDot
+        crashOutLive && closing > configuration.crashOutClosingSpeed
+            && state.cars[a].finishSeconds == nil && state.cars[b].finishSeconds == nil
+    }
+
+    /// Crash Out: the ship's rail hits this tick, each scored against the
+    /// limit; one over it blows the ship up where it hit. A kicker's launch
+    /// (angle 0) drove into nothing and never counts.
+    private mutating func scoreRailHits(of index: Int, in tickEvents: [TrackEvent], events: inout [TrackEvent]) {
+        guard crashOutLive, state.cars[index].finishSeconds == nil else { return }
+        for event in tickEvents {
+            guard case let .railStrike(car, position, _, angle, speed) = event, car == index, angle > 0 else { continue }
+            let share = speed / configuration.crashOutWallSpeed
+            if share >= Self.impactShareFloor { events.append(.impact(car: index, share: share)) }
+            if share > 1 {
+                wreck(index, at: position, events: &events)
+                return
+            }
+        }
     }
 
     /// That ship is out: stopped where it blew up, ranked by how far it got.
@@ -835,6 +863,7 @@ public struct TrackEngine: Sendable {
             }
         }
         state.cars[index] = settled.car
+        scoreRailHits(of: index, in: settled.events, events: &events)
     }
 
     /// A dent one ship's tick would put in a rail.
