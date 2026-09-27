@@ -31,8 +31,9 @@ import simd
             largest = max(largest, try codec.encode(WireEnvelope(sequence: 1, payload: .ruts(carved))).count)
         }
         print("largest rut delta: \(largest) bytes")
-        // Game Center carries 87 KB reliably; leave room.
-        #expect(largest < 60000)
+        // Game Center carries 87 KB reliably; leave room. About 60 KB since
+        // the heavier bolt and longer rope (wire v18) scatter the field more.
+        #expect(largest < 65000)
     }
 
     @Test func everyPayloadRoundTrips() throws {
@@ -108,9 +109,11 @@ import simd
         state.bolts = [Bolt(owner: -1, position: SIMD2(1, 2), velocity: SIMD2(3, -1), sampleIndex: 0, ticksLeft: 0)]
         state.ropes = [Rope(owner: 1, target: .car(3), ticksLeft: 0)]
         state.cars[1].railContact = true
+        state.cars[2].wrecked = true
         state.finishOrder = [1]
         #expect(RaceSnapshot(state, race: 4).race == 4)
         let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
+        #expect(rebuilt.cars.map(\.wrecked) == state.cars.map(\.wrecked))
         #expect(rebuilt.tick == state.tick)
         #expect(rebuilt.phase == state.phase)
         #expect(rebuilt.elapsed == state.elapsed)
@@ -218,6 +221,7 @@ import simd
         solo.friction = 0.01
         solo.hullDamage = false
         solo.bermGrab = 3.5
+        solo.crashOutMode = true
 
         let race = OnlineSeating.raceTuning(solo, pilots: 3)
 
@@ -226,6 +230,7 @@ import simd
         #expect(race.laps == 7)
         #expect(race.shipScale == 4.2)
         #expect(race.rivalCount == 3)
+        #expect(race.crashOutMode, "Crash Out is the race's format, not a feel slider")
 
         // Every feel/physics field is pinned to the standard, not the host's.
         let defaults = TrackTuningSnapshot.defaults

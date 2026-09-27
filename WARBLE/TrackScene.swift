@@ -112,6 +112,21 @@ final class TrackScene: SKScene {
         node.zPosition = 19
         return node
     }()
+    /// The pilot's rope wind-up, 0 when the pad is up. While it is held the
+    /// board draws where a release would land.
+    var aimCharge = 0.0
+    private lazy var aimNode: SKShapeNode = {
+        let node = SKShapeNode()
+        node.lineWidth = 1.5
+        node.zPosition = 19
+        return node
+    }()
+    private lazy var aimMark: SKShapeNode = {
+        let node = SKShapeNode(circleOfRadius: 1)
+        node.fillColor = .clear
+        node.zPosition = 19
+        return node
+    }()
     private var pointsPerUnit: CGFloat = 90
     private var isBuilt = false
     private var lastTick: UInt64?
@@ -1175,6 +1190,7 @@ final class TrackScene: SKScene {
             refreshRuts(snapshot.rutMap)
         }
         drawWeapons(snapshot)
+        drawAim(snapshot)
         var dt = 1.0 / 60
         if let lastTick, snapshot.tick > lastTick {
             dt = min(0.1, Double(snapshot.tick - lastTick) * configuration.stepDuration)
@@ -1193,7 +1209,12 @@ final class TrackScene: SKScene {
             ship.ring?.position = position
             ship.flame.position = position
             ship.flame.zRotation = heading
-            ship.flame.isHidden = !car.thrusting
+            ship.flame.isHidden = !car.thrusting || car.wrecked
+            // A wreck stays where it blew up, a dark shell for the field to
+            // steer round.
+            ship.body.alpha = car.wrecked ? 0.3 : 1
+            ship.glow.alpha = car.wrecked ? 0 : 1
+            ship.ring?.alpha = car.wrecked ? 0 : 1
             if car.thrusting { ship.flame.xScale = .random(in: 0.75 ... 1.2) }
             ship.retro.position = position
             ship.retro.zRotation = heading
@@ -1213,7 +1234,7 @@ final class TrackScene: SKScene {
             }
             
             // Ghost Line (Velocity Telemetry)
-            if car.speed > 0.05 {
+            if car.speed > 0.05, !car.wrecked {
                 let velocityAngle = CGFloat(atan2(car.velocity.y, car.velocity.x))
                 let lineLength = CGFloat(car.speed) * 20.0
                 let path = CGMutablePath()
@@ -1227,10 +1248,12 @@ final class TrackScene: SKScene {
                 ship.velocityLine.isHidden = true
             }
 
-            // Lasso Charge Indicator
-            if car.ropeCharge > 0.05 {
-                ship.lassoCharge.setScale(1.0 + CGFloat(car.ropeCharge) * 1.5)
-                ship.lassoCharge.alpha = CGFloat(car.ropeCharge)
+            // Lasso Charge Indicator. The pilot's own comes from the pad,
+            // not the host's echo, which lingers through the refire.
+            let charge = index == 0 ? aimCharge : car.ropeCharge
+            if charge > 0.05, !car.wrecked {
+                ship.lassoCharge.setScale(1.0 + CGFloat(charge) * 1.5)
+                ship.lassoCharge.alpha = CGFloat(charge)
                 ship.lassoCharge.position = position
                 ship.lassoCharge.isHidden = false
             } else {
@@ -1306,6 +1329,10 @@ final class TrackScene: SKScene {
                 // A miss is a thin line that is gone at once; a catch is
                 // drawn every frame from the ropes in the snapshot.
                 if target == nil { ropeFlash(from: point(from), to: point(to)) }
+            case let .carWrecked(car, position, _):
+                explode(at: point(position), colour: ShipPalette.sk(car))
+                let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
+                if car == 0, shakeEnabled { shake = max(shake, 5) }
             case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished:
                 break
             }
@@ -1353,6 +1380,63 @@ final class TrackScene: SKScene {
         }
         ropeNode.path = ropes
         ropeNode.lineWidth = .random(in: 1.5 ... 2.5)
+    }
+
+    /// While the rope pad is held: a dashed line to where the cast would
+    /// end, and a ring on whatever it would catch -- the ship it locks, or
+    /// the rail it bites.
+    private func drawAim(_ snapshot: TrackState) {
+        for node in [aimNode, aimMark] where node.parent == nil { effectLayer.addChild(node) }
+        guard aimCharge > 0, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
+            aimNode.isHidden = true
+            aimMark.isHidden = true
+            return
+        }
+        let cast = TrackEngine.castRope(from: 0, charge: aimCharge, state: snapshot, track: track, configuration: configuration)
+        let from = point(car.position)
+        let to = point(cast.end)
+        let line = CGMutablePath()
+        line.move(to: from)
+        line.addLine(to: to)
+        aimNode.path = line.copy(dashingWithPhase: 0, lengths: [4, 3])
+        aimNode.isHidden = false
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        switch cast.target {
+        case .car(let target):
+            aimNode.strokeColor = Self.ropeColor
+            aimMark.position = point(snapshot.cars[target].position)
+            aimMark.setScale(radius * shipScale * 1.6)
+            aimMark.strokeColor = Self.ropeColor
+            aimMark.lineWidth = 2 / aimMark.xScale
+            aimMark.isHidden = false
+        case .wall:
+            aimNode.strokeColor = .white.withAlphaComponent(0.85)
+            aimMark.position = to
+            aimMark.setScale(max(4, radius * 0.8))
+            aimMark.strokeColor = .white
+            aimMark.lineWidth = 2 / aimMark.xScale
+            aimMark.isHidden = false
+        case nil:
+            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.35)
+            aimMark.isHidden = true
+        }
+    }
+
+    /// Crash Out: the ship goes up in its own colour.
+    private func explode(at position: CGPoint, colour: SKColor) {
+        burst(at: position, intensity: 1, colour: colour)
+        burst(at: position, intensity: 1, colour: SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1))
+        let flash = SKShapeNode(circleOfRadius: 8)
+        flash.fillColor = SKColor(red: 1, green: 0.8, blue: 0.3, alpha: 0.8)
+        flash.strokeColor = .white
+        flash.lineWidth = 2
+        flash.position = position
+        flash.zPosition = 20
+        effectLayer.addChild(flash)
+        flash.run(.sequence([
+            .group([.scale(to: 4.5, duration: 0.45), .fadeOut(withDuration: 0.45)]),
+            .removeFromParent(),
+        ]))
     }
 
     private func kickerLaunchRing(at position: CGPoint, heading: CGFloat) {

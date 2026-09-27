@@ -76,7 +76,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// Bristler and Led Tasso added to the built-ins that race online; drawn
     /// inside lines smoothed.
     /// 16: `hello`, so a pilot on another build is found before the grid.
-    public static let currentVersion: UInt16 = 17
+    /// 18: Crash Out (the tuning's `crashOutMode`, a wrecked bit in the
+    /// snapshot, `carWrecked`), a longer, wider, faster rope and a heavier
+    /// bolt.
+    public static let currentVersion: UInt16 = 18
 
     public var version: UInt16
     public var sequence: UInt64
@@ -175,7 +178,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.bestLapSeconds ?? -1), Float(car.finishSeconds ?? -1),
                 Float(car.lapsCompleted),
                 Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
-                    + (car.railContact ? 16 : 0)),
+                    + (car.wrecked ? 4 : 0) + (car.railContact ? 16 : 0)),
                 // What the next tick's physics reads besides the motion: the
                 // strike cooldown (under 16), the rut wobble left (under 64),
                 // whether the ship is in a rut and which way it wobbles, and
@@ -219,6 +222,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.lapsCompleted = Int(f[10])
             car.thrusting = packed & 1 != 0
             car.retroing = packed & 2 != 0
+            car.wrecked = packed & 4 != 0
             car.railContact = packed & 16 != 0
             car.strikeCooldown = bookkeeping & 15
             car.rutWobbleTicks = (bookkeeping >> 4) & 63
@@ -406,7 +410,7 @@ public extension TrackState {
             local.ropes[at].target = local.ropes[at].target.mapped { OnlineSeating.localCar($0, seat: seat) }
         }
         if phase != .countdown {
-            local.phase = cars[seat].finishSeconds == nil ? .racing : .finished
+            local.phase = cars[seat].finishSeconds == nil && !cars[seat].wrecked ? .racing : .finished
         }
         return local
     }
@@ -438,6 +442,9 @@ public extension Array where Element == TrackEvent {
                 local.append(.ropeCast(car: map(car), target: target?.mapped(map), from: from, to: to))
             case let .ropeSnapped(car, target):
                 local.append(.ropeSnapped(car: map(car), target: target.mapped(map)))
+            case let .carWrecked(car, position, place):
+                local.append(.carWrecked(car: map(car), position: position, place: place))
+                if car == seat { local.append(.raceFinished(place: place)) }
             case .raceFinished:
                 break
             }
@@ -490,6 +497,7 @@ public enum OnlineSeating {
         race.laps = tuning.laps
         race.races = tuning.races
         race.shipScale = tuning.shipScale
+        race.crashOutMode = tuning.crashOutMode
         race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
         return race
     }

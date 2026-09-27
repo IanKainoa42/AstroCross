@@ -49,7 +49,7 @@ struct RootView: View {
                     TrackView(tuning: tuning, online: online) { onlineRacing = false }
                         .id("online-\(online.race)")
                 } else {
-                    LobbyView(online: online) {
+                    LobbyView(online: online, tuning: tuning) {
                         online.leaveMatch()
                         onlineRacing = false
                     }

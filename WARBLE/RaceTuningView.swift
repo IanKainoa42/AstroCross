@@ -135,6 +135,9 @@ struct RaceTuningView: View {
                 }
                 GroupBox("Derby") {
                     VStack(spacing: 14) {
+                        Toggle("Crash Out: head-ons at speed blow up both ships", isOn: $tuning.crashOutMode)
+                            .tint(.orange)
+                            .accessibilityIdentifier("crash-out-toggle")
                         Toggle("Hull damage", isOn: $tuning.hullDamage)
                             .tint(.cyan)
                             .accessibilityIdentifier("hull-damage-toggle")

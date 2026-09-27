@@ -68,4 +68,12 @@ import simd
         var trial = LeaderboardTracker()
         #expect(trial.consume([.raceFinished(place: 1)], trackID: "wedge", fieldSize: 1).isEmpty)
     }
+
+    @Test func aPilotWreckedInTheLeadSubmitsNoWin() {
+        var tracker = LeaderboardTracker()
+        #expect(tracker.consume([
+            .carWrecked(car: 0, position: .zero, place: 1),
+            .raceFinished(place: 1),
+        ], trackID: "wedge", fieldSize: 4).isEmpty)
+    }
 }

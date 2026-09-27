@@ -535,7 +535,7 @@ private struct RaceResultsOverlay: View {
                         .font(.system(size: 11, weight: .heavy, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.7))
                 } else {
-                    Text(solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                    Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
                         .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
                         .foregroundStyle(place == 1 ? Color.cyan : .orange)
                     if !series.isSingleRace {
@@ -615,7 +615,7 @@ private struct RaceResultsOverlay: View {
     private func row(place: Int, car index: Int, state: TrackState, series: GrandPrix?) -> some View {
         let car = state.cars[index]
         let result = car.finishSeconds.map(TrackHUD.raceClock)
-            ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))"
+            ?? (car.wrecked ? "WRECKED" : "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))")
         let racePlace = state.place(of: index)
         return HStack(spacing: 10) {
             Text("P\(place)").frame(width: 34, alignment: .leading)
@@ -654,7 +654,7 @@ private struct LiveFinishBoard: View {
         let place = state.place(of: 0)
         let waiting = session.pilotsStillRacing
         VStack(alignment: .leading, spacing: 8) {
-            Text(place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+            Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
                 .font(.system(size: 20, weight: .black, design: .rounded)).tracking(1.5)
                 .foregroundStyle(place == 1 ? Color.cyan : .orange)
             VStack(alignment: .leading, spacing: 4) {
@@ -680,6 +680,8 @@ private struct LiveFinishBoard: View {
     private func row(place: Int, car index: Int, state: TrackState) -> some View {
         let car = state.cars[index]
         let finished = car.finishSeconds != nil
+        let status = car.finishSeconds.map(TrackHUD.raceClock)
+            ?? (car.wrecked ? "WRECKED" : "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
         return HStack(spacing: 6) {
             Text("P\(place)").frame(width: 26, alignment: .leading)
             Circle().fill(session.color(ofCar: index)).frame(width: 8, height: 8)
@@ -687,9 +689,8 @@ private struct LiveFinishBoard: View {
                 .lineLimit(1)
                 .fontWeight(index == 0 ? .black : .semibold)
             Spacer(minLength: 6)
-            Text(car.finishSeconds.map(TrackHUD.raceClock)
-                 ?? "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
-                .foregroundStyle(finished ? .white : .white.opacity(0.5))
+            Text(status)
+                .foregroundStyle(finished ? .white : car.wrecked ? .orange : .white.opacity(0.5))
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
     }

@@ -25,6 +25,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bendPerHit: Double
     /// Off, hits never cost hull and the hull bar is hidden.
     public var hullDamage: Bool
+    /// Crash Out: a head-on hit at speed blows up both ships, and each is
+    /// ranked by how far it got.
+    public var crashOutMode: Bool
     public var damagePerHit: Double
     public var powerAtWreck: Double
     /// How fast lines get carved and darkened into the tarmac per lap.
@@ -63,6 +66,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         headOnBounce: Double = 0.04,
         bendPerHit: Double = 0.007,
         hullDamage: Bool = false,
+        crashOutMode: Bool = false,
         damagePerHit: Double = 0.06,
         powerAtWreck: Double = 0.91,
         rutWearRate: Double = 0.003,
@@ -90,6 +94,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.headOnBounce = headOnBounce
         self.bendPerHit = bendPerHit
         self.hullDamage = hullDamage
+        self.crashOutMode = crashOutMode
         self.damagePerHit = damagePerHit
         self.powerAtWreck = powerAtWreck
         self.rutWearRate = rutWearRate
@@ -120,6 +125,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.torqueRate = turnRate
         configuration.dragRate = friction
         configuration.damagePerHit = hullDamage ? damagePerHit : 0
+        configuration.crashOutEnabled = crashOutMode
         configuration.powerAtWreck = powerAtWreck
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
@@ -155,6 +161,7 @@ public final class TrackTuningStore {
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
     public var bendPerHit: Double { didSet { defaults.set(bendPerHit, forKey: Keys.bendPerHit) } }
     public var hullDamage: Bool { didSet { defaults.set(hullDamage, forKey: Keys.hullDamage) } }
+    public var crashOutMode: Bool { didSet { defaults.set(crashOutMode, forKey: Keys.crashOutMode) } }
     public var damagePerHit: Double { didSet { defaults.set(damagePerHit, forKey: Keys.damagePerHit) } }
     public var powerAtWreck: Double { didSet { defaults.set(powerAtWreck, forKey: Keys.powerAtWreck) } }
     public var rutWearRate: Double { didSet { defaults.set(rutWearRate, forKey: Keys.rutWearRate) } }
@@ -179,6 +186,7 @@ public final class TrackTuningStore {
         static let friction = "warble.friction3"
         static let shipScale = "warble.shipScale3"
         static let hullDamage = "warble.hullDamage2"
+        static let crashOutMode = "warble.crashOutMode1"
         static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
@@ -216,6 +224,7 @@ public final class TrackTuningStore {
         friction = read(Keys.friction, fallback.friction)
         shipScale = read(Keys.shipScale, fallback.shipScale)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
+        crashOutMode = defaults.object(forKey: Keys.crashOutMode) as? Bool ?? fallback.crashOutMode
         drift = read(Keys.drift, fallback.drift)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
@@ -250,6 +259,7 @@ public final class TrackTuningStore {
             headOnBounce: headOnBounce,
             bendPerHit: bendPerHit,
             hullDamage: hullDamage,
+            crashOutMode: crashOutMode,
             damagePerHit: damagePerHit,
             powerAtWreck: powerAtWreck,
             rutWearRate: rutWearRate,
@@ -281,6 +291,7 @@ public final class TrackTuningStore {
         headOnBounce = fallback.headOnBounce
         bendPerHit = fallback.bendPerHit
         hullDamage = fallback.hullDamage
+        crashOutMode = fallback.crashOutMode
         damagePerHit = fallback.damagePerHit
         powerAtWreck = fallback.powerAtWreck
         rutWearRate = fallback.rutWearRate

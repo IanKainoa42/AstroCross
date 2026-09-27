@@ -22,6 +22,8 @@ final class TrackSession {
     /// The bump bolt and gravity rope pads.
     var fire = false
     var rope = false
+    /// How long the rope pad has been held, for the aim drawn on the board.
+    private var ropeHeld = 0.0
     private var previousThrust = false
 
     let scene: TrackScene
@@ -183,7 +185,7 @@ final class TrackSession {
         guard let online else { return 0 }
         return online.pilotNames.keys.filter { hostCar in
             let car = OnlineSeating.localCar(hostCar, seat: seat)
-            return car >= state.cars.count || state.cars[car].finishSeconds == nil
+            return car >= state.cars.count || (state.cars[car].finishSeconds == nil && !state.cars[car].wrecked)
         }.count
     }
 
@@ -344,6 +346,12 @@ final class TrackSession {
             hostFrame(timestamp: timestamp, elapsed: elapsed)
         }
 
+        // The engine winds the rope up the same way from the pads, so the
+        // aim drawn is the cast a release would throw.
+        let aiming = rope && state.phase == .racing
+        ropeHeld = aiming ? ropeHeld + elapsed : 0
+        scene.aimCharge = aiming ? max(0.2, min(1, ropeHeld / engine.configuration.ropeChargeSeconds)) : 0
+
         let isThrusting = thrust && state.phase == .racing
         if previousThrust && !isThrusting {
             SoundBank.shared.triggerThrottleRelease(positionX: 0)
@@ -489,7 +497,7 @@ final class TrackSession {
         // Our own ship is ours to draw until the flag, on rails with the
         // dents it just made; after it the host's autopilot flies it, like
         // every other finished car.
-        if let predictor, shown.cars[0].finishSeconds == nil {
+        if let predictor, shown.cars[0].finishSeconds == nil, !shown.cars[0].wrecked {
             shown.cars[0] = predictor.displayed
             shown.deformation = predictor.deformation
         }
@@ -574,7 +582,8 @@ final class TrackSession {
                 FeedbackCenter.shared.tap()
             case let .raceFinished(place):
                 SoundBank.shared.stopEverything()
-                if place == 1 {
+                let wrecked = events.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false }
+                if place == 1, !wrecked {
                     FeedbackCenter.shared.win()
                 } else {
                     FeedbackCenter.shared.lose()

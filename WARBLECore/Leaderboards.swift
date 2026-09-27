@@ -44,6 +44,10 @@ public struct LeaderboardTracker: Sendable {
                 if let score = Leaderboards.hundredths(seconds: seconds) {
                     submissions.append(.lap(leaderboardID: Leaderboards.bestLapID(trackID: trackID), hundredths: score))
                 }
+            // Blown up in Crash Out: the race ends there, and a wreck is
+            // never a win, whatever place it was in when it went up.
+            case .carWrecked(0, _, _) where !pilotFinished:
+                pilotFinished = true
             case let .raceFinished(place) where !pilotFinished:
                 pilotFinished = true
                 if Leaderboards.countsAsWin(place: place, fieldSize: fieldSize) {

@@ -69,7 +69,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// Game Center player ID to car, from the host.
     private(set) var seating: [String: Int] = [:]
     /// The local race setup: what every board flies when this end hosts.
-    var preferredTuning = TrackTuningSnapshot.defaults
+    var preferredTuning = TrackTuningSnapshot.defaults {
+        didSet { reformatUnstartedSeries(from: oldValue) }
+    }
     /// The race every board flies, from the host's seating message.
     private(set) var hostTuning = TrackTuningSnapshot.defaults
     /// Recent opponents first, then Game Center friends.
@@ -1195,6 +1197,20 @@ final class OnlineMatchCoordinator: NSObject,
             send(.vote(trackID: trackID), mode: .reliable)
         }
     }
+
+    /// The host changed the field or the race count in the lobby before a
+    /// series' first race: the table it shows is rebuilt to match. Mid-series
+    /// the lobby locks both, since points are kept per car.
+    private func reformatUnstartedSeries(from old: TrackTuningSnapshot) {
+        guard isAuthoritative, stage == .lobby, series.roundsDone == 0,
+              old.races != preferredTuning.races || old.rivalCount != preferredTuning.rivalCount else { return }
+        series = freshSeries()
+        lobby.series = series
+        send(.lobby(lobby), mode: .reliable)
+    }
+
+    /// Whether the lobby may change the field size and race count now.
+    var formatIsOpen: Bool { series.roundsDone == 0 || series.isComplete }
 
     /// The series the host's garage asks for, on the grid the host will fly.
     private func freshSeries() -> GrandPrix {

@@ -574,6 +574,62 @@ struct TrackPhysicsTests {
         #expect(simd_distance(momentum(race), before) < 1e-9)
     }
 
+    /// Two ships on the flat, `gap` apart, the back one flying forward at
+    /// `speed` and the front one at `other` (negative: flying back at it).
+    private func meeting(speed: Double, other: Double, crashOut: Bool = true) -> TrackEngine {
+        var race = engine(flatTrack, rivals: 1) { $0.crashOutEnabled = crashOut }
+        let middle = flatMiddle(race.track)
+        let back = Spot(race.track, arc: middle - 0.08)
+        let front = Spot(race.track, arc: middle + 0.08)
+        race.place(0, at: back.point, velocity: back.tangent * speed)
+        race.place(1, at: front.point, velocity: front.tangent * other)
+        return race
+    }
+
+    private func fly(_ race: inout TrackEngine, ticks: Int = 60) -> [TrackEvent] {
+        var events: [TrackEvent] = []
+        for _ in 0 ..< ticks {
+            race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+            events += race.lastEvents
+        }
+        return events
+    }
+
+    @Test("Crash Out: a head-on at speed blows up both ships, and the pilot's race ends there")
+    func crashOutHeadOn() {
+        var race = meeting(speed: 1.2, other: -1.2)
+        let events = fly(&race)
+        #expect(race.state.cars[0].wrecked && race.state.cars[1].wrecked)
+        #expect(events.filter { if case .carWrecked = $0 { return true }; return false }.count == 2)
+        #expect(events.contains { if case .raceFinished = $0 { return true }; return false })
+        #expect(race.state.phase == .finished)
+        let parked = race.state.cars[1].position
+        _ = fly(&race, ticks: 30)
+        #expect(race.state.cars[1].position == parked, "a wreck moved")
+    }
+
+    @Test("Crash Out spares a slow head-on, a rear-ender, and a race with it off")
+    func crashOutSpares() {
+        var slow = meeting(speed: 0.5, other: -0.5)
+        _ = fly(&slow)
+        #expect(!slow.state.cars.contains { $0.wrecked })
+        var rearEnd = meeting(speed: 2.4, other: 0.2)
+        _ = fly(&rearEnd)
+        #expect(!rearEnd.state.cars.contains { $0.wrecked })
+        var off = meeting(speed: 1.2, other: -1.2, crashOut: false)
+        _ = fly(&off)
+        #expect(!off.state.cars.contains { $0.wrecked })
+    }
+
+    @Test("A wreck is ranked by how far it got")
+    func wreckKeepsItsPlace() {
+        var race = meeting(speed: 1.2, other: -1.2)
+        race.state.cars[1].lapProgress = race.state.cars[0].lapProgress + 0.5
+        _ = fly(&race)
+        #expect(race.state.cars.allSatisfy { $0.wrecked })
+        #expect(race.state.standings == [1, 0])
+    }
+
     @Test("A held pad is one shot, and the pad is dead for the refire time after it")
     func boltFiresOnThePress() {
         var race = chase(gap: 3)
@@ -614,9 +670,17 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].spin == 0)
     }
 
-    @Test("The rope is thin: a hull's radius off the line is a miss, and the miss still costs the cast")
-    func ropeIsThin() {
+    @Test("A graze catches: a hull's radius off the line is still roped")
+    func ropeCatchesAGraze() {
         var race = chase(across: TrackConfiguration().shipRadius)
+        race.chargeRope(0, ticks: 30)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
+        #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
+    }
+
+    @Test("The rope is still a line: a hull and a half off it is a miss, and the miss still costs the cast")
+    func ropeIsThin() {
+        var race = chase(across: TrackConfiguration().shipRadius * 1.5)
         let speed = race.state.cars[0].speed
         race.chargeRope(0, ticks: 30)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])

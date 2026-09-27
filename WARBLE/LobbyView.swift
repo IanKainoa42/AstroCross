@@ -5,6 +5,9 @@ import SwiftUI
 /// vote on the next track. The match stays up, so nobody re-invites anybody.
 struct LobbyView: View {
     let online: OnlineMatchCoordinator
+    /// The host's garage setup: the lobby edits the same store, so the next
+    /// go and the garage agree.
+    @Bindable var tuning: TrackTuningStore
     let leave: () -> Void
 
     @State private var showLog = false
@@ -82,6 +85,9 @@ struct LobbyView: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.5))
             }
+            if online.isAuthoritative, online.stage == .lobby {
+                raceSetup
+            }
             Text("Your ship wears your colour on every phone, with your name under it on track.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
@@ -154,6 +160,52 @@ struct LobbyView: View {
         .background(.white.opacity(pilot.isLocal ? 0.10 : 0.05), in: RoundedRectangle(cornerRadius: 10))
         .opacity(pilot.hasLeft ? 0.5 : 1)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Race setup
+
+    /// Host only: the format of the next go. Ships and race count hold still
+    /// through a Grand Prix, since its points are kept per car.
+    private var raceSetup: some View {
+        let pilots = max(1, online.pilots.filter { !$0.hasLeft }.count)
+        let formatOpen = online.formatIsOpen
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("RACE SETUP")
+                .font(.system(size: 9, weight: .heavy)).tracking(1)
+                .foregroundStyle(.white.opacity(0.5))
+            Stepper(
+                "SHIPS: \(max(tuning.rivalCount, pilots - 1) + 1)",
+                value: Binding(
+                    get: { max(tuning.rivalCount, pilots - 1) },
+                    set: { tuning.rivalCount = $0 }
+                ),
+                in: max(0, pilots - 1) ... TrackEngine.maximumRivals
+            )
+            .disabled(!formatOpen)
+            .accessibilityIdentifier("lobby-ships")
+            Stepper("LAPS: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+                .accessibilityIdentifier("lobby-laps")
+            Stepper(
+                tuning.races == 1 ? "SINGLE RACE" : "GRAND PRIX: \(tuning.races)",
+                value: $tuning.races,
+                in: 1 ... GrandPrix.maximumRounds
+            )
+            .disabled(!formatOpen)
+            .accessibilityIdentifier("lobby-races")
+            Toggle("CRASH OUT", isOn: $tuning.crashOutMode)
+                .tint(.orange)
+                .accessibilityIdentifier("lobby-crash-out")
+            Text(tuning.crashOutMode
+                 ? "Head-ons at speed blow up both ships. Furthest along wins."
+                 : formatOpen ? "Bots fill the empty seats." : "Ships and races lock until the Grand Prix ends.")
+                .font(.caption2)
+                .foregroundStyle(tuning.crashOutMode ? .orange : .white.opacity(0.5))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 12, weight: .heavy, design: .monospaced))
+        .padding(8)
+        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.top, 4)
     }
 
     private func badge(_ text: String, _ tint: Color) -> some View {
