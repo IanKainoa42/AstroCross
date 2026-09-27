@@ -23,7 +23,11 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             case .signedOut: "GAME CENTER OFFLINE"
             case .authenticating: "GAME CENTER · SIGNING IN"
             case let .signedIn(name): "GAME CENTER · \(name.uppercased())"
-            case let .failed(message): message.uppercased()
+            // A GameKit error can contain opaque Apple or account-specific
+            // details. This label is always part of the garage, so it needs
+            // to tell a new player what they can do next rather than expose
+            // a diagnostic as the app's first impression.
+            case .failed: "GAME CENTER UNAVAILABLE · SOLO RACING IS READY"
             }
         }
     }

@@ -564,7 +564,7 @@ private struct RaceResultsOverlay: View {
                 }
             }
             .font(.system(size: 13, weight: .semibold, design: .monospaced))
-            if let online = session.online {
+            if session.online != nil {
                 Text("EVERY PILOT IS IN · SAME TABLE · BACK TO THE VOTE")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.65))
