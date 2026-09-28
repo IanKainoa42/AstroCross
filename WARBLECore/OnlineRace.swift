@@ -83,7 +83,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// each one came (`impact`).
     /// 20: the host's Crash Out limits ride the race setup.
     /// 21: rail glance angle and head-on speed kept in the setup.
-    public static let currentVersion: UInt16 = 21
+    public static let currentVersion: UInt16 = 22
 
     public var version: UInt16
     public var sequence: UInt64

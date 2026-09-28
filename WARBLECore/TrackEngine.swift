@@ -217,9 +217,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A wall anchor gives the owner this many times `ropePull`: nothing on
     /// the other end gives, so it whips a ship round a corner.
     public var ropeWallPull = 2.0
-    /// Sideways acceleration on a gravity slope painted at full strength,
-    /// toward its low rail. About half a full burn: a pilot can fight it,
-    /// but not for free.
+    /// Acceleration on a gravity slope painted at 100%, the way it tips.
+    /// About half a full burn: a pilot can fight it, but not for free.
+    /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
+    /// ships to a rail.
     public var slopePull = 1.4
     /// Seconds a weapon pad stays dead after a shot.
     public var refireSeconds = 0.4
@@ -1076,11 +1077,13 @@ public struct TrackEngine: Sendable {
         let normU = max(-1.0, min(1.0, placement.offset / halfWidth))
         let dt = configuration.stepDuration
 
-        // A gravity slope tips the road toward one rail and everything on
-        // it slides that way, pilot input or not -- bots and guests alike.
+        // A gravity slope tips the road one way -- toward a rail, down the
+        // road, back up it, anything between -- and everything on it slides
+        // that way, pilot input or not: bots and guests alike.
         let slope = track.slope(at: placement.sampleIndex)
-        if slope != 0, phase == .racing || phase == .finished {
-            car.velocity += placement.normal * (slope * configuration.slopePull * dt)
+        let slopeAlong = track.slopeAlong(at: placement.sampleIndex)
+        if slope != 0 || slopeAlong != 0, phase == .racing || phase == .finished {
+            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong) * (configuration.slopePull * dt)
         }
 
         // A rut is as wide as a hull whatever the road's width, so its

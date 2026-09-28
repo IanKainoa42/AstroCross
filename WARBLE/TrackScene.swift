@@ -729,9 +729,12 @@ final class TrackScene: SKScene {
         // and rows of chevrons roll downhill across it.
         let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
         let slopeFlow = (0 ..< 3).map { _ in CGMutablePath() }
+        // A slope pulling down the road rather than across it shades from
+        // the left rail; the chevrons show which way it really goes.
+        func strength(_ i: Int) -> Double { simd_length(track.slopeVector(at: wrap(i))) }
         for low in RailSide.allCases {
             let high: RailSide = low == .left ? .right : .left
-            let run = (start ... end).filter { track.slope(at: wrap($0)) * low.sign > 0.02 }
+            let run = (start ... end).filter { strength($0) > 0.02 && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
             for stretch in Self.runs(of: run) {
                 func across(_ i: Int, _ share: Double) -> CGPoint {
                     let bottom = track.railPoint(low, index: wrap(i), deformation: deformation)
@@ -741,16 +744,17 @@ final class TrackScene: SKScene {
                 for (band, path) in slopeBands.enumerated() {
                     let reach = Double(3 - band) / 3
                     let outer = stretch.map { rail(low, $0) }
-                    let inner = stretch.reversed().map { across($0, reach * min(1, abs(track.slope(at: wrap($0))))) }
+                    let inner = stretch.reversed().map { across($0, reach * min(1, strength($0))) }
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
                 let road = track.leftWidth[wrap(stretch[0])] + track.rightWidth[wrap(stretch[0])]
                 for mark in marks(stretch[0] ..< min(stretch[stretch.count - 1] + 1, end), every: road * 0.45) {
                     let i = mark.index
-                    let strength = abs(track.slope(at: wrap(i)))
+                    let pull = track.slopeVector(at: wrap(i))
+                    let strength = min(1.5, simd_length(pull))
                     guard strength > 0.05 else { continue }
-                    let downhill = track.samples[wrap(i)].normal * low.sign
+                    let downhill = simd_normalize(pull)
                     let bottom = track.railPoint(low, index: wrap(i), deformation: deformation)
                     let top = track.railPoint(high, index: wrap(i), deformation: deformation)
                     // High side first, so the lit beat rolls toward the low rail.

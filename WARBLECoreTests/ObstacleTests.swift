@@ -61,13 +61,36 @@ struct ObstacleTests {
         #expect(track.slope(at: ShapingTests.index(track, piece: Self.straight, along: 0.1)) == 0)
     }
 
+    @Test("A slope dialled onward or back pulls down the road, not across it; past 100% it pulls harder")
+    func slopeTurnsAnyWay() {
+        func fly(angle: Double?, depth: Double = 1) -> (along: Double, across: Double) {
+            let track = Self.track {
+                $0.slopes = [.init(side: .left, from: .init(piece: Self.straight, along: 0.1), to: .init(piece: Self.straight, along: 0.9), depth: depth, angle: angle)]
+            }
+            var race = Self.flying(track, along: 0.3, offset: 0, speed: 1)
+            let start = race.state.player.position
+            for _ in 0 ..< 30 { race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false)) }
+            let tangent = track.samples[track.placement(of: start, near: race.state.player.sampleIndex).sampleIndex].tangent
+            let at = track.placement(of: race.state.player.position, near: race.state.player.sampleIndex)
+            return (simd_dot(race.state.player.position - start, tangent), at.offset)
+        }
+        let flat = fly(angle: nil, depth: 0)
+        let onward = fly(angle: 0), back = fly(angle: 180), left = fly(angle: nil), square = fly(angle: 90)
+        #expect(onward.along > flat.along + 0.01 && abs(onward.across) < 0.005)
+        #expect(back.along < flat.along - 0.01 && abs(back.across) < 0.005)
+        // An old slope with no angle pulls square toward its side, as before.
+        #expect(abs(left.across - square.across) < 1e-9 && left.across > 0.02)
+        #expect(fly(angle: -45).across < -0.01)
+        #expect(fly(angle: 90, depth: 3).across > left.across * 2)
+    }
+
     @Test("Slopes round-trip, and move with their piece")
     func slopesRoundTrip() throws {
         var blueprint = RailFeelTests.lab().blueprint
-        blueprint.slopes = [.init(side: .right, from: .init(piece: Self.straight, along: 0.2), to: .init(piece: Self.straight, along: 0.7), depth: 0.6)]
+        blueprint.slopes = [.init(side: .right, from: .init(piece: Self.straight, along: 0.2), to: .init(piece: Self.straight, along: 0.7), depth: 0.6, angle: -135)]
         #expect(try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint)) == blueprint)
         blueprint.insertPiece(.straight(1, 0.45), at: 0)
-        #expect(blueprint.slopes[0].from.piece == Self.straight + 1 && blueprint.slopes[0].side == .right && blueprint.slopes[0].depth == 0.6)
+        #expect(blueprint.slopes[0].from.piece == Self.straight + 1 && blueprint.slopes[0].side == .right && blueprint.slopes[0].depth == 0.6 && blueprint.slopes[0].angle == -135)
         var plain = RailFeelTests.lab().blueprint
         plain.slopes = []
         #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("slopes"))

@@ -21,7 +21,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
         case .jumps: "Tap a rail: add a double · drag a pin anywhere · tap a pin: sliders · hold: remove pin"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
-        case .slopes: "Tap two points on a rail: gravity pulls toward it · tap a slope: strength · hold: remove"
+        case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         }
     }
 }
@@ -135,7 +135,7 @@ struct RailShapeEditor: View {
                     islandPanel(index)
                         .padding(10)
                 } else if tool == .slopes, let index = selectedSlope, blueprint.slopes.indices.contains(index) {
-                    slopePanel(index)
+                    slopePanel(index, view)
                         .padding(10)
                 }
             }
@@ -293,35 +293,66 @@ struct RailShapeEditor: View {
         }
     }
 
-    /// A slope's pull: which rail it tips toward and how hard.
-    private func slopePanel(_ index: Int) -> some View {
+    /// A slope's pull: which way it tips, on a dial, and how hard.
+    private func slopePanel(_ index: Int, _ view: MapView?) -> some View {
         func update(_ change: (inout TrackBlueprint.BermStretch) -> Void) {
             guard blueprint.slopes.indices.contains(index) else { return }
             change(&blueprint.slopes[index])
         }
         let slope = blueprint.slopes[index]
-        return panel("Slope \(index + 1) · pulls \(slope.side == .left ? "left" : "right")", close: { selectedSlope = nil }, accent: Self.slopeGreen) {
-            HStack(spacing: 6) {
-                Picker("Toward", selection: Binding(get: { slope.side }, set: { side in update { $0.side = side } })) {
-                    Text("Left rail").tag(RailSide.left)
-                    Text("Right rail").tag(RailSide.right)
+        return panel("Slope \(index + 1) · pulls \(Self.describe(slope.pullAngle))", close: { selectedSlope = nil }, accent: Self.slopeGreen) {
+            HStack(spacing: 10) {
+                SlopeDial(
+                    angle: Binding(get: { slope.pullAngle }, set: { angle in
+                        update {
+                            $0.angle = angle
+                            $0.side = angle >= 0 ? .left : .right
+                        }
+                    }),
+                    road: view.map { roadHeading(slope, $0) } ?? -.pi / 2
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Drag the dial.\nGrey tick: the way the road runs.")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        blueprint.slopes.remove(at: index)
+                        selectedSlope = nil
+                    } label: {
+                        Label("Remove", systemImage: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("Remove slope")
                 }
-                .pickerStyle(.segmented)
-                Button {
-                    blueprint.slopes.remove(at: index)
-                    selectedSlope = nil
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 12))
-                        .frame(width: 28, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.red)
-                .accessibilityLabel("Remove slope")
             }
-            slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... 1, format: "%.0f%%", scale: 100)
+            slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
         }
+    }
+
+    /// A pull angle in words: the four square ways by name, the rest in degrees.
+    static func describe(_ angle: Double) -> String {
+        switch Int(angle.rounded()) {
+        case 90: "to the left rail"
+        case -90: "to the right rail"
+        case 0: "onward"
+        case 180, -180: "back"
+        case let degrees: "\(degrees)°"
+        }
+    }
+
+    /// Which way the road runs on screen halfway along a slope, as an angle,
+    /// so the dial turns with the map and its arrow matches the ones drawn on it.
+    private func roadHeading(_ stretch: TrackBlueprint.BermStretch, _ view: MapView) -> Double {
+        guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to), track.totalLength > 0 else { return -.pi / 2 }
+        if to <= from { to += track.totalLength }
+        let sample = track.samples[track.sampleIndex(atArcLength: (from + (to - from) / 2).truncatingRemainder(dividingBy: track.totalLength))]
+        let a = view.screen(sample.point), b = view.screen(sample.point + sample.tangent)
+        return atan2(Double(b.y - a.y), Double(b.x - a.x))
     }
 
     /// Push and reach for the selected handle: how far it moves its rail,
@@ -991,9 +1022,11 @@ struct RailShapeEditor: View {
         var shade = Path()
         for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
             let next = indices[(slot + 1) % indices.count]
-            let slope = track.slope(at: index), onward = track.slope(at: next)
-            guard abs(slope) > 0.02, slope.sign == onward.sign, track.isRaised(next) == raised else { continue }
-            let low: RailSide = slope > 0 ? .left : .right
+            let slope = simd_length(track.slopeVector(at: index)), onward = simd_length(track.slopeVector(at: next))
+            // Shaded from the rail it tips toward; one pulling straight
+            // down the road shades from the left.
+            let low: RailSide = track.slope(at: index) >= 0 ? .left : .right
+            guard slope > 0.02, onward > 0.02, (track.slope(at: next) >= 0 ? RailSide.left : .right) == low, track.isRaised(next) == raised else { continue }
             func reach(_ at: Int, _ pull: Double) -> SIMD2<Double> {
                 let rail = track.railPoint(low, index: at)
                 return rail + (track.railPoint(low == .left ? .right : .left, index: at) - rail) * min(1, abs(pull))
@@ -1012,20 +1045,21 @@ struct RailShapeEditor: View {
         var arrows = Path()
         var last = -Double.infinity
         for index in indices where track.isRaised(index) == raised {
-            let slope = track.slope(at: index)
+            let pull = track.slopeVector(at: index)
+            let slope = simd_length(pull)
             let arc = track.samples[index].arcLength
-            guard abs(slope) > 0.05 else { continue }
+            guard slope > 0.05 else { continue }
             // Spaced on screen, so the arrows never pile into a zigzag zoomed out.
             guard arc - last > max(0.5, 30 / view.perUnit) || arc < last else { continue }
             last = arc
             let sample = track.samples[index]
             let centre = view.screen(sample.point)
-            let downhill = view.screen(sample.point + sample.normal * (slope > 0 ? 1 : -1))
+            let downhill = view.screen(sample.point + pull / slope)
             var direction = CGVector(dx: downhill.x - centre.x, dy: downhill.y - centre.y)
             let length = max(0.001, hypot(direction.dx, direction.dy))
             direction = CGVector(dx: direction.dx / length, dy: direction.dy / length)
             let road = CGFloat((track.halfWidth(.left, index: index) + track.halfWidth(.right, index: index)) * view.perUnit)
-            let size = min(4 + 5 * CGFloat(min(1, abs(slope))), max(3, road * 0.3))
+            let size = min(4 + 5 * CGFloat(min(1, slope)), max(3, road * 0.3))
             let tip = CGPoint(x: centre.x + direction.dx * size, y: centre.y + direction.dy * size)
             let back = CGPoint(x: centre.x - direction.dx * size * 0.4, y: centre.y - direction.dy * size * 0.4)
             arrows.move(to: CGPoint(x: back.x - direction.dy * size * 0.8, y: back.y + direction.dx * size * 0.8))
@@ -1354,5 +1388,62 @@ private final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         let pair = [recognizer, other]
         return pair.contains { $0 is UIPinchGestureRecognizer } && pair.contains { $0.allowedTouchTypes.isEmpty }
+    }
+}
+
+/// A dial for which way a gravity slope pulls. The grey tick is the way the
+/// road runs on screen and the green arrow the pull, turned with the map;
+/// drag anywhere on it to point the arrow. Snaps to 15°.
+private struct SlopeDial: View {
+    /// Degrees from straight down the road, 90 toward the left rail.
+    @Binding var angle: Double
+    /// The road's heading on screen, in radians.
+    let road: Double
+
+    private static let size: CGFloat = 64
+
+    var body: some View {
+        // The map flips y, so a turn toward the left rail runs clockwise here.
+        let pull = road - angle * .pi / 180
+        Canvas { context, size in
+            let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            let radius = min(size.width, size.height) / 2 - 2
+            func point(_ heading: Double, _ reach: CGFloat) -> CGPoint {
+                CGPoint(x: middle.x + CGFloat(cos(heading)) * reach, y: middle.y + CGFloat(sin(heading)) * reach)
+            }
+            context.stroke(Path(ellipseIn: CGRect(x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2)), with: .color(.white.opacity(0.35)), lineWidth: 1.5)
+            var tick = Path()
+            tick.move(to: point(road, radius * 0.55))
+            tick.addLine(to: point(road, radius))
+            context.stroke(tick, with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+            var arrow = Path()
+            let tip = point(pull, radius * 0.85)
+            arrow.move(to: point(pull + .pi, radius * 0.35))
+            arrow.addLine(to: tip)
+            arrow.move(to: point(pull + 0.5, radius * 0.55))
+            arrow.addLine(to: tip)
+            arrow.addLine(to: point(pull - 0.5, radius * 0.55))
+            context.stroke(arrow, with: .color(RailShapeEditor.slopeGreen), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: Self.size, height: Self.size)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+            let dx = Double(drag.location.x - Self.size / 2), dy = Double(drag.location.y - Self.size / 2)
+            guard dx * dx + dy * dy > 16 else { return }
+            var degrees = (road - atan2(dy, dx)) * 180 / .pi
+            degrees = (degrees / 15).rounded() * 15
+            degrees = degrees.truncatingRemainder(dividingBy: 360)
+            if degrees > 180 { degrees -= 360 }
+            if degrees <= -180 { degrees += 360 }
+            if degrees != angle { angle = degrees }
+        })
+        .accessibilityElement()
+        .accessibilityLabel("Slope direction")
+        .accessibilityValue(RailShapeEditor.describe(angle))
+        .accessibilityAdjustableAction { direction in
+            angle += direction == .increment ? 15 : -15
+            if angle > 180 { angle -= 360 }
+            if angle <= -180 { angle += 360 }
+        }
     }
 }

@@ -285,14 +285,25 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// its rail in by this much, and no longer moves the rail at all.
         /// Kept so saved tracks still read.
         public var depth: Double
+        /// A slope's pull, in degrees from straight down the road: 90 toward
+        /// the left rail, -90 the right, 0 onward, 180 back. Nil on a slope
+        /// saved before it could be turned: it pulls square toward `side`.
+        public var angle: Double?
 
-        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth) {
+        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth, angle: Double? = nil) {
             self.side = side
             self.from = from
             self.to = to
             self.depth = depth
+            self.angle = angle
         }
+
+        /// The way a slope pulls, in degrees (see `angle`).
+        public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }
     }
+
+    /// The strongest a slope can be painted, as a share of `slopePull`.
+    public static let slopeMaxDepth = 3.0
 
     public static let bermDepth = 0.08
 
@@ -314,8 +325,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// Solid blocks set on the road.
     public var islands: [Island]
     /// Gravity slopes: stretches of road tipped toward one rail, painted
-    /// like a berm. `side` is the rail every ship on it is pulled toward,
-    /// `depth` how hard, 0...1 of `TrackConfiguration.slopePull`.
+    /// like a berm. `angle` is the way every ship on it is pulled (`side`
+    /// alone on an old one), `depth` how hard, a share of
+    /// `TrackConfiguration.slopePull` up to `slopeMaxDepth`.
     public var slopes: [BermStretch]
     /// The built-in this track was forked from, so an export can go back in
     /// under the built-in's own id.
@@ -483,7 +495,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                 // The piece after the removed one now sits at `index`.
                 if fromGone { from = Spot(piece: index % count, along: 0) }
                 if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
-                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth)]
+                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle)]
             }
         )
     }
@@ -498,7 +510,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
         remapMarks(
             spot: { shift($0) },
-            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth)] }
+            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle)] }
         )
     }
 
@@ -526,13 +538,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                       newIndex.indices.contains(stretch.from.piece),
                       newIndex.indices.contains(stretch.to.piece)
                 else {
-                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth)]
+                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle)]
                 }
                 let shares = Self.shares(of: stretch, count: count).map {
                     Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
                 }
                 return Self.joined(shares, count: count).map {
-                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth)
+                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle)
                 }
             }
         )
@@ -826,9 +838,11 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermRight: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
     public let centerBerm: [Double]
-    /// How hard a gravity slope pulls a ship across the road here, 0...1 of
-    /// `slopePull`: positive toward the left rail, negative the right.
+    /// How hard a gravity slope pulls a ship across the road here, a share
+    /// of `slopePull`: positive toward the left rail, negative the right.
     public let slope: [Double]
+    /// And down the road: positive onward, negative back.
+    public let slopeAlong: [Double]
     /// How far each rail's handles were held short of what they asked,
     /// measured from the rail the track has with no handles: positive where a push was cut back (it leaned too
     /// steep, would have met another stretch, or would fold a corner),
@@ -919,6 +933,17 @@ public struct TrackGeometry: Equatable, Sendable {
 
     public func slope(at index: Int) -> Double {
         slope.indices.contains(index) ? slope[index] : 0
+    }
+
+    public func slopeAlong(at index: Int) -> Double {
+        slopeAlong.indices.contains(index) ? slopeAlong[index] : 0
+    }
+
+    /// A slope's pull here as a direction on the map, as long as its share
+    /// of `slopePull`. Zero off every slope.
+    public func slopeVector(at index: Int) -> SIMD2<Double> {
+        guard samples.indices.contains(index) else { return .zero }
+        return samples[index].normal * slope(at: index) + samples[index].tangent * slopeAlong(at: index)
     }
 
     public func centerBerm(at index: Int) -> Double {
@@ -1415,8 +1440,11 @@ public struct TrackGeometry: Equatable, Sendable {
         let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length, adding: rhythm.berms)
         // Painted inside berms hold like a rail berm does, easing in over
         // `bermLead`; a track without any painted takes the drawn ones.
-        // Slopes merge and ease in like berms, each side on its own.
-        let slopeRuns = Self.bermRuns(blueprint.slopes, arc: laidArc, length: laid.length)
+        // Slopes ease in like berms, each on its own: where two overlap,
+        // the stronger pulls.
+        let slopeRuns = blueprint.slopes.map { stretch in
+            (runs: Self.bermRuns([stretch], arc: laidArc, length: laid.length), radians: stretch.pullAngle * .pi / 180)
+        }
         let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1) }, arc: laidArc, length: laid.length) }
         // What each rail's handles ask for, and what they get to lean.
         let asked = marks.map { marks in
@@ -1440,8 +1468,9 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
         var centerBerm = bermLeft
-        var slopeLeft = bermLeft
-        var slopeRight = bermLeft
+        var slopeAcross = bermLeft
+        var slopeAlong = bermLeft
+        var slopeFelt = bermLeft
         // Across the road, -1...1, for drawn lines; widths are known later.
         var centerAcross = bermLeft
         let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length) }
@@ -1478,12 +1507,13 @@ public struct TrackGeometry: Equatable, Sendable {
                     centerBerm[index] = max(centerBerm[index], felt.center)
                 }
             }
-            for run in slopeRuns {
-                let felt = Self.bermRun(run, at: s, length: laid.length).strength * min(1, run.depth)
-                if run.side == .left {
-                    slopeLeft[index] = max(slopeLeft[index], felt)
-                } else {
-                    slopeRight[index] = max(slopeRight[index], felt)
+            for slope in slopeRuns {
+                for run in slope.runs {
+                    let felt = Self.bermRun(run, at: s, length: laid.length).strength * min(TrackBlueprint.slopeMaxDepth, run.depth)
+                    guard felt > slopeFelt[index] else { continue }
+                    slopeFelt[index] = felt
+                    slopeAcross[index] = felt * sin(slope.radians)
+                    slopeAlong[index] = felt * cos(slope.radians)
                 }
             }
             for run in insideRuns ?? [] {
@@ -1565,7 +1595,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermLeft = bermLeft
         self.bermRight = bermRight
         self.centerBerm = centerBerm
-        slope = zip(slopeLeft, slopeRight).map { $0 - $1 }
+        slope = slopeAcross
+        self.slopeAlong = slopeAlong
         self.heldLeft = heldLeft
         self.heldRight = heldRight
         rhythmHandles = rhythm.handles
