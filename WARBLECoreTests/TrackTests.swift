@@ -652,13 +652,12 @@ struct TrackPhysicsTests {
         #expect(events.contains { if case let .impact(0, share) = $0 { return share > 1 }; return false })
     }
 
-    @Test("Crash Out: a fast glance off a rail only scores the hit")
+    @Test("Crash Out: a fast glance off a rail never counts")
     func crashOutWallGlance() {
         let (race, events) = railRun(along: 1.8, into: 0.5)
         #expect(!race.state.cars[0].wrecked)
         #expect(!strikes(events).isEmpty)
-        let shares = events.compactMap { if case let .impact(0, share) = $0 { return share }; return nil }
-        #expect(!shares.isEmpty && shares.allSatisfy { $0 < 1 })
+        #expect(!events.contains { if case .impact = $0 { return true }; return false })
     }
 
     @Test("With wreck-at-full on, a hull worn to 100% blows up; off, it flies on")

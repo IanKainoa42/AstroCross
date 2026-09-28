@@ -809,7 +809,9 @@ public struct TrackEngine: Sendable {
         guard crashOutLive, state.cars[index].finishSeconds == nil else { return }
         for event in tickEvents {
             guard case let .railStrike(car, position, _, angle, speed) = event, car == index, angle > 0 else { continue }
-            let share = speed / configuration.crashOutWallSpeed
+            // Only the head-on part of a hit counts: a glance, however fast,
+            // scores nothing.
+            let share = speed * configuration.headOn(angle) / configuration.crashOutWallSpeed
             if share >= Self.impactShareFloor { events.append(.impact(car: index, share: share)) }
             if share > 1 {
                 wreck(index, at: position, events: &events)
