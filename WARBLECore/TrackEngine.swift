@@ -250,6 +250,17 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var rutHalfWidth = 0.09
     public var railAlignRate = 5.0
     public var headOnSpeedKept = 0.7
+    /// Degrees off the rail that still count as a pure glance: the ship
+    /// settles on and keeps its speed. Head-on builds over the next 35
+    /// degrees. Was about 20 (sine 0.35) until build 45.
+    public var glanceAngle = 35.0
+
+    /// How head-on a hit is, 0 to 1, from the sine of its incidence.
+    func headOn(_ sine: Double) -> Double {
+        let start = sin(max(0, min(85, glanceAngle)) * .pi / 180)
+        let end = sin(min(89, max(0, glanceAngle) + 35) * .pi / 180)
+        return TrackGeometry.smoothstep(start, max(end, start + 0.01), sine)
+    }
     public var toothShove = 0.9
     public var bendPerHit = 0.03
     public var bendRadius = 0.12
@@ -983,7 +994,7 @@ public struct TrackEngine: Sendable {
             guard into > 0 else { continue }
             let speed = max(simd_length(car.velocity), 1e-9)
             let angle = into / speed
-            let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
+            let headOn = configuration.headOn(angle)
             let restitution = configuration.glanceRestitution
                 + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
             let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
@@ -1228,7 +1239,7 @@ public struct TrackEngine: Sendable {
         let b = track.berm(side, at: placement.sampleIndex)
         let speed = max(simd_length(car.velocity), 1e-9)
         let angle = into / speed
-        let headOn = TrackGeometry.smoothstep(0.35, 0.85, angle)
+        let headOn = configuration.headOn(angle)
         var restitution = configuration.glanceRestitution
             + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
         // A kicker's ramp throws the ship off however gently it is taken:

@@ -22,6 +22,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var drift: Double
     public var glanceBounce: Double
     public var headOnBounce: Double
+    /// Degrees off the rail a hit may come in at and still be a pure glance;
+    /// past it the hit turns head-on over the next 35 degrees.
+    public var glanceAngle: Double
+    /// Share of along-rail speed a square hit keeps.
+    public var headOnSpeedKept: Double
     public var bendPerHit: Double
     /// Off, hits never cost hull and the hull bar is hidden.
     public var hullDamage: Bool
@@ -70,6 +75,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         drift: Double = 0.2,
         glanceBounce: Double = 0.01,
         headOnBounce: Double = 0.04,
+        glanceAngle: Double = 35,
+        headOnSpeedKept: Double = 0.7,
         bendPerHit: Double = 0.007,
         hullDamage: Bool = false,
         crashOutMode: Bool = false,
@@ -101,6 +108,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.drift = drift
         self.glanceBounce = glanceBounce
         self.headOnBounce = headOnBounce
+        self.glanceAngle = glanceAngle
+        self.headOnSpeedKept = headOnSpeedKept
         self.bendPerHit = bendPerHit
         self.hullDamage = hullDamage
         self.crashOutMode = crashOutMode
@@ -133,6 +142,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.driftGrip = drift
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
+        configuration.glanceAngle = glanceAngle
+        configuration.headOnSpeedKept = headOnSpeedKept
         configuration.bendPerHit = bendPerHit
         configuration.torqueRate = turnRate
         configuration.dragRate = friction
@@ -174,6 +185,8 @@ public final class TrackTuningStore {
     public var drift: Double { didSet { defaults.set(drift, forKey: Keys.drift) } }
     public var glanceBounce: Double { didSet { defaults.set(glanceBounce, forKey: Keys.glanceBounce) } }
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
+    public var glanceAngle: Double { didSet { defaults.set(glanceAngle, forKey: Keys.glanceAngle) } }
+    public var headOnSpeedKept: Double { didSet { defaults.set(headOnSpeedKept, forKey: Keys.headOnSpeedKept) } }
     public var bendPerHit: Double { didSet { defaults.set(bendPerHit, forKey: Keys.bendPerHit) } }
     public var hullDamage: Bool { didSet { defaults.set(hullDamage, forKey: Keys.hullDamage) } }
     public var crashOutMode: Bool { didSet { defaults.set(crashOutMode, forKey: Keys.crashOutMode) } }
@@ -213,6 +226,8 @@ public final class TrackTuningStore {
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"
         static let headOnBounce = "warble.headOnBounce4"
+        static let glanceAngle = "warble.glanceAngle1"
+        static let headOnSpeedKept = "warble.headOnSpeedKept1"
         static let bendPerHit = "warble.bendPerHit3"
         static let damagePerHit = "warble.damagePerHit2"
         static let powerAtWreck = "warble.powerAtWreck2"
@@ -252,6 +267,8 @@ public final class TrackTuningStore {
         drift = read(Keys.drift, fallback.drift)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
+        glanceAngle = read(Keys.glanceAngle, fallback.glanceAngle)
+        headOnSpeedKept = read(Keys.headOnSpeedKept, fallback.headOnSpeedKept)
         bendPerHit = read(Keys.bendPerHit, fallback.bendPerHit)
         damagePerHit = read(Keys.damagePerHit, fallback.damagePerHit)
         powerAtWreck = read(Keys.powerAtWreck, fallback.powerAtWreck)
@@ -281,6 +298,8 @@ public final class TrackTuningStore {
             drift: drift,
             glanceBounce: glanceBounce,
             headOnBounce: headOnBounce,
+            glanceAngle: glanceAngle,
+            headOnSpeedKept: headOnSpeedKept,
             bendPerHit: bendPerHit,
             hullDamage: hullDamage,
             crashOutMode: crashOutMode,
@@ -316,6 +335,8 @@ public final class TrackTuningStore {
         drift = fallback.drift
         glanceBounce = fallback.glanceBounce
         headOnBounce = fallback.headOnBounce
+        glanceAngle = fallback.glanceAngle
+        headOnSpeedKept = fallback.headOnSpeedKept
         bendPerHit = fallback.bendPerHit
         hullDamage = fallback.hullDamage
         crashOutMode = fallback.crashOutMode

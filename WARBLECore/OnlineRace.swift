@@ -82,7 +82,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 19: Crash Out takes any hard hit, rails included, and says how close
     /// each one came (`impact`).
     /// 20: the host's Crash Out limits ride the race setup.
-    public static let currentVersion: UInt16 = 20
+    /// 21: rail glance angle and head-on speed kept in the setup.
+    public static let currentVersion: UInt16 = 21
 
     public var version: UInt16
     public var sequence: UInt64

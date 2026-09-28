@@ -105,6 +105,20 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0 ... 0.95, step: 0.01)
                         TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.95, step: 0.01)
                         TuningSlider(
+                            title: "Glance angle (still a glance up to)",
+                            value: $tuning.glanceAngle,
+                            range: 10 ... 70,
+                            step: 1,
+                            readout: { "\(Int($0.rounded()))°" }
+                        )
+                        TuningSlider(
+                            title: "Speed kept on a head-on",
+                            value: $tuning.headOnSpeedKept,
+                            range: 0.3 ... 1,
+                            step: 0.01,
+                            readout: { "\(Int(($0 * 100).rounded()))%" }
+                        )
+                        TuningSlider(
                             title: "Bend per hit",
                             value: $tuning.bendPerHit,
                             range: 0 ... 0.15,
