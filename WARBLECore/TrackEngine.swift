@@ -279,6 +279,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// bot field, rail hits run about 0.7 typical, 1.3 at the 90th
     /// percentile, 2.1 at worst: 1.5 is a real slam, not a corner clipped.
     public var crashOutWallSpeed = 1.5
+    /// A hull worn to 100% blows up, Crash Out or not.
+    public var wreckAtFullDamage = false
 
     public init() {}
 
@@ -411,6 +413,12 @@ public struct TrackEngine: Sendable {
         resolveShipContacts(events: &events)
         for index in state.cars.indices {
             settle(car: index, events: &events)
+        }
+        if configuration.wreckAtFullDamage {
+            for index in state.cars.indices
+            where state.cars[index].damage >= 0.999 && !state.cars[index].wrecked && state.cars[index].finishSeconds == nil {
+                wreck(index, at: state.cars[index].position, events: &events)
+            }
         }
         state.tick &+= 1
         lastEvents = events

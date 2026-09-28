@@ -28,6 +28,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// Crash Out: a head-on hit at speed blows up both ships, and each is
     /// ranked by how far it got.
     public var crashOutMode: Bool
+    /// Crash Out: speed straight into a rail that blows the ship up.
+    public var crashOutWallSpeed: Double
+    /// Crash Out: closing speed between two ships that blows both up.
+    public var crashOutShipSpeed: Double
+    /// With hull damage on, a hull worn to 100% blows the ship up.
+    public var wreckAtFullDamage: Bool
     public var damagePerHit: Double
     public var powerAtWreck: Double
     /// How fast lines get carved and darkened into the tarmac per lap.
@@ -67,6 +73,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bendPerHit: Double = 0.007,
         hullDamage: Bool = false,
         crashOutMode: Bool = false,
+        crashOutWallSpeed: Double = 1.5,
+        crashOutShipSpeed: Double = 1.5,
+        wreckAtFullDamage: Bool = false,
         damagePerHit: Double = 0.06,
         powerAtWreck: Double = 0.91,
         rutWearRate: Double = 0.003,
@@ -95,6 +104,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.bendPerHit = bendPerHit
         self.hullDamage = hullDamage
         self.crashOutMode = crashOutMode
+        self.crashOutWallSpeed = crashOutWallSpeed
+        self.crashOutShipSpeed = crashOutShipSpeed
+        self.wreckAtFullDamage = wreckAtFullDamage
         self.damagePerHit = damagePerHit
         self.powerAtWreck = powerAtWreck
         self.rutWearRate = rutWearRate
@@ -126,6 +138,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.dragRate = friction
         configuration.damagePerHit = hullDamage ? damagePerHit : 0
         configuration.crashOutEnabled = crashOutMode
+        configuration.crashOutWallSpeed = crashOutWallSpeed
+        configuration.crashOutClosingSpeed = crashOutShipSpeed
+        configuration.wreckAtFullDamage = hullDamage && wreckAtFullDamage
         configuration.powerAtWreck = powerAtWreck
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
@@ -162,6 +177,9 @@ public final class TrackTuningStore {
     public var bendPerHit: Double { didSet { defaults.set(bendPerHit, forKey: Keys.bendPerHit) } }
     public var hullDamage: Bool { didSet { defaults.set(hullDamage, forKey: Keys.hullDamage) } }
     public var crashOutMode: Bool { didSet { defaults.set(crashOutMode, forKey: Keys.crashOutMode) } }
+    public var crashOutWallSpeed: Double { didSet { defaults.set(crashOutWallSpeed, forKey: Keys.crashOutWallSpeed) } }
+    public var crashOutShipSpeed: Double { didSet { defaults.set(crashOutShipSpeed, forKey: Keys.crashOutShipSpeed) } }
+    public var wreckAtFullDamage: Bool { didSet { defaults.set(wreckAtFullDamage, forKey: Keys.wreckAtFullDamage) } }
     public var damagePerHit: Double { didSet { defaults.set(damagePerHit, forKey: Keys.damagePerHit) } }
     public var powerAtWreck: Double { didSet { defaults.set(powerAtWreck, forKey: Keys.powerAtWreck) } }
     public var rutWearRate: Double { didSet { defaults.set(rutWearRate, forKey: Keys.rutWearRate) } }
@@ -187,6 +205,9 @@ public final class TrackTuningStore {
         static let shipScale = "warble.shipScale3"
         static let hullDamage = "warble.hullDamage2"
         static let crashOutMode = "warble.crashOutMode1"
+        static let crashOutWallSpeed = "warble.crashOutWallSpeed1"
+        static let crashOutShipSpeed = "warble.crashOutShipSpeed1"
+        static let wreckAtFullDamage = "warble.wreckAtFullDamage1"
         static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
@@ -225,6 +246,9 @@ public final class TrackTuningStore {
         shipScale = read(Keys.shipScale, fallback.shipScale)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
         crashOutMode = defaults.object(forKey: Keys.crashOutMode) as? Bool ?? fallback.crashOutMode
+        crashOutWallSpeed = read(Keys.crashOutWallSpeed, fallback.crashOutWallSpeed)
+        crashOutShipSpeed = read(Keys.crashOutShipSpeed, fallback.crashOutShipSpeed)
+        wreckAtFullDamage = defaults.object(forKey: Keys.wreckAtFullDamage) as? Bool ?? fallback.wreckAtFullDamage
         drift = read(Keys.drift, fallback.drift)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
@@ -260,6 +284,9 @@ public final class TrackTuningStore {
             bendPerHit: bendPerHit,
             hullDamage: hullDamage,
             crashOutMode: crashOutMode,
+            crashOutWallSpeed: crashOutWallSpeed,
+            crashOutShipSpeed: crashOutShipSpeed,
+            wreckAtFullDamage: wreckAtFullDamage,
             damagePerHit: damagePerHit,
             powerAtWreck: powerAtWreck,
             rutWearRate: rutWearRate,
@@ -292,6 +319,9 @@ public final class TrackTuningStore {
         bendPerHit = fallback.bendPerHit
         hullDamage = fallback.hullDamage
         crashOutMode = fallback.crashOutMode
+        crashOutWallSpeed = fallback.crashOutWallSpeed
+        crashOutShipSpeed = fallback.crashOutShipSpeed
+        wreckAtFullDamage = fallback.wreckAtFullDamage
         damagePerHit = fallback.damagePerHit
         powerAtWreck = fallback.powerAtWreck
         rutWearRate = fallback.rutWearRate

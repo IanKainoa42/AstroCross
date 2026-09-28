@@ -661,6 +661,36 @@ struct TrackPhysicsTests {
         #expect(!shares.isEmpty && shares.allSatisfy { $0 < 1 })
     }
 
+    @Test("With wreck-at-full on, a hull worn to 100% blows up; off, it flies on")
+    func wreckAtFullDamage() {
+        var race = engine(flatTrack) { $0.wreckAtFullDamage = true }
+        let spot = Spot(race.track, arc: flatMiddle(race.track))
+        race.place(0, at: spot.point, velocity: spot.tangent * 0.5)
+        race.state.cars[0].damage = 1
+        race.step(input: .idle(tick: 0))
+        #expect(race.state.cars[0].wrecked)
+        #expect(race.lastEvents.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false })
+
+        var off = engine(flatTrack)
+        off.place(0, at: spot.point, velocity: spot.tangent * 0.5)
+        off.state.cars[0].damage = 1
+        off.step(input: .idle(tick: 0))
+        #expect(!off.state.cars[0].wrecked)
+    }
+
+    @Test("The Crash Out limits and wreck-at-full reach the engine, the last only with hull damage on")
+    func crashOutTuningReachesTheEngine() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.crashOutWallSpeed = 2.1
+        tuning.crashOutShipSpeed = 0.9
+        tuning.wreckAtFullDamage = true
+        #expect(tuning.configuration.crashOutWallSpeed == 2.1)
+        #expect(tuning.configuration.crashOutClosingSpeed == 0.9)
+        #expect(!tuning.configuration.wreckAtFullDamage)
+        tuning.hullDamage = true
+        #expect(tuning.configuration.wreckAtFullDamage)
+    }
+
     @Test("A wreck is ranked by how far it got")
     func wreckKeepsItsPlace() {
         var race = meeting(speed: 1.2, other: -1.2)

@@ -81,7 +81,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// bolt.
     /// 19: Crash Out takes any hard hit, rails included, and says how close
     /// each one came (`impact`).
-    public static let currentVersion: UInt16 = 19
+    /// 20: the host's Crash Out limits ride the race setup.
+    public static let currentVersion: UInt16 = 20
 
     public var version: UInt16
     public var sequence: UInt64
@@ -502,6 +503,8 @@ public enum OnlineSeating {
         race.races = tuning.races
         race.shipScale = tuning.shipScale
         race.crashOutMode = tuning.crashOutMode
+        race.crashOutWallSpeed = tuning.crashOutWallSpeed
+        race.crashOutShipSpeed = tuning.crashOutShipSpeed
         race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
         return race
     }

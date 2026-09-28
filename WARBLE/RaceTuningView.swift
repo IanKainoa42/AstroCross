@@ -138,11 +138,29 @@ struct RaceTuningView: View {
                         Toggle("Crash Out: any hard hit, wall or ship, blows you up", isOn: $tuning.crashOutMode)
                             .tint(.orange)
                             .accessibilityIdentifier("crash-out-toggle")
+                        Group {
+                            TuningSlider(
+                                title: "Crash Out: wall slam speed",
+                                value: $tuning.crashOutWallSpeed,
+                                range: 0.6 ... 3,
+                                step: 0.05
+                            )
+                            TuningSlider(
+                                title: "Crash Out: ship hit speed",
+                                value: $tuning.crashOutShipSpeed,
+                                range: 0.6 ... 3,
+                                step: 0.05
+                            )
+                        }
+                        .disabled(!tuning.crashOutMode)
                         Toggle("Hull damage", isOn: $tuning.hullDamage)
                             .tint(.cyan)
                             .accessibilityIdentifier("hull-damage-toggle")
                         Group {
                             TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01)
+                            Toggle("Wreck at 100% hull damage", isOn: $tuning.wreckAtFullDamage)
+                                .tint(.orange)
+                                .accessibilityIdentifier("wreck-at-full-toggle")
                             TuningSlider(
                                 title: "Power when wrecked",
                                 value: $tuning.powerAtWreck,
