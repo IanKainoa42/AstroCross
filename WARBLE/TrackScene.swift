@@ -130,6 +130,9 @@ final class TrackScene: SKScene {
         return node
     }()
     private var pointsPerUnit: CGFloat = 90
+    private var naturalPoints: CGFloat = 90
+    private var panOffset: CGPoint = .zero
+    private var boundsMaxPan: CGPoint = .zero
     private var isBuilt = false
     private var lastTick: UInt64?
     private var shake: CGFloat = 0
@@ -442,11 +445,26 @@ final class TrackScene: SKScene {
         let turned = min(area.width / CGFloat(extent.y), area.height / CGFloat(extent.x))
         let quarterTurn = turned > upright
         // A little spare so the rail's glow stays on the glass.
-        pointsPerUnit = max(1, max(upright, turned) * 0.985)
+        naturalPoints = max(1, max(upright, turned) * 0.985)
+        // Cap the zoom-out so large maps don't become microscopic on smaller screens.
+        pointsPerUnit = max(naturalPoints, 14.0)
+        
         let centre = point((low + high) / 2)
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
         worldLayer.zRotation = quarterTurn ? .pi / 2 : 0
         worldLayer.position = CGPoint(x: area.midX - placed.x, y: area.midY - placed.y)
+        
+        if pointsPerUnit > naturalPoints {
+            // We are zoomed in, so calculate how much camera pan leeway we have.
+            let scaledExtentX = CGFloat(extent.x) * pointsPerUnit
+            let scaledExtentY = CGFloat(extent.y) * pointsPerUnit
+            let widthSlack = max(0, (quarterTurn ? scaledExtentY : scaledExtentX) - area.width) / 2
+            let heightSlack = max(0, (quarterTurn ? scaledExtentX : scaledExtentY) - area.height) / 2
+            boundsMaxPan = CGPoint(x: widthSlack, y: heightSlack)
+        } else {
+            boundsMaxPan = .zero
+        }
+        panOffset = .zero
     }
 
     /// Chunks of at most `chunkSize` samples, cut again wherever the track
@@ -1306,9 +1324,37 @@ final class TrackScene: SKScene {
     /// The view holds still, except to flinch when the pilot hits something.
     private func updateShake(dt: Double) {
         shake *= CGFloat(exp(-dt * 14))
+        
+        if pointsPerUnit > naturalPoints, let car = snapshot?.cars.first {
+            let carPos = point(car.position)
+            let sceneCarPos = worldLayer.convert(carPos, to: self)
+            
+            // Visual center of the play area in scene coordinates
+            let areaMidX = -size.width / 2 + playInsets.left + max(1, size.width - playInsets.left - playInsets.right) / 2
+            let areaMidY = -size.height / 2 + playInsets.bottom + max(1, size.height - playInsets.top - playInsets.bottom) / 2
+            
+            let targetOffsetX = sceneCarPos.x - areaMidX
+            let targetOffsetY = sceneCarPos.y - areaMidY
+            
+            let clampedX = min(max(targetOffsetX, -boundsMaxPan.x), boundsMaxPan.x)
+            let clampedY = min(max(targetOffsetY, -boundsMaxPan.y), boundsMaxPan.y)
+            
+            let smooth = 1.0 - CGFloat(exp(-dt * 6))
+            panOffset = CGPoint(
+                x: panOffset.x * (1 - smooth) + clampedX * smooth,
+                y: panOffset.y * (1 - smooth) + clampedY * smooth
+            )
+        } else {
+            let smooth = 1.0 - CGFloat(exp(-dt * 6))
+            panOffset = CGPoint(
+                x: panOffset.x * (1 - smooth),
+                y: panOffset.y * (1 - smooth)
+            )
+        }
+
         cameraNode.position = shake > 0.2
-            ? CGPoint(x: .random(in: -shake ... shake), y: .random(in: -shake ... shake))
-            : .zero
+            ? CGPoint(x: panOffset.x + .random(in: -shake ... shake), y: panOffset.y + .random(in: -shake ... shake))
+            : panOffset
     }
 
     // MARK: - Effects
