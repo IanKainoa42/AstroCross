@@ -1559,6 +1559,34 @@ final class TrackScene: SKScene {
             .group([.scale(to: 4.5, duration: 0.45), .fadeOut(withDuration: 0.45)]),
             .removeFromParent(),
         ]))
+        
+        // Elaborate debris explosion
+        for _ in 0..<35 {
+            let width = CGFloat.random(in: 2...8)
+            let height = CGFloat.random(in: 2...8)
+            let debris = SKShapeNode(rectOf: CGSize(width: width, height: height), cornerRadius: 1)
+            let isShipColour = Bool.random()
+            debris.fillColor = isShipColour ? colour : (Bool.random() ? .gray : SKColor(red: 1, green: 0.5, blue: 0.1, alpha: 1))
+            debris.strokeColor = .clear
+            debris.position = position
+            debris.zPosition = 21
+            effectLayer.addChild(debris)
+            
+            let angle = CGFloat.random(in: 0...(2 * .pi))
+            let distance = CGFloat.random(in: 60...300)
+            let duration = TimeInterval.random(in: 0.6...1.8)
+            
+            let move = SKAction.moveBy(x: cos(angle) * distance, y: sin(angle) * distance, duration: duration)
+            move.timingMode = .easeOut
+            let spin = SKAction.rotate(byAngle: CGFloat.random(in: -15...15), duration: duration)
+            let fade = SKAction.fadeOut(withDuration: duration)
+            let scale = SKAction.scale(to: 0.1, duration: duration)
+            
+            debris.run(.sequence([
+                .group([move, spin, fade, scale]),
+                .removeFromParent()
+            ]))
+        }
     }
 
     private func kickerLaunchRing(at position: CGPoint, heading: CGFloat) {

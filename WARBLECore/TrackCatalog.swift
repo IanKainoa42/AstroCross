@@ -233,7 +233,7 @@ public enum TrackCatalog {
         // and back over your own road on a bridge.
         TrackBlueprint(
             id: "lasso",
-            name: "Lasso",
+            name: "Lled tasso",
             blurb: "An oval with a loop off the front straight that doubles back over itself.",
             pieces: [
                 .flex(wide, kickers),
@@ -301,7 +301,7 @@ public enum TrackCatalog {
         ),
         TrackBlueprint(
             id: "wedge",
-            name: "Wedge",
+            name: "Wedge E",
             blurb: "Three turns: a square corner, a sweeper and a hairpin.",
             pieces: [
                 .straight(4.6, wide, kickers),

@@ -333,7 +333,7 @@ public struct TrackEngine: Sendable {
         triggers[car].ropeHeld = true
     }
 
-    public static let maximumRivals = 5
+    public static let maximumRivals = 10
     static let damageThreshold = 0.35
     static let bendThreshold = 0.1
     static let headOnDamageLow = 0.75

@@ -39,18 +39,18 @@ struct RaceTuningView: View {
                             in: 0 ... TrackEngine.maximumRivals
                         )
                         .accessibilityIdentifier("rivals-stepper")
-                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 1.8, step: 0.01)
+                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01)
                     }
                 }
                 GroupBox("Flight") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.3 ... 2.4, step: 0.05)
+                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.0 ... 3.0, step: 0.05)
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
                         TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05)
-                        // The default sits at 2.5; the ceiling is above it so the slider can
+                        // The default sits at 3.0; the ceiling is above it so the slider can
                         // still go somewhere. Hull size is cosmetic -- every ship
                         // collides as `TrackConfiguration.shipRadius` whatever this says.
-                        TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 3.5, step: 0.05)
+                        TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 5.0, step: 0.05)
                         TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05)
                     }
                 }

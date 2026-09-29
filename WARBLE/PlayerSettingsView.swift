@@ -21,9 +21,9 @@ struct PlayerSettingsView: View {
     // Display & FX
     @AppStorage("speedUnit") private var speedUnit = "KM/H"
     @AppStorage("screenShake") private var screenShake = true
-    @AppStorage("cameraZoomFloor") private var cameraZoomFloor = 35.0
-    @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 1.0
-    @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 6.0
+    @AppStorage("cameraZoomFloor") private var cameraZoomFloor = 60.0
+    @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 0.95
+    @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 1.5
 
     // Controls & Handling
     /// A new key from `steeringSensitivity`: that one ran to 2x for the old
@@ -299,9 +299,9 @@ struct PlayerSettingsView: View {
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
-                    cameraZoomFloor = 35.0
-                    cameraFollowAmount = 1.0
-                    cameraFollowSpeed = 6.0
+                    cameraZoomFloor = 60.0
+                    cameraFollowAmount = 0.95
+                    cameraFollowSpeed = 1.5
                     steeringStrength = 1.0
                     autoThrust = false
                     invertSteering = false

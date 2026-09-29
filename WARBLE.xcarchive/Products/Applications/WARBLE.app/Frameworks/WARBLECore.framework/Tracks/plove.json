@@ -1,0 +1,231 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 9
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 11
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 11
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 13
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 13
+      }
+    }
+  ],
+  "blurb" : "A figure eight with a bridge over the middle and four hairpins.",
+  "handles" : [],
+  "id" : "plove",
+  "name" : "Plove",
+  "pieces" : [
+    {
+      "halfWidth" : 0.84,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.64,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 145,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.75
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -55,
+          "radius" : 1.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.42,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.4
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 160,
+          "radius" : 1.5
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.6,
+      "raised" : true,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "halfWidth" : 0.58,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 20,
+          "radius" : 3
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.58,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -140,
+          "radius" : 1.65
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.65
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.38,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 50,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.85
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.7,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 1.15
+        }
+      }
+    }
+  ]
+}

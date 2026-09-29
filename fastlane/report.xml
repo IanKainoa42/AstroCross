@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites>
+  <testsuite name="fastlane.lanes">
+    
+    
+    
+      
+      <testcase classname="fastlane.lanes" name="0: default_platform" time="0.000184">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="1: cd .. &amp;&amp; xcodebuild archive -scheme WARBLE -destination &quot;generic/platform=iOS&quot; -archivePath WARBLE.xcarchive" time="43.12714">
+        
+      </testcase>
+    
+      
+      <testcase classname="fastlane.lanes" name="2: cd .. &amp;&amp; PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath WARBLE.xcarchive -exportPath build -exportOptionsPlist ExportOptions.plist" time="12.596685">
+        
+      </testcase>
+    
+  </testsuite>
+</testsuites>
