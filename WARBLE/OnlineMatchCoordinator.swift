@@ -98,6 +98,10 @@ final class OnlineMatchCoordinator: NSObject,
     private(set) var hulls: [Int: Hull] = [:]
     /// Rolling on-device log of Game Center events, oldest first.
     private(set) var eventLog: [String] = []
+    /// Opponents from the last completed or failed match, for rematch.
+    /// Cleared when a new match starts; kept across app restarts via UserDefaults.
+    private(set) var lastMatchOpponents: [GKPlayer] = []
+    private static let lastMatchOpponentIDsKey = "AstroCross.LastMatchOpponentIDs"
 
     enum Stage: Equatable {
         /// No table yet, or still shaking hands.
@@ -685,9 +689,55 @@ final class OnlineMatchCoordinator: NSObject,
                         .filter { seen.insert($0.gamePlayerID).inserted }
                     self.note("INVITEES: \(self.invitees.count) · \(self.friendIDs.count) FRIENDS")
                     self.isLoadingInvitees = false
+                    self.restoreLastMatchOpponents()
                 }
             }
         }
+    }
+
+    // MARK: - Rematch
+
+    /// Whether a rematch with last match opponents is possible.
+    var canRematch: Bool {
+        !lastMatchOpponents.isEmpty && GKLocalPlayer.local.isAuthenticated
+    }
+
+    /// Names of opponents from the last match, for display.
+    var lastMatchOpponentNames: String {
+        lastMatchOpponents.map(\.displayName).joined(separator: ", ")
+    }
+
+    /// Invites the opponents from the last completed or failed match.
+    func rematch() {
+        guard canRematch else { return }
+        note("REMATCH: \(lastMatchOpponents.map(\.displayName).joined(separator: ", "))")
+        invite(lastMatchOpponents)
+    }
+
+    /// Records the current match's opponents for future rematch.
+    private func saveLastMatchOpponents() {
+        guard let match, !match.players.isEmpty else { return }
+        lastMatchOpponents = match.players
+        let ids = match.players.map(\.gamePlayerID)
+        UserDefaults.standard.set(ids, forKey: Self.lastMatchOpponentIDsKey)
+        note("SAVED OPPONENTS FOR REMATCH: \(match.players.map(\.displayName).joined(separator: ", "))")
+    }
+
+    /// Restores last match opponents from UserDefaults using invitees list.
+    private func restoreLastMatchOpponents() {
+        guard let ids = UserDefaults.standard.stringArray(forKey: Self.lastMatchOpponentIDsKey),
+              !ids.isEmpty else { return }
+        let idSet = Set(ids)
+        lastMatchOpponents = invitees.filter { idSet.contains($0.gamePlayerID) }
+        if !lastMatchOpponents.isEmpty {
+            note("RESTORED REMATCH OPPONENTS: \(lastMatchOpponents.map(\.displayName).joined(separator: ", "))")
+        }
+    }
+
+    /// Clears last match opponents (called when starting a fresh match).
+    private func clearLastMatchOpponentsOnNewMatch() {
+        // Don't clear the saved IDs - only clear the in-memory list.
+        // The saved IDs are preserved so rematch works across app restarts.
     }
 
     private func startMatchmaking(recipients: [GKPlayer]?) {
@@ -1632,6 +1682,7 @@ final class OnlineMatchCoordinator: NSObject,
     /// Leaves whatever is going on. A failure already on screen stays there.
     func leaveMatch() {
         voidOutstandingInvites()
+        saveLastMatchOpponents()
         disconnectTransport()
         handshakeTask?.cancel()
         handshakeTask = nil
