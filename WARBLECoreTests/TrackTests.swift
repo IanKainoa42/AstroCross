@@ -39,11 +39,14 @@ private func engine(_ id: String, rivals: Int = 0, _ tweak: (inout TrackConfigur
     var configuration = TrackConfiguration()
     configuration.rivalCount = rivals
     tweak(&configuration)
-    return TrackEngine(track: TrackCatalog.track(id: id), configuration: configuration, laps: 2)
+    return TrackEngine(track: id == flatTrack ? stockOval : TrackCatalog.track(id: id), configuration: configuration, laps: 2)
 }
 
 /// The top straight of the Oval: dead straight in the middle.
 private let flatTrack = "oval"
+/// The Oval as laid out in code, not Ian's reshape in Tracks/oval.json:
+/// the rail tests need its plain straight and its kickers.
+private let stockOval = TrackGeometry(blueprint: TrackCatalog.templates.first { $0.id == flatTrack }!)
 private let flatPiece = 4
 
 private func flatMiddle(_ track: TrackGeometry) -> Double {
@@ -198,7 +201,7 @@ struct TrackGeometryTests {
 
     @Test("Rhythm sections kick in from alternate rails")
     func rhythmAlternates() {
-        let track = TrackCatalog.track(id: "oval")
+        let track = stockOval
         let span = track.pieceSpans[0]
         let inside = track.samples.indices.filter { span.contains(track.samples[$0].arcLength) }
         let base = 0.45
@@ -230,7 +233,7 @@ struct TrackGeometryTests {
 
     @Test("A dent eases out either side, wraps past the line, and stops at the cap")
     func dents() {
-        let track = TrackCatalog.track(id: "oval")
+        let track = stockOval
         let count = track.samples.count
         var dents = RailDeformation(sampleCount: count)
         dents.bend(.left, around: 0, by: 0.01, radius: 0.12, cap: 0.05, track: track)
