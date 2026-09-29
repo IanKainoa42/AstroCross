@@ -1,0 +1,13 @@
+devices([
+  "iPhone 18 Pro Max",
+  "iPad13-M5"
+])
+
+languages([
+  "en-US"
+])
+
+scheme("WARBLE")
+
+output_directory("./screenshots")
+clear_previous_screenshots(true)

@@ -89,6 +89,17 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.iankainoa.WARBLECoreTests
+  WARBLEUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: WARBLEUITests
+    dependencies:
+      - target: WARBLE
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.iankainoa.WARBLEUITests
 schemes:
   WARBLE:
     build:
@@ -105,3 +116,4 @@ schemes:
       gatherCoverageData: true
       targets:
         - WARBLECoreTests
+        - WARBLEUITests
