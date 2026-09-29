@@ -755,14 +755,21 @@ public struct TrackEngine: Sendable {
                 let overlap = reach - distance
                 state.cars[a].position -= normal * (overlap / 2)
                 state.cars[b].position += normal * (overlap / 2)
-                let closing = simd_dot(state.cars[a].velocity - state.cars[b].velocity, normal)
+                
+                let relativeVelocity = state.cars[a].velocity - state.cars[b].velocity
+                let closing = simd_dot(relativeVelocity, normal)
+                let relativeSpeed = max(simd_length(relativeVelocity), 1e-9)
+                let angleSine = closing / relativeSpeed
+                let headOnMultiplier = configuration.headOn(angleSine)
+                let effectiveCrashSpeed = relativeSpeed * headOnMultiplier
+                
                 if crashOutLive, state.touchingPairs & bit == 0,
-                   case let share = closing / configuration.crashOutClosingSpeed, share >= Self.impactShareFloor {
+                   case let share = effectiveCrashSpeed / configuration.crashOutClosingSpeed, share >= Self.impactShareFloor {
                     for car in [a, b] where state.cars[car].finishSeconds == nil {
                         events.append(.impact(car: car, share: share))
                     }
                 }
-                if crashesOut(a, b, closing: closing) {
+                if crashesOut(a, b, closing: effectiveCrashSpeed) {
                     let at = state.cars[a].position + normal * configuration.shipRadius
                     for car in [a, b] { wreck(car, at: at, events: &events) }
                     state.touchingPairs &= ~bit
@@ -773,7 +780,8 @@ public struct TrackEngine: Sendable {
                     let impulse = closing * (1 + configuration.shipRestitution) / 2
                     state.cars[a].velocity -= normal * impulse
                     state.cars[b].velocity += normal * impulse
-                    let hurt = max(0, closing - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
+                    
+                    let hurt = max(0, effectiveCrashSpeed - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
                     state.cars[a].damage = min(1, state.cars[a].damage + hurt)
                     state.cars[b].damage = min(1, state.cars[b].damage + hurt)
                     if closing > 0.15, state.touchingPairs & bit == 0 {
