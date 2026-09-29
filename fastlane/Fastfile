@@ -20,7 +20,7 @@ platform :ios do
     # Ensure screenshots are taken if needed, or you can run it separately
     build_app(
       scheme: "WARBLE",
-      export_options: "ExportOptions.plist",
+      export_method: "app-store",
       destination: "generic/platform=iOS"
     )
     upload_to_testflight(
