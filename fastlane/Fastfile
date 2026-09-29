@@ -21,7 +21,7 @@ platform :ios do
     sh("cd .. && xcodebuild archive -scheme WARBLE -destination \"generic/platform=iOS\" -archivePath WARBLE.xcarchive")
     sh("cd .. && PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath WARBLE.xcarchive -exportPath build -exportOptionsPlist ExportOptions.plist")
     upload_to_testflight(
-      ipa: "../build/WARBLE.ipa",
+      ipa: "build/WARBLE.ipa",
       skip_waiting_for_build_processing: true
     )
   end
