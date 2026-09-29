@@ -173,8 +173,8 @@ struct RootView: View {
         }
     }
 
-    /// Quick Match, Apple's picker, and everyone this pilot can invite
-    /// without leaving the app.
+    /// Friend-first multiplayer: invite, rematch, pilots who are here now,
+    /// then Quick Match for anyone.
     private var onlineSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(online.status.label ?? gameCenter.status.label, systemImage: "gamecontroller.fill")
@@ -203,6 +203,30 @@ struct RootView: View {
                     .accessibilityIdentifier("withdraw-invites")
                 }
             }
+            // Friend-first: invite and rematch are the primary actions.
+            Button {
+                online.presentFriendInvite()
+            } label: {
+                Label("INVITE FRIEND", systemImage: "person.badge.plus")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .accessibilityIdentifier("invite-friends")
+            if online.canRematch {
+                Button {
+                    online.rematch()
+                } label: {
+                    Label("REMATCH · \(online.lastMatchOpponentNames)", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .lineLimit(1)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("rematch")
+            }
             // Who is actually here, and every ask either end is holding.
             // Game Center's own sheets can only offer friends; this is the
             // only screen that knows who has the app open right now, and the
@@ -224,19 +248,9 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
-            .accessibilityIdentifier("quick-match")
-            Button {
-                online.presentFriendInvite()
-            } label: {
-                Label("INVITE FRIENDS", systemImage: "person.2.wave.2.fill")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
             .buttonStyle(.bordered)
-            .tint(.cyan)
-            .accessibilityIdentifier("invite-friends")
+            .tint(.white)
+            .accessibilityIdentifier("quick-match")
             if gameCenter.isSignedIn {
                 if online.invitees.isEmpty {
                     Text(online.isLoadingInvitees ? "Loading…" : "Nobody yet · use Invite Friends")

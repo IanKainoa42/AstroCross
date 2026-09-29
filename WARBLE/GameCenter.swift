@@ -131,6 +131,24 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         present(controller)
     }
 
+    /// Opens the leaderboard for a specific track, preferring friends scope.
+    /// Falls back to global if friends scope isn't available.
+    func openLeaderboard(forTrack trackID: String) {
+        guard GKLocalPlayer.local.isAuthenticated else {
+            authenticate()
+            return
+        }
+        let leaderboardID = Leaderboards.bestLapID(trackID: trackID)
+        let controller = GKGameCenterViewController(
+            leaderboardID: leaderboardID,
+            playerScope: .friendsOnly,
+            timeScope: .allTime
+        )
+        controller.gameCenterDelegate = self
+        logger.info("Opening leaderboard \(leaderboardID, privacy: .public) with friends scope")
+        present(controller)
+    }
+
     nonisolated func gameCenterViewControllerDidFinish(_ gameCenterViewController: GKGameCenterViewController) {
         MainActor.assumeIsolated {
             gameCenterViewController.dismiss(animated: true)
