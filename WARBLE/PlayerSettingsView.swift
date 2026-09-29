@@ -21,6 +21,9 @@ struct PlayerSettingsView: View {
     // Display & FX
     @AppStorage("speedUnit") private var speedUnit = "KM/H"
     @AppStorage("screenShake") private var screenShake = true
+    @AppStorage("cameraZoomFloor") private var cameraZoomFloor = 35.0
+    @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 1.0
+    @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 6.0
 
     // Controls & Handling
     /// A new key from `steeringSensitivity`: that one ran to 2x for the old
@@ -201,6 +204,36 @@ struct PlayerSettingsView: View {
                         Toggle("Screen Shake on Impact", isOn: $screenShake)
                             .tint(.cyan)
                             .accessibilityIdentifier("screen-shake-toggle")
+
+                        Divider()
+
+                        TuningSlider(
+                            title: "Race Camera Zoom",
+                            value: $cameraZoomFloor,
+                            range: 14 ... 60,
+                            step: 1,
+                            readout: { "\(Int($0.rounded()))" }
+                        )
+
+                        TuningSlider(
+                            title: "Race Camera Follow",
+                            value: $cameraFollowAmount,
+                            range: 0 ... 1,
+                            step: 0.05,
+                            readout: { "\(Int(($0 * 100).rounded()))%" }
+                        )
+
+                        TuningSlider(
+                            title: "Race Camera Follow Speed",
+                            value: $cameraFollowSpeed,
+                            range: 1 ... 12,
+                            step: 0.5,
+                            readout: { String(format: "%.1fx", $0) }
+                        )
+
+                        Text("Zoom keeps large tracks from shrinking too far. Follow sets how far the camera tracks your racer; speed sets how quickly it catches up.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(4)
                 } label: {
@@ -266,6 +299,9 @@ struct PlayerSettingsView: View {
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
+                    cameraZoomFloor = 35.0
+                    cameraFollowAmount = 1.0
+                    cameraFollowSpeed = 6.0
                     steeringStrength = 1.0
                     autoThrust = false
                     invertSteering = false

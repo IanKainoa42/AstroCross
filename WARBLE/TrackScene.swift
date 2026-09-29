@@ -131,6 +131,7 @@ final class TrackScene: SKScene {
     }()
     private var pointsPerUnit: CGFloat = 90
     private var naturalPoints: CGFloat = 90
+    private var appliedCameraZoomFloor: CGFloat = 35
     private var panOffset: CGPoint = .zero
     private var boundsMaxPan: CGPoint = .zero
     private var isBuilt = false
@@ -158,6 +159,23 @@ final class TrackScene: SKScene {
     private static let flowPeriod: TimeInterval = 0.9
     private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
     private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
+
+    private var cameraZoomFloor: CGFloat {
+        cameraPreference("cameraZoomFloor", default: 35, in: 14 ... 60)
+    }
+
+    private var cameraFollowAmount: CGFloat {
+        cameraPreference("cameraFollowAmount", default: 1, in: 0 ... 1)
+    }
+
+    private var cameraFollowSpeed: CGFloat {
+        cameraPreference("cameraFollowSpeed", default: 6, in: 1 ... 12)
+    }
+
+    private func cameraPreference(_ key: String, default defaultValue: CGFloat, in range: ClosedRange<CGFloat>) -> CGFloat {
+        guard let number = UserDefaults.standard.object(forKey: key) as? NSNumber else { return defaultValue }
+        return min(max(CGFloat(number.doubleValue), range.lowerBound), range.upperBound)
+    }
 
     @MainActor
     private final class Chunk {
@@ -447,7 +465,8 @@ final class TrackScene: SKScene {
         // A little spare so the rail's glow stays on the glass.
         naturalPoints = max(1, max(upright, turned) * 0.985)
         // Cap the zoom-out so large maps don't become microscopic on smaller screens.
-        pointsPerUnit = max(naturalPoints, 35.0)
+        appliedCameraZoomFloor = cameraZoomFloor
+        pointsPerUnit = max(naturalPoints, appliedCameraZoomFloor)
         
         let centre = point((low + high) / 2)
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
@@ -1207,6 +1226,9 @@ final class TrackScene: SKScene {
 
     private func render() {
         guard let snapshot else { return }
+        if abs(cameraZoomFloor - appliedCameraZoomFloor) > 0.001 {
+            isBuilt = false
+        }
         build()
         guard isBuilt else { return }
         if snapshot.deformation.revision != drawnRevision {
@@ -1341,18 +1363,18 @@ final class TrackScene: SKScene {
             let targetPanX = sceneCenterPos.x - areaMidX
             let targetPanY = sceneCenterPos.y - areaMidY
             
-            let clampedX = min(max(targetPanX, -boundsMaxPan.x), boundsMaxPan.x)
-            let clampedY = min(max(targetPanY, -boundsMaxPan.y), boundsMaxPan.y)
+            let clampedX = min(max(targetPanX, -boundsMaxPan.x), boundsMaxPan.x) * cameraFollowAmount
+            let clampedY = min(max(targetPanY, -boundsMaxPan.y), boundsMaxPan.y) * cameraFollowAmount
             
             // A gentle smooth on the centerline tracking. Because it ignores side-to-side car movement,
             // the camera will glide perfectly along the track like a progress meter.
-            let smooth = 1.0 - CGFloat(exp(-dt * 6))
+            let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed)))
             panOffset = CGPoint(
                 x: panOffset.x * (1 - smooth) + clampedX * smooth,
                 y: panOffset.y * (1 - smooth) + clampedY * smooth
             )
         } else {
-            let smooth = 1.0 - CGFloat(exp(-dt * 3.5))
+            let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed) * 0.58))
             panOffset = CGPoint(
                 x: panOffset.x * (1 - smooth),
                 y: panOffset.y * (1 - smooth)
