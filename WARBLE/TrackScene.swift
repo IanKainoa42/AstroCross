@@ -447,7 +447,7 @@ final class TrackScene: SKScene {
         // A little spare so the rail's glow stays on the glass.
         naturalPoints = max(1, max(upright, turned) * 0.985)
         // Cap the zoom-out so large maps don't become microscopic on smaller screens.
-        pointsPerUnit = max(naturalPoints, 14.0)
+        pointsPerUnit = max(naturalPoints, 35.0)
         
         let centre = point((low + high) / 2)
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
@@ -1326,26 +1326,33 @@ final class TrackScene: SKScene {
         shake *= CGFloat(exp(-dt * 14))
         
         if pointsPerUnit > naturalPoints, let car = snapshot?.cars.first {
-            let carPos = point(car.position)
-            let sceneCarPos = worldLayer.convert(carPos, to: self)
+            // Extract the perfect centerline position so the camera ignores the car's side-to-side swerving
+            let normal = track.samples[car.sampleIndex].normal
+            let centerWorld = car.position - normal * car.railOffset
+            let centerPos = point(centerWorld)
+            let sceneCenterPos = worldLayer.convert(centerPos, to: self)
             
-            // Visual center of the play area in scene coordinates
-            let areaMidX = -size.width / 2 + playInsets.left + max(1, size.width - playInsets.left - playInsets.right) / 2
-            let areaMidY = -size.height / 2 + playInsets.bottom + max(1, size.height - playInsets.top - playInsets.bottom) / 2
+            let playWidth = max(1, size.width - playInsets.left - playInsets.right)
+            let playHeight = max(1, size.height - playInsets.top - playInsets.bottom)
             
-            let targetOffsetX = sceneCarPos.x - areaMidX
-            let targetOffsetY = sceneCarPos.y - areaMidY
+            let areaMidX = -size.width / 2 + playInsets.left + playWidth / 2
+            let areaMidY = -size.height / 2 + playInsets.bottom + playHeight / 2
             
-            let clampedX = min(max(targetOffsetX, -boundsMaxPan.x), boundsMaxPan.x)
-            let clampedY = min(max(targetOffsetY, -boundsMaxPan.y), boundsMaxPan.y)
+            let targetPanX = sceneCenterPos.x - areaMidX
+            let targetPanY = sceneCenterPos.y - areaMidY
             
+            let clampedX = min(max(targetPanX, -boundsMaxPan.x), boundsMaxPan.x)
+            let clampedY = min(max(targetPanY, -boundsMaxPan.y), boundsMaxPan.y)
+            
+            // A gentle smooth on the centerline tracking. Because it ignores side-to-side car movement,
+            // the camera will glide perfectly along the track like a progress meter.
             let smooth = 1.0 - CGFloat(exp(-dt * 6))
             panOffset = CGPoint(
                 x: panOffset.x * (1 - smooth) + clampedX * smooth,
                 y: panOffset.y * (1 - smooth) + clampedY * smooth
             )
         } else {
-            let smooth = 1.0 - CGFloat(exp(-dt * 6))
+            let smooth = 1.0 - CGFloat(exp(-dt * 3.5))
             panOffset = CGPoint(
                 x: panOffset.x * (1 - smooth),
                 y: panOffset.y * (1 - smooth)
