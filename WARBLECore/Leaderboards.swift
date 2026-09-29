@@ -60,3 +60,51 @@ public struct LeaderboardTracker: Sendable {
         return submissions
     }
 }
+
+/// Local personal best times per track. GameKit-free, so testable under `swift test`.
+/// Used to detect when a new PB is set so the UI can show a toast.
+public final class PersonalBestStore: @unchecked Sendable {
+    public static let shared = PersonalBestStore()
+
+    private static let keyPrefix = "AstroCross.PersonalBest."
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Returns the current personal best for a track in hundredths, or nil if none.
+    public func bestHundredths(forTrack trackID: String) -> Int? {
+        let value = defaults.integer(forKey: Self.keyPrefix + trackID)
+        return value > 0 ? value : nil
+    }
+
+    /// Returns the current personal best for a track in seconds, or nil if none.
+    public func bestSeconds(forTrack trackID: String) -> Double? {
+        bestHundredths(forTrack: trackID).map { Double($0) / 100.0 }
+    }
+
+    /// Records a lap time and returns true if it's a new personal best.
+    @discardableResult
+    public func record(hundredths: Int, forTrack trackID: String) -> Bool {
+        guard hundredths > 0 else { return false }
+        let current = bestHundredths(forTrack: trackID)
+        if current == nil || hundredths < current! {
+            defaults.set(hundredths, forKey: Self.keyPrefix + trackID)
+            return true
+        }
+        return false
+    }
+
+    /// Records a lap time and returns true if it's a new personal best.
+    @discardableResult
+    public func record(seconds: Double, forTrack trackID: String) -> Bool {
+        guard let hundredths = Leaderboards.hundredths(seconds: seconds) else { return false }
+        return record(hundredths: hundredths, forTrack: trackID)
+    }
+
+    /// Clears the personal best for a track (for testing).
+    public func clear(forTrack trackID: String) {
+        defaults.removeObject(forKey: Self.keyPrefix + trackID)
+    }
+}

@@ -76,4 +76,43 @@ import simd
             .raceFinished(place: 1),
         ], trackID: "wedge", fieldSize: 4).isEmpty)
     }
+
+    // MARK: - PersonalBestStore
+
+    @Test func personalBestStoreRecordsAndReturnsNewBests() {
+        let defaults = UserDefaults(suiteName: "PersonalBestStoreTest")!
+        defaults.removePersistentDomain(forName: "PersonalBestStoreTest")
+        let store = PersonalBestStore(defaults: defaults)
+
+        #expect(store.bestHundredths(forTrack: "test") == nil)
+        #expect(store.bestSeconds(forTrack: "test") == nil)
+
+        #expect(store.record(hundredths: 1000, forTrack: "test") == true)
+        #expect(store.bestHundredths(forTrack: "test") == 1000)
+        #expect(store.bestSeconds(forTrack: "test") == 10.0)
+
+        #expect(store.record(hundredths: 1100, forTrack: "test") == false)
+        #expect(store.bestHundredths(forTrack: "test") == 1000)
+
+        #expect(store.record(hundredths: 900, forTrack: "test") == true)
+        #expect(store.bestHundredths(forTrack: "test") == 900)
+
+        store.clear(forTrack: "test")
+        #expect(store.bestHundredths(forTrack: "test") == nil)
+    }
+
+    @Test func personalBestStoreRecordsSecondsAsFastestHundredths() {
+        let defaults = UserDefaults(suiteName: "PersonalBestStoreTestSeconds")!
+        defaults.removePersistentDomain(forName: "PersonalBestStoreTestSeconds")
+        let store = PersonalBestStore(defaults: defaults)
+
+        #expect(store.record(seconds: 12.345, forTrack: "test") == true)
+        #expect(store.bestHundredths(forTrack: "test") == 1235)
+
+        #expect(store.record(seconds: 12.34, forTrack: "test") == true)
+        #expect(store.bestHundredths(forTrack: "test") == 1234)
+
+        #expect(store.record(seconds: 0, forTrack: "test") == false)
+        #expect(store.record(seconds: -1, forTrack: "test") == false)
+    }
 }

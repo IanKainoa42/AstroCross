@@ -51,6 +51,10 @@ final class TrackSession {
     /// Solo: the Grand Prix this grid is a round of, cars as on this grid.
     /// Online the coordinator holds it, in host car indices.
     private(set) var soloSeries: GrandPrix
+    /// True if a new personal best lap was set this race.
+    private(set) var isNewPersonalBest = false
+    /// The new PB time in seconds, if one was set.
+    private(set) var newPersonalBestSeconds: Double?
 
     // Host.
     private var sentRailRevision: UInt64 = 0
@@ -330,6 +334,8 @@ final class TrackSession {
         accumulator = 0
         tick = 0
         isPaused = false
+        isNewPersonalBest = false
+        newPersonalBestSeconds = nil
         SoundBank.shared.stopEverything()
     }
 
@@ -434,7 +440,9 @@ final class TrackSession {
         if !events.isEmpty {
             scene.present(events)
             announce(events)
-            GameCenter.shared.record(scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count))
+            let submissions = scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count)
+            checkForPersonalBest(submissions)
+            GameCenter.shared.record(submissions)
         }
         refreshTags()
         refreshHulls()
@@ -589,7 +597,9 @@ final class TrackSession {
         guard !local.isEmpty else { return }
         scene.present(local)
         announce(local)
-        GameCenter.shared.record(scores.consume(local, trackID: tuning.trackID, fieldSize: state.cars.count))
+        let submissions = scores.consume(local, trackID: tuning.trackID, fieldSize: state.cars.count)
+        checkForPersonalBest(submissions)
+        GameCenter.shared.record(submissions)
     }
 
     private func receive(_ wire: RailSnapshot) {
@@ -652,5 +662,17 @@ final class TrackSession {
 
     private static func engine(for tuning: TrackTuningSnapshot, pilots: Int) -> TrackEngine {
         TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: pilots)
+    }
+
+    /// Checks lap submissions for a new personal best and updates state.
+    private func checkForPersonalBest(_ submissions: [LeaderboardSubmission]) {
+        for submission in submissions {
+            if case let .lap(_, hundredths) = submission {
+                if PersonalBestStore.shared.record(hundredths: hundredths, forTrack: tuning.trackID) {
+                    isNewPersonalBest = true
+                    newPersonalBestSeconds = Double(hundredths) / 100.0
+                }
+            }
+        }
     }
 }
