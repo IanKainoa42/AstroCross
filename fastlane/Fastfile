@@ -18,10 +18,10 @@ platform :ios do
   desc "Build and upload to TestFlight / App Store Connect"
   lane :beta do
     # Ensure screenshots are taken if needed, or you can run it separately
-    sh("xcodebuild archive -scheme WARBLE -destination \"generic/platform=iOS\" -archivePath WARBLE.xcarchive")
-    sh("PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath WARBLE.xcarchive -exportPath build -exportOptionsPlist ExportOptions.plist")
+    sh("cd .. && xcodebuild archive -scheme WARBLE -destination \"generic/platform=iOS\" -archivePath WARBLE.xcarchive")
+    sh("cd .. && PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath WARBLE.xcarchive -exportPath build -exportOptionsPlist ExportOptions.plist")
     upload_to_testflight(
-      ipa: "build/WARBLE.ipa",
+      ipa: "../build/WARBLE.ipa",
       skip_waiting_for_build_processing: true
     )
   end
