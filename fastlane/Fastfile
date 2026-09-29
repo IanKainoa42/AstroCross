@@ -21,7 +21,7 @@ platform :ios do
     build_app(
       scheme: "WARBLE",
       export_options: "ExportOptions.plist",
-      export_method: "app-store-connect",
+      export_method: "app-store",
       destination: "generic/platform=iOS"
     )
     upload_to_testflight(
