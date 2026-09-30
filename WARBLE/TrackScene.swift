@@ -191,9 +191,7 @@ final class TrackScene: SKScene {
         /// three overlapping bands, and chevrons that march that way: one
         /// node per beat of the march.
         let bermBands = (0 ..< 3).map { _ in SKShapeNode() }
-        let bermFlow = (0 ..< 3).map { _ in SKShapeNode() }
         let slopeBands = (0 ..< 3).map { _ in SKShapeNode() }
-        let slopeFlow = (0 ..< 3).map { _ in SKShapeNode() }
         let bermLip = SKShapeNode()
         /// Only a deck's: the force field's lattice.
         let lattice = SKShapeNode()
@@ -208,7 +206,7 @@ final class TrackScene: SKScene {
 
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts]
-                + slopeBands + slopeFlow + bermBands + bermFlow
+                + slopeBands + bermBands
                 + [bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
         }
     }
@@ -380,8 +378,8 @@ final class TrackScene: SKScene {
                     .fadeAlpha(to: 0.45, duration: 1.1),
                 ])))
             }
-            march(chunk.bermFlow)
-            march(chunk.slopeFlow)
+            march(chunk.bermBands)
+            march(chunk.slopeBands)
             draw(chunk: index, deformation: deformation)
         }
         drawnLeft = deformation.left
@@ -584,24 +582,12 @@ final class TrackScene: SKScene {
         // Gravity slopes under everything painted on the road; berms over
         // them, since a berm's rail is where a slope may pull a ship to.
         for (band, node) in chunk.slopeBands.enumerated() {
-            node.fillColor = Self.slopeColor.withAlphaComponent([0.06, 0.09, 0.14][band])
+            node.fillColor = Self.slopeColor.withAlphaComponent([0.15, 0.25, 0.35][band])
             node.zPosition = 0.6 + CGFloat(band) * 0.01
         }
-        for node in chunk.slopeFlow {
-            node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
-            node.lineWidth = stroke(0.02, atLeast: 2)
-            node.lineCap = .round
-            node.zPosition = 1.45
-        }
         for (band, node) in chunk.bermBands.enumerated() {
-            node.fillColor = Self.bermBankColor.withAlphaComponent([0.10, 0.14, 0.22][band])
+            node.fillColor = Self.bermBankColor.withAlphaComponent([0.15, 0.25, 0.35][band])
             node.zPosition = 2.5 + CGFloat(band) * 0.01
-        }
-        for node in chunk.bermFlow {
-            node.strokeColor = Self.bermLipColor.withAlphaComponent(0.95)
-            node.lineWidth = stroke(0.018, atLeast: 1.8)
-            node.lineCap = .round
-            node.zPosition = 2.7
         }
 
         chunk.bermLip.strokeColor = Self.bermLipColor
@@ -728,7 +714,6 @@ final class TrackScene: SKScene {
         // marching along it and into it -- the way a berm carries a ship.
         let bermLipPath = CGMutablePath()
         let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
-        let bermFlow = (0 ..< 3).map { _ in CGMutablePath() }
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
@@ -748,26 +733,15 @@ final class TrackScene: SKScene {
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
-                let halfWidth = track.halfWidth(side, index: wrap(stretch[0]))
-                for mark in marks(stretch[0] ..< min(stretch[stretch.count - 1] + 1, end), every: halfWidth * 0.55) {
-                    let i = mark.index
-                    let sample = track.samples[wrap(i)]
-                    let at = track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank(i) * 0.5)
-                    let toward = simd_normalize(sample.tangent * 0.8 - inward(i) * 0.6)
-                    chevron(into: bermFlow[mark.beat], at: at, pointing: toward, size: bank(i) * 0.6)
-                }
             }
         }
         chunk.bermLip.path = bermLipPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
-        for (node, path) in zip(chunk.bermFlow, bermFlow) { node.path = path }
 
-        // Gravity slopes: the road glows deeper toward the rail it tips to,
-        // and rows of chevrons roll downhill across it.
+        // Gravity slopes: the road glows deeper toward the rail it tips to.
         let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
-        let slopeFlow = (0 ..< 3).map { _ in CGMutablePath() }
         // A slope pulling down the road rather than across it shades from
-        // the left rail; the chevrons show which way it really goes.
+        // the left rail
         func strength(_ i: Int) -> Double { simd_length(track.slopeVector(at: wrap(i))) }
         for low in RailSide.allCases {
             let high: RailSide = low == .left ? .right : .left
@@ -785,24 +759,9 @@ final class TrackScene: SKScene {
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
-                let road = track.leftWidth[wrap(stretch[0])] + track.rightWidth[wrap(stretch[0])]
-                for mark in marks(stretch[0] ..< min(stretch[stretch.count - 1] + 1, end), every: road * 0.45) {
-                    let i = mark.index
-                    let pull = track.slopeVector(at: wrap(i))
-                    let strength = min(1.5, simd_length(pull))
-                    guard strength > 0.05 else { continue }
-                    let downhill = simd_normalize(pull)
-                    let bottom = track.railPoint(low, index: wrap(i), deformation: deformation)
-                    let top = track.railPoint(high, index: wrap(i), deformation: deformation)
-                    // High side first, so the lit beat rolls toward the low rail.
-                    for (beat, share) in [0.8, 0.5, 0.2].enumerated() {
-                        chevron(into: slopeFlow[beat], at: bottom + (top - bottom) * share, pointing: downhill, size: road * (0.08 + 0.06 * strength))
-                    }
-                }
             }
         }
         for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }
-        for (node, path) in zip(chunk.slopeFlow, slopeFlow) { node.path = path }
 
         // Motocross center berm ridges for inside lines
         let centerGlowPath = CGMutablePath()
