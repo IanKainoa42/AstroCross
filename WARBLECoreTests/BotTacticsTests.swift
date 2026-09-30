@@ -1,0 +1,105 @@
+import Testing
+import simd
+@testable import WARBLECore
+
+struct BotTacticsTests {
+    @Test func closingTrafficMakesBotLiftAndBrake() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 3)
+        CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.3, speed: 1)
+        let input = BotTraffic.avoid(PlayerInput(tick: 0, torque: 0, thrust: true), context: CloseRacingFixtures.context(engine))
+        #expect(!input.thrust && input.tractor)
+        engine.state.cars[0].velocity = engine.state.cars[1].velocity
+        let free = BotTraffic.avoid(PlayerInput(tick: 0, torque: 0, thrust: true), context: CloseRacingFixtures.context(engine))
+        #expect(free.thrust && !free.tractor)
+    }
+    @Test func gridLaunchPrioritizesDriving() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 1)
+        CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.5, speed: 1)
+        engine.state.elapsed = 0.5
+        var driver = BotDriver(seed: 1)
+        let input = driver.decide(CloseRacingFixtures.context(engine)).input
+        #expect(!input.fire && !input.rope)
+    }
+    @Test func actualChargedWallSwing() {
+        var engine = CloseRacingFixtures.engine()
+        let arc = CloseRacingFixtures.straight
+        CloseRacingFixtures.place(&engine, car: 0, arc: arc - 2, speed: 0)
+        CloseRacingFixtures.place(&engine, car: 1, arc: arc, speed: 0.5)
+        let car = engine.state.cars[1], sample = engine.track.samples[car.sampleIndex]
+        let anchor = engine.track.railPoint(.left, index: car.sampleIndex)
+        engine.state.cars[1].heading = atan2(sample.normal.y, sample.normal.x)
+        var weapon = BotWeaponPlan()
+        let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0, anchor: anchor, utility: 1)
+        var charge = 0
+        var sawRope = false
+        for _ in 0..<100 {
+            let input = weapon.apply(to: .idle(tick: engine.state.tick), route: route,
+                context: CloseRacingFixtures.context(engine, charge: charge))
+            if input.rope { charge += 1 }
+            engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
+            if engine.state.ropes.contains(where: { if case .wall = $0.target { return $0.owner == 1 }; return false }) { sawRope = true; break }
+        }
+        #expect(sawRope)
+        #expect(charge > 1)
+    }
+    @Test func laserAndLassoActuallySpawn() {
+        for attackTime in [0.0, 1.2] {
+            var engine = CloseRacingFixtures.engine()
+            CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
+            CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
+            engine.state.elapsed = attackTime
+            var weapon = BotWeaponPlan(), charge = 0
+            var laser = false, rope = false
+            for _ in 0..<80 {
+                let input = weapon.apply(to: .idle(tick: engine.state.tick), route: nil,
+                    context: CloseRacingFixtures.context(engine, charge: charge))
+                if input.rope { charge += 1 }
+                engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
+                for event in engine.lastEvents {
+                    if case .boltFired = event { laser = true }
+                    if case .ropeCast(_, .car, _, _) = event { rope = true }
+                }
+            }
+            #expect(attackTime == 0 ? laser : rope)
+        }
+    }
+    @Test func gapIgnoresLappedAndEliminatedRacers() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: 1)
+        CloseRacingFixtures.place(&engine, car: 0, arc: 3)
+        #expect(abs((BotCatchUp.gap(context: CloseRacingFixtures.context(engine), referenceSpeed: 1) ?? 0) - 2) < 1e-9)
+        engine.state.cars[0].lapsCompleted = 1
+        #expect(BotCatchUp.gap(context: CloseRacingFixtures.context(engine), referenceSpeed: 1) == nil)
+        engine.state.cars[0].lapsCompleted = 0
+        engine.state.cars[0].wrecked = true
+        #expect(BotCatchUp.gap(context: CloseRacingFixtures.context(engine), referenceSpeed: 1) == nil)
+        #expect(BotCatchUp.gap(context: CloseRacingFixtures.context(engine), referenceSpeed: 0) == nil)
+    }
+    @Test func explicitInputsBypassBots() {
+        var one = CloseRacingFixtures.engine(pilots: 1)
+        var two = CloseRacingFixtures.engine(pilots: 2)
+        for _ in 0..<400 {
+            let inputs = [0: PlayerInput.idle(tick: one.state.tick), 1: PlayerInput(tick: one.state.tick, torque: 0.3, thrust: true)]
+            one.step(inputs: inputs); two.step(inputs: inputs)
+        }
+        #expect(one.state == two.state)
+    }
+    @Test func driverResetsAssistanceAfterImpact() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 1)
+        CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 5, speed: 1)
+        var driver = BotDriver(seed: 1)
+        for tick in 1...180 {
+            engine.state.tick = UInt64(tick); engine.state.elapsed = Double(tick) / 120
+            _ = driver.decide(CloseRacingFixtures.context(engine))
+        }
+        #expect(driver.assistance > 0 && driver.assistance <= 0.03)
+        driver.noteImpact(at: engine.state.elapsed)
+        _ = driver.decide(CloseRacingFixtures.context(engine))
+        #expect(driver.assistance == 0)
+        driver.reset()
+        #expect(driver.route == nil && driver.assistance == 0)
+    }
+}

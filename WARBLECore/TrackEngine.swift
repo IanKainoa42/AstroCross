@@ -282,6 +282,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     // by 10-17% on every track; in build 32 it lost to one by 17-27%,
     // and it was a pilot holding the gas who never lost. A four-ship field
     // at 1.35 takes omega's two laps in about 62s, not 94s, with no strikes.
+    var botCatchUpEnabled = true
     public var rivalPace = 1.35
     public var rivalCount = 3
     /// Crash Out: any hit too hard blows the ship up.
@@ -324,6 +325,8 @@ public struct TrackEngine: Sendable {
         var cooldown = 0
     }
     private var triggers: [Trigger] = []
+    private var botDrivers: [BotDriver] = []
+    private var humanSeats = 1
 
     /// Winds a pilot's rope up as if they had held the pad this many ticks,
     /// so a test can cast without flying the hold. Test hook.
@@ -354,6 +357,8 @@ public struct TrackEngine: Sendable {
         countdownRemaining = configuration.countdownSeconds
         let field = 1 + max(0, min(Self.maximumRivals, configuration.rivalCount))
         let people = max(1, min(field, pilots))
+        humanSeats = people
+        botDrivers = (0..<field).map { BotDriver(seed: $0) }
         var cars: [CarState] = []
         for index in 0 ..< field {
             let slot = index < people ? field - 1 - index : index - people
@@ -411,9 +416,22 @@ public struct TrackEngine: Sendable {
 
         var events: [TrackEvent] = []
         state.elapsed += dt
-        let controls = state.cars.indices.map { index -> PlayerInput in
-            if let input = inputs[index], state.cars[index].finishSeconds == nil { return input }
-            return autopilot(for: index)
+        var controls: [PlayerInput] = []
+        let snapshot = state
+        for index in state.cars.indices {
+            if let input = inputs[index], state.cars[index].finishSeconds == nil {
+                controls.append(input)
+            } else if index >= humanSeats, !state.cars[index].wrecked, state.cars[index].finishSeconds == nil {
+                let trigger = triggers.indices.contains(index) ? triggers[index] : Trigger()
+                let context = BotContext(track: track, configuration: configuration, state: snapshot,
+                    carIndex: index, weaponCooldownTicks: trigger.cooldown, ropeChargeTicks: trigger.ropeChargeTicks)
+                controls.append(botDrivers[index].decide(context).input)
+            } else {
+                botDrivers[index].reset()
+                controls.append(state.cars[index].wrecked ? .idle(tick: state.tick) : Self.paceCommand(
+                    track: track, car: state.cars[index], configuration: configuration,
+                    pace: configuration.rivalPace, tick: state.tick))
+            }
         }
         for index in state.cars.indices {
             integrate(car: index, control: controls[index])
@@ -432,6 +450,11 @@ public struct TrackEngine: Sendable {
             for index in state.cars.indices
             where state.cars[index].damage >= 0.999 && !state.cars[index].wrecked && state.cars[index].finishSeconds == nil {
                 wreck(index, at: state.cars[index].position, events: &events)
+            }
+        }
+        for event in events {
+            if case let .impact(car, share) = event, share >= 0.5, botDrivers.indices.contains(car) {
+                botDrivers[car].noteImpact(at: state.elapsed)
             }
         }
         state.tick &+= 1
@@ -1335,7 +1358,7 @@ public struct TrackEngine: Sendable {
     // MARK: Pace ships
 
     public static func pace(forCar index: Int, base: Double) -> Double {
-        index == 0 ? base : base * (1 - 0.035 * Double(index - 1))
+        base
     }
 
     /// One lane per car, so a full grid does not stack into one line. The
@@ -1343,41 +1366,6 @@ public struct TrackEngine: Sendable {
     /// a lane is two ships shouldering each other all race.
     public static func laneBias(forCar index: Int) -> Double {
         [0, 0, 0.5, -0.5, 0.25, -0.25, 0.7, -0.7][index % 8]
-    }
-
-    private func autopilot(for index: Int) -> PlayerInput {
-        var traffic = state.cars
-        traffic.remove(at: index)
-        var command = Self.paceCommand(
-            track: track,
-            car: state.cars[index],
-            configuration: configuration,
-            pace: Self.pace(forCar: index, base: configuration.rivalPace),
-            laneBias: Self.laneBias(forCar: index),
-            traffic: traffic,
-            tick: state.tick
-        )
-        // Rivals never aim. Every so often one looks down its nose, and if
-        // somebody happens to be sitting there it takes the shot.
-        guard state.phase == .racing, state.cars[index].finishSeconds == nil else { return command }
-        // Every four seconds, not every one. A shot costs the shooter its own
-        // momentum -- that is the only limiter weapons have -- so a rival
-        // that reaches for one every second spends the race slowing itself
-        // down. Racing first, shooting when it happens to be there.
-        let beat = (state.tick &+ UInt64(index) * 41) % 480
-        if beat == 0 {
-            command.rope = castRope(from: index, charge: 1.0).target != nil
-        } else if beat == 240 {
-            let car = state.cars[index]
-            let nose = SIMD2(cos(car.heading), sin(car.heading))
-            command.fire = state.cars.indices.contains { other in
-                guard other != index, track.sameLevel(car.sampleIndex, state.cars[other].sampleIndex) else { return false }
-                let gap = state.cars[other].position - car.position
-                let along = simd_dot(gap, nose)
-                return along > 0.15 && along < 1.0 && abs(gap.x * nose.y - gap.y * nose.x) < configuration.shipRadius * 1.5
-            }
-        }
-        return command
     }
 
     /// The line a pace ship flies, as a pure function of the track and the
@@ -1391,7 +1379,8 @@ public struct TrackEngine: Sendable {
         pace: Double,
         laneBias: Double = 0,
         traffic: [CarState] = [],
-        tick: UInt64
+        tick: UInt64,
+        targetOffset: Double? = nil
     ) -> PlayerInput {
         let placement = track.placement(of: car.position, near: car.sampleIndex)
         let count = track.samples.count
@@ -1466,7 +1455,8 @@ public struct TrackEngine: Sendable {
         let inside = max(-1, min(1, turning / apexFullTurn))
         let apex = min(apexMost, max(0, (pace - 0.85) * 1.2))
         let apexRoom = max(0, min(track.minimumHalfWidth(at: targetIndex), narrowest) - configuration.shipRadius - 0.02)
-        var aim = laneBias * (1 - apex) * room + inside * apex * apexRoom
+        var aim = targetOffset.map { max(-1, min(1, $0)) * room }
+            ?? (laneBias * (1 - apex) * room + inside * apex * apexRoom)
 
         // Traffic: go round on the side with more road, or queue where there
         // is no road to go round on.
