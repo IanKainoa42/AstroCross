@@ -19,6 +19,8 @@ final class TrackSession {
 
     var torque = 0.0
     var thrust = false
+    /// Retro burn is a dedicated brake, available alongside weapons.
+    var brake = false
     /// The bump bolt and gravity rope pads.
     var fire = false
     var rope = false
@@ -500,7 +502,7 @@ final class TrackSession {
         let clampedTorque = max(-1.0, min(1.0, effectiveTorque))
         // Auto-accelerate: the burn is on unless the pad is held to coast.
         let burning = UserDefaults.standard.bool(forKey: "autoThrust") ? !thrust : thrust
-        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning, fire: fire, rope: rope)
+        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning, fire: fire, tractor: brake, rope: rope)
     }
 
     /// A guest: pads out and into its own predicted ship at once, the host's

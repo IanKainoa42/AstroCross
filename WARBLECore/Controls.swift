@@ -53,6 +53,7 @@ public enum FlightControlMapping {
         rightPressed: Bool,
         thrustPressed: Bool,
         firePressed: Bool = false,
+        brakePressed: Bool = false,
         ropePressed: Bool = false
     ) -> PlayerInput {
         let torque = (leftPressed ? torque(for: .left) : 0)
@@ -62,6 +63,7 @@ public enum FlightControlMapping {
             torque: torque,
             thrust: thrustPressed,
             fire: firePressed,
+            tractor: brakePressed,
             rope: ropePressed
         )
     }

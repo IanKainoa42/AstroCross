@@ -5,3 +5,5 @@ Original prompt: The Claw should replace Kidney as a track. Also, Led Tasso is s
 2026-09-30: Restored the fine, per-bin rut rendering with a modest width increase so grooves read as clean racing lines instead of broad hull-width smudges. Set the requested handling and Crash Out defaults; validation pending.
 
 2026-09-30: Reworked the Bump Bolt into a fast, narrow laser rod. It now has a short visible lifetime, low shooter recoil, and a much stronger target impulse/spin. The focused tuning and bolt tests pass; the Debug iPhone 18 Pro build passes. The full legacy suite currently has unrelated packet-budget, leaderboard, client-prediction, and track-behavior failures; none point at this renderer/bolt change.
+
+2026-09-30: Removed Bump Bolt recoil entirely. Racer controls now have a larger central Boost, larger weapon pads, and a dedicated Brake/retro pad so braking, firing, and roping can be held independently; keyboard brake is S or Down Arrow. Focused core controls/bolt tests and the Debug iPhone 18 Pro build pass.

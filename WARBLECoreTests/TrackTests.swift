@@ -567,13 +567,13 @@ struct TrackPhysicsTests {
         return race.state.cars.reduce(bolts) { $0 + $1.velocity - frame }
     }
 
-    @Test("A fast laser bolt leaves its shooter with only a manageable recoil")
-    func boltRecoil() {
+    @Test("A fast laser bolt leaves its shooter on their line")
+    func boltDoesNotSlowShooter() {
         var race = chase()
         let speed = race.state.cars[0].speed
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.bolts.count == 1)
-        #expect(abs(speed - race.state.cars[0].speed - race.configuration.boltRecoil) < 1e-9)
+        #expect(abs(speed - race.state.cars[0].speed) < 1e-9)
         #expect(race.configuration.boltSpeed > 7)
     }
 

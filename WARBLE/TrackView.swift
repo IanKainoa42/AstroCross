@@ -62,6 +62,7 @@ struct TrackView: View {
                     TouchControls(
                         torque: $session.torque,
                         thrust: $session.thrust,
+                        brake: $session.brake,
                         fire: $session.fire,
                         rope: $session.rope,
                         largeControls: largeControls,
@@ -74,6 +75,7 @@ struct TrackView: View {
                 KeyboardControls(
                     torque: $session.torque,
                     thrust: $session.thrust,
+                    brake: $session.brake,
                     fire: $session.fire,
                     rope: $session.rope,
                     onCommand: nil

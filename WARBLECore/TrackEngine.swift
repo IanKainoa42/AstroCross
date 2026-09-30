@@ -195,8 +195,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var boltMass = 0.55
     /// How fast a laser bolt leaves the nose, over the shooter's own speed.
     public var boltSpeed = 7.5
-    /// Speed the shooter gives up to fire a laser bolt.
-    public var boltRecoil = 0.16
+    /// A laser has no kick: firing must not cost the attacker their line.
+    public var boltRecoil = 0.0
     public var boltRadius = 0.025
     public var boltSeconds = 0.45
     /// Radians per second a square-on bolt leaves its target spinning at.
