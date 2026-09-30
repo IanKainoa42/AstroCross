@@ -189,18 +189,20 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Radians per second at full lock.
     public var torqueRate = 5.5
     public var retroAcceleration = 1.8
-    /// A bump bolt's mass as a share of a ship's. Throwing it costs the
-    /// shooter `boltMass * boltSpeed` of its own speed; landing it hands
-    /// the same momentum to whoever it hits.
-    public var boltMass = 0.3
-    /// How fast a bolt leaves the nose, over the shooter's own speed.
-    public var boltSpeed = 3.0
-    public var boltRadius = 0.02
-    public var boltSeconds = 0.7
+    /// A laser bolt's impact transfer as a share of a ship's velocity.
+    /// Its effect is deliberately stronger than the firing recoil: a bolt
+    /// should create a passing/elimination opportunity, not stop its owner.
+    public var boltMass = 0.55
+    /// How fast a laser bolt leaves the nose, over the shooter's own speed.
+    public var boltSpeed = 7.5
+    /// Speed the shooter gives up to fire a laser bolt.
+    public var boltRecoil = 0.16
+    public var boltRadius = 0.025
+    public var boltSeconds = 0.45
     /// Radians per second a square-on bolt leaves its target spinning at.
     /// It bleeds off at `spinDecay`, so the nose ends about
     /// `boltSpin / spinDecay` radians off line.
-    public var boltSpin = 8.0
+    public var boltSpin = 14.0
     public var spinDecay = 6.0
     /// Speed a ship gives up to cast the rope, hit or miss.
     public var ropeRecoil = 0.15
@@ -545,7 +547,7 @@ public struct TrackEngine: Sendable {
                     sampleIndex: car.sampleIndex,
                     ticksLeft: Int((configuration.boltSeconds / configuration.stepDuration).rounded())
                 ))
-                state.cars[index].velocity -= nose * (configuration.boltMass * configuration.boltSpeed)
+                state.cars[index].velocity -= nose * configuration.boltRecoil
                 trigger.cooldown = refire
                 events.append(.boltFired(car: index, position: muzzle))
             } else if control.rope {

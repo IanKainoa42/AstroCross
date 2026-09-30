@@ -885,8 +885,7 @@ final class TrackScene: SKScene {
     }
 
     /// Draws dynamic gravity ruts that get progressively darker and deeper from ship traffic.
-    private func drawRuts(chunk index: Int, rutMap: TrackRutMap, lanes known: [[TrackRutMap.Lane]]? = nil) {
-        func lanes(_ i: Int) -> [TrackRutMap.Lane] { known?[i] ?? rutMap.lanes(at: i, threshold: 0.012) }
+    private func drawRuts(chunk index: Int, rutMap: TrackRutMap) {
         let chunk = chunks[index]
         let count = track.samples.count
         let start = spans[index].lowerBound
@@ -897,45 +896,26 @@ final class TrackScene: SKScene {
         let lipPath = CGMutablePath()
         var maxWearInChunk = 0.0
 
-        // One fat groove per rut, as wide as a hull, its lips on its edges.
-        let half = CGFloat(configuration.shipRadius) * shipScale * pointsPerUnit
-        func spot(_ i: Int, _ u: Double) -> CGPoint {
-            let sample = track.samples[i]
-            let width = u >= 0 ? track.leftWidth[i] : track.rightWidth[i]
-            return point(sample.point + sample.normal * (u * width))
-        }
-        func beside(_ p: CGPoint, _ normal: SIMD2<Double>, _ side: CGFloat) -> CGPoint {
-            CGPoint(x: p.x + CGFloat(normal.x) * side, y: p.y + CGFloat(normal.y) * side)
-        }
         for i in start ..< end {
-            for lane in lanes(i) {
-                maxWearInChunk = max(maxWearInChunk, lane.wear)
-                let p1 = spot(i, lane.centerOffset)
-                // Follow the rut to where it next shows, a few samples on at
-                // most: a fast ship skips samples, and the groove should not
-                // read as dashes. A rut that ends here leaves a round mark.
-                var p2 = p1
-                var next = wrap(i + 1)
-                for step in 1 ... 4 {
-                    let at = wrap(i + step)
-                    let onward = lanes(at)
-                        .min { abs($0.centerOffset - lane.centerOffset) < abs($1.centerOffset - lane.centerOffset) }
-                    if let onward, abs(onward.centerOffset - lane.centerOffset) < 0.3 {
-                        p2 = spot(at, onward.centerOffset)
-                        next = at
-                        break
-                    }
-                }
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+            for bin in 0 ..< TrackRutMap.binCount {
+                let wear = (rutMap.wear(at: i, bin: bin) + rutMap.wear(at: next, bin: bin)) * 0.5
+                guard wear > 0.025 else { continue }
+                maxWearInChunk = max(maxWearInChunk, wear)
+                let offset = TrackRutMap.normalizedOffset(forBin: bin)
+                let width1 = offset >= 0 ? track.leftWidth[i] : track.rightWidth[i]
+                let width2 = offset >= 0 ? track.leftWidth[next] : track.rightWidth[next]
+                let p1 = point(s1.point + s1.normal * (offset * width1))
+                let p2 = point(s2.point + s2.normal * (offset * width2))
                 rutPath.move(to: p1)
                 rutPath.addLine(to: p2)
-
-                if lane.wear > 0.12 {
-                    let n1 = track.samples[i].normal
-                    let n2 = track.samples[next].normal
-                    for side in [half, -half] {
-                        lipPath.move(to: beside(p1, n1, side))
-                        lipPath.addLine(to: beside(p2, n2, side))
-                    }
+                if wear > 0.12 {
+                    let lip1 = CGPoint(x: p1.x + CGFloat(s1.normal.x) * 1.6, y: p1.y + CGFloat(s1.normal.y) * 1.6)
+                    let lip2 = CGPoint(x: p2.x + CGFloat(s2.normal.x) * 1.6, y: p2.y + CGFloat(s2.normal.y) * 1.6)
+                    lipPath.move(to: lip1)
+                    lipPath.addLine(to: lip2)
                 }
             }
         }
@@ -943,10 +923,11 @@ final class TrackScene: SKScene {
         chunk.ruts.path = rutPath
         chunk.rutLips.path = lipPath
 
-        // Dynamic darkening: as ships cross over repeatedly, lines turn darker and darker, ruttier and ruttier!
+        // Fine track-bin grooves preserve the old readable racing lines. They
+        // are slightly wider than before, but never smear into a hull-wide band.
         let wearFactor = CGFloat(min(1.0, maxWearInChunk))
-        chunk.ruts.lineWidth = max(4, half * 2)
-        let alpha = min(0.6, 0.12 + 0.48 * wearFactor)
+        chunk.ruts.lineWidth = stroke(0.020 + 0.024 * wearFactor, atLeast: 2.0)
+        let alpha = min(0.88, 0.22 + 0.58 * wearFactor)
         chunk.ruts.strokeColor = SKColor(red: 0.010, green: 0.014, blue: 0.024, alpha: alpha)
         chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
         chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: min(0.35, 0.10 + 0.25 * wearFactor))
@@ -954,27 +935,8 @@ final class TrackScene: SKScene {
 
     /// Redraws gravity ruts across chunks when ships carve new wear.
     private func refreshRuts(_ rutMap: TrackRutMap) {
-        let count = track.samples.count
-        let raw = (0 ..< count).map { rutMap.lanes(at: $0, threshold: 0.012) }
-        // A groove's middle is read a sample at a time and jitters; draw it
-        // through the mean of its neighbours so it runs as one smooth line.
-        let lanes = raw.indices.map { i in
-            raw[i].map { lane -> TrackRutMap.Lane in
-                var sum = lane.centerOffset
-                var n = 1.0
-                for step in -4 ... 4 where step != 0 {
-                    let near = raw[((i + step) % count + count) % count]
-                        .min { abs($0.centerOffset - lane.centerOffset) < abs($1.centerOffset - lane.centerOffset) }
-                    if let near, abs(near.centerOffset - lane.centerOffset) < 0.3 {
-                        sum += near.centerOffset
-                        n += 1
-                    }
-                }
-                return TrackRutMap.Lane(centerOffset: sum / n, wear: lane.wear)
-            }
-        }
         for index in chunks.indices {
-            drawRuts(chunk: index, rutMap: rutMap, lanes: lanes)
+            drawRuts(chunk: index, rutMap: rutMap)
         }
         drawnRutRevision = rutMap.revision
     }
@@ -1409,13 +1371,22 @@ final class TrackScene: SKScene {
         // A rebuilt scene empties the effect layer.
         for node in [boltNode, ropeNode] where node.parent == nil { effectLayer.addChild(node) }
         let bolts = CGMutablePath()
-        // Dense pixel bolts:
-        let size = max(1.5, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.75)
+        // Fast, narrow Star-Wars-style laser rods. Their heading is their
+        // flight velocity, so a turned-around ship visibly fires backward.
+        let length = max(12, 0.20 * pointsPerUnit)
         for bolt in snapshot.bolts {
             let at = point(bolt.position)
-            bolts.addRect(CGRect(x: at.x - size, y: at.y - size, width: size * 2, height: size * 2))
+            let speed = simd_length(bolt.velocity)
+            guard speed > 1e-6 else { continue }
+            let direction = CGPoint(x: CGFloat(bolt.velocity.x / speed), y: CGFloat(bolt.velocity.y / speed))
+            let tail = CGPoint(x: at.x - direction.x * length * 0.5, y: at.y - direction.y * length * 0.5)
+            let tip = CGPoint(x: at.x + direction.x * length * 0.5, y: at.y + direction.y * length * 0.5)
+            bolts.move(to: tail)
+            bolts.addLine(to: tip)
         }
         boltNode.path = bolts
+        boltNode.strokeColor = Self.boltColor
+        boltNode.lineWidth = max(2, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.8)
         let ropes = CGMutablePath()
         for rope in snapshot.ropes where snapshot.cars.indices.contains(rope.owner) {
             ropes.move(to: point(snapshot.cars[rope.owner].position))

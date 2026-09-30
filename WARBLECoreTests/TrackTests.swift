@@ -558,24 +558,23 @@ struct TrackPhysicsTests {
         return race
     }
 
-    /// Momentum in the frame the chase starts at rest in, a ship's mass
-    /// as one: there a bolt's mass, which the engine conjures rather than
-    /// takes off the hull, carries nothing until it is thrown.
+    /// Momentum in a moving reference frame, used to verify the rope's equal
+    /// and opposite pull. Laser bolts intentionally do not use this rule:
+    /// their impact is an arcade energy impulse, not thrown hull mass.
     private func momentum(_ race: TrackEngine, speed: Double = 1.0) -> SIMD2<Double> {
         let frame = Spot(race.track, arc: flatMiddle(race.track)).tangent * speed
         let bolts = race.state.bolts.reduce(SIMD2<Double>.zero) { $0 + ($1.velocity - frame) * race.configuration.boltMass }
         return race.state.cars.reduce(bolts) { $0 + $1.velocity - frame }
     }
 
-    @Test("Throwing a bolt costs the shooter exactly the momentum the bolt carries off")
+    @Test("A fast laser bolt leaves its shooter with only a manageable recoil")
     func boltRecoil() {
         var race = chase()
-        let before = momentum(race)
         let speed = race.state.cars[0].speed
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.bolts.count == 1)
-        #expect(abs(speed - race.state.cars[0].speed - race.configuration.boltMass * race.configuration.boltSpeed) < 1e-9)
-        #expect(simd_distance(momentum(race), before) < 1e-9)
+        #expect(abs(speed - race.state.cars[0].speed - race.configuration.boltRecoil) < 1e-9)
+        #expect(race.configuration.boltSpeed > 7)
     }
 
     /// Two ships on the flat, `gap` apart, the back one flying forward at
@@ -724,19 +723,22 @@ struct TrackPhysicsTests {
     @Test("A bolt that lands hands over its momentum and leaves the target turning")
     func boltSkews() {
         var race = chase(across: 0.02)
-        let heading = race.state.cars[1].heading
+        let targetSpeed = race.state.cars[1].speed
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, fire: true), rivalInputs: [.idle(tick: 0)])
-        let thrown = momentum(race)
         var hit = false
+        var impactSpeed: Double?
         for _ in 0 ..< 80 {
             race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
-            if race.lastEvents.contains(where: { if case .boltHit(0, 1, _) = $0 { return true }; return false }) { hit = true }
+            if race.lastEvents.contains(where: { if case .boltHit(0, 1, _) = $0 { return true }; return false }) {
+                hit = true
+                impactSpeed = race.state.cars[1].speed
+                break
+            }
         }
         #expect(hit)
         #expect(race.state.bolts.isEmpty)
-        #expect(simd_distance(momentum(race), thrown) < 1e-9)
-        let turned = abs(race.state.cars[1].heading - heading)
-        #expect(turned > 0.2 && turned < 3.2, "skewed \(turned) rad")
+        #expect((impactSpeed ?? 0) > targetSpeed + 2, "the laser bolt should launch its target")
+        #expect(abs(race.state.cars[1].spin) > 0.2, "the laser bolt should leave the target spinning")
     }
 
     @Test("A bolt dies on the rail")
@@ -1056,6 +1058,19 @@ struct TrackTuningTests {
         let defaults = TrackTuningSnapshot.defaults
         #expect(defaults.laps == 2)
         #expect(defaults.rivalPace == 3)
+        #expect(defaults.shipScale == 2.9)
+        #expect(defaults.glanceAngle == 55)
+        #expect(defaults.headOnSpeedKept == 0.5)
+        #expect(defaults.bendPerHit == 0.100)
+        #expect(defaults.glanceBounce == 0.01)
+        #expect(defaults.headOnBounce == 0.05)
+        #expect(defaults.bermGrab == 0.15)
+        #expect(defaults.bermDrive == 0.18)
+        #expect(defaults.bermHold == 0.8)
+        #expect(defaults.railHold == 0.2)
+        #expect(defaults.railScrape == 0.35)
+        #expect(defaults.crashOutWallSpeed == 2.4)
+        #expect(defaults.crashOutShipSpeed == 2.5)
     }
 }
 
