@@ -131,7 +131,7 @@ final class TrackScene: SKScene {
     }()
     private var pointsPerUnit: CGFloat = 90
     private var naturalPoints: CGFloat = 90
-    private var appliedCameraZoomFloor: CGFloat = 35
+    private var appliedCameraTrackCoverage: CGFloat = 0.8
     private var panOffset: CGPoint = .zero
     private var boundsMaxPan: CGPoint = .zero
     private var isBuilt = false
@@ -160,8 +160,10 @@ final class TrackScene: SKScene {
     private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
     private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
 
-    private var cameraZoomFloor: CGFloat {
-        cameraPreference("cameraZoomFloor", default: 35, in: 14 ... 60)
+    /// The share of the course's limiting dimension visible at rest. The
+    /// unused 20% is deliberate camera travel, not track-specific zoom.
+    private var cameraTrackCoverage: CGFloat {
+        cameraPreference("cameraTrackCoverage", default: 0.8, in: 0.6 ... 0.95)
     }
 
     private var cameraFollowAmount: CGFloat {
@@ -460,11 +462,13 @@ final class TrackScene: SKScene {
         let upright = min(area.width / CGFloat(extent.x), area.height / CGFloat(extent.y))
         let turned = min(area.width / CGFloat(extent.y), area.height / CGFloat(extent.x))
         let quarterTurn = turned > upright
-        // A little spare so the rail's glow stays on the glass.
+        // A little spare so the rail's glow stays on the glass. Then use a
+        // shared coverage rule for every track: 80% in frame, with the last
+        // 20% available to follow the racer. This makes Ian's Maze and a
+        // compact circuit feel equally close without a track-specific floor.
         naturalPoints = max(1, max(upright, turned) * 0.985)
-        // Cap the zoom-out so large maps don't become microscopic on smaller screens.
-        appliedCameraZoomFloor = cameraZoomFloor
-        pointsPerUnit = max(naturalPoints, appliedCameraZoomFloor)
+        appliedCameraTrackCoverage = cameraTrackCoverage
+        pointsPerUnit = naturalPoints / appliedCameraTrackCoverage
         
         let centre = point((low + high) / 2)
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
@@ -472,7 +476,7 @@ final class TrackScene: SKScene {
         worldLayer.position = CGPoint(x: area.midX - placed.x, y: area.midY - placed.y)
         
         if pointsPerUnit > naturalPoints {
-            // We are zoomed in, so calculate how much camera pan leeway we have.
+            // The coverage rule is zoomed in, so calculate the pan leeway.
             let scaledExtentX = CGFloat(extent.x) * pointsPerUnit
             let scaledExtentY = CGFloat(extent.y) * pointsPerUnit
             let widthSlack = max(0, (quarterTurn ? scaledExtentY : scaledExtentX) - area.width) / 2
@@ -1147,7 +1151,7 @@ final class TrackScene: SKScene {
 
     private func render() {
         guard let snapshot else { return }
-        if abs(cameraZoomFloor - appliedCameraZoomFloor) > 0.001 {
+        if abs(cameraTrackCoverage - appliedCameraTrackCoverage) > 0.001 {
             isBuilt = false
         }
         build()
