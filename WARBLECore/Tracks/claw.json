@@ -136,8 +136,8 @@
       "side" : 1
     }
   ],
-  "id" : "kidney",
-  "name" : "Kidney",
+  "id" : "claw",
+  "name" : "The Claw",
   "pieces" : [
     {
       "halfWidth" : 0.74,

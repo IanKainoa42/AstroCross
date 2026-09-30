@@ -46,7 +46,7 @@ public struct LeaderboardTracker: Sendable {
                 }
             // Blown up in Crash Out: the race ends there, and a wreck is
             // never a win, whatever place it was in when it went up.
-            case .carWrecked(0, _, _) where !pilotFinished:
+            case .carWrecked(0, _, _, _) where !pilotFinished:
                 pilotFinished = true
             case let .raceFinished(place) where !pilotFinished:
                 pilotFinished = true

@@ -64,10 +64,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public init(
         trackID: String = TrackCatalog.defaultID,
-        laps: Int = 3,
+        laps: Int = 2,
         races: Int = 4,
         rivalCount: Int = 10,
-        rivalPace: Double = 1.8,
+        rivalPace: Double = 3.0,
         terminalSpeed: Double = 1.35,
         turnRate: Double = 5.0,
         friction: Double = 0.4,

@@ -1376,8 +1376,8 @@ final class TrackScene: SKScene {
                 // A miss is a thin line that is gone at once; a catch is
                 // drawn every frame from the ropes in the snapshot.
                 if target == nil { ropeFlash(from: point(from), to: point(to)) }
-            case let .carWrecked(car, position, _):
-                explode(at: point(position), colour: ShipPalette.sk(car))
+            case let .carWrecked(car, position, velocity, _):
+                explode(at: point(position), velocity: point(velocity), colour: ShipPalette.sk(car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
                 if car == 0, shakeEnabled { shake = max(shake, 5) }
             case let .impact(car, share) where car == 0:
@@ -1504,7 +1504,7 @@ final class TrackScene: SKScene {
     }
 
     /// Crash Out: the ship goes up in its own colour.
-    private func explode(at position: CGPoint, colour: SKColor) {
+    private func explode(at position: CGPoint, velocity: CGPoint, colour: SKColor) {
         burst(at: position, intensity: 1, colour: colour)
         burst(at: position, intensity: 1, colour: SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1))
         let flash = SKShapeNode(circleOfRadius: 8)
@@ -1519,7 +1519,9 @@ final class TrackScene: SKScene {
             .removeFromParent(),
         ]))
         
-        // Elaborate debris explosion
+        // Debris keeps the wreck's drift plus its own ejection impulse. There
+        // is no gravity or drag here: every piece travels in a straight line
+        // at constant speed while it tumbles.
         for _ in 0..<35 {
             let width = CGFloat.random(in: 2...8)
             let height = CGFloat.random(in: 2...8)
@@ -1532,17 +1534,20 @@ final class TrackScene: SKScene {
             effectLayer.addChild(debris)
             
             let angle = CGFloat.random(in: 0...(2 * .pi))
-            let distance = CGFloat.random(in: 60...300)
-            let duration = TimeInterval.random(in: 0.6...1.8)
-            
-            let move = SKAction.moveBy(x: cos(angle) * distance, y: sin(angle) * distance, duration: duration)
-            move.timingMode = .easeOut
+            let ejectionSpeed = CGFloat.random(in: 80...260)
+            let duration = TimeInterval.random(in: 0.9...1.8)
+            let drift = CGVector(
+                dx: velocity.x + cos(angle) * ejectionSpeed,
+                dy: velocity.y + sin(angle) * ejectionSpeed
+            )
+
+            let move = SKAction.move(by: drift, duration: duration)
+            move.timingMode = .linear
             let spin = SKAction.rotate(byAngle: CGFloat.random(in: -15...15), duration: duration)
-            let fade = SKAction.fadeOut(withDuration: duration)
-            let scale = SKAction.scale(to: 0.1, duration: duration)
+            let fade = SKAction.sequence([.wait(forDuration: duration * 0.65), .fadeOut(withDuration: duration * 0.35)])
             
             debris.run(.sequence([
-                .group([move, spin, fade, scale]),
+                .group([move, spin, fade]),
                 .removeFromParent()
             ]))
         }

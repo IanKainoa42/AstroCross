@@ -648,7 +648,7 @@ final class TrackSession {
                 }
             case let .raceFinished(place):
                 SoundBank.shared.stopEverything()
-                let wrecked = events.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false }
+                let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
                 if place == 1, !wrecked {
                     FeedbackCenter.shared.win()
                 } else {

@@ -479,7 +479,7 @@ struct TrackPhysicsTests {
 
     @Test(
         "A rhythm section at full burn throws the ship off the rail",
-        arguments: [("serpent", 0), ("oval", 0), ("wedge", 0), ("kidney", 0)]
+        arguments: [("serpent", 0), ("oval", 0), ("wedge", 0), ("claw", 0)]
     )
     func rhythm(id: String, piece: Int) {
         var race = engine(id)
@@ -605,6 +605,12 @@ struct TrackPhysicsTests {
         let events = fly(&race)
         #expect(race.state.cars[0].wrecked && race.state.cars[1].wrecked)
         #expect(events.filter { if case .carWrecked = $0 { return true }; return false }.count == 2)
+        let debrisVelocities = events.compactMap { event -> SIMD2<Double>? in
+            guard case let .carWrecked(_, _, velocity, _) = event else { return nil }
+            return velocity
+        }
+        #expect(debrisVelocities.contains { $0.x > 1 }, "the forward-moving ship keeps its crash direction")
+        #expect(debrisVelocities.contains { $0.x < -1 }, "the oncoming ship keeps its crash direction")
         #expect(events.contains { if case .raceFinished = $0 { return true }; return false })
         #expect(race.state.phase == .finished)
         let parked = race.state.cars[1].position
@@ -652,7 +658,7 @@ struct TrackPhysicsTests {
         let (race, events) = railRun(along: 0.3, into: 3.0)
         #expect(race.state.cars[0].wrecked)
         #expect(race.state.phase == .finished)
-        #expect(events.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false })
+        #expect(events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false })
         #expect(events.contains { if case let .impact(0, share) = $0 { return share > 1 }; return false })
     }
 
@@ -672,7 +678,7 @@ struct TrackPhysicsTests {
         race.state.cars[0].damage = 1
         race.step(input: .idle(tick: 0))
         #expect(race.state.cars[0].wrecked)
-        #expect(race.lastEvents.contains { if case .carWrecked(0, _, _) = $0 { return true }; return false })
+        #expect(race.lastEvents.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false })
 
         var off = engine(flatTrack)
         off.place(0, at: spot.point, velocity: spot.tangent * 0.5)
@@ -1023,7 +1029,7 @@ struct TrackTuningTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = TrackTuningStore(defaults: defaults)
-        store.trackID = "kidney"
+        store.trackID = "claw"
         store.laps = 5
         store.bendPerHit = 0.02
         store.hullDamage = false
@@ -1035,14 +1041,21 @@ struct TrackTuningTests {
         #expect(reopened.snapshot.configuration.bendPerHit == 0.02)
         #expect(reopened.snapshot.configuration.damagePerHit == store.damagePerHit)
         #expect(reopened.snapshot.configuration.torqueRate == 8)
-        #expect(reopened.snapshot.track.id == "kidney")
+        #expect(reopened.snapshot.track.id == "claw")
         reopened.reset()
-        #expect(reopened.trackID == "kidney")
+        #expect(reopened.trackID == "claw")
         #expect(reopened.laps == TrackTuningSnapshot.defaults.laps)
 
         defaults.set("gone", forKey: "warble.trackID")
         #expect(TrackTuningStore(defaults: defaults).trackID == TrackCatalog.defaultID)
         #expect(Set(trackIDs).count == trackIDs.count)
+    }
+
+    @Test("New races start at two laps and a rival pace of three")
+    func newRaceDefaults() {
+        let defaults = TrackTuningSnapshot.defaults
+        #expect(defaults.laps == 2)
+        #expect(defaults.rivalPace == 3)
     }
 }
 

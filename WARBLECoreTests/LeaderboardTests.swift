@@ -14,7 +14,7 @@ import simd
             "astrocross.bestlap.serpent",
             "astrocross.bestlap.oval",
             "astrocross.bestlap.wedge",
-            "astrocross.bestlap.kidney",
+            "astrocross.bestlap.claw",
             "astrocross.bestlap.bristler",
             "astrocross.bestlap.ledtasso",
             "astrocross.bestlap.plove",
@@ -73,7 +73,7 @@ import simd
     @Test func aPilotWreckedInTheLeadSubmitsNoWin() {
         var tracker = LeaderboardTracker()
         #expect(tracker.consume([
-            .carWrecked(car: 0, position: .zero, place: 1),
+            .carWrecked(car: 0, position: .zero, velocity: .zero, place: 1),
             .raceFinished(place: 1),
         ], trackID: "wedge", fieldSize: 4).isEmpty)
     }

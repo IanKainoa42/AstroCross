@@ -72,7 +72,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 14: rhythm pockets are free pins with chicanes and tosses, inside
     /// berms are drawn anywhere across the road, and islands stand on it --
     /// all in the track, and all flown by the engine.
-    /// 15: Crossover and Kidney reshaped; Warble, Shark Bait, Treble Cliffs,
+    /// 15: Crossover and The Claw reshaped; Warble, Shark Bait, Treble Cliffs,
     /// Bristler and Led Tasso added to the built-ins that race online; drawn
     /// inside lines smoothed.
     /// 16: `hello`, so a pilot on another build is found before the grid.
@@ -446,8 +446,8 @@ public extension Array where Element == TrackEvent {
                 local.append(.ropeCast(car: map(car), target: target?.mapped(map), from: from, to: to))
             case let .ropeSnapped(car, target):
                 local.append(.ropeSnapped(car: map(car), target: target.mapped(map)))
-            case let .carWrecked(car, position, place):
-                local.append(.carWrecked(car: map(car), position: position, place: place))
+            case let .carWrecked(car, position, velocity, place):
+                local.append(.carWrecked(car: map(car), position: position, velocity: velocity, place: place))
                 if car == seat { local.append(.raceFinished(place: place)) }
             case let .impact(car, share):
                 local.append(.impact(car: map(car), share: share))

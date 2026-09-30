@@ -175,7 +175,7 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     case ropeCast(car: Int, target: RopeTarget?, from: SIMD2<Double>, to: SIMD2<Double>)
     case ropeSnapped(car: Int, target: RopeTarget)
     /// Crash Out: a hit too hard -- a rail or another ship -- blew this ship up.
-    case carWrecked(car: Int, position: SIMD2<Double>, place: Int)
+    case carWrecked(car: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, place: Int)
     /// Crash Out: how close one hit came to blowing the ship up, as a share
     /// of the limit. One and over is a wreck.
     case impact(car: Int, share: Double)
@@ -832,6 +832,7 @@ public struct TrackEngine: Sendable {
     /// That ship is out: stopped where it blew up, ranked by how far it got.
     /// The pilot's race is over with it.
     private mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
+        let crashVelocity = state.cars[index].velocity
         state.cars[index].wrecked = true
         state.cars[index].velocity = .zero
         state.cars[index].spin = 0
@@ -845,7 +846,7 @@ public struct TrackEngine: Sendable {
             return false
         }
         let place = state.place(of: index)
-        events.append(.carWrecked(car: index, position: position, place: place))
+        events.append(.carWrecked(car: index, position: position, velocity: crashVelocity, place: place))
         if index == 0, state.phase == .racing {
             state.phase = .finished
             events.append(.raceFinished(place: place))

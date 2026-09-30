@@ -33,7 +33,7 @@ CHASE BEST LAPS
 Every track has a best-lap leaderboard (elapsed time to the hundredth). Race Wins tracks how many you’ve taken all time.
 
 TRACKS
-Ian’s Maze, Omega, Crossover, Lled tasso, Serpent, Oval, Wedge E, and Kidney — eight circuits, each a different rhythm of hairpins, straights, and warbles.
+Ian’s Maze, Omega, Crossover, Led Tasso, Serpent, Oval, Wedge E, and The Claw — eight circuits, each a different rhythm of hairpins, straights, and warbles.
 
 BUILT FOR THUMBS
 Landscape-only with side pads (Large Controls and Left-Handed options). Keyboard works when you’ve got one.
