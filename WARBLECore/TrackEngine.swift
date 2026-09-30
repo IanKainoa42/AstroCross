@@ -760,10 +760,7 @@ public struct TrackEngine: Sendable {
                 
                 let relativeVelocity = state.cars[a].velocity - state.cars[b].velocity
                 let closing = simd_dot(relativeVelocity, normal)
-                let relativeSpeed = max(simd_length(relativeVelocity), 1e-9)
-                let angleSine = closing / relativeSpeed
-                let headOnMultiplier = configuration.headOn(angleSine)
-                let effectiveCrashSpeed = relativeSpeed * headOnMultiplier
+                let effectiveCrashSpeed = ShipContactSeverity.speed(relativeVelocity: relativeVelocity, normal: normal)
                 
                 if crashOutLive, state.touchingPairs & bit == 0,
                    case let share = effectiveCrashSpeed / configuration.crashOutClosingSpeed, share >= Self.impactShareFloor {
