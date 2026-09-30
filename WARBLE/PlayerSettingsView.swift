@@ -21,7 +21,7 @@ struct PlayerSettingsView: View {
     // Display & FX
     @AppStorage("speedUnit") private var speedUnit = "KM/H"
     @AppStorage("screenShake") private var screenShake = true
-    @AppStorage("cameraTrackCoverage") private var cameraTrackCoverage = 0.8
+    @AppStorage("ianMazeCoverage") private var ianMazeCoverage = 0.8
     @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 0.95
     @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 1.5
 
@@ -208,8 +208,8 @@ struct PlayerSettingsView: View {
                         Divider()
 
                         TuningSlider(
-                            title: "Race Camera Coverage",
-                            value: $cameraTrackCoverage,
+                            title: "Ian's Maze Camera Coverage",
+                            value: $ianMazeCoverage,
                             range: 0.6 ... 0.95,
                             step: 0.05,
                             readout: { "\(Int(($0 * 100).rounded()))%" }
@@ -231,7 +231,7 @@ struct PlayerSettingsView: View {
                             readout: { String(format: "%.1fx", $0) }
                         )
 
-                        Text("Coverage is the amount of every course visible at rest; the remainder is follow-pan room. Follow sets how far the camera tracks your racer; speed sets how quickly it catches up.")
+                        Text("Ian's Maze sets the shared world zoom. Other courses keep that same size, so larger tracks show less and smaller tracks show more. Follow sets how far the camera tracks your racer; speed sets how quickly it catches up.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -299,7 +299,7 @@ struct PlayerSettingsView: View {
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
-                    cameraTrackCoverage = 0.8
+                    ianMazeCoverage = 0.8
                     cameraFollowAmount = 0.95
                     cameraFollowSpeed = 1.5
                     steeringStrength = 1.0

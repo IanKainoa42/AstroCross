@@ -131,7 +131,7 @@ final class TrackScene: SKScene {
     }()
     private var pointsPerUnit: CGFloat = 90
     private var naturalPoints: CGFloat = 90
-    private var appliedCameraTrackCoverage: CGFloat = 0.8
+    private var appliedIanMazeCoverage: CGFloat = 0.8
     private var panOffset: CGPoint = .zero
     private var boundsMaxPan: CGPoint = .zero
     private var isBuilt = false
@@ -160,10 +160,10 @@ final class TrackScene: SKScene {
     private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
     private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
 
-    /// The share of the course's limiting dimension visible at rest. The
-    /// unused 20% is deliberate camera travel, not track-specific zoom.
-    private var cameraTrackCoverage: CGFloat {
-        cameraPreference("cameraTrackCoverage", default: 0.8, in: 0.6 ... 0.95)
+    /// The share of Ian's Maze visible at rest. Its resulting world scale is
+    /// shared by every course; other maps deliberately do not normalize to it.
+    private var ianMazeCoverage: CGFloat {
+        cameraPreference("ianMazeCoverage", default: 0.8, in: 0.6 ... 0.95)
     }
 
     private var cameraFollowAmount: CGFloat {
@@ -441,17 +441,9 @@ final class TrackScene: SKScene {
     /// fully bent rail on both sides, so a dent never pushes the track off
     /// the glass mid-race.
     private func frameTrack() {
-        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
-        var high = -low
-        for index in track.samples.indices {
-            let sample = track.samples[index]
-            for side in RailSide.allCases {
-                let reach = track.halfWidth(side, index: index) + configuration.bendCap
-                let rail = sample.point + sample.normal * (side.sign * reach)
-                low = simd_min(low, rail)
-                high = simd_max(high, rail)
-            }
-        }
+        let bounds = railBounds(for: track)
+        let low = bounds.low
+        let high = bounds.high
         let area = CGRect(
             x: -size.width / 2 + playInsets.left,
             y: -size.height / 2 + playInsets.bottom,
@@ -462,13 +454,17 @@ final class TrackScene: SKScene {
         let upright = min(area.width / CGFloat(extent.x), area.height / CGFloat(extent.y))
         let turned = min(area.width / CGFloat(extent.y), area.height / CGFloat(extent.x))
         let quarterTurn = turned > upright
-        // A little spare so the rail's glow stays on the glass. Then use a
-        // shared coverage rule for every track: 80% in frame, with the last
-        // 20% available to follow the racer. This makes Ian's Maze and a
-        // compact circuit feel equally close without a track-specific floor.
+        // This is the current track's fit scale, used only to determine how
+        // much of it needs follow-pan once we apply the shared reference zoom.
         naturalPoints = max(1, max(upright, turned) * 0.985)
-        appliedCameraTrackCoverage = cameraTrackCoverage
-        pointsPerUnit = naturalPoints / appliedCameraTrackCoverage
+        let reference = railBounds(for: TrackCatalog.track(id: "iansmaze"))
+        let referenceExtent = reference.high - reference.low
+        let referenceUpright = min(area.width / CGFloat(referenceExtent.x), area.height / CGFloat(referenceExtent.y))
+        let referenceTurned = min(area.width / CGFloat(referenceExtent.y), area.height / CGFloat(referenceExtent.x))
+        // Ian's Maze fills 80% at rest. That exact points-per-unit value—not
+        // each map's own bounds—is the camera scale for every course.
+        appliedIanMazeCoverage = ianMazeCoverage
+        pointsPerUnit = max(1, max(referenceUpright, referenceTurned) * 0.985 / appliedIanMazeCoverage)
         
         let centre = point((low + high) / 2)
         let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
@@ -486,6 +482,22 @@ final class TrackScene: SKScene {
             boundsMaxPan = .zero
         }
         panOffset = .zero
+    }
+
+    /// The fully bendable rail envelope, shared by live and reference tracks.
+    private func railBounds(for geometry: TrackGeometry) -> (low: SIMD2<Double>, high: SIMD2<Double>) {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for index in geometry.samples.indices {
+            let sample = geometry.samples[index]
+            for side in RailSide.allCases {
+                let reach = geometry.halfWidth(side, index: index) + configuration.bendCap
+                let rail = sample.point + sample.normal * (side.sign * reach)
+                low = simd_min(low, rail)
+                high = simd_max(high, rail)
+            }
+        }
+        return (low, high)
     }
 
     /// Chunks of at most `chunkSize` samples, cut again wherever the track
@@ -1151,7 +1163,7 @@ final class TrackScene: SKScene {
 
     private func render() {
         guard let snapshot else { return }
-        if abs(cameraTrackCoverage - appliedCameraTrackCoverage) > 0.001 {
+        if abs(ianMazeCoverage - appliedIanMazeCoverage) > 0.001 {
             isBuilt = false
         }
         build()
