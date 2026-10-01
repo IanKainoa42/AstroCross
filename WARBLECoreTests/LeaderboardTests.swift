@@ -6,7 +6,7 @@ import simd
 @Suite struct LeaderboardTests {
     @Test func bestLapIDsFollowTrackIDs() {
         #expect(Leaderboards.bestLapID(trackID: "serpent") == "astrocross.bestlap.serpent")
-        #expect(TrackCatalog.blueprints.map { Leaderboards.bestLapID(trackID: $0.id) } == [
+        #expect(TrackCatalog.builtInBlueprints.map { Leaderboards.bestLapID(trackID: $0.id) } == [
             "astrocross.bestlap.iansmaze",
             "astrocross.bestlap.omega",
             "astrocross.bestlap.crossover",
@@ -15,9 +15,8 @@ import simd
             "astrocross.bestlap.oval",
             "astrocross.bestlap.wedge",
             "astrocross.bestlap.claw",
+            "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler",
-            "astrocross.bestlap.ledtasso",
-            "astrocross.bestlap.plove",
             "astrocross.bestlap.sharkbait",
             "astrocross.bestlap.treblecliffs",
             "astrocross.bestlap.warble",
