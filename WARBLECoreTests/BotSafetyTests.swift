@@ -3,47 +3,37 @@ import simd
 @testable import WARBLECore
 
 struct BotSafetyTests {
-    @Test func unavoidableInvalidatedChargeReleasesByNormalRopePhysics() {
+    @Test func invalidatedAimDoesNotCast() {
         var engine = CloseRacingFixtures.engine()
         CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0)
-        engine.configuration.ropeRange = 100
         let car = engine.state.cars[1]
         let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0,
             anchor: engine.track.railPoint(.left,index: car.sampleIndex), utility: 1)
         var weapons = BotWeaponPlan()
-        _ = weapons.apply(to: .idle(tick: 0), route: route, context: CloseRacingFixtures.context(engine))
-        engine.state.elapsed = 1
-        _ = weapons.apply(to: .idle(tick: 0), route: nil, context: CloseRacingFixtures.context(engine,charge: 50))
-        engine.state.elapsed = 1.6
-        let input = weapons.apply(to: .idle(tick: 0), route: nil, context: CloseRacingFixtures.context(engine,charge: 50))
+        let aiming = weapons.apply(to: .idle(tick: 0), route: route, context: CloseRacingFixtures.context(engine))
+        #expect(!aiming.rope)
+        let input = weapons.apply(to: .idle(tick: 0), route: nil, context: CloseRacingFixtures.context(engine))
         #expect(!input.rope)
-        engine.chargeRope(1,ticks: 50)
         engine.step(inputs: [0: .idle(tick: 0), 1: input])
-        #expect(engine.lastEvents.contains { if case .ropeCast(car: 1, target: .wall, from: _, to: _) = $0 { return true }; return false })
+        #expect(!engine.lastEvents.contains { if case .ropeCast(car: 1, target: _, from: _, to: _) = $0 { return true }; return false })
     }
-    @Test func invalidatedWallChargeFindsClearRelease() {
+    @Test func botDoesNotCastThroughAnInvalidWallRoute() {
         var engine = CloseRacingFixtures.engine()
         let arc = CloseRacingFixtures.straight
         CloseRacingFixtures.place(&engine, car: 0, arc: arc - 2, speed: 0)
         CloseRacingFixtures.place(&engine, car: 1, arc: arc, offset: 0.18, speed: 0)
-        let car = engine.state.cars[1], sample = engine.track.samples[car.sampleIndex]
-        engine.state.cars[1].heading = atan2(sample.normal.y,sample.normal.x)
+        let car = engine.state.cars[1]
         var weapons = BotWeaponPlan()
         let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0, anchor: engine.track.railPoint(.left,index: car.sampleIndex), utility: 1)
-        var charge = 1
-        let held = weapons.apply(to: .idle(tick: 0), route: route, context: CloseRacingFixtures.context(engine))
-        engine.step(inputs: [0: .idle(tick: 0), 1: held])
+        let aiming = weapons.apply(to: .idle(tick: 0), route: route, context: CloseRacingFixtures.context(engine))
+        #expect(!aiming.rope)
         engine.configuration.ropeRange = 0.2
-        var released = false, unintendedCatch = false
         for _ in 0..<65 {
-            let input = weapons.apply(to: .idle(tick: engine.state.tick), route: nil, context: CloseRacingFixtures.context(engine,charge: charge))
-            if input.rope { charge += 1 } else { released = true }
+            let input = weapons.apply(to: .idle(tick: engine.state.tick), route: nil, context: CloseRacingFixtures.context(engine))
+            #expect(!input.rope)
             engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
-            unintendedCatch = unintendedCatch || !engine.state.ropes.isEmpty
-            if released { break }
+            #expect(engine.state.ropes.isEmpty)
         }
-        #expect(released)
-        #expect(!unintendedCatch)
     }
     @Test func wallImpulseHonorsExpiryAndRange() {
         var engine = CloseRacingFixtures.engine()

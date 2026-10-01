@@ -24,8 +24,9 @@ final class TrackSession {
     /// The bump bolt and gravity rope pads.
     var fire = false
     var rope = false
-    /// How long the rope pad has been held, for the aim drawn on the board.
-    private var ropeHeld = 0.0
+    private var previousRope = false
+    private var previousFire = false
+    private var previewCooldownUntil: CFTimeInterval = 0
     private var previousThrust = false
     /// The start light called last: the red lights lit (1, 2, 3) on the
     /// grid, 0 for the green. Worked out from the phase every frame, so a
@@ -394,11 +395,16 @@ final class TrackSession {
 
         callTheStart(elapsed: elapsed)
 
-        // The engine winds the rope up the same way from the pads, so the
-        // aim drawn is the cast a release would throw.
-        let aiming = rope && state.phase == .racing
-        ropeHeld = aiming ? ropeHeld + elapsed : 0
-        scene.aimCharge = aiming ? max(0.2, min(1, ropeHeld / engine.configuration.ropeChargeSeconds)) : 0
+        // Show the full-reach cast before the tap. Both weapons share a
+        // cooldown, so a recent press temporarily hides the ready line.
+        let attached = state.ropes.contains { $0.owner == 0 }
+        if (rope && !previousRope && !attached) || (fire && !previousFire) {
+            previewCooldownUntil = timestamp + engine.configuration.refireSeconds
+        }
+        previousRope = rope
+        previousFire = fire
+        scene.aimReady = state.phase == .racing && !attached
+            && weaponsColdSecondsRemaining == 0 && timestamp >= previewCooldownUntil
 
         let isThrusting = thrust && state.phase == .racing
         if previousThrust && !isThrusting {

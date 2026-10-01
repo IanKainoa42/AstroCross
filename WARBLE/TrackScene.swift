@@ -114,9 +114,8 @@ final class TrackScene: SKScene {
         node.zPosition = 19
         return node
     }()
-    /// The pilot's rope wind-up, 0 when the pad is up. While it is held the
-    /// board draws where a release would land.
-    var aimCharge = 0.0
+    /// Full-reach target preview for a ready pilot.
+    var aimReady = false
     private lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
         node.lineWidth = 1.5
@@ -222,7 +221,6 @@ final class TrackScene: SKScene {
         let ring: SKShapeNode?
         let tag: SKLabelNode
         let velocityLine: SKShapeNode
-        let lassoCharge: SKShapeNode
         var drawnDamage = -1.0
         /// The tick this ship last left heat on a rail.
         var heatTick: UInt64 = 0
@@ -237,8 +235,7 @@ final class TrackScene: SKScene {
             retro: SKShapeNode,
             ring: SKShapeNode?,
             tag: SKLabelNode,
-            velocityLine: SKShapeNode,
-            lassoCharge: SKShapeNode
+            velocityLine: SKShapeNode
         ) {
             self.tag = tag
             self.body = body
@@ -247,7 +244,6 @@ final class TrackScene: SKScene {
             self.retro = retro
             self.ring = ring
             self.velocityLine = velocityLine
-            self.lassoCharge = lassoCharge
         }
     }
 
@@ -1114,23 +1110,15 @@ final class TrackScene: SKScene {
             velocityLine.isHidden = true
             actorLayer.addChild(velocityLine)
             
-            let lassoCharge = SKShapeNode(circleOfRadius: 2.0)
-            lassoCharge.fillColor = .white
-            lassoCharge.strokeColor = .clear
-            lassoCharge.zPosition = 12
-            lassoCharge.isHidden = true
-            actorLayer.addChild(lassoCharge)
-
             for node in [glow, flame, retro, body] + (ring.map { [$0] } ?? []) {
                 actorLayer.addChild(node)
             }
             // Rivals sit under the pilot, so the pilot's hull is never lost in a pack.
             let lift = CGFloat(fieldSize - car) * 0.01
-            for node in [glow, flame, retro, body, velocityLine, lassoCharge] { node.zPosition += lift }
+            for node in [glow, flame, retro, body, velocityLine] { node.zPosition += lift }
             let ship = Ship(
                 body: body, glow: glow, flame: flame, retro: retro,
-                ring: ring, tag: tag, velocityLine: velocityLine,
-                lassoCharge: lassoCharge
+                ring: ring, tag: tag, velocityLine: velocityLine
             )
             ship.bodyScale = scale
             ships.append(ship)
@@ -1236,18 +1224,6 @@ final class TrackScene: SKScene {
                 ship.velocityLine.isHidden = true
             }
 
-            // Lasso Charge Indicator. The pilot's own comes from the pad,
-            // not the host's echo, which lingers through the refire.
-            let charge = index == 0 ? aimCharge : car.ropeCharge
-            if charge > 0.05, !car.wrecked {
-                ship.lassoCharge.setScale(1.0 + CGFloat(charge) * 1.5)
-                ship.lassoCharge.alpha = CGFloat(charge)
-                ship.lassoCharge.position = position
-                ship.lassoCharge.isHidden = false
-            } else {
-                ship.lassoCharge.isHidden = true
-            }
-
             // Up a ramp the hull grows a touch, and over the crest it moves
             // above the road it is crossing.
             let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
@@ -1255,7 +1231,7 @@ final class TrackScene: SKScene {
             if raised != ship.raised {
                 ship.raised = raised
                 let shift = raised ? Self.deckLift : -Self.deckLift
-                for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.velocityLine, ship.lassoCharge] + (ship.ring.map { [$0] } ?? []) {
+                for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.velocityLine] + (ship.ring.map { [$0] } ?? []) {
                     node.zPosition += shift
                 }
             }
@@ -1418,17 +1394,16 @@ final class TrackScene: SKScene {
         ropeNode.lineWidth = .random(in: 1.5 ... 2.5)
     }
 
-    /// While the rope pad is held: a dashed line to where the cast would
-    /// end, and a ring on whatever it would catch -- the ship it locks, or
-    /// the rail it bites.
+    /// While ready: a faint dashed line and a ring on the exact target a
+    /// tap would catch, following the pilot's heading without a hold.
     private func drawAim(_ snapshot: TrackState) {
         for node in [aimNode, aimMark] where node.parent == nil { effectLayer.addChild(node) }
-        guard aimCharge > 0, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
+        guard aimReady, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
             aimNode.isHidden = true
             aimMark.isHidden = true
             return
         }
-        let cast = TrackEngine.castRope(from: 0, charge: aimCharge, state: snapshot, track: track, configuration: configuration)
+        let cast = TrackEngine.castRope(from: 0, charge: 1, state: snapshot, track: track, configuration: configuration)
         let from = point(car.position)
         let to = point(cast.end)
         let line = CGMutablePath()
@@ -1439,21 +1414,21 @@ final class TrackScene: SKScene {
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         switch cast.target {
         case .car(let target):
-            aimNode.strokeColor = Self.ropeColor
+            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.42)
             aimMark.position = point(snapshot.cars[target].position)
             aimMark.setScale(radius * shipScale * 1.6)
-            aimMark.strokeColor = Self.ropeColor
+            aimMark.strokeColor = Self.ropeColor.withAlphaComponent(0.75)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
         case .wall:
-            aimNode.strokeColor = .white.withAlphaComponent(0.85)
+            aimNode.strokeColor = .white.withAlphaComponent(0.35)
             aimMark.position = to
             aimMark.setScale(max(4, radius * 0.8))
-            aimMark.strokeColor = .white
+            aimMark.strokeColor = .white.withAlphaComponent(0.65)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
         case nil:
-            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.35)
+            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.12)
             aimMark.isHidden = true
         }
     }

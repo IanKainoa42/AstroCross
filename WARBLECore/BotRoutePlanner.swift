@@ -141,16 +141,15 @@ enum BotRoutePlanner {
             ship = TrackEngine.fly(ship,control: input,configuration: c.configuration,wallGrip: grip)
             if let anchor = route.anchor {
                 if !castOnce {
-                    let charge = min(1, elapsed / max(0.001, c.configuration.ropeChargeSeconds))
                     var forecast = c.state
                     forecast.cars[c.carIndex] = ship
-                    if case .wall(let actual) = TrackEngine.castRope(from: c.carIndex, charge: max(0.2,charge), state: forecast, track: c.track, configuration: c.configuration).target,
-                       simd_distance(actual, anchor) < 0.18, elapsed > dt {
+                    if case .wall(let actual) = TrackEngine.castRope(from: c.carIndex, charge: 1, state: forecast, track: c.track, configuration: c.configuration).target,
+                       simd_distance(actual, anchor) < 0.18 {
                         heldAnchor = actual
                         castOnce = true
                         anchored = true
                         ropeTicks = Int((c.configuration.ropeSeconds / dt).rounded())
-                        ship.velocity -= SIMD2(cos(ship.heading),sin(ship.heading)) * (c.configuration.ropeRecoil * max(0.2,charge))
+                        ship.velocity -= SIMD2(cos(ship.heading),sin(ship.heading)) * c.configuration.ropeRecoil
                     }
                 }
                 if anchored {

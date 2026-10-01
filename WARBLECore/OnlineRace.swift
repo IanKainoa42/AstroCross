@@ -87,7 +87,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// weapons-cold start, and a spread, standings-ordered grid -- an older
     /// peer would seat the field and time the green differently.
     /// Spin rides in twelve bits, not eight.
-    public static let currentVersion: UInt16 = 24
+    /// 25: the same rope input now casts on press at full reach and a second
+    /// press releases; mixing with charge-on-release peers would disagree.
+    public static let currentVersion: UInt16 = 25
 
     public var version: UInt16
     public var sequence: UInt64

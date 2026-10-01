@@ -222,7 +222,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How far off the line a hull's middle may be and still be caught, as
     /// a share of its radius. Over one: a graze still catches.
     public var ropeCatch = 1.1
-    /// Seconds of hold to wind the rope to full reach.
+    /// Kept for existing tuning snapshots; tap casts now use full reach.
     public var ropeChargeSeconds = 0.35
     public var ropeSeconds = 1.25
     /// Acceleration along a holding rope: the target's loss is the owner's
@@ -351,7 +351,6 @@ public struct TrackEngine: Sendable {
     private struct Trigger: Sendable {
         var fireHeld = false
         var ropeHeld = false
-        var ropeChargeTicks = 0
         var cooldown = 0
     }
     private var triggers: [Trigger] = []
@@ -374,16 +373,6 @@ public struct TrackEngine: Sendable {
     /// One per car from the green on; empty on the grid, and in a race a
     /// test dropped straight into `.racing`.
     private var launches: [Launch] = []
-
-    /// Winds a pilot's rope up as if they had held the pad this many ticks,
-    /// so a test can cast without flying the hold. Test hook.
-    mutating func chargeRope(_ car: Int, ticks: Int) {
-        if triggers.count != state.cars.count {
-            triggers = Array(repeating: Trigger(), count: state.cars.count)
-        }
-        triggers[car].ropeChargeTicks = ticks
-        triggers[car].ropeHeld = true
-    }
 
     public static let maximumRivals = 10
     static let damageThreshold = 0.35
@@ -515,7 +504,7 @@ public struct TrackEngine: Sendable {
             } else if index >= humanSeats, !state.cars[index].wrecked, state.cars[index].finishSeconds == nil {
                 let trigger = triggers.indices.contains(index) ? triggers[index] : Trigger()
                 let context = BotContext(track: track, configuration: configuration, state: snapshot,
-                    carIndex: index, weaponCooldownTicks: trigger.cooldown, ropeChargeTicks: trigger.ropeChargeTicks)
+                    carIndex: index, weaponCooldownTicks: trigger.cooldown)
                 let decision = botDrivers[index].decide(context)
                 controls.append(decision.input)
             } else {
@@ -696,13 +685,21 @@ public struct TrackEngine: Sendable {
                 trigger.ropeHeld = control.rope
                 triggers[index] = trigger
             }
+            // A fresh press lets go immediately, even during the refire delay.
+            // Release never depends on whether the pilot is still thrusting.
+            if control.rope, !trigger.ropeHeld,
+               let attached = state.ropes.first(where: { $0.owner == index }) {
+                state.ropes.removeAll { $0.owner == index }
+                events.append(.ropeSnapped(car: index, target: attached.target))
+                if trigger.cooldown > 0 { trigger.cooldown -= 1 }
+                continue
+            }
             if trigger.cooldown > 0 {
                 trigger.cooldown -= 1
                 continue
             }
-            // Off the line nothing fires and nothing winds up.
+            // Off the line nothing fires.
             if weaponsColdTicks > 0 {
-                trigger.ropeChargeTicks = 0
                 state.cars[index].ropeCharge = 0
                 continue
             }
@@ -711,8 +708,7 @@ public struct TrackEngine: Sendable {
             let nose = SIMD2(cos(car.heading), sin(car.heading))
             let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
             
-            let maxChargeTicks = configuration.ropeChargeSeconds / configuration.stepDuration
-            state.cars[index].ropeCharge = min(1.0, Double(trigger.ropeChargeTicks) / maxChargeTicks)
+            state.cars[index].ropeCharge = 0
 
             if control.fire, !trigger.fireHeld {
                 state.bolts.append(Bolt(
@@ -725,20 +721,12 @@ public struct TrackEngine: Sendable {
                 state.cars[index].velocity -= nose * configuration.boltRecoil
                 trigger.cooldown = refire
                 events.append(.boltFired(car: index, position: muzzle))
-            } else if control.rope {
-                trigger.ropeChargeTicks += 1
-                state.cars[index].ropeCharge = min(1.0, Double(trigger.ropeChargeTicks) / maxChargeTicks)
-            } else if trigger.ropeHeld, trigger.ropeChargeTicks > 0, !state.ropes.contains(where: { $0.owner == index }) {
-                // Charge-Cast Lasso: Fired on release!
-                let charge = min(1.0, Double(trigger.ropeChargeTicks) / maxChargeTicks)
-                // Minimal baseline range so a tap still casts a short way
-                let effectiveCharge = max(0.2, charge)
-                
-                state.cars[index].velocity -= nose * (configuration.ropeRecoil * effectiveCharge)
+            } else if control.rope, !trigger.ropeHeld {
+                // One tap sends a full-reach line. The catch point, rather than
+                // the amount of time spent on the pad, determines rope length.
+                state.cars[index].velocity -= nose * configuration.ropeRecoil
                 trigger.cooldown = refire
-                trigger.ropeChargeTicks = 0
-                
-                let cast = castRope(from: index, charge: effectiveCharge)
+                let cast = castRope(from: index, charge: 1)
                 if let target = cast.target {
                     state.ropes.append(Rope(
                         owner: index,

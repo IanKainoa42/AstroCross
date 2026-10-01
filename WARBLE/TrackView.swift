@@ -72,7 +72,8 @@ struct TrackView: View {
                         arenaFrame: ArenaLayout.arenaFrame(in: geometry),
                         windowFrame: TouchControls.windowFrame(in: geometry),
                         loadout: .racer,
-                        weaponsLocked: session.state.phase != .finished && session.weaponsColdSecondsRemaining > 0
+                        weaponsLocked: session.state.phase != .finished && session.weaponsColdSecondsRemaining > 0,
+                        ropeAttached: session.state.ropes.contains { $0.owner == 0 }
                     )
                 }
                 KeyboardControls(

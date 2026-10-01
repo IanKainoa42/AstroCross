@@ -754,8 +754,7 @@ struct TrackPhysicsTests {
     @Test("A graze catches: a hull's radius off the line is still roped")
     func ropeCatchesAGraze() {
         var race = chase(across: TrackConfiguration().shipRadius)
-        race.chargeRope(0, ticks: 30)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
     }
 
@@ -763,19 +762,24 @@ struct TrackPhysicsTests {
     func ropeIsThin() {
         var race = chase(across: TrackConfiguration().shipRadius * 1.5)
         let speed = race.state.cars[0].speed
-        race.chargeRope(0, ticks: 30)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.isEmpty)
         #expect(race.lastEvents.contains { if case .ropeCast(0, nil, _, _) = $0 { return true }; return false })
         #expect(abs(speed - race.state.cars[0].speed - race.configuration.ropeRecoil) < 1e-9)
+        for _ in 0..<Int(race.configuration.refireSeconds / race.configuration.stepDuration) + 2 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+            #expect(!race.lastEvents.contains { if case .ropeCast(car: 0, target: _, from: _, to: _) = $0 { return true }; return false })
+        }
+        race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.lastEvents.contains { if case .ropeCast(car: 0, target: _, from: _, to: _) = $0 { return true }; return false })
     }
 
     @Test("A rope that catches takes from the target exactly what it gives the owner")
     func ropeDrains() {
         // Slow enough that the owner stays under cruise, where nothing drags.
         var race = chase(speed: 0.8)
-        race.chargeRope(0, ticks: 30)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes == [Rope(owner: 0, target: .car(1), ticksLeft: race.state.ropes.first?.ticksLeft ?? 0)])
         let before = momentum(race)
         let owner = race.state.cars[0].speed
@@ -789,8 +793,7 @@ struct TrackPhysicsTests {
     @Test("A rope lets go: out of time, or once the pair have closed up")
     func ropeLetsGo() {
         var race = chase()
-        race.chargeRope(0, ticks: 30)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: false), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         var snapped = false
         for _ in 0 ..< 200 {
             race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
@@ -798,6 +801,31 @@ struct TrackPhysicsTests {
         }
         #expect(snapped)
         #expect(race.state.ropes.isEmpty)
+    }
+
+    @Test("A tap casts at full reach while thrusting; a held pad does not recast")
+    func ropeTapCastsAtFullReach() {
+        var race = chase(gap: 1.4, speed: 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
+        #expect(race.state.cars[0].thrusting)
+        #expect(race.state.ropes.first?.owner == 0)
+        for _ in 0..<3 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
+            #expect(!race.lastEvents.contains { if case .ropeCast(car: 0, target: _, from: _, to: _) = $0 { return true }; return false })
+        }
+    }
+
+    @Test("A second tap releases an attached rope without cutting thrust")
+    func ropeSecondTapReleases() {
+        var race = chase(speed: 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.first?.owner == 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: false), rivalInputs: [.idle(tick: 0)])
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.isEmpty)
+        #expect(race.state.cars[0].thrusting)
+        #expect(race.lastEvents.contains { if case .ropeSnapped(car: 0, target: .car(1)) = $0 { return true }; return false })
     }
 
     @Test("A rope does not reach through a rail")

@@ -17,8 +17,8 @@ enum CloseRacingFixtures {
         engine.state.phase = .racing
     }
     static var straight: Double { let span = oval.pieceSpans[4]; return (span.lowerBound + span.upperBound) / 2 }
-    static func context(_ engine: TrackEngine, car: Int = 1, charge: Int = 0, cooldown: Int = 0) -> BotContext {
+    static func context(_ engine: TrackEngine, car: Int = 1, cooldown: Int = 0) -> BotContext {
         BotContext(track: engine.track, configuration: engine.configuration, state: engine.state,
-            carIndex: car, weaponCooldownTicks: cooldown, ropeChargeTicks: charge)
+            carIndex: car, weaponCooldownTicks: cooldown)
     }
 }

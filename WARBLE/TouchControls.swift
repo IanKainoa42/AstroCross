@@ -37,6 +37,8 @@ struct TouchControls: View {
     /// Off the line the bolt and rope are cold (`weaponsColdSeconds`): their
     /// pads dim and show a lock, so a dead press reads as the rule, not a bug.
     var weaponsLocked = false
+    /// A second rope tap releases the current catch.
+    var ropeAttached = false
 
     @State private var leftPressed = false
     @State private var rightPressed = false
@@ -508,11 +510,11 @@ struct TouchControls: View {
     /// did, so `left` still only says which of the two slots this is.
     private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
         ControlZone(
-            icon: weaponsLocked ? "lock.fill" : left ? "bolt.fill" : "line.diagonal.arrow",
-            label: left ? "Bump bolt" : "Gravity rope",
+            icon: weaponsLocked ? "lock.fill" : left ? "bolt.fill" : ropeAttached ? "xmark" : "line.diagonal.arrow",
+            label: left ? "Bump bolt" : ropeAttached ? "Release rope" : "Cast rope",
             identifier: left ? "bolt-control" : "rope-control",
             tint: left ? .yellow : .purple,
-            active: left ? firePressed : tractorPressed,
+            active: left ? firePressed : tractorPressed || ropeAttached,
             chrome: chrome, bottomPadding: bottomPadding,
             pressChanged: left ? setFirePressed : setTractorPressed
         )

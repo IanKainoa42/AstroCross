@@ -22,27 +22,39 @@ struct BotTacticsTests {
         let input = driver.decide(CloseRacingFixtures.context(engine)).input
         #expect(!input.fire && !input.rope)
     }
-    @Test func actualChargedWallSwing() {
+    @Test func botTapsOnceForWallSwing() {
         var engine = CloseRacingFixtures.engine()
         let arc = CloseRacingFixtures.straight
         CloseRacingFixtures.place(&engine, car: 0, arc: arc - 2, speed: 0)
         CloseRacingFixtures.place(&engine, car: 1, arc: arc, speed: 0.5)
         let car = engine.state.cars[1], sample = engine.track.samples[car.sampleIndex]
         let anchor = engine.track.railPoint(.left, index: car.sampleIndex)
-        engine.state.cars[1].heading = atan2(sample.normal.y, sample.normal.x)
+        engine.state.cars[1].heading = atan2(sample.normal.y, sample.normal.x) + 0.3
         var weapon = BotWeaponPlan()
         let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0, anchor: anchor, utility: 1)
-        var charge = 0
+        var taps = 0
         var sawRope = false
         for _ in 0..<100 {
             let input = weapon.apply(to: .idle(tick: engine.state.tick), route: route,
-                context: CloseRacingFixtures.context(engine, charge: charge))
-            if input.rope { charge += 1 }
+                context: CloseRacingFixtures.context(engine))
+            if input.rope { taps += 1 }
             engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
             if engine.state.ropes.contains(where: { if case .wall = $0.target { return $0.owner == 1 }; return false }) { sawRope = true; break }
         }
         #expect(sawRope)
-        #expect(charge > 1)
+        #expect(taps == 1)
+    }
+    @Test func botAimsBeforeTappingInsteadOfHoldingToCharge() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0)
+        let car = engine.state.cars[1]
+        let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0,
+            anchor: engine.track.railPoint(.left, index: car.sampleIndex), utility: 1)
+        var weapon = BotWeaponPlan()
+        let input = weapon.apply(to: .idle(tick: engine.state.tick), route: route,
+            context: CloseRacingFixtures.context(engine))
+        #expect(!input.rope)
+        #expect(input.torque != 0)
     }
     @Test func laserAndLassoActuallySpawn() {
         for attackTime in [0.0, 1.2] {
@@ -50,12 +62,11 @@ struct BotTacticsTests {
             CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
             CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
             engine.state.elapsed = attackTime
-            var weapon = BotWeaponPlan(), charge = 0
+            var weapon = BotWeaponPlan()
             var laser = false, rope = false
             for _ in 0..<80 {
                 let input = weapon.apply(to: .idle(tick: engine.state.tick), route: nil,
-                    context: CloseRacingFixtures.context(engine, charge: charge))
-                if input.rope { charge += 1 }
+                    context: CloseRacingFixtures.context(engine))
                 engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
                 for event in engine.lastEvents {
                     if case .boltFired = event { laser = true }

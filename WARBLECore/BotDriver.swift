@@ -10,7 +10,6 @@ struct BotContext {
     let state: TrackState
     let carIndex: Int
     let weaponCooldownTicks: Int
-    let ropeChargeTicks: Int
     var car: CarState { state.cars[carIndex] }
     var traffic: [CarState] { state.cars.enumerated().filter { $0.offset != carIndex && !$0.element.wrecked }.map(\.element) }
     func steering(offset: Double? = nil, pace: Double? = nil, car: CarState? = nil) -> PlayerInput {
