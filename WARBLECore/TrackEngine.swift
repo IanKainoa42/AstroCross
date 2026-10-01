@@ -517,12 +517,6 @@ public struct TrackEngine: Sendable {
                 let context = BotContext(track: track, configuration: configuration, state: snapshot,
                     carIndex: index, weaponCooldownTicks: trigger.cooldown, ropeChargeTicks: trigger.ropeChargeTicks)
                 let decision = botDrivers[index].decide(context)
-                if decision.cancelCharge {
-                    // A lost target can end a bot's charge without a stray cast.
-                    triggers[index].ropeChargeTicks = 0
-                    triggers[index].ropeHeld = false
-                    state.cars[index].ropeCharge = 0
-                }
                 controls.append(decision.input)
             } else {
                 botDrivers[index].reset()

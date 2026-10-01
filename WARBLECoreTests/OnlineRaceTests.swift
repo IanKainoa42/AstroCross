@@ -326,14 +326,12 @@ import simd
         var tuning = TrackTuningSnapshot.defaults
         tuning.laps = 1
         var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 1, pilots: 2)
-        var tick: UInt64 = 0
-        while engine.state.cars[1].finishSeconds == nil, tick < 120 * 240 {
-            engine.step(inputs: [:])
-            tick += 1
-        }
-        #expect(engine.state.cars[1].finishSeconds != nil)
+        // Set up the post-flag state directly: tactical competitors can now
+        // wreck an unattended guest before it reaches the flag.
+        engine.state.phase = .racing
+        engine.state.cars[1].finishSeconds = 1
         var steered = engine
-        steered.step(inputs: [1: PlayerInput(tick: tick, torque: 1, thrust: false, tractor: true)])
+        steered.step(inputs: [1: PlayerInput(tick: engine.state.tick, torque: 1, thrust: false, tractor: true)])
         engine.step(inputs: [:])
         #expect(steered.state.cars[1] == engine.state.cars[1])
     }

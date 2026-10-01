@@ -17,6 +17,7 @@ enum BotRoutePlanner {
     }
     static func immediateClear(_ route: BotRoute, context c: BotContext) -> Bool {
         let car = c.car
+        if route.maneuver != .cleanLine && islandAhead(c) { return false }
         if let anchor = route.anchor {
             guard wallAnchorReachable(anchor, context: c) else { return false }
         }
@@ -44,6 +45,19 @@ enum BotRoutePlanner {
             }
         }
         return true
+    }
+    /// Give the established island-avoidance steering sole control of the
+    /// line while a block is within its braking/turning lookahead.
+    static func islandAhead(_ c: BotContext) -> Bool {
+        let here = c.track.samples[c.car.sampleIndex].arcLength
+        for block in c.track.blocks where c.track.sameLevel(c.car.sampleIndex,block.sampleIndex) {
+            var gap = c.track.samples[block.sampleIndex].arcLength - here
+            gap -= c.track.totalLength * (gap / c.track.totalLength).rounded(.down)
+            if gap > c.track.totalLength / 2 { gap -= c.track.totalLength }
+            let prepare = max(TrackEngine.islandLookahead, c.car.speed * 1.5)
+            if gap > -block.reach && gap < block.reach + prepare { return true }
+        }
+        return false
     }
     static func wallAnchorReachable(_ anchor: SIMD2<Double>, context c: BotContext) -> Bool {
         guard c.configuration.ropeSeconds > 0, c.configuration.ropeRange > 0 else { return false }
@@ -90,7 +104,8 @@ enum BotRoutePlanner {
                 routes.append(BotRoute(maneuver: .wallSwing, normalizedOffset: 0, anchor: anchor, utility: 0))
             }
         }
-        return routes.prefix(8).map { route in
+        let available = islandAhead(c) ? routes.filter { $0.maneuver == .cleanLine } : Array(routes.prefix(8))
+        return available.map { route in
             var result = route
             result.utility = evaluate(route, context: c)
             return result

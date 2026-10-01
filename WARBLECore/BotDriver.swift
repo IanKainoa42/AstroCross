@@ -18,7 +18,7 @@ struct BotContext {
             pace: pace ?? configuration.rivalPace, traffic: traffic, tick: state.tick, targetOffset: offset)
     }
 }
-struct BotDecision { var input: PlayerInput; var maneuver: BotManeuver; var cancelCharge = false }
+struct BotDecision { var input: PlayerInput; var maneuver: BotManeuver }
 
 /// State is local to the authoritative engine, never a guest prediction or wire payload.
 struct BotDriver: Sendable {
@@ -79,7 +79,6 @@ struct BotDriver: Sendable {
         let input = c.steering(offset: offset, pace: c.configuration.rivalPace * (1 + assistance))
         let armed = c.state.elapsed < max(2.0, c.configuration.weaponsColdSeconds)
             ? input : weapons.apply(to: input, route: route, context: c)
-        return BotDecision(input: BotTraffic.avoid(armed, context: c), maneuver: weapons.maneuver ?? route?.maneuver ?? .cleanLine,
-            cancelCharge: weapons.cancelCharge)
+        return BotDecision(input: BotTraffic.avoid(armed, context: c), maneuver: weapons.maneuver ?? route?.maneuver ?? .cleanLine)
     }
 }

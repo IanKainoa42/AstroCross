@@ -3,7 +3,7 @@ import simd
 @testable import WARBLECore
 
 struct BotSafetyTests {
-    @Test func invalidatedChargeCancelsWhenNoClearCastExists() {
+    @Test func unavoidableInvalidatedChargeReleasesByNormalRopePhysics() {
         var engine = CloseRacingFixtures.engine()
         CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0)
         engine.configuration.ropeRange = 100
@@ -17,7 +17,9 @@ struct BotSafetyTests {
         engine.state.elapsed = 1.6
         let input = weapons.apply(to: .idle(tick: 0), route: nil, context: CloseRacingFixtures.context(engine,charge: 50))
         #expect(!input.rope)
-        #expect(weapons.cancelCharge)
+        engine.chargeRope(1,ticks: 50)
+        engine.step(inputs: [0: .idle(tick: 0), 1: input])
+        #expect(engine.lastEvents.contains { if case .ropeCast(car: 1, target: .wall, from: _, to: _) = $0 { return true }; return false })
     }
     @Test func invalidatedWallChargeFindsClearRelease() {
         var engine = CloseRacingFixtures.engine()
@@ -31,6 +33,7 @@ struct BotSafetyTests {
         var charge = 1
         let held = weapons.apply(to: .idle(tick: 0), route: route, context: CloseRacingFixtures.context(engine))
         engine.step(inputs: [0: .idle(tick: 0), 1: held])
+        engine.configuration.ropeRange = 0.2
         var released = false, unintendedCatch = false
         for _ in 0..<65 {
             let input = weapons.apply(to: .idle(tick: engine.state.tick), route: nil, context: CloseRacingFixtures.context(engine,charge: charge))

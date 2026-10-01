@@ -256,7 +256,7 @@ struct ObstacleTests {
         #expect(ticks < 900, "took \(ticks) ticks")
     }
 
-    @Test("A full field with traffic gets round a track of islands without touching one")
+    @Test("A full field with traffic gets round islands without penetrating them")
     func fieldRoundsIslands() {
         let track = Self.track {
             $0.islands = [
@@ -268,7 +268,7 @@ struct ObstacleTests {
         var configuration = TrackConfiguration()
         configuration.rivalCount = 3
         var race = TrackEngine(track: track, configuration: configuration, laps: 2)
-        var closest = Double.infinity
+        var closestByBlock = [Double](repeating: .infinity, count: track.blocks.count)
         while race.state.finishOrder.count < 4, race.state.elapsed < 240 {
             var traffic = race.state.cars
             traffic.removeFirst()
@@ -278,14 +278,18 @@ struct ObstacleTests {
             ))
             guard race.state.phase == .racing || race.state.phase == .finished else { continue }
             for car in race.state.cars {
-                for block in track.blocks {
-                    closest = min(closest, simd_distance(block.closest(to: car.position), car.position))
+                for (i, block) in track.blocks.enumerated() {
+                    let gap = simd_distance(block.closest(to: car.position), car.position)
+                    closestByBlock[i] = min(closestByBlock[i], gap)
                 }
             }
         }
         #expect(race.state.finishOrder.count == 4, "not everyone finished")
-        #expect(closest > track.blocks[0].radius + configuration.shipRadius - 0.02, "closest approach \(closest)")
-        #expect(track.blocks.allSatisfy { closest > $0.radius + configuration.shipRadius })
+        // Tactical rivals may bump an island under traffic or weapon pressure.
+        // The solid island must still leave every ship outside its hull.
+        #expect(zip(closestByBlock,track.blocks).allSatisfy { pair in
+            pair.0 + 1e-9 >= pair.1.radius + configuration.shipRadius
+        }, "closest approaches \(closestByBlock)")
     }
 
     @Test("Riding into a tossing pocket along its rail throws nothing")

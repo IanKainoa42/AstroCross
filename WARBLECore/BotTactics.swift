@@ -33,12 +33,10 @@ struct BotWeaponPlan: Sendable {
     private var invalidSince: Double?
     private var nextAction = 0.0
     private(set) var maneuver: BotManeuver?
-    private(set) var cancelCharge = false
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
         var input = original
         maneuver = nil
-        cancelCharge = false
         guard !c.car.wrecked, c.car.finishSeconds == nil else { return input }
         if c.state.ropes.contains(where: { $0.owner == c.carIndex }) {
             target = nil
@@ -68,7 +66,6 @@ struct BotWeaponPlan: Sendable {
                 input = result.input
                 if result.clear || elapsed >= 0.5 {
                     input.rope = false
-                    cancelCharge = !result.clear
                     target = nil
                     self.invalidSince = nil
                     nextAction = c.state.elapsed + 1.5
@@ -125,8 +122,8 @@ struct BotWeaponPlan: Sendable {
         }
         return input
     }
-    /// Search only headings reachable before the recovery deadline. If none clears,
-    /// the driver cancels the charge rather than casting into an unintended target.
+    /// Search reachable headings for a clear cast. If none is available at the
+    /// deadline, use the least-risk actual charged cast and let normal physics apply.
     private static func safeRelease(_ original: PlayerInput, context c: BotContext,
                                     secondsLeft: Double) -> (input: PlayerInput, clear: Bool) {
         let dt = c.configuration.stepDuration
@@ -135,31 +132,30 @@ struct BotWeaponPlan: Sendable {
         let charge = max(0.2, min(1, Double(c.ropeChargeTicks) * dt / max(0.001,c.configuration.ropeChargeSeconds)))
         var best = original
         var bestScore = Double.infinity
+        var bestClear = false
         for fraction in [-1.0,-0.75,-0.5,-0.25,0,0.25,0.5,0.75,1] {
-            let heading = c.car.heading + reach * fraction
-            var hypothetical = c.state
-            hypothetical.cars[c.carIndex].heading = heading
-            let cast = TrackEngine.castRope(from: c.carIndex,charge: charge,state: hypothetical,track: c.track,configuration: c.configuration)
+            var candidate = original
+            candidate.torque = max(-1,min(1,reach * fraction / max(0.001,turn * dt)))
+            candidate.thrust = false
+            candidate.tractor = false
+            var predicted = c.state
+            predicted.cars[c.carIndex] = TrackEngine.fly(c.car,control: candidate,configuration: c.configuration,
+                wallGrip: TrackEngine.wallGrip(c.car,track: c.track,configuration: c.configuration,deformation: c.state.deformation))
+            let cast = TrackEngine.castRope(from: c.carIndex,charge: charge,state: predicted,track: c.track,configuration: c.configuration)
             let risk: Double
             switch cast.target {
             case nil: risk = 0
-            case .wall(let point): risk = 2 + 1 / max(0.05,simd_distance(point,c.car.position))
+            case .wall(let point): risk = 2 + 1 / max(0.05,simd_distance(point,predicted.cars[c.carIndex].position))
             case .car: risk = 10
             }
             let score = risk + abs(fraction) * 0.01
             if score < bestScore {
                 bestScore = score
-                best.torque = max(-1,min(1,reach * fraction / max(0.001,turn * dt)))
+                best = candidate
+                bestClear = cast.target == nil
             }
         }
-        best.thrust = false
-        best.tractor = false
-        // Fire happens after integration; inspect the position and heading the cast will actually use.
-        var predicted = c.state
-        predicted.cars[c.carIndex] = TrackEngine.fly(c.car,control: best,configuration: c.configuration,
-            wallGrip: TrackEngine.wallGrip(c.car,track: c.track,configuration: c.configuration,deformation: c.state.deformation))
-        let cast = TrackEngine.castRope(from: c.carIndex,charge: charge,state: predicted,track: c.track,configuration: c.configuration)
-        return (best, cast.target == nil)
+        return (best, bestClear)
     }
 
 }
