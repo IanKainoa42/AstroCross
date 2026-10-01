@@ -1360,7 +1360,7 @@ final class TrackScene: SKScene {
                 if car == 0, shakeEnabled { shake = max(shake, 5) }
             case let .impact(car, share) where car == 0:
                 showImpact(share: share)
-            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact:
+            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact, .launch:
                 break
             }
         }

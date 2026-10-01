@@ -27,10 +27,23 @@ final class TrackSession {
     /// How long the rope pad has been held, for the aim drawn on the board.
     private var ropeHeld = 0.0
     private var previousThrust = false
-    /// The start light called last: 3, 2, 1 through the countdown, 0 for GO.
-    /// Worked out from the phase every frame, so a restart or the next
-    /// round of a Grand Prix calls it again with nothing to reset.
+    /// The start light called last: the red lights lit (1, 2, 3) on the
+    /// grid, 0 for the green. Worked out from the phase every frame, so a
+    /// restart or the next round of a Grand Prix calls it again with
+    /// nothing to reset.
     private var startCall: Int?
+    /// The pilot's launch off the green, on screen for a beat.
+    private(set) var launchCall: LaunchGrade?
+    private var launchShown = 0.0
+    /// Seconds since the green on this board.
+    private var sinceGreen = 0.0
+    /// Auto-accelerate hands the burn over only once the pilot has launched
+    /// (pressed and let go) or a beat after the green: holding the burn on
+    /// through the lights would jump every start, and switching it on at
+    /// the green would be a perfect launch every time.
+    private var autoLaunched = false
+    private var launchPressed = false
+    private static let autoLaunchSeconds = 0.8
     /// How long GO has stayed up after the lights.
     private var goShown = 0.0
     /// GO on screen for a beat once the race is live.
@@ -119,7 +132,15 @@ final class TrackSession {
         let tuning = online?.hostTuning ?? tuning
         self.tuning = tuning
         seat = online?.localCar ?? 0
-        let engine = Self.engine(for: tuning, pilots: online?.seating.count ?? 1)
+        // A guest never steps its engine, so its lights' hold is the host's,
+        // seen as the green arriving in a snapshot.
+        let guest = online.map { !$0.isAuthoritative } ?? false
+        let engine = Self.engine(
+            for: tuning,
+            pilots: online?.seating.count ?? 1,
+            grid: Self.grid(for: tuning, online: online, series: nil),
+            startHold: guest ? 0 : TrackEngine.randomStartHold()
+        )
         self.engine = engine
         soloSeries = GrandPrix(
             rounds: online == nil ? tuning.races : 1,
@@ -238,13 +259,14 @@ final class TrackSession {
     var isOnline: Bool { online != nil }
     private var isGuest: Bool { online.map { !$0.isAuthoritative } ?? false }
 
-    var countdownSecondsRemaining: Double {
-        isGuest
-            ? TrackEngine.countdownSecondsRemaining(tick: state.tick, configuration: engine.configuration)
-            : engine.countdownSecondsRemaining
-    }
     var player: CarState { state.player }
     var fieldSize: Int { state.cars.count }
+    /// Red lights lit, one to three, while the field sits on the grid.
+    var redLights: Int { TrackEngine.redLights(tick: state.tick, configuration: engine.configuration) }
+    /// Seconds before bolts and ropes are live off the line.
+    var weaponsColdSecondsRemaining: Double {
+        TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
+    }
 
     /// Who flies a car, as this board numbers them. Nil for a bot.
     func pilotName(ofCar car: Int) -> String? {
@@ -329,7 +351,12 @@ final class TrackSession {
 
     func restart() {
         guard !isOnline else { return }
-        engine = Self.engine(for: tuning, pilots: 1)
+        engine = Self.engine(
+            for: tuning,
+            pilots: 1,
+            grid: Self.grid(for: tuning, online: nil, series: soloSeries),
+            startHold: TrackEngine.randomStartHold()
+        )
         scores = LeaderboardTracker()
         state = engine.state
         scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
@@ -386,11 +413,13 @@ final class TrackSession {
         )
     }
 
-    /// Beep 3, 2, 1 and a higher, longer GO, each with a tick in the hand,
-    /// so the start can be heard with eyes on the pads.
+    /// A beep and a tick in the hand as each red light comes on, then a
+    /// higher, longer note on the green, so the start can be heard with eyes
+    /// on the pads. The reds hold for a random beat before the green, so it
+    /// is a reaction, not a count.
     private func callTheStart(elapsed: Double) {
         let call: Int? = switch state.phase {
-        case .countdown: max(1, Int(countdownSecondsRemaining.rounded(.up)))
+        case .countdown: redLights
         case .racing: 0
         default: nil
         }
@@ -398,9 +427,9 @@ final class TrackSession {
             if let call, call > 0 {
                 SpatialAudioCenter.shared.play(frequency: 660, duration: 0.16, positionX: 0)
                 FeedbackCenter.shared.startLight(go: false)
-            } else if call == 0, startCall == 1 {
-                // Only off the back of a 1: a guest joining a race already
-                // under way hears no GO.
+            } else if call == 0, startCall == 3 {
+                // Only off the back of the third red: a guest joining a race
+                // already under way hears no green.
                 SpatialAudioCenter.shared.play(frequency: 1320, duration: 0.45, positionX: 0)
                 FeedbackCenter.shared.startLight(go: true)
                 showingGo = true
@@ -415,6 +444,24 @@ final class TrackSession {
         if showingFinalLap {
             finalLapShown += elapsed
             if finalLapShown > 1.6 || state.phase != .racing { showingFinalLap = false }
+        }
+        if state.phase == .countdown {
+            sinceGreen = 0
+            autoLaunched = false
+            launchPressed = false
+        } else {
+            sinceGreen += elapsed
+            if !autoLaunched {
+                if thrust {
+                    launchPressed = true
+                } else if launchPressed || sinceGreen > Self.autoLaunchSeconds {
+                    autoLaunched = true
+                }
+            }
+        }
+        if launchCall != nil {
+            launchShown += elapsed
+            if launchShown > 1.4 { launchCall = nil }
         }
     }
 
@@ -500,8 +547,18 @@ final class TrackSession {
         let strength = UserDefaults.standard.object(forKey: "steeringStrength") as? Double ?? 1.0
         let effectiveTorque = (invert ? -torque : torque) * max(0.3, min(1.0, strength))
         let clampedTorque = max(-1.0, min(1.0, effectiveTorque))
-        // Auto-accelerate: the burn is on unless the pad is held to coast.
-        let burning = UserDefaults.standard.bool(forKey: "autoThrust") ? !thrust : thrust
+        // Auto-accelerate: the burn is on unless the pad is held to coast --
+        // once the pilot has launched. Until then the pad is the gas, as it
+        // is for everyone, and a pilot who never touches it is handed the
+        // burn a beat after the green, too late for a graded launch.
+        let burning: Bool
+        if !UserDefaults.standard.bool(forKey: "autoThrust") {
+            burning = thrust
+        } else if autoLaunched {
+            burning = !thrust
+        } else {
+            burning = thrust || (state.phase != .countdown && sinceGreen > Self.autoLaunchSeconds)
+        }
         return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning, fire: fire, tractor: brake, rope: rope)
     }
 
@@ -648,7 +705,25 @@ final class TrackSession {
                 } else {
                     FeedbackCenter.shared.tap()
                 }
+            case let .launch(car, grade) where car == 0:
+                launchCall = grade
+                launchShown = 0
+                switch grade {
+                case .perfect:
+                    SpatialAudioCenter.shared.play(frequency: 1760, duration: 0.22, positionX: 0)
+                    FeedbackCenter.shared.startLight(go: true)
+                case .good:
+                    SpatialAudioCenter.shared.play(frequency: 1175, duration: 0.14, positionX: 0)
+                    FeedbackCenter.shared.tap()
+                case .jumped:
+                    SpatialAudioCenter.shared.play(frequency: 220, duration: 0.35, positionX: 0)
+                    FeedbackCenter.shared.startLight(go: false)
+                }
             case let .raceFinished(place):
+                // Where the pilot finishes sets where they qualify next time.
+                if state.cars.count > 1 {
+                    PilotFormStore.shared.record(place: place, field: state.cars.count)
+                }
                 SoundBank.shared.stopEverything()
                 let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
                 if place == 1, !wrecked {
@@ -662,8 +737,28 @@ final class TrackSession {
         }
     }
 
-    private static func engine(for tuning: TrackTuningSnapshot, pilots: Int) -> TrackEngine {
-        TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: pilots)
+    private static func engine(
+        for tuning: TrackTuningSnapshot,
+        pilots: Int,
+        grid: [Int]? = nil,
+        startHold: Double = 0
+    ) -> TrackEngine {
+        TrackEngine(
+            track: tuning.track, configuration: tuning.configuration, laps: tuning.laps,
+            pilots: pilots, grid: grid, startHold: startHold
+        )
+    }
+
+    /// Who starts where. Online it comes from the host's table, which every
+    /// board at the table holds, so a guest seats the very grid its host
+    /// flies. Solo it is the pilot's own series, or on round one their form
+    /// over their last few races; a pilot with no races yet starts mid-pack.
+    private static func grid(for tuning: TrackTuningSnapshot, online: OnlineMatchCoordinator?, series: GrandPrix?) -> [Int] {
+        let field = TrackEngine.field(for: tuning.configuration)
+        if let online {
+            return StartingGrid.order(field: field, pilots: online.seating.count, series: online.series)
+        }
+        return StartingGrid.order(field: field, pilots: 1, series: series, form: PilotFormStore.shared.form.rating ?? 0.5)
     }
 
     /// Checks lap submissions for a new personal best and updates state.
