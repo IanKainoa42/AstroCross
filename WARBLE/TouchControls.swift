@@ -34,6 +34,9 @@ struct TouchControls: View {
     /// four thumb positions serve both, so nobody hunts for a trigger that
     /// does nothing.
     var loadout: Loadout = .ship
+    /// Off the line the bolt and rope are cold (`weaponsColdSeconds`): their
+    /// pads dim and show a lock, so a dead press reads as the rule, not a bug.
+    var weaponsLocked = false
 
     @State private var leftPressed = false
     @State private var rightPressed = false
@@ -41,9 +44,13 @@ struct TouchControls: View {
     @State private var brakePressed = false
     @State private var firePressed = false
     @State private var tractorPressed = false
-    /// Ian places the pads himself: Settings → Arrange pads, then drag them
-    /// in the bay. Offsets from the drawn default, in points, per pad.
+    /// Ian places the pads himself: Settings → Arrange Touch Controls, or
+    /// Arrange Pads on the pause card, then drag them. Offsets from the drawn
+    /// default, in points, per pad.
     @AppStorage("arrangePads") private var arranging = false
+    /// The pad size the arrange banner flips; the race reads it as
+    /// `largeControls`.
+    @AppStorage("largeControls") private var largePadsSetting = false
     /// Bumped whenever the default layout changes shape, so old drags do not
     /// stack on pads that have moved.
     @AppStorage("padOffsets3") private var padOffsetsData = Data()
@@ -108,6 +115,9 @@ struct TouchControls: View {
                 fullBleedLayout
             }
         }
+        .overlay(alignment: .top) {
+            if arranging { arrangeBanner }
+        }
         .accessibilityElement(children: .contain)
         .onDisappear { clearInput() }
     }
@@ -135,30 +145,42 @@ struct TouchControls: View {
         let innerX = engineX + (leftHanded ? 1 : -1) * (retroSize.width + 14)
 
         return ZStack(alignment: .topLeading) {
-            steeringPad(chrome: steeringSize)
-                .frame(width: steeringSize.width, height: steeringSize.height)
-                .position(
-                    x: steeringX + steeringSize.width / 2,
-                    y: window.maxY - local.minY - edge - steeringSize.height / 2
-                )
-            ControlZone(
-                icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
-                active: thrustPressed, chrome: engineSize, bottomPadding: 0,
-                pressChanged: setThrustPressed
+            // Same pad ids as the phone's margin layout, so Arrange works here
+            // too; an iPad keeps its own drags, being only ever an iPad.
+            placeable("steering", scale: .zero) {
+                steeringPad(chrome: steeringSize)
+                    .frame(width: steeringSize.width, height: steeringSize.height)
+            }
+            .position(
+                x: steeringX + steeringSize.width / 2,
+                y: window.maxY - local.minY - edge - steeringSize.height / 2
             )
-            .frame(width: engineSize.width + slop, height: engineSize.height + slop)
+            placeable("thrust", scale: .zero) {
+                ControlZone(
+                    icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
+                    active: thrustPressed, chrome: engineSize, bottomPadding: 0,
+                    pressChanged: setThrustPressed
+                )
+                .frame(width: engineSize.width + slop, height: engineSize.height + slop)
+            }
             .position(x: engineX, y: engineY)
             if loadout == .racer {
                 // Each thruster pad on its own side: the left one to the left.
-                veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
-                    .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                    .position(x: engineX, y: retroY)
-                veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
-                    .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                    .position(x: innerX, y: retroY)
-                brakePad(chrome: retroSize)
-                    .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                    .position(x: engineX, y: retroY - retroSize.height - 14)
+                placeable("fire", scale: .zero) {
+                    veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
+                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                }
+                .position(x: engineX, y: retroY)
+                placeable("tractor", scale: .zero) {
+                    veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
+                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                }
+                .position(x: innerX, y: retroY)
+                placeable("brake", scale: .zero) {
+                    brakePad(chrome: retroSize)
+                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                }
+                .position(x: engineX, y: retroY - retroSize.height - 14)
             } else {
             ControlZone(
                 icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
@@ -315,24 +337,32 @@ struct TouchControls: View {
                 }
                 .position(x: thrustX, y: brakeY)
             }
-            if arranging {
-                HStack(spacing: 10) {
-                    Text("DRAG THE PADS")
-                        .font(.system(size: 12, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.7))
-                    arrangeChip("RESET", identifier: "reset-pads-inline") {
-                        padOffsets = [:]
-                        dragging = [:]
-                    }
-                    arrangeChip("DONE", identifier: "finish-arranging") {
-                        dragging = [:]
-                        arranging = false
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
+        }
+    }
+
+    /// Over every layout while arranging: what to do, and the ways out.
+    private var arrangeBanner: some View {
+        HStack(spacing: 10) {
+            Text("DRAG THE PADS")
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.7))
+            arrangeChip(largePadsSetting ? "SIZE: LARGE" : "SIZE: STANDARD", identifier: "pad-size-inline") {
+                largePadsSetting.toggle()
+            }
+            arrangeChip("RESET", identifier: "reset-pads-inline") {
+                padOffsets = [:]
+                dragging = [:]
+            }
+            arrangeChip("DONE", identifier: "finish-arranging") {
+                dragging = [:]
+                arranging = false
             }
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Color.black.opacity(0.55)))
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
     }
 
     // MARK: Placing pads by hand
@@ -478,7 +508,7 @@ struct TouchControls: View {
     /// did, so `left` still only says which of the two slots this is.
     private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
         ControlZone(
-            icon: left ? "bolt.fill" : "line.diagonal.arrow",
+            icon: weaponsLocked ? "lock.fill" : left ? "bolt.fill" : "line.diagonal.arrow",
             label: left ? "Bump bolt" : "Gravity rope",
             identifier: left ? "bolt-control" : "rope-control",
             tint: left ? .yellow : .purple,
@@ -486,6 +516,8 @@ struct TouchControls: View {
             chrome: chrome, bottomPadding: bottomPadding,
             pressChanged: left ? setFirePressed : setTractorPressed
         )
+        .opacity(weaponsLocked ? 0.45 : 1)
+        .animation(.easeOut(duration: 0.25), value: weaponsLocked)
     }
 
     private func tractorPad(chrome: CGSize) -> some View {

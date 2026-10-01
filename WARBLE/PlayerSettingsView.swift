@@ -34,6 +34,7 @@ struct PlayerSettingsView: View {
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("padOffsets3") private var padOffsetsData = Data()
+    @State private var arrangingControls = false
 
     var body: some View {
         ScrollView {
@@ -270,14 +271,28 @@ struct PlayerSettingsView: View {
                         Toggle("Left-Handed Touch Layout", isOn: $leftHanded)
                             .tint(.cyan)
 
-                        if !padOffsetsData.isEmpty {
-                            Button("Reset Touch Pad Positions") {
-                                padOffsetsData = Data()
-                                FeedbackCenter.shared.tap()
+                        HStack(spacing: 12) {
+                            Button {
+                                arrangingControls = true
+                            } label: {
+                                Label("Arrange Touch Controls", systemImage: "hand.draw.fill")
                             }
-                            .buttonStyle(.bordered)
-                            .tint(.orange)
+                            .buttonStyle(.borderedProminent)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("arrange-controls")
+
+                            if !padOffsetsData.isEmpty {
+                                Button("Reset Touch Pad Positions") {
+                                    padOffsetsData = Data()
+                                    FeedbackCenter.shared.tap()
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.orange)
+                            }
                         }
+                        Text("Drag every pad where your thumbs want it, over a race laid out exactly as it will be. Also on the pause card mid-race.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(4)
                 } label: {
@@ -317,5 +332,64 @@ struct PlayerSettingsView: View {
         }
         .navigationTitle("Player & Sound Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $arrangingControls) {
+            ControlLayoutEditor()
+        }
+    }
+}
+
+/// The race's pads over an empty lap, ready to drag: the very
+/// `TouchControls` a race draws, in the same frame, with arranging on.
+/// Its banner's DONE puts them back to work and closes this.
+struct ControlLayoutEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("arrangePads") private var arranging = false
+    @AppStorage("largeControls") private var largeControls = false
+    @AppStorage("leftHanded") private var leftHanded = false
+    @State private var torque = 0.0
+    @State private var thrust = false
+    @State private var brake = false
+    @State private var fire = false
+    @State private var rope = false
+
+    /// Stands in for the race HUD over the pads, so they land where a race
+    /// puts them.
+    private static let hudHeight: CGFloat = 54
+
+    var body: some View {
+        GeometryReader { geometry in
+            let arena = ArenaLayout.arenaFrame(in: geometry)
+                .offsetBy(dx: -geometry.frame(in: .global).minX, dy: -geometry.frame(in: .global).minY)
+            ZStack(alignment: .topLeading) {
+                // The lap's column: the pads should leave it clear.
+                TrackOutlineView(track: TrackTuningSnapshot.defaults.track, tint: .white.opacity(0.35))
+                    .padding(.top, Self.hudHeight)
+                    .frame(width: arena.width, height: arena.height)
+                    .position(x: arena.midX, y: arena.midY)
+                    .allowsHitTesting(false)
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: Self.hudHeight)
+                    TouchControls(
+                        torque: $torque,
+                        thrust: $thrust,
+                        brake: $brake,
+                        fire: $fire,
+                        rope: $rope,
+                        largeControls: largeControls,
+                        leftHanded: leftHanded,
+                        arenaFrame: ArenaLayout.arenaFrame(in: geometry),
+                        windowFrame: TouchControls.windowFrame(in: geometry),
+                        loadout: .racer
+                    )
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .onAppear { arranging = true }
+        .onChange(of: arranging) { _, on in
+            if !on { dismiss() }
+        }
+        .onDisappear { arranging = false }
+        .accessibilityIdentifier("control-layout-editor")
     }
 }

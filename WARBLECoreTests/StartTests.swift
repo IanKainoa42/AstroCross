@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+import simd
+@testable import WARBLECore
+
+@Suite("The start") struct StartTests {
+    private func engine(rivals: Int = 3, pilots: Int = 1, grid: [Int]? = nil, hold: Double = 0) -> TrackEngine {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = rivals
+        return TrackEngine(
+            track: tuning.track, configuration: tuning.configuration, laps: 2,
+            pilots: pilots, grid: grid, startHold: hold
+        )
+    }
+
+    /// Steps until the green, holding `thrust` on the pilot's pads.
+    private func toTheGreen(_ race: inout TrackEngine, thrust: Bool = false) -> [TrackEvent] {
+        var tick: UInt64 = 0
+        while race.state.phase == .countdown {
+            race.step(input: PlayerInput(tick: tick, torque: 0, thrust: thrust))
+            tick += 1
+        }
+        return race.lastEvents
+    }
+
+    private func launches(_ events: [TrackEvent]) -> [(car: Int, grade: LaunchGrade)] {
+        events.compactMap { if case let .launch(car, grade) = $0 { (car, grade) } else { nil } }
+    }
+
+    // MARK: Grid
+
+    @Test func theDefaultGridIsTheOldOne() {
+        // Rivals in pace order ahead, pilots behind them, the host last.
+        #expect(StartingGrid.order(field: 4, pilots: 1) == [1, 2, 3, 0])
+        #expect(StartingGrid.order(field: 4, pilots: 3) == [3, 2, 1, 0])
+        #expect(StartingGrid.order(field: 1, pilots: 1) == [0])
+    }
+
+    @Test func midGrandPrixTheLeaderStartsOnPole() {
+        var series = GrandPrix(rounds: 4, cars: 4)
+        series.record([2, 0, 3, 1])
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: series) == [2, 0, 3, 1])
+        // Round one has no table yet, and a finished series is over.
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: GrandPrix(rounds: 4, cars: 4)) == [1, 2, 3, 0])
+        let done = GrandPrix(rounds: 1, cars: 4, results: [[2, 0, 3, 1]])
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: done) == [1, 2, 3, 0])
+        // A table for another field size never seats this one.
+        #expect(StartingGrid.order(field: 5, pilots: 1, series: series) == [1, 2, 3, 4, 0])
+    }
+
+    @Test func aPilotQualifiesOnTheirForm() {
+        #expect(StartingGrid.order(field: 5, pilots: 1, form: 0) == [0, 1, 2, 3, 4])
+        #expect(StartingGrid.order(field: 5, pilots: 1, form: 0.5) == [1, 2, 0, 3, 4])
+        #expect(StartingGrid.order(field: 5, pilots: 1, form: 1) == [1, 2, 3, 4, 0])
+        // Form only seats a lone pilot; a table of pilots keeps the old grid.
+        #expect(StartingGrid.order(field: 4, pilots: 2, form: 0) == [2, 3, 1, 0])
+    }
+
+    @Test func theEngineSeatsTheGridItIsGiven() {
+        let race = engine(grid: [0, 3, 1, 2])
+        let radius = race.configuration.shipRadius
+        for (slot, car) in [0, 3, 1, 2].enumerated() {
+            #expect(race.state.cars[car].position == race.track.gridSlot(slot, shipRadius: radius).position)
+        }
+        #expect(race.state.place(of: 0) == 1)
+        // A grid that does not seat the field is ignored.
+        let fallback = engine(grid: [0, 0, 1, 2])
+        #expect(fallback.state.cars[0].position == race.track.gridSlot(3, shipRadius: radius).position)
+    }
+
+    @Test(arguments: TrackCatalog.all.map(\.id))
+    func aFullGridFitsBehindTheLine(trackID: String) {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = trackID
+        tuning.rivalCount = TrackEngine.maximumRivals
+        let race = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 2)
+        let cars = race.state.cars
+        for car in cars {
+            #expect(car.lapProgress < 0 && car.lapProgress > -0.5)
+        }
+        for a in cars.indices {
+            for b in cars.indices where b > a {
+                #expect(simd_distance(cars[a].position, cars[b].position) > race.configuration.shipRadius * 2.5)
+            }
+        }
+        // Pole really is in front: race order on the grid is slot order.
+        #expect(race.state.standings == StartingGrid.order(field: cars.count, pilots: 1))
+    }
+
+    // MARK: Lights
+
+    @Test func threeRedsThenAHeldGreen() {
+        var race = engine(hold: 1.0)
+        let configuration = race.configuration
+        #expect(TrackEngine.redLights(tick: 0, configuration: configuration) == 1)
+        #expect(TrackEngine.redLights(tick: 130, configuration: configuration) == 2)
+        #expect(TrackEngine.redLights(tick: 250, configuration: configuration) == 3)
+        #expect(TrackEngine.redLights(tick: 400, configuration: configuration) == 3)
+        _ = toTheGreen(&race)
+        // Three seconds of reds and one of hold.
+        #expect(abs(Double(race.state.tick) * configuration.stepDuration - 4.0) < 0.02)
+    }
+
+    // MARK: Launch
+
+    @Test func onTheGasAtTheGreenIsAJumpStart() {
+        var race = engine()
+        let events = toTheGreen(&race, thrust: true)
+        #expect(launches(events).map(\.grade) == [.jumped])
+        let start = race.state.cars[0].position
+        let stall = Int(race.configuration.jumpStartStallSeconds / race.configuration.stepDuration) - 2
+        for tick in 0 ..< stall {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+        }
+        // Half a second of full burn covers about a third of a track unit;
+        // a stalled ship only drifts with whatever slope it sits on.
+        #expect(simd_distance(race.state.cars[0].position, start) < 0.03, "a stalled engine burns nothing")
+        for tick in 0 ..< 60 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+        }
+        #expect(race.state.cars[0].speed > 0.1)
+    }
+
+    @Test(arguments: [(0.1, LaunchGrade?.some(.perfect)), (0.45, .some(.good)), (0.9, nil)])
+    func aLaunchIsGradedOnTheReaction(reaction: Double, grade: LaunchGrade?) {
+        var race = engine()
+        _ = toTheGreen(&race)
+        let wait = Int((reaction / race.configuration.stepDuration).rounded())
+        var events: [TrackEvent] = []
+        for tick in 0 ..< wait + 1 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: tick >= wait))
+            events += race.lastEvents
+        }
+        #expect(launches(events).filter { $0.car == 0 }.map(\.grade) == (grade.map { [$0] } ?? []))
+        let boost = switch grade {
+        case .perfect: race.configuration.launchPerfectBoost
+        case .good: race.configuration.launchGoodBoost
+        default: 0.0
+        }
+        #expect(race.state.cars[0].speed > boost * 0.95)
+        #expect(race.state.cars[0].speed < boost + 0.1)
+    }
+
+    @Test func rivalsWaitOutTheirReaction() {
+        var race = engine(rivals: 6)
+        _ = toTheGreen(&race)
+        let start = race.state.cars.map(\.position)
+        race.step(input: .idle(tick: 0))
+        for car in 1 ..< race.state.cars.count {
+            #expect(simd_distance(race.state.cars[car].position, start[car]) < 1e-9)
+        }
+        for tick in 0 ..< 70 { race.step(input: .idle(tick: UInt64(tick))) }
+        for car in 1 ..< race.state.cars.count {
+            #expect(race.state.cars[car].speed > 0.05, "rival \(car) never launched")
+        }
+    }
+
+    // MARK: Weapons
+
+    @Test func weaponsAreColdOffTheLine() {
+        var race = engine()
+        _ = toTheGreen(&race)
+        let cold = Int(race.configuration.weaponsColdSeconds / race.configuration.stepDuration)
+        for tick in 0 ..< cold - 1 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, fire: tick % 2 == 0))
+            #expect(!race.lastEvents.contains { if case .boltFired(0, _) = $0 { true } else { false } })
+        }
+        #expect(TrackEngine.weaponsColdSecondsRemaining(state: race.state, configuration: race.configuration) > 0)
+        var fired = false
+        for tick in 0 ..< 10 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, fire: tick % 2 == 0))
+            fired = fired || race.lastEvents.contains { if case .boltFired(0, _) = $0 { true } else { false } }
+        }
+        #expect(fired)
+        #expect(TrackEngine.weaponsColdSecondsRemaining(state: race.state, configuration: race.configuration) == 0)
+    }
+
+    // MARK: Form
+
+    @Test func formIsTheLastFewFinishes() {
+        var form = PilotForm()
+        #expect(form.rating == nil)
+        form.record(place: 1, field: 1)
+        #expect(form.rating == nil, "a time trial says nothing about a grid")
+        form.record(place: 1, field: 5)
+        form.record(place: 5, field: 5)
+        #expect(form.rating == 0.5)
+        for _ in 0 ..< PilotForm.racesKept { form.record(place: 1, field: 5) }
+        #expect(form.rating == 0)
+        #expect(form.recent.count == PilotForm.racesKept)
+    }
+
+    @Test func aLaunchCrossesTheWire() throws {
+        let codec = WireCodec()
+        let events: [TrackEvent] = [.launch(car: 2, grade: .perfect)]
+        let data = try codec.encode(WireEnvelope(sequence: 1, payload: .events(events)))
+        #expect(try codec.decode(data).payload == .events(events))
+        #expect(events.localized(for: 2) == [.launch(car: 0, grade: .perfect)])
+    }
+}
