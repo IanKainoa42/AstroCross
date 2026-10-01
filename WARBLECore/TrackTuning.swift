@@ -81,7 +81,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         hullDamage: Bool = false,
         crashOutMode: Bool = true,
         crashOutWallSpeed: Double = 2.4,
-        crashOutShipSpeed: Double = 2.5,
+        crashOutShipSpeed: Double = 3.75,
         wreckAtFullDamage: Bool = false,
         damagePerHit: Double = 0.06,
         powerAtWreck: Double = 0.91,

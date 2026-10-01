@@ -1070,7 +1070,7 @@ struct TrackTuningTests {
         #expect(defaults.railHold == 0.2)
         #expect(defaults.railScrape == 0.35)
         #expect(defaults.crashOutWallSpeed == 2.4)
-        #expect(defaults.crashOutShipSpeed == 2.5)
+        #expect(defaults.crashOutShipSpeed == 3.75)
     }
 }
 

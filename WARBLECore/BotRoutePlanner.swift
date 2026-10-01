@@ -17,6 +17,23 @@ enum BotRoutePlanner {
     }
     static func immediateClear(_ route: BotRoute, context c: BotContext) -> Bool {
         let car = c.car
+        if let anchor = route.anchor {
+            guard wallAnchorReachable(anchor, context: c) else { return false }
+        }
+        if route.maneuver != .cleanLine && route.anchor == nil {
+            let i = c.track.index(from: car.sampleIndex, advancing: max(0.1, car.speed * 0.15))
+            let sample = c.track.samples[i]
+            let room = max(0, c.track.minimumHalfWidth(at: i) - c.configuration.shipRadius - 0.02)
+            let offset = route.normalizedOffset * room
+            let side: RailSide = offset >= 0 ? .left : .right
+            guard abs(offset) + c.configuration.shipRadius <= c.track.halfWidth(side,index: i,deformation: c.state.deformation) else { return false }
+            for block in c.track.blocks where c.track.sameLevel(i,block.sampleIndex) {
+                var distance = abs(sample.arcLength - c.track.samples[block.sampleIndex].arcLength)
+                distance = min(distance, c.track.totalLength - distance)
+                if distance < block.reach + c.configuration.shipRadius,
+                   abs(offset - block.offset) < block.radius + c.configuration.shipRadius { return false }
+            }
+        }
         let t = c.track.samples[car.sampleIndex].tangent
         for other in c.traffic where c.track.sameLevel(car.sampleIndex, other.sampleIndex) {
             let delta = other.position - car.position
@@ -27,6 +44,19 @@ enum BotRoutePlanner {
             }
         }
         return true
+    }
+    static func wallAnchorReachable(_ anchor: SIMD2<Double>, context c: BotContext) -> Bool {
+        guard c.configuration.ropeSeconds > 0, c.configuration.ropeRange > 0 else { return false }
+        let placement = c.track.placement(of: anchor, near: c.car.sampleIndex)
+        let side: RailSide = simd_dot(anchor - placement.closest, placement.normal) >= 0 ? .left : .right
+        let currentWall = c.track.railPoint(side,index: placement.sampleIndex,deformation: c.state.deformation)
+        guard simd_distance(anchor,currentWall) < c.configuration.shipRadius * 0.5 else { return false }
+        var state = c.state
+        let delta = anchor - c.car.position
+        state.cars[c.carIndex].heading = atan2(delta.y, delta.x)
+        let cast = TrackEngine.castRope(from: c.carIndex, charge: 1, state: state, track: c.track, configuration: c.configuration)
+        guard case .wall(let actual) = cast.target else { return false }
+        return simd_distance(actual, anchor) < 0.18
     }
     static func candidates(_ c: BotContext) -> [BotRoute] {
         let dt = c.configuration.stepDuration
@@ -74,6 +104,9 @@ enum BotRoutePlanner {
         var input = c.steering()
         var cost = 0.0
         var anchored = false
+        var castOnce = false
+        var ropeTicks = 0
+        var heldAnchor: SIMD2<Double>?
         let traffic = c.traffic
         for step in 0..<steps {
             let elapsed = Double(step) * dt
@@ -81,30 +114,40 @@ enum BotRoutePlanner {
                 input = TrackEngine.paceCommand(track: c.track, car: ship, configuration: c.configuration,
                     pace: c.configuration.rivalPace, traffic: [], tick: c.state.tick,
                     targetOffset: route.maneuver == .cleanLine || route.anchor != nil ? nil : route.normalizedOffset)
-                if let anchor = route.anchor, !anchored {
+                if let anchor = route.anchor, !castOnce {
                     let direction = anchor - ship.position
                     let error = atan2(sin(atan2(direction.y,direction.x)-ship.heading),cos(atan2(direction.y,direction.x)-ship.heading))
                     input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * dt)))
                     input.thrust = abs(error) < 0.25 && input.thrust
                     input.tractor = false
+                }
+            }
+            let grip = TrackEngine.wallGrip(ship,track: c.track,configuration: c.configuration,deformation: c.state.deformation)
+            ship = TrackEngine.fly(ship,control: input,configuration: c.configuration,wallGrip: grip)
+            if let anchor = route.anchor {
+                if !castOnce {
                     let charge = min(1, elapsed / max(0.001, c.configuration.ropeChargeSeconds))
                     var forecast = c.state
                     forecast.cars[c.carIndex] = ship
                     if case .wall(let actual) = TrackEngine.castRope(from: c.carIndex, charge: max(0.2,charge), state: forecast, track: c.track, configuration: c.configuration).target,
                        simd_distance(actual, anchor) < 0.18, elapsed > dt {
+                        heldAnchor = actual
+                        castOnce = true
                         anchored = true
+                        ropeTicks = Int((c.configuration.ropeSeconds / dt).rounded())
+                        ship.velocity -= SIMD2(cos(ship.heading),sin(ship.heading)) * (c.configuration.ropeRecoil * max(0.2,charge))
                     }
                 }
+                if anchored {
+                    ropeTicks -= 1
+                    if let pull = TrackEngine.wallRopeImpulse(owner: ship,anchor: heldAnchor ?? anchor,remainingTicks: ropeTicks,
+                        configuration: c.configuration,track: c.track,deformation: c.state.deformation) { ship.velocity += pull }
+                    else { anchored = false }
+                }
             }
-            let settled = TrackEngine.stepShip(ship, control: input, track: c.track, configuration: c.configuration,
-                deformation: c.state.deformation, rutMap: c.state.rutMap, phase: .racing)
+            let settled = TrackEngine.settle(ship,index: c.carIndex,track: c.track,configuration: c.configuration,
+                deformation: c.state.deformation,rutMap: c.state.rutMap,phase: .racing,lapsToWin: .max,elapsed: 0)
             ship = settled.car
-            if let anchor = route.anchor, anchored {
-                let delta = anchor - ship.position
-                let distance = simd_length(delta)
-                if distance < c.configuration.shipRadius * 1.2 { anchored = false }
-                else { ship.velocity += delta / distance * (c.configuration.ropePull * c.configuration.ropeWallPull * dt) }
-            }
             guard ship.position.x.isFinite, ship.position.y.isFinite, ship.speed.isFinite else { return -.infinity }
             for event in settled.events {
                 if case let .railStrike(_, _, _, angle, speed) = event {
@@ -126,7 +169,7 @@ enum BotRoutePlanner {
                 }
             }
         }
-        if route.anchor != nil && !anchored { return -.infinity }
+        if route.anchor != nil && !castOnce { return -.infinity }
         let progress = (ship.lapProgress - c.car.lapProgress) * c.track.totalLength / horizon
         return progress - cost
     }

@@ -425,7 +425,14 @@ public struct TrackEngine: Sendable {
                 let trigger = triggers.indices.contains(index) ? triggers[index] : Trigger()
                 let context = BotContext(track: track, configuration: configuration, state: snapshot,
                     carIndex: index, weaponCooldownTicks: trigger.cooldown, ropeChargeTicks: trigger.ropeChargeTicks)
-                controls.append(botDrivers[index].decide(context).input)
+                let decision = botDrivers[index].decide(context)
+                if decision.cancelCharge {
+                    // A lost target can end a bot's charge without a stray cast.
+                    triggers[index].ropeChargeTicks = 0
+                    triggers[index].ropeHeld = false
+                    state.cars[index].ropeCharge = 0
+                }
+                controls.append(decision.input)
             } else {
                 botDrivers[index].reset()
                 controls.append(state.cars[index].wrecked ? .idle(tick: state.tick) : Self.paceCommand(
@@ -704,22 +711,30 @@ public struct TrackEngine: Sendable {
                 return rope
                 
             case .wall(let anchorPoint):
-                let gap = anchorPoint - owner.position
-                let length = simd_length(gap)
-                let holds = active
-                    && length > configuration.shipRadius * 1.2
-                    && length < configuration.ropeRange * 1.5
-                    && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex) >= length - 0.1
-                guard holds else {
+                guard active, let pull = Self.wallRopeImpulse(owner: owner, anchor: anchorPoint,
+                    remainingTicks: rope.ticksLeft, configuration: configuration, track: track,
+                    deformation: state.deformation) else {
                     events.append(.ropeSnapped(car: rope.owner, target: rope.target))
                     return nil
                 }
-                // Wall doesn't move, owner gets all the pull
-                let pull = gap / length * (configuration.ropePull * configuration.ropeWallPull * dt)
                 state.cars[rope.owner].velocity += pull
                 return rope
             }
         }
+    }
+
+    /// Shared with bot forecasts: exact wall hold and force, after lifetime decrements.
+    static func wallRopeImpulse(owner: CarState, anchor: SIMD2<Double>, remainingTicks: Int,
+                                configuration: TrackConfiguration, track: TrackGeometry,
+                                deformation: RailDeformation) -> SIMD2<Double>? {
+        let gap = anchor - owner.position
+        let length = simd_length(gap)
+        guard remainingTicks > 0, owner.finishSeconds == nil, !owner.wrecked,
+              length > configuration.shipRadius * 1.2,
+              length < configuration.ropeRange * 1.5,
+              clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                       track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.1 else { return nil }
+        return gap / length * (configuration.ropePull * configuration.ropeWallPull * configuration.stepDuration)
     }
 
     /// Bolts fly straight, die on a rail, and hand whatever they hit their

@@ -14,10 +14,14 @@ struct CloseRacingEvaluationTests {
             }
             let track = TrackGeometry(blueprint: blueprint)
             var config = TrackTuningSnapshot.defaults.configuration
+            if let value = ProcessInfo.processInfo.environment["ASTRO_SHIP_CRASH_SPEED"].flatMap(Double.init) {
+                config.crashOutClosingSpeed = value
+            }
             if ProcessInfo.processInfo.environment["ASTRO_NO_WEAPONS"] == "1" { config.boltMass = 0; config.boltSpin = 0; config.ropePull = 0 }
             var engine = TrackEngine(track: track, configuration: config, laps: 2)
             var near = [Int](repeating: 0, count: 11), eligible = near, longest = near, isolation = near
             var lasers = 0, wallRopes = 0, shipRopes = 0, fatalShips = 0, fatalWalls = 0
+            var shipImpacts: [Double] = []
             var reference = 0.0
             let began = Date()
             let limit = Int(ProcessInfo.processInfo.environment["ASTRO_EVAL_SECONDS"] ?? "180") ?? 180
@@ -42,7 +46,9 @@ struct CloseRacingEvaluationTests {
                         else { isolation[i] += 1; longest[i] = max(longest[i],isolation[i]) }
                     }
                 }
-                for event in engine.lastEvents {
+                let firstRail = engine.lastEvents.firstIndex { if case .railStrike = $0 { return true }; return false } ?? engine.lastEvents.count
+                for (eventIndex,event) in engine.lastEvents.enumerated() {
+                    if case let .impact(_, share) = event, eventIndex < firstRail, share > 1 { shipImpacts.append(share * config.crashOutClosingSpeed) }
                     if case .carWrecked(let car, _, _, _) = event {
                         if engine.lastEvents.contains(where: { if case .railStrike(let index, _, _, _, _) = $0 { return index == car }; return false }) { fatalWalls += 1 }
                         else { fatalShips += 1 }
@@ -54,7 +60,7 @@ struct CloseRacingEvaluationTests {
                 if engine.state.cars.allSatisfy({ $0.wrecked || $0.finishSeconds != nil }) { break }
             }
             let fractions = zip(near,eligible).map { n,e in e > 0 ? Double(n)/Double(e) : 0 }
-            print("EVAL \(id) near=\(fractions.map{String(format:"%.2f",$0)}.joined(separator:",")) longest=\(longest.map{String(format:"%.1f",Double($0)/120)}.joined(separator:",")) finishes=\(engine.state.finishOrder.count) wrecks=\(engine.state.cars.filter(\.wrecked).count) fatal=\(fatalShips)/\(fatalWalls) weapons=\(lasers)/\(shipRopes)/\(wallRopes) seconds=\(engine.state.elapsed) wall=\(Date().timeIntervalSince(began))")
+            print("EVAL \(id) near=\(fractions.map{String(format:"%.2f",$0)}.joined(separator:",")) longest=\(longest.map{String(format:"%.1f",Double($0)/120)}.joined(separator:",")) finishes=\(engine.state.finishOrder.count) wrecks=\(engine.state.cars.filter(\.wrecked).count) fatal=\(fatalShips)/\(fatalWalls) shipSpeeds=\(shipImpacts.map{String(format:"%.1f",$0)}.joined(separator:",")) weapons=\(lasers)/\(shipRopes)/\(wallRopes) seconds=\(engine.state.elapsed) wall=\(Date().timeIntervalSince(began))")
             #expect(engine.state.cars.allSatisfy { $0.position.x.isFinite && $0.position.y.isFinite })
         }
     }

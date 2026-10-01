@@ -30,12 +30,15 @@ enum BotCatchUp {
 struct BotWeaponPlan: Sendable {
     private var target: RopeTarget?
     private var began = 0.0
+    private var invalidSince: Double?
     private var nextAction = 0.0
     private(set) var maneuver: BotManeuver?
+    private(set) var cancelCharge = false
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
         var input = original
         maneuver = nil
+        cancelCharge = false
         guard !c.car.wrecked, c.car.finishSeconds == nil else { return input }
         if c.state.ropes.contains(where: { $0.owner == c.carIndex }) {
             target = nil
@@ -50,6 +53,28 @@ struct BotWeaponPlan: Sendable {
                 point = c.state.cars.indices.contains(index) && !c.state.cars[index].wrecked
                     && c.state.cars[index].finishSeconds == nil ? c.state.cars[index].position : nil
             }
+            let valid: Bool
+            switch wanted {
+            case .wall(let anchor):
+                valid = route?.anchor.map { simd_distance($0, anchor) < 0.18 } == true
+                    && BotRoutePlanner.wallAnchorReachable(anchor, context: c)
+            case .car(let index):
+                valid = point != nil && c.track.sameLevel(c.car.sampleIndex, c.state.cars[index].sampleIndex)
+            }
+            if !valid && invalidSince == nil { invalidSince = c.state.elapsed }
+            if let invalidSince {
+                let elapsed = c.state.elapsed - invalidSince
+                let result = Self.safeRelease(original, context: c, secondsLeft: max(0, 0.5 - elapsed))
+                input = result.input
+                if result.clear || elapsed >= 0.5 {
+                    input.rope = false
+                    cancelCharge = !result.clear
+                    target = nil
+                    self.invalidSince = nil
+                    nextAction = c.state.elapsed + 1.5
+                } else { input.rope = true }
+                return input
+            }
             let charge = min(1, Double(c.ropeChargeTicks) * c.configuration.stepDuration / max(0.001, c.configuration.ropeChargeSeconds))
             let actual = TrackEngine.castRope(from: c.carIndex, charge: max(0.2, charge), state: c.state, track: c.track, configuration: c.configuration)
             let elapsed = c.state.elapsed - began
@@ -60,7 +85,12 @@ struct BotWeaponPlan: Sendable {
             default: aimed = false
             }
             // Charge runs through the real trigger. Release once the real cast reaches the target.
-            if (aimed && c.ropeChargeTicks > 0) || elapsed >= c.configuration.ropeChargeSeconds + 0.5 {
+            if elapsed >= c.configuration.ropeChargeSeconds + 0.5 && !aimed {
+                invalidSince = c.state.elapsed
+                input.rope = true
+                return input
+            }
+            if aimed && c.ropeChargeTicks > 0 {
                 input.rope = false
                 target = nil
                 nextAction = c.state.elapsed + 1.5
@@ -95,6 +125,43 @@ struct BotWeaponPlan: Sendable {
         }
         return input
     }
+    /// Search only headings reachable before the recovery deadline. If none clears,
+    /// the driver cancels the charge rather than casting into an unintended target.
+    private static func safeRelease(_ original: PlayerInput, context c: BotContext,
+                                    secondsLeft: Double) -> (input: PlayerInput, clear: Bool) {
+        let dt = c.configuration.stepDuration
+        let turn = c.configuration.torqueRate * c.configuration.power(damage: c.car.damage)
+        let reach = turn * max(dt, secondsLeft)
+        let charge = max(0.2, min(1, Double(c.ropeChargeTicks) * dt / max(0.001,c.configuration.ropeChargeSeconds)))
+        var best = original
+        var bestScore = Double.infinity
+        for fraction in [-1.0,-0.75,-0.5,-0.25,0,0.25,0.5,0.75,1] {
+            let heading = c.car.heading + reach * fraction
+            var hypothetical = c.state
+            hypothetical.cars[c.carIndex].heading = heading
+            let cast = TrackEngine.castRope(from: c.carIndex,charge: charge,state: hypothetical,track: c.track,configuration: c.configuration)
+            let risk: Double
+            switch cast.target {
+            case nil: risk = 0
+            case .wall(let point): risk = 2 + 1 / max(0.05,simd_distance(point,c.car.position))
+            case .car: risk = 10
+            }
+            let score = risk + abs(fraction) * 0.01
+            if score < bestScore {
+                bestScore = score
+                best.torque = max(-1,min(1,reach * fraction / max(0.001,turn * dt)))
+            }
+        }
+        best.thrust = false
+        best.tractor = false
+        // Fire happens after integration; inspect the position and heading the cast will actually use.
+        var predicted = c.state
+        predicted.cars[c.carIndex] = TrackEngine.fly(c.car,control: best,configuration: c.configuration,
+            wallGrip: TrackEngine.wallGrip(c.car,track: c.track,configuration: c.configuration,deformation: c.state.deformation))
+        let cast = TrackEngine.castRope(from: c.carIndex,charge: charge,state: predicted,track: c.track,configuration: c.configuration)
+        return (best, cast.target == nil)
+    }
+
 }
 
 /// Leave room for the collision response to be a consequence, not the normal way to pass.
