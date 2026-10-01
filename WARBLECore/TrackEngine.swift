@@ -181,6 +181,18 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     case impact(car: Int, share: Double)
     /// The pilot took the flag.
     case raceFinished(place: Int)
+    /// How a pilot left the line when the lights went green.
+    case launch(car: Int, grade: LaunchGrade)
+}
+
+/// A pilot's start. The lights hold on red for a random beat, so a launch
+/// is a reaction, never a count: on the gas inside `launchPerfectSeconds`
+/// of the green is a perfect launch, inside `launchGoodSeconds` a good one,
+/// and on the gas before it a jump start that stalls the engine.
+public enum LaunchGrade: String, Codable, Equatable, Sendable {
+    case perfect
+    case good
+    case jumped
 }
 
 public struct TrackConfiguration: Equatable, Sendable {
@@ -231,7 +243,25 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var terminalSpeed = 1.75
     public var dragRate = 5.0
     public var shipRadius = 0.048
+    /// The three red lights come on across this many seconds, one a
+    /// second; then they hold for the engine's random `startHold` and go
+    /// green.
     public var countdownSeconds = 3.0
+    /// Seconds after the green before a bolt or rope can be thrown. The
+    /// back of the grid used to empty its bolts into the tails in front
+    /// of it before anyone had moved; this lets the field string out first.
+    public var weaponsColdSeconds = 3.0
+    /// On the gas this soon after the green: a perfect launch.
+    public var launchPerfectSeconds = 0.3
+    /// On the gas this soon after the green: a good launch.
+    public var launchGoodSeconds = 0.6
+    /// Speed handed straight to a perfect launch, along the nose. About a
+    /// third of a second of full burn: a real edge into the first corner,
+    /// not a race-winner on its own.
+    public var launchPerfectBoost = 1.0
+    public var launchGoodBoost = 0.5
+    /// A jump start: no burn for this long after the green.
+    public var jumpStartStallSeconds = 0.6
     /// Bounce off a rail taken at a shallow angle. Low, so a glance settles
     /// the ship onto the rail to ride it; a kicker's ramp throws it back off
     /// on its own (`kickerBounce`).
@@ -324,6 +354,23 @@ public struct TrackEngine: Sendable {
         var cooldown = 0
     }
     private var triggers: [Trigger] = []
+    /// Seconds the lights stay on red after the third one, rolled by whoever
+    /// builds the host's engine. A guest never steps an engine, so it only
+    /// ever sees the green arrive in a snapshot.
+    public let startHold: Double
+    /// Racing ticks left before weapons are live; set at the green.
+    private var weaponsColdTicks = 0
+    private struct Launch: Sendable {
+        /// A jump start: ticks left with the burn cut.
+        var stallTicks = 0
+        /// A pilot who was off the gas at the green and has not pressed yet.
+        var watching = false
+        /// A rival's reaction: no burn before this many seconds of racing.
+        var holdUntil = 0.0
+    }
+    /// One per car from the green on; empty on the grid, and in a race a
+    /// test dropped straight into `.racing`.
+    private var launches: [Launch] = []
 
     /// Winds a pilot's rope up as if they had held the pad this many ticks,
     /// so a test can cast without flying the hold. Test hook.
@@ -343,20 +390,28 @@ public struct TrackEngine: Sendable {
     static let strikeThreshold = 0.12
     static let contactDamageThreshold = 0.45
 
+    /// - grid: car indices pole first (`StartingGrid.order`). Nil, or one
+    ///   that does not seat this field, is the default grid.
+    /// - startHold: seconds the red lights hold before the green.
     public init(
         track: TrackGeometry,
         configuration: TrackConfiguration = TrackConfiguration(),
         laps: Int = 3,
-        pilots: Int = 1
+        pilots: Int = 1,
+        grid: [Int]? = nil,
+        startHold: Double = 0
     ) {
         self.track = track
         self.configuration = configuration
-        countdownRemaining = configuration.countdownSeconds
-        let field = 1 + max(0, min(Self.maximumRivals, configuration.rivalCount))
+        self.startHold = max(0, startHold)
+        countdownRemaining = configuration.countdownSeconds + max(0, startHold)
+        let field = Self.field(for: configuration)
         let people = max(1, min(field, pilots))
+        let order = grid.flatMap { StartingGrid.seats($0, field: field) ? $0 : nil }
+            ?? StartingGrid.order(field: field, pilots: people)
         var cars: [CarState] = []
         for index in 0 ..< field {
-            let slot = index < people ? field - 1 - index : index - people
+            let slot = order.firstIndex(of: index) ?? index
             let grid = track.gridSlot(slot, shipRadius: configuration.shipRadius)
             let placement = track.placement(of: grid.position, near: grid.sampleIndex)
             let progress = placement.progress
@@ -376,6 +431,11 @@ public struct TrackEngine: Sendable {
         )
     }
 
+    /// Ships on a grid built from `configuration`: the pilot and the rivals.
+    public static func field(for configuration: TrackConfiguration) -> Int {
+        1 + max(0, min(maximumRivals, configuration.rivalCount))
+    }
+
     public mutating func updateConfiguration(_ newConfig: TrackConfiguration) {
         self.configuration = newConfig
     }
@@ -384,6 +444,34 @@ public struct TrackEngine: Sendable {
 
     public static func countdownSecondsRemaining(tick: UInt64, configuration: TrackConfiguration) -> Double {
         max(0, configuration.countdownSeconds - Double(tick) * configuration.stepDuration)
+    }
+
+    /// Red lights lit on the grid at `tick`, one to three. All three stay
+    /// lit through the random hold, until the race goes green. Worked out
+    /// from the tick alone, so a guest's lights match the host's.
+    public static func redLights(tick: UInt64, configuration: TrackConfiguration) -> Int {
+        let interval = max(configuration.stepDuration, configuration.countdownSeconds / 3)
+        let seconds = Double(tick) * configuration.stepDuration
+        return max(1, min(3, Int(seconds / interval) + 1))
+    }
+
+    /// A fresh hold for the lights: long enough that nobody can count it.
+    public static func randomStartHold() -> Double {
+        Double.random(in: 0.25 ... 1.75)
+    }
+
+    /// Seconds until bolts and ropes are live, from what any board can see.
+    public static func weaponsColdSecondsRemaining(state: TrackState, configuration: TrackConfiguration) -> Double {
+        state.phase == .countdown
+            ? configuration.weaponsColdSeconds
+            : max(0, configuration.weaponsColdSeconds - state.elapsed)
+    }
+
+    /// How long a rival takes to see the green: a fixed scatter per car and
+    /// start, so a sharp pilot can beat most of the grid off the line.
+    static func rivalReaction(car: Int, hold: Double) -> Double {
+        let seed = sin(Double(car) * 12.9898 + hold * 78.233) * 43758.5453
+        return 0.18 + 0.32 * (seed - seed.rounded(.down))
     }
 
     public mutating func step(input: PlayerInput) {
@@ -399,22 +487,26 @@ public struct TrackEngine: Sendable {
     public mutating func step(inputs: [Int: PlayerInput]) {
         let dt = configuration.stepDuration
         if state.phase == .countdown {
+            var events: [TrackEvent] = []
             countdownRemaining -= dt
             if countdownRemaining <= 0 {
                 countdownRemaining = 0
                 state.phase = .racing
+                goGreen(inputs: inputs, events: &events)
             }
             state.tick &+= 1
-            lastEvents = []
+            lastEvents = events
             return
         }
 
         var events: [TrackEvent] = []
         state.elapsed += dt
-        let controls = state.cars.indices.map { index -> PlayerInput in
+        if weaponsColdTicks > 0 { weaponsColdTicks -= 1 }
+        var controls = state.cars.indices.map { index -> PlayerInput in
             if let input = inputs[index], state.cars[index].finishSeconds == nil { return input }
             return autopilot(for: index)
         }
+        launch(inputs: inputs, controls: &controls, events: &events)
         for index in state.cars.indices {
             integrate(car: index, control: controls[index])
         }
@@ -436,6 +528,59 @@ public struct TrackEngine: Sendable {
         }
         state.tick &+= 1
         lastEvents = events
+    }
+
+    /// The lights go green: anyone already on the gas jumped it, everyone
+    /// else is timed to their first press, and weapons stay cold a while.
+    private mutating func goGreen(inputs: [Int: PlayerInput], events: inout [TrackEvent]) {
+        let dt = configuration.stepDuration
+        weaponsColdTicks = Int((configuration.weaponsColdSeconds / dt).rounded())
+        launches = state.cars.indices.map { index in
+            var launch = Launch()
+            if let input = inputs[index] {
+                if input.thrust {
+                    launch.stallTicks = Int((configuration.jumpStartStallSeconds / dt).rounded())
+                    events.append(.launch(car: index, grade: .jumped))
+                } else {
+                    launch.watching = true
+                }
+            } else {
+                launch.holdUntil = Self.rivalReaction(car: index, hold: startHold)
+            }
+            return launch
+        }
+    }
+
+    /// The first second or so of a race: a stalled jump start burns
+    /// nothing, rivals wait out their reaction, and a pilot's first press
+    /// is graded and paid out along the nose.
+    private mutating func launch(inputs: [Int: PlayerInput], controls: inout [PlayerInput], events: inout [TrackEvent]) {
+        guard !launches.isEmpty else { return }
+        for index in controls.indices where index < launches.count {
+            if launches[index].stallTicks > 0 {
+                launches[index].stallTicks -= 1
+                controls[index].thrust = false
+            }
+            if inputs[index] == nil, state.elapsed < launches[index].holdUntil {
+                controls[index].thrust = false
+            }
+            guard launches[index].watching, inputs[index] != nil else { continue }
+            if controls[index].thrust {
+                launches[index].watching = false
+                let grade: LaunchGrade? = state.elapsed <= configuration.launchPerfectSeconds ? .perfect
+                    : state.elapsed <= configuration.launchGoodSeconds ? .good : nil
+                guard let grade else { continue }
+                let car = state.cars[index]
+                let boost = grade == .perfect ? configuration.launchPerfectBoost : configuration.launchGoodBoost
+                state.cars[index].velocity += SIMD2(cos(car.heading), sin(car.heading)) * boost
+                events.append(.launch(car: index, grade: grade))
+            } else if state.elapsed > configuration.launchGoodSeconds {
+                launches[index].watching = false
+            }
+        }
+        if launches.allSatisfy({ $0.stallTicks == 0 && !$0.watching && state.elapsed >= $0.holdUntil }) {
+            launches = []
+        }
     }
 
     private mutating func integrate(car index: Int, control: PlayerInput) {
@@ -529,6 +674,12 @@ public struct TrackEngine: Sendable {
             }
             if trigger.cooldown > 0 {
                 trigger.cooldown -= 1
+                continue
+            }
+            // Off the line nothing fires and nothing winds up.
+            if weaponsColdTicks > 0 {
+                trigger.ropeChargeTicks = 0
+                state.cars[index].ropeCharge = 0
                 continue
             }
             guard state.cars[index].finishSeconds == nil, !state.cars[index].wrecked else { continue }

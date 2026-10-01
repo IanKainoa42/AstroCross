@@ -97,6 +97,19 @@ import simd
         #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
     }
 
+    @Test func aFreshBoltHitsSpinCrossesTheWire() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 3
+        var state = raced(tuning, seconds: 1).state
+        let spin = tuning.configuration.boltSpin
+        state.cars[1].spin = spin
+        state.cars[2].spin = -spin
+        let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
+        // Eight bits of sixteenths clipped this at 8 rad/s until wire v24.
+        #expect(abs(rebuilt.cars[1].spin - spin) < 0.04)
+        #expect(abs(rebuilt.cars[2].spin + spin) < 0.04)
+    }
+
     @Test func aSnapshotRebuildsWhatTheScreenReads() {
         var tuning = TrackTuningSnapshot.defaults
         tuning.hullDamage = true

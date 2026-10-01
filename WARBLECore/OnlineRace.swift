@@ -83,7 +83,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// each one came (`impact`).
     /// 20: the host's Crash Out limits ride the race setup.
     /// 21: rail glance angle and head-on speed kept in the setup.
-    public static let currentVersion: UInt16 = 23
+    /// 24: start lights with a random hold, graded launches (`launch`), a
+    /// weapons-cold start, and a spread, standings-ordered grid -- an older
+    /// peer would seat the field and time the green differently.
+    /// Spin rides in twelve bits, not eight.
+    public static let currentVersion: UInt16 = 24
 
     public var version: UInt16
     public var sequence: UInt64
@@ -187,10 +191,12 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 // strike cooldown (under 16), the rut wobble left (under 64),
                 // whether the ship is in a rut and which way it wobbles, and
                 // the spin a bolt left it with, in sixteenths of a radian a
-                // second either side of 128.
+                // second either side of 2048. Twelve bits, so the whole word
+                // stays under 2^24 and a Float carries it exactly; eight bits
+                // clipped at 8 rad/s, under a fresh bolt hit's `boltSpin`.
                 Float(min(15, car.strikeCooldown) + 16 * min(63, car.rutWobbleTicks)
                     + (car.inRut ? 1024 : 0) + (car.rutWobbleSign >= 0 ? 2048 : 0)
-                    + 4096 * Int(max(0, min(255, (car.spin * 16).rounded() + 128)))),
+                    + 4096 * Int(max(0, min(4095, (car.spin * 16).rounded() + 2048)))),
                 Float(car.rutWobbleIntensity),
             ]
         }
@@ -232,7 +238,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.rutWobbleTicks = (bookkeeping >> 4) & 63
             car.inRut = bookkeeping & 1024 != 0
             car.rutWobbleSign = bookkeeping & 2048 != 0 ? 1 : -1
-            car.spin = Double((bookkeeping >> 12) - 128) / 16
+            car.spin = Double((bookkeeping >> 12) - 2048) / 16
             car.rutWobbleIntensity = Double(f[13])
             built.append(car)
         }
@@ -451,6 +457,8 @@ public extension Array where Element == TrackEvent {
                 if car == seat { local.append(.raceFinished(place: place)) }
             case let .impact(car, share):
                 local.append(.impact(car: map(car), share: share))
+            case let .launch(car, grade):
+                local.append(.launch(car: map(car), grade: grade))
             case .raceFinished:
                 break
             }
