@@ -2086,6 +2086,10 @@ public struct TrackGeometry: Equatable, Sendable {
         (railPoint(.left, index: 0), railPoint(.right, index: 0))
     }
 
+    /// Track units between one grid row and the next. Was 0.24, with only a
+    /// 0.06 stagger, before the start lights.
+    public static let gridRowSpacing = 0.34
+
     public struct GridSlot: Equatable, Sendable {
         public var position: SIMD2<Double>
         public var heading: Double
@@ -2093,11 +2097,13 @@ public struct TrackGeometry: Equatable, Sendable {
     }
 
     /// Two abreast behind the line, front row first, the right-hand column
-    /// staggered back a little so nobody launches into a door.
+    /// staggered back half a row, like a kart or F1 grid: every ship has
+    /// clear road off its nose, and a full field is strung out far enough
+    /// that the back of the grid is not one long queue of tails to shoot at.
     public func gridSlot(_ slot: Int, shipRadius: Double) -> GridSlot {
         let row = slot / 2
         let column = slot % 2
-        let back = 0.16 + 0.24 * Double(row) + (column == 1 ? 0.06 : 0)
+        let back = 0.16 + Self.gridRowSpacing * Double(row) + (column == 1 ? Self.gridRowSpacing / 2 : 0)
         let index = index(from: 0, advancing: -back)
         let sample = samples[index]
         let room = max(0, minimumHalfWidth(at: index) - shipRadius - 0.012)

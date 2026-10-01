@@ -60,7 +60,9 @@ struct CloseRacingEvaluationTests {
                 if engine.state.cars.allSatisfy({ $0.wrecked || $0.finishSeconds != nil }) { break }
             }
             let fractions = zip(near,eligible).map { n,e in e > 0 ? Double(n)/Double(e) : 0 }
-            print("EVAL \(id) near=\(fractions.map{String(format:"%.2f",$0)}.joined(separator:",")) longest=\(longest.map{String(format:"%.1f",Double($0)/120)}.joined(separator:",")) finishes=\(engine.state.finishOrder.count) wrecks=\(engine.state.cars.filter(\.wrecked).count) fatal=\(fatalShips)/\(fatalWalls) shipSpeeds=\(shipImpacts.map{String(format:"%.1f",$0)}.joined(separator:",")) weapons=\(lasers)/\(shipRopes)/\(wallRopes) seconds=\(engine.state.elapsed) wall=\(Date().timeIntervalSince(began))")
+            let nearShare = Double(near.reduce(0,+)) / Double(max(1,eligible.reduce(0,+)))
+            let majority = zip(near,eligible).filter { $0.1 > 0 && $0.0 * 2 >= $0.1 }.count
+            print("EVAL \(id) nearShare=\(String(format:"%.2f",nearShare)) majority=\(majority)/11 near=\(fractions.map{String(format:"%.2f",$0)}.joined(separator:",")) longest=\(longest.map{String(format:"%.1f",Double($0)/120)}.joined(separator:",")) finishes=\(engine.state.finishOrder.count) wrecks=\(engine.state.cars.filter(\.wrecked).count) fatal=\(fatalShips)/\(fatalWalls) shipSpeeds=\(shipImpacts.map{String(format:"%.1f",$0)}.joined(separator:",")) weapons=\(lasers)/\(shipRopes)/\(wallRopes) seconds=\(engine.state.elapsed) wall=\(Date().timeIntervalSince(began))")
             #expect(engine.state.cars.allSatisfy { $0.position.x.isFinite && $0.position.y.isFinite })
         }
     }

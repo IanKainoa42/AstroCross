@@ -58,25 +58,6 @@ enum ArenaLayout {
     }
 }
 
-struct CountdownView: View {
-    let value: Int
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Text(value > 0 ? value.formatted() : "GO")
-                .font(.system(size: 74, weight: .black, design: .rounded))
-                .contentTransition(.numericText())
-            Text("NO GRAVITY · NO GRIP")
-                .font(.caption.monospaced().weight(.bold))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.6))
-        }
-        .foregroundStyle(.white)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("countdown")
-    }
-}
-
 struct TuningSlider: View {
     let title: String
     @Binding var value: Double
