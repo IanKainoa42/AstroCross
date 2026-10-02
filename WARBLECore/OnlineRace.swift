@@ -90,7 +90,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 25: the same rope input now casts on press at full reach and a second
     /// press releases; mixing with charge-on-release peers would disagree.
     /// 26: Omega and The Claw reshaped -- an older peer races other rails.
-    public static let currentVersion: UInt16 = 26
+    /// 27: snapshots pack and compress numeric arrays and carry rail offset.
+    public static let currentVersion: UInt16 = 27
 
     public var version: UInt16
     public var sequence: UInt64
@@ -117,13 +118,26 @@ public struct WireCodec: Sendable {
     public func encode(_ envelope: WireEnvelope) throws -> Data {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        return try encoder.encode(envelope)
+        let data = try encoder.encode(envelope)
+        if case .snapshot = envelope.payload {
+            // The maximum field includes eleven ships, bolts and ropes.
+            // Lossless compression keeps that snapshot under Game Center's
+            // ceiling without dropping ships or quantizing their motion.
+            return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+        }
+        return data
     }
 
     public func decode(_ data: Data) throws -> WireEnvelope {
         let envelope: WireEnvelope
         do {
-            envelope = try PropertyListDecoder().decode(WireEnvelope.self, from: data)
+            let payload: Data
+            if data.starts(with: [0x41, 0x43, 0x32, 0x37]) {
+                payload = try (Data(data.dropFirst(4)) as NSData).decompressed(using: .lzfse) as Data
+            } else {
+                payload = data
+            }
+            envelope = try PropertyListDecoder().decode(WireEnvelope.self, from: payload)
         } catch {
             throw WireProtocolError.malformed
         }
@@ -142,7 +156,7 @@ public struct WireCodec: Sendable {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 14
+    static let fieldsPerCar = 15
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -201,7 +215,64 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                     + (car.inRut ? 1024 : 0) + (car.rutWobbleSign >= 0 ? 2048 : 0)
                     + 4096 * Int(max(0, min(4095, (car.spin * 16).rounded() + 2048)))),
                 Float(car.rutWobbleIntensity),
+                Float(car.railOffset),
             ]
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case race, tick, phase, elapsed, lapsToWin, finishOrder, cars, inputTicks, bolts, ropes
+    }
+
+    // Binary plists store each array number as a separate object. Pack the
+    // 32-bit words explicitly so size does not depend on value deduplication.
+    private static func packed(_ words: [UInt32]) -> Data {
+        var data = Data(capacity: words.count * 4)
+        for word in words {
+            var littleEndian = word.littleEndian
+            withUnsafeBytes(of: &littleEndian) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    private static func unpacked(_ data: Data) throws -> [UInt32] {
+        guard data.count.isMultiple(of: 4) else { throw WireProtocolError.malformed }
+        let bytes = Array(data)
+        return stride(from: 0, to: bytes.count, by: 4).map { i in
+            UInt32(bytes[i]) | UInt32(bytes[i + 1]) << 8
+                | UInt32(bytes[i + 2]) << 16 | UInt32(bytes[i + 3]) << 24
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(race, forKey: .race)
+        try c.encode(tick, forKey: .tick)
+        try c.encode(phase, forKey: .phase)
+        try c.encode(elapsed, forKey: .elapsed)
+        try c.encode(lapsToWin, forKey: .lapsToWin)
+        try c.encode(finishOrder, forKey: .finishOrder)
+        try c.encode(Self.packed(cars.map(\.bitPattern)), forKey: .cars)
+        try c.encode(Self.packed(inputTicks), forKey: .inputTicks)
+        try c.encode(Self.packed(bolts.map(\.bitPattern)), forKey: .bolts)
+        try c.encode(Self.packed(ropes.map(\.bitPattern)), forKey: .ropes)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        race = try c.decode(Int.self, forKey: .race)
+        tick = try c.decode(UInt64.self, forKey: .tick)
+        phase = try c.decode(RacePhase.self, forKey: .phase)
+        elapsed = try c.decode(Double.self, forKey: .elapsed)
+        lapsToWin = try c.decode(Int.self, forKey: .lapsToWin)
+        finishOrder = try c.decode([UInt8].self, forKey: .finishOrder)
+        cars = try Self.unpacked(c.decode(Data.self, forKey: .cars)).map(Float.init(bitPattern:))
+        inputTicks = try Self.unpacked(c.decode(Data.self, forKey: .inputTicks))
+        bolts = try Self.unpacked(c.decode(Data.self, forKey: .bolts)).map(Float.init(bitPattern:))
+        ropes = try Self.unpacked(c.decode(Data.self, forKey: .ropes)).map(Float.init(bitPattern:))
+        guard cars.count.isMultiple(of: Self.fieldsPerCar),
+              bolts.count.isMultiple(of: 4), ropes.count.isMultiple(of: 4) else {
+            throw WireProtocolError.malformed
         }
     }
 
@@ -243,6 +314,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.rutWobbleSign = bookkeeping & 2048 != 0 ? 1 : -1
             car.spin = Double((bookkeeping >> 12) - 2048) / 16
             car.rutWobbleIntensity = Double(f[13])
+            car.railOffset = Double(f[14])
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

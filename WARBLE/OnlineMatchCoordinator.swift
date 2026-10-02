@@ -1387,12 +1387,15 @@ final class OnlineMatchCoordinator: NSObject,
         do {
             sequence &+= 1
             let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
+            // Snapshot entropy can vary. Never hand Game Center an
+            // oversized unreliable packet: a rare larger one goes reliably.
+            let transport: GKMatch.SendDataMode = mode == .unreliable && data.count >= WireCodec.unreliableBudget ? .reliable : mode
             if let playerID {
                 guard let player = match.players.first(where: { $0.gamePlayerID == playerID }) else { return }
-                try match.send(data, to: [player], dataMode: mode)
+                try match.send(data, to: [player], dataMode: transport)
             } else {
                 guard !match.players.isEmpty else { return }
-                try match.sendData(toAllPlayers: data, with: mode)
+                try match.sendData(toAllPlayers: data, with: transport)
             }
         } catch {
             if !sendFailureNoted {

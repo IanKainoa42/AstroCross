@@ -39,6 +39,30 @@ Upload screenshots and metadata to App Store Connect
 
 Build and upload to TestFlight / App Store Connect
 
+### ios ship_upload
+
+```sh
+[bundle exec] fastlane ios ship_upload
+```
+
+Archive and upload using the repository distribution script
+
+### ios asc_build_status
+
+```sh
+[bundle exec] fastlane ios asc_build_status
+```
+
+Print uploaded build processing status
+
+### ios ship_submit
+
+```sh
+[bundle exec] fastlane ios ship_submit
+```
+
+Submit a prepared review draft after explicit confirmation
+
 ----
 
 This README.md is auto-generated and will be re-generated every time [_fastlane_](https://fastlane.tools) is run.

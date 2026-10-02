@@ -26,4 +26,44 @@ platform :ios do
       skip_waiting_for_build_processing: true
     )
   end
+  # Keep upload and submission separate so the exact build can be reviewed.
+  desc "Archive and upload using the repository distribution script"
+  lane :ship_upload do
+    sh("cd .. && scripts/upload_testflight.sh")
+  end
+
+  desc "Print uploaded build processing status"
+  lane :asc_build_status do
+    require "json"
+    require "spaceship"
+    cfg = JSON.parse(File.read(File.join(__dir__, "AuthKey.json")))
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: cfg["key_id"], issuer_id: cfg["issuer_id"], key: cfg["key"]
+    )
+    app = Spaceship::ConnectAPI::App.find("com.ianrichardson.ASTRORACER")
+    rows = app.get_builds(limit: 25, sort: "-uploadedDate").map do |b|
+      { build: b.version, processingState: b.processing_state, uploaded: b.uploaded_date }
+    end
+    UI.message("ASC_BUILD_STATUS_JSON=" + rows.to_json)
+  end
+
+  desc "Submit a prepared review draft after explicit confirmation"
+  lane :ship_submit do
+    UI.user_error!("Set SHIP_CONFIRMED=yes after reviewing the exact build and purchases") unless ENV["SHIP_CONFIRMED"] == "yes"
+    require "json"
+    require "spaceship"
+    cfg = JSON.parse(File.read(File.join(__dir__, "AuthKey.json")))
+    Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+      key_id: cfg["key_id"], issuer_id: cfg["issuer_id"], key: cfg["key"]
+    )
+    app = Spaceship::ConnectAPI::App.find("com.ianrichardson.ASTRORACER")
+    version = app.get_edit_app_store_version(platform: "IOS")
+    build = version.get_build
+    UI.user_error!("Attached build does not match SHIP_BUILD_NUMBER") unless build && build.version == ENV.fetch("SHIP_BUILD_NUMBER")
+    submissions = app.get_review_submissions(includes: "appStoreVersionForReview,items")
+    draft = submissions.find { |s| s.state == "READY_FOR_REVIEW" && s.app_store_version_for_review&.id == version.id }
+    UI.user_error!("Prepare the version and all four hull purchases in one review draft first") unless draft
+    UI.user_error!("The draft must contain this app version and four hull purchases") unless draft.items&.count == 5
+    draft.submit_for_review
+  end
 end

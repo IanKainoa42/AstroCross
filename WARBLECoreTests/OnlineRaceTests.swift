@@ -97,6 +97,24 @@ import simd
         #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
     }
 
+    @Test func snapshotPreservesRailOffsetForPrediction() throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 0
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps)
+        engine.state.cars[0].railOffset = -0.625
+        engine.state.cars[0].railContact = true
+        let codec = WireCodec()
+        let envelope = WireEnvelope(sequence: 1, payload: .snapshot(RaceSnapshot(engine.state)))
+        let decoded = try codec.decode(codec.encode(envelope))
+        guard case .snapshot(let snapshot) = decoded.payload else {
+            Issue.record("Expected a snapshot")
+            return
+        }
+        let restored = snapshot.state(deformation: engine.state.deformation)
+        #expect(restored.player.railOffset == -0.625)
+        #expect(restored.player.railContact)
+    }
+
     @Test func aFreshBoltHitsSpinCrossesTheWire() {
         var tuning = TrackTuningSnapshot.defaults
         tuning.rivalCount = 3

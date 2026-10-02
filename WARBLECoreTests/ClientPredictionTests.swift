@@ -9,6 +9,9 @@ private func soloTuning(_ trackID: String) -> TrackTuningSnapshot {
     tuning.trackID = trackID
     tuning.rivalCount = 0
     tuning.laps = 99
+    // These tests isolate continuous flight and reconciliation. Wrecks are
+    // authoritative events and deliberately stop a host before its guest.
+    tuning.crashOutMode = false
     return tuning
 }
 
@@ -148,6 +151,9 @@ private struct Table {
     @Test(arguments: ["oval", "serpent"]) func stepShipIsTheEngineTickForTick(trackID: String) {
         let tuning = soloTuning(trackID)
         var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        // Launch grading belongs to the engine; this test compares only
+        // racing integration, not the green-light boost.
+        engine.state.phase = .racing
         var ship = engine.state.cars[0]
         var strikes = 0
         for tick in 0 ..< 120 * 12 {

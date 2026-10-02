@@ -207,7 +207,10 @@ struct ObstacleTests {
             if track.samples[car.sampleIndex].arcLength >= end { break }
         }
         #expect(track.samples[race.state.player.sampleIndex].arcLength >= end - 0.05, "the pace ship got down the straight")
-        #expect(closest > block.radius + race.configuration.shipRadius, "the pace ship touched the island")
+        // A harmless tangent can sit exactly on the collision boundary;
+        // require no penetration or hull damage rather than strict separation.
+        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius)
+        #expect(race.state.player.damage == 0, "the pace ship damaged its hull on the island")
     }
 
     @Test("A pace ship rounds an island on a corner and one hard by a rail", arguments: [
@@ -234,7 +237,10 @@ struct ObstacleTests {
             if race.state.player.lapProgress > start + 1 { break }
         }
         #expect(race.state.player.lapProgress > start + 1, "the pace ship got round")
-        #expect(closest > block.radius + race.configuration.shipRadius, "the pace ship touched the island")
+        // A harmless tangent can sit exactly on the collision boundary;
+        // require no penetration or hull damage rather than strict separation.
+        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius)
+        #expect(race.state.player.damage == 0, "the pace ship damaged its hull on the island")
     }
 
     @Test("A pace ship gets through a full chicane and a full toss", arguments: [0.0, 1.0])

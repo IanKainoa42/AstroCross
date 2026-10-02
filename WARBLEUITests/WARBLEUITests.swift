@@ -1,5 +1,6 @@
 import XCTest
 
+@MainActor
 class WARBLEUITests: XCTestCase {
 
     override func setUpWithError() throws {
