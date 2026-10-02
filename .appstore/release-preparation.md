@@ -13,17 +13,15 @@ Prepared October 2, 2026. App Store Connect app: 6811454751.
 - Listing updated for 14 circuits, Track Builder, pilot lobby and cosmetic hulls.
 - Support/privacy URLs respond. CloudKit disclosure published in AstroCross-support commit f855051.
 
-## Remaining browser steps
+## Review draft ready
 
-1. Sign in to App Store Connect. API credentials work; browser sessions are signed out.
-2. Update App Privacy for public CloudKit lobby identifiers and gameplay content,
-   linked to the user, App Functionality only, no tracking. See
-   `fastlane/metadata/app_privacy_review.md` for source-derived declarations.
-3. Add Bulwark, Wraith, Hornet and Comet to the same review draft as version 1.0.
-   Apple requires the web interface for a first In-App Purchase submission:
-   https://developer.apple.com/documentation/appstoreconnectapi/managing-in-app-purchases
-4. Verify that draft has this version/build and all four purchases, then obtain
-   explicit confirmation immediately before submitting with auto-release enabled.
+- Browser sign-in completed.
+- App Privacy published: User ID, Gameplay Content and Product Interaction;
+  linked to identity, App Functionality only, no tracking.
+- Draft `64c5c767-8827-4819-935d-245ea44d70fa` is READY_FOR_REVIEW.
+- All five items verified in the web UI: iOS 1.0 (58), Bulwark, Comet, Hornet, Wraith.
+- Submit for Review is enabled; nothing submitted yet.
+- Final explicit confirmation is required immediately before submission.
 
 Physical cross-device Game Center/IAP acceptance was not performed in this run.
 The original checkout's pre-existing edits and archive artifacts were preserved.
