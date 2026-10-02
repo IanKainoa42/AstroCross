@@ -479,7 +479,7 @@ struct TrackPhysicsTests {
 
     @Test(
         "A rhythm section at full burn throws the ship off the rail",
-        arguments: [("serpent", 0), ("oval", 0), ("wedge", 0), ("claw", 0)]
+        arguments: [("serpent", 0), ("oval", 0), ("wedge", 0), ("claw", 23)]
     )
     func rhythm(id: String, piece: Int) {
         var race = engine(id)

@@ -89,7 +89,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// Spin rides in twelve bits, not eight.
     /// 25: the same rope input now casts on press at full reach and a second
     /// press releases; mixing with charge-on-release peers would disagree.
-    public static let currentVersion: UInt16 = 25
+    /// 26: Omega and The Claw reshaped -- an older peer races other rails.
+    public static let currentVersion: UInt16 = 26
 
     public var version: UInt16
     public var sequence: UInt64
