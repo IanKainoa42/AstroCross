@@ -314,7 +314,7 @@ public enum TrackCatalog {
         ),
         TrackBlueprint(
             id: "claw",
-            name: "The Claw",
+            name: "DaClaww",
             blurb: "An oval with a dip in the back straight to fight over.",
             pieces: [
                 .straight(3.8, wide, kickers),
