@@ -203,17 +203,7 @@ struct RootView: View {
                     .accessibilityIdentifier("withdraw-invites")
                 }
             }
-            // Friend-first: invite and rematch are the primary actions.
-            Button {
-                online.presentFriendInvite()
-            } label: {
-                Label("INVITE FRIEND", systemImage: "person.badge.plus")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
-            .accessibilityIdentifier("invite-friends")
+            // Friend-first: rematch is the primary action.
             if online.canRematch {
                 Button {
                     online.rematch()

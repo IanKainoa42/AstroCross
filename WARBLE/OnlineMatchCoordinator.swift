@@ -40,7 +40,6 @@ final class OnlineMatchCoordinator: NSObject,
 
     private enum MatchmakingIntent: Equatable {
         case quickMatch
-        case friendInvite
         case invite([GKPlayer])
     }
 
@@ -418,7 +417,6 @@ final class OnlineMatchCoordinator: NSObject,
             pendingMatchmakingIntent = nil
             switch intent {
             case .quickMatch: startQuickMatch()
-            case .friendInvite: presentFriendInvite()
             case let .invite(players): invite(players)
             }
         }
@@ -535,66 +533,7 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    /// Apple's picker, for anyone not in the in-app list.
-    func presentFriendInvite() {
-        guard requireSignIn(.friendInvite) else { return }
-        guard !lifecycle.acceptsNetworkMessages else {
-            note("PICKER REFUSED: ALREADY IN A MATCH")
-            inviteNotice = .alreadyInMatch
-            return
-        }
-        let request = GKMatchRequest()
-        request.minPlayers = 2
-        request.maxPlayers = OnlineSeating.maximumPilots
-        request.defaultNumberOfPlayers = 2
-        request.inviteMessage = "Race me in AstroCross"
-        guard let controller = GKMatchmakerViewController(matchRequest: request) else {
-            note("MATCHMAKER: CONTROLLER UNAVAILABLE")
-            status = .failed(reason: .pickerUnavailable)
-            return
-        }
-        controller.matchmakerDelegate = self
-        controller.canStartWithMinimumPlayers = true
-        controller.matchmakingMode = .inviteOnly
-        role = .inviter
-        inviteRoster.removeAll()
-        matchmakingGeneration += 1
-        inviteNotice = nil
-        note("MATCHMAKER: INVITE PICKER OPEN")
-        isPresentingMatchmaker = true
-        status = .matching
-        if !GameCenter.shared.present(controller) {
-            isPresentingMatchmaker = false
-            status = .failed(reason: .pickerUnavailable)
-            return
-        }
-        watchPicker(controller)
-    }
 
-    /// Every way out of the picker should come back through a delegate
-    /// callback. When it closes without one — no friend picked, no cancel —
-    /// the garage would sit on FINDING PILOT forever with nothing sent, so
-    /// say so and put the menu back.
-    private func watchPicker(_ controller: GKMatchmakerViewController) {
-        let generation = matchmakingGeneration
-        Task { @MainActor [weak self, weak controller] in
-            while true {
-                try? await Task.sleep(for: .milliseconds(500))
-                guard let self, self.isPresentingMatchmaker,
-                      self.matchmakingGeneration == generation else { return }
-                // A delegate callback clears the delegate on its way out.
-                if let controller, controller.matchmakerDelegate == nil { return }
-                if let controller, controller.presentingViewController != nil { continue }
-                self.note("PICKER CLOSED WITH NO ANSWER FROM GAME CENTER")
-                self.isPresentingMatchmaker = false
-                if self.lifecycle.phase == .idle {
-                    self.status = .idle
-                    self.inviteNotice = .pickerClosed
-                }
-                return
-            }
-        }
-    }
 
     /// Drops a search, every outstanding invite, and a table still being
     /// seated. Per-pilot withdrawal is `cancelInvite(to:)`.
