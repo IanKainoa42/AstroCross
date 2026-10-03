@@ -168,6 +168,22 @@ struct CustomTrackStoreTests {
         #expect(TrackCatalog.exported(bermed).id == bermed.id)
     }
 
+    @Test("A renamed fork exports under its own name, or reshapes the built-in it is named for")
+    func renamedForkKeepsItsName() {
+        let oval = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        var fork = CustomTrackStore.forked(oval)
+        fork.name = "Floop Finity 2"
+        let out = TrackCatalog.exported(fork)
+        #expect(out.name == "Floop Finity 2")
+        #expect(out.id == "floopfinity2")
+        #expect(out.origin == nil)
+        // Named for another built-in: that built-in is the one reshaped.
+        let claw = TrackCatalog.builtInBlueprints.first { $0.id == "claw" }!
+        fork.name = claw.name
+        #expect(TrackCatalog.exported(fork).id == "claw")
+        #expect(TrackCatalog.exported(fork).name == claw.name)
+    }
+
     @Test("A fork saved before forks remembered their built-in still exports home")
     func legacyForkFindsItsWayHome() throws {
         try withStore { _, defaults in

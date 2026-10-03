@@ -335,13 +335,22 @@ public enum TrackCatalog {
  
     nonisolated(unsafe) public static var customBlueprints: [TrackBlueprint] = []
 
-    /// A built-in as it goes back into the repo from the builder: under the
-    /// built-in's own id and name, whatever the fork was called.
+    /// A track as it goes into the repo from the builder. A fork still under
+    /// its built-in's name ("Oval" or "Oval (Custom)") goes home as that
+    /// built-in. A fork renamed to another built-in's name reshapes that one.
+    /// Any other name is a new track: the pilot's name kept, its id made from it.
     public static func exported(_ blueprint: TrackBlueprint) -> TrackBlueprint {
         var copy = blueprint
         if let origin = blueprint.origin, let source = builtInBlueprints.first(where: { $0.id == origin }) {
-            copy.id = origin
-            copy.name = source.name
+            if blueprint.name == source.name || blueprint.name == "\(source.name) (Custom)" {
+                copy.id = origin
+                copy.name = source.name
+            } else if let named = builtInBlueprints.first(where: { $0.name == blueprint.name }) {
+                copy.id = named.id
+            } else {
+                let slug = String(blueprint.name.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
+                copy.id = slug.isEmpty ? origin : slug
+            }
         }
         copy.origin = nil
         return copy.migratingPieceBerms()

@@ -15,6 +15,10 @@ it is what races solo and online.
 
 Delete a file to go back to the track as laid out in code.
 
+Export keeps the name you gave the track. Still named for its built-in (or
+"<name> (Custom)"), it exports as that built-in; any other name exports as a
+new track, id made from the name ("Floopfinity" → `floopfinity.json`).
+
 A file whose id isn't one of `sourceBlueprints` is a **new** built-in: it
 races online after the stock tracks. Its file must be named `<id>.json` and
 the id must not start with `custom_`. Give it a Game Center leaderboard
