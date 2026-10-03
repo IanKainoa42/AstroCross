@@ -32,6 +32,15 @@ public enum StartingGrid {
         return rivals + (0 ..< people).reversed()
     }
 
+    /// A lone pilot dropped into a random slot, rivals in pace order around
+    /// them: the first race of a launch, before this sitting has any results
+    /// to qualify from. `slot` 0 is pole.
+    public static func order(field: Int, pilotSlot slot: Int) -> [Int] {
+        var order = Array(1 ..< max(1, field))
+        order.insert(0, at: min(max(0, slot), order.count))
+        return order
+    }
+
     /// Whether `order` can seat a field of `field`: every car once.
     static func seats(_ order: [Int], field: Int) -> Bool {
         order.count == field && Set(order) == Set(0 ..< field)

@@ -729,6 +729,7 @@ final class TrackSession {
                 // Where the pilot finishes sets where they qualify next time.
                 if state.cars.count > 1 {
                     PilotFormStore.shared.record(place: place, field: state.cars.count)
+                    Self.finishedThisLaunch = true
                 }
                 SoundBank.shared.stopEverything()
                 let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
@@ -742,6 +743,9 @@ final class TrackSession {
             }
         }
     }
+
+    /// Whether the pilot has finished a race against a field since launch.
+    private static var finishedThisLaunch = false
 
     private static func engine(
         for tuning: TrackTuningSnapshot,
@@ -759,10 +763,16 @@ final class TrackSession {
     /// board at the table holds, so a guest seats the very grid its host
     /// flies. Solo it is the pilot's own series, or on round one their form
     /// over their last few races; a pilot with no races yet starts mid-pack.
+    /// Until they have finished a race since launch, though, round one drops
+    /// them in a random slot, so the first grid of a sitting is never a
+    /// foregone pole.
     private static func grid(for tuning: TrackTuningSnapshot, online: OnlineMatchCoordinator?, series: GrandPrix?) -> [Int] {
         let field = TrackEngine.field(for: tuning.configuration)
         if let online {
             return StartingGrid.order(field: field, pilots: online.seating.count, series: online.series)
+        }
+        if !finishedThisLaunch, (series?.roundsDone ?? 0) == 0 {
+            return StartingGrid.order(field: field, pilotSlot: Int.random(in: 0 ..< field))
         }
         return StartingGrid.order(field: field, pilots: 1, series: series, form: PilotFormStore.shared.form.rating ?? 0.5)
     }

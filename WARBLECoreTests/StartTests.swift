@@ -56,6 +56,17 @@ import simd
         #expect(StartingGrid.order(field: 4, pilots: 2, form: 0) == [2, 3, 1, 0])
     }
 
+    @Test func aFirstRaceSeatsThePilotAnywhere() {
+        // Rivals keep pace order around whatever slot the pilot drew.
+        #expect(StartingGrid.order(field: 5, pilotSlot: 0) == [0, 1, 2, 3, 4])
+        #expect(StartingGrid.order(field: 5, pilotSlot: 2) == [1, 2, 0, 3, 4])
+        #expect(StartingGrid.order(field: 5, pilotSlot: 4) == [1, 2, 3, 4, 0])
+        #expect(StartingGrid.order(field: 1, pilotSlot: 0) == [0])
+        for slot in 0 ..< 5 {
+            #expect(StartingGrid.seats(StartingGrid.order(field: 5, pilotSlot: slot), field: 5))
+        }
+    }
+
     @Test func theEngineSeatsTheGridItIsGiven() {
         let race = engine(grid: [0, 3, 1, 2])
         let radius = race.configuration.shipRadius

@@ -1259,10 +1259,13 @@ public struct TrackEngine: Sendable {
 
         // A gravity slope tips the road one way -- toward a rail, down the
         // road, back up it, anything between -- and everything on it slides
-        // that way, pilot input or not: bots and guests alike.
+        // that way, pilot input or not: bots and guests alike. Not on the
+        // grid, though: a ship feels no slope until it first crosses the
+        // line, so a slope painted behind the start can't drag the back rows
+        // off the launch -- the run to the line is a clean holeshot for all.
         let slope = track.slope(at: placement.sampleIndex)
         let slopeAlong = track.slopeAlong(at: placement.sampleIndex)
-        if slope != 0 || slopeAlong != 0, phase == .racing || phase == .finished {
+        if slope != 0 || slopeAlong != 0, car.lapProgress >= 0, phase == .racing || phase == .finished {
             car.velocity += (placement.normal * slope + placement.tangent * slopeAlong) * (configuration.slopePull * dt)
         }
 

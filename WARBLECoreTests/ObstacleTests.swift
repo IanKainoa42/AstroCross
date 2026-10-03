@@ -61,6 +61,21 @@ struct ObstacleTests {
         #expect(track.slope(at: ShapingTests.index(track, piece: Self.straight, along: 0.1)) == 0)
     }
 
+    @Test("A ship still on the grid, short of the line, feels no slope; past it, it does")
+    func slopeWaitsForTheLine() {
+        let track = Self.track {
+            $0.slopes = [.init(side: .left, from: .init(piece: Self.straight, along: 0.1), to: .init(piece: Self.straight, along: 0.9), depth: 1)]
+        }
+        func drift(beforeLine: Bool) -> Double {
+            var race = Self.flying(track, along: 0.3, offset: 0, speed: 0.2)
+            if beforeLine { race.state.cars[0].lapProgress -= 1 }
+            for _ in 0 ..< 30 { race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false)) }
+            return track.placement(of: race.state.player.position, near: race.state.player.sampleIndex).offset
+        }
+        #expect(abs(drift(beforeLine: true)) < 0.005)
+        #expect(drift(beforeLine: false) > 0.02)
+    }
+
     @Test("A slope dialled onward or back pulls down the road, not across it; past 100% it pulls harder")
     func slopeTurnsAnyWay() {
         func fly(angle: Double?, depth: Double = 1) -> (along: Double, across: Double) {
