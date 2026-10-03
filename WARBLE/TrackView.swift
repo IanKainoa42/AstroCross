@@ -26,6 +26,12 @@ struct TrackView: View {
     /// Dragging the pads about (`TouchControls`), from the pause card.
     @AppStorage("arrangePads") private var arrangingPads = false
     @Environment(\.scenePhase) private var scenePhase
+    /// Spectating: the ship the camera is on, and whether a drag took it off.
+    @State private var watched = 0
+    @State private var lookingFree = false
+    @State private var lastDrag: CGSize = .zero
+    @State private var lastPinch: CGFloat = 1
+    @State private var overviewOn = false
 
     init(
         tuning: TrackTuningStore,
@@ -51,6 +57,9 @@ struct TrackView: View {
                 SpriteView(scene: session.scene, options: [.ignoresSiblingOrder])
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
+                if spectating {
+                    spectatorSurface
+                }
                 VStack(spacing: 0) {
                     TrackHUD(
                         session: session,
@@ -75,6 +84,10 @@ struct TrackView: View {
                         weaponsLocked: session.state.phase != .finished && session.weaponsColdSecondsRemaining > 0,
                         ropeAttached: session.state.ropes.contains { $0.owner == 0 }
                     )
+                    // Out of the race, the glass is the spectator's to drag.
+                    .allowsHitTesting(!spectating)
+                    .opacity(spectating ? 0 : 1)
+                    .animation(.easeOut(duration: 0.3), value: spectating)
                 }
                 KeyboardControls(
                     torque: $session.torque,
@@ -127,6 +140,21 @@ struct TrackView: View {
                         .padding(.trailing, max(geometry.safeAreaInsets.trailing, 16))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .allowsHitTesting(false)
+                    SpectatorBar(
+                        session: session,
+                        watched: watched,
+                        lookingFree: lookingFree,
+                        overview: overviewOn,
+                        step: stepWatched,
+                        follow: { watch(watched) },
+                        overviewToggle: {
+                            session.scene.toggleOverview()
+                            overviewOn = session.scene.isOverview
+                            lookingFree = session.scene.freeLook
+                        }
+                    )
+                    .padding(.bottom, max(geometry.safeAreaInsets.bottom, 12))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 } else if session.state.phase == .finished, warmup == nil {
                     RaceResultsOverlay(
                         session: session,
@@ -229,7 +257,80 @@ struct TrackView: View {
             .onChange(of: scenePhase) { _, phase in
                 session.setApplicationActive(phase == .active)
             }
+            .onChange(of: spectating, initial: true) { _, now in
+                session.scene.spectating = now
+                lookingFree = false
+                overviewOn = false
+                guard now else { return }
+                watch(defaultWatch)
+            }
+            .onChange(of: watchedIsOut) { _, out in
+                // The ship being watched wrecked: on to the next still flying.
+                if out, spectating, !lookingFree { stepWatched(1) }
+            }
         }
+    }
+
+    // MARK: Spectating
+
+    /// The pilot's own race is over but the table's is not: they watch.
+    /// Never solo (the results card comes straight up) or in a warm-up.
+    private var spectating: Bool {
+        online != nil && warmup == nil && session.state.phase == .finished && !session.everyPilotFinished
+    }
+
+    /// Every ship worth a look, in race order: anyone but us not wrecked.
+    private var watchable: [Int] {
+        session.state.standings.filter { $0 != 0 && !session.state.cars[$0].wrecked }
+    }
+
+    /// The first pilot still racing, else any ship still racing.
+    private var defaultWatch: Int {
+        let cars = session.state.cars
+        let racing = watchable.filter { cars[$0].finishSeconds == nil }
+        return racing.first { session.pilotName(ofCar: $0) != nil } ?? racing.first ?? watchable.first ?? 0
+    }
+
+    private var watchedIsOut: Bool {
+        let cars = session.state.cars
+        return !cars.indices.contains(watched) || cars[watched].wrecked
+    }
+
+    private func watch(_ car: Int) {
+        watched = car
+        lookingFree = false
+        session.scene.watch(car: car)
+    }
+
+    private func stepWatched(_ direction: Int) {
+        let list = watchable
+        guard !list.isEmpty else { return }
+        let here = list.firstIndex(of: watched) ?? (direction > 0 ? -1 : 0)
+        watch(list[(here + direction + list.count) % list.count])
+    }
+
+    /// Drag to look round the lap, pinch to zoom.
+    private var spectatorSurface: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .ignoresSafeArea()
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { drag in
+                        let move = CGSize(width: drag.translation.width - lastDrag.width, height: drag.translation.height - lastDrag.height)
+                        lastDrag = drag.translation
+                        session.scene.look(by: move)
+                        lookingFree = true
+                    }
+                    .onEnded { _ in lastDrag = .zero }
+                    .simultaneously(with: MagnifyGesture()
+                        .onChanged { pinch in
+                            session.scene.zoomView(by: pinch.magnification / lastPinch)
+                            lastPinch = pinch.magnification
+                        }
+                        .onEnded { _ in lastPinch = 1 })
+            )
+            .accessibilityHidden(true)
     }
 
     private func leave() {
@@ -960,6 +1061,88 @@ private struct LiveFinishBoard: View {
                 .foregroundStyle(finished ? .white : car.wrecked ? .orange : .white.opacity(0.5))
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+}
+
+/// Out of the race while the table still flies: whose ship the camera is
+/// on, arrows to the next, a way back onto it after a drag, and the whole
+/// lap at a tap.
+private struct SpectatorBar: View {
+    let session: TrackSession
+    let watched: Int
+    let lookingFree: Bool
+    let overview: Bool
+    let step: (Int) -> Void
+    let follow: () -> Void
+    let overviewToggle: () -> Void
+
+    var body: some View {
+        let state = session.state
+        let car = state.cars.indices.contains(watched) ? state.cars[watched] : nil
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                arrow("chevron.left", label: "Previous ship") { step(-1) }
+                    .accessibilityIdentifier("spectate-previous")
+                Button(action: follow) {
+                    HStack(spacing: 8) {
+                        if watched != 0 {
+                            Circle().fill(session.color(ofCar: watched)).frame(width: 12, height: 12)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(lookingFree ? "FREE LOOK" : "WATCHING")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.6))
+                            Text(watched == 0 ? "NOBODY LEFT FLYING" : (session.pilotName(ofCar: watched)?.uppercased() ?? "BOT \(watched)"))
+                                .font(.system(size: 15, weight: .black, design: .rounded))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if lookingFree {
+                            Label("FOLLOW", systemImage: "scope")
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(.cyan.opacity(0.3), in: Capsule())
+                        } else if let car {
+                            Text(car.finishSeconds != nil ? "FINISHED" : "P\(state.place(of: watched)) · LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(width: 250, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("spectate-follow")
+                arrow("chevron.right", label: "Next ship") { step(1) }
+                    .accessibilityIdentifier("spectate-next")
+                arrow(overview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", label: overview ? "Close up" : "Whole lap", action: overviewToggle)
+                    .accessibilityIdentifier("spectate-overview")
+            }
+            .padding(6)
+            .background(.black.opacity(0.75), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.2)))
+            Text("DRAG TO LOOK · PINCH TO ZOOM")
+                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.55))
+                .shadow(color: .black, radius: 3)
+                .allowsHitTesting(false)
+        }
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("spectator-bar")
+    }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .heavy))
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(0.1), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 

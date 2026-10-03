@@ -236,8 +236,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
     /// ships to a rail.
     public var slopePull = 1.4
-    /// Seconds a weapon pad stays dead after a shot.
-    public var refireSeconds = 0.4
+    /// Seconds both weapon pads stay dead after a bolt or a cast. 0.5, not
+    /// 0.4: at 0.4 the air was 20% too busy (Ian, 2026-10-02).
+    public var refireSeconds = 0.5
     /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75

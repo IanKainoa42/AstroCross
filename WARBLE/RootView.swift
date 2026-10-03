@@ -423,15 +423,19 @@ struct RootView: View {
             .frame(width: 240)
 
             VStack(spacing: 14) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(TrackCatalog.all, id: \.id) { track in
-                            TrackCard(track: track, selected: track.id == tuning.trackID) {
-                                tuning.trackID = track.id
+                ScrollViewReader { scroller in
+                    ScrollView(showsIndicators: false) {
+                        LazyVGrid(columns: TrackCard.grid, spacing: 10) {
+                            ForEach(TrackCatalog.all, id: \.id) { track in
+                                TrackCard(track: track, selected: track.id == tuning.trackID) {
+                                    tuning.trackID = track.id
+                                }
+                                .id(track.id)
                             }
                         }
+                        .padding(2)
                     }
-                    .padding(2)
+                    .onAppear { scroller.scrollTo(tuning.trackID, anchor: .center) }
                 }
                 Button {
                     racing = true
@@ -493,6 +497,9 @@ struct RootView: View {
 }
 
 struct TrackCard: View {
+    /// The track pickers' columns: as many as fit, three across a phone.
+    static let grid = [GridItem(.adaptive(minimum: 160), spacing: 10)]
+
     let track: TrackGeometry
     let selected: Bool
     /// In an online lobby: one dot per pilot voting for it, in their ship's colour.
@@ -503,22 +510,31 @@ struct TrackCard: View {
         Button(action: select) {
             VStack(alignment: .leading, spacing: 6) {
                 TrackOutlineView(track: track, tint: selected ? .cyan : .white.opacity(0.7))
-                    .frame(height: 112)
+                    .frame(height: 70)
                 Text(track.name)
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
+                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
                 Text(track.blurb)
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(3, reservesSpace: true)
-                HStack(spacing: 12) {
+                    .lineLimit(2, reservesSpace: true)
+                HStack(spacing: 10) {
                     stat(String(format: "%.1f", track.totalLength), "LAP")
                     stat(share { $0 < 0.096 }, "SINGLE FILE")
                     stat(share { $0 >= 0.24 }, "FIVE WIDE")
                 }
             }
-            .padding(12)
-            .frame(width: 220, alignment: .leading)
-            .background(.white.opacity(selected ? 0.10 : 0.04), in: RoundedRectangle(cornerRadius: 16))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The track's own sky behind its card, so the picker shows
+            // which tracks race in which corner of space.
+            .background(
+                LinearGradient(
+                    colors: [Color(uiColor: SceneryArt.accent(track.scenery.theme)).opacity(selected ? 0.4 : 0.25), .white.opacity(selected ? 0.10 : 0.04)],
+                    startPoint: .topTrailing, endPoint: .bottomLeading
+                ),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
             .overlay(
                 RoundedRectangle(cornerRadius: 16)
                     .stroke(selected ? Color.cyan : .white.opacity(0.15), lineWidth: selected ? 2 : 1)

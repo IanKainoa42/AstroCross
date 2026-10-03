@@ -61,11 +61,16 @@ public struct TrackBuilderView: View {
         private var solved: TrackBlueprint?
         private var result: (track: TrackGeometry?, error: String?) = (nil, nil)
 
+        /// Scenery is left out of the comparison: dragging a planet round
+        /// the sky must not re-solve the road. The editor reads the sky
+        /// from the live blueprint, never from the solved track.
         func solve(_ blueprint: TrackBlueprint) -> (track: TrackGeometry?, error: String?) {
-            if blueprint != solved {
+            var key = blueprint
+            key.scenery = nil
+            if key != solved {
                 let error = TrackGeometry.validate(blueprint: blueprint)
                 result = (error == nil ? TrackGeometry(blueprint: blueprint) : nil, error)
-                solved = blueprint
+                solved = key
             }
             return result
         }

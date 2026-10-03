@@ -21,8 +21,8 @@ struct LobbyView: View {
             .frame(width: 250)
 
             VStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
+                ScrollView(showsIndicators: false) {
+                    LazyVGrid(columns: TrackCard.grid, spacing: 10) {
                         ForEach(TrackCatalog.onlineTracks, id: \.id) { track in
                             TrackCard(track: track, selected: myVote == track.id, voters: voters(for: track.id)) {
                                 online.vote(for: track.id)

@@ -91,7 +91,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// press releases; mixing with charge-on-release peers would disagree.
     /// 26: Omega and The Claw reshaped -- an older peer races other rails.
     /// 27: snapshots pack and compress numeric arrays and carry rail offset.
-    public static let currentVersion: UInt16 = 27
+    /// 28: weapons refire at 0.5 s, not 0.4; a guest predicting at the old
+    /// rate would see shots the host never fired.
+    public static let currentVersion: UInt16 = 28
 
     public var version: UInt16
     public var sequence: UInt64

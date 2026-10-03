@@ -11,6 +11,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case jumps = "Jumps"
     case islands = "Islands"
     case slopes = "Slopes"
+    case scenery = "Scenery"
 
     var id: Self { self }
 
@@ -22,6 +23,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .jumps: "Tap a rail: add a double · drag a pin anywhere · tap a pin: sliders · hold: remove pin"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
+        case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
         }
     }
 }
@@ -70,6 +72,9 @@ struct RailShapeEditor: View {
     @State private var selectedIsland: Int?
     /// The gravity slope whose strength slider is up.
     @State private var selectedSlope: Int?
+    /// The landmark whose sliders are up, and what a tap on empty sky hangs.
+    @State private var selectedLandmark: Int?
+    @State private var stamp: Scenery.Kind = .planet
     @State private var notice: String?
 
     /// What a one-finger drag has hold of.
@@ -78,6 +83,7 @@ struct RailShapeEditor: View {
         case bermEnd(Int, from: Bool)
         case pin(rhythm: Int, pocket: Int)
         case island(Int)
+        case landmark(Int)
         case stroke
     }
 
@@ -111,8 +117,15 @@ struct RailShapeEditor: View {
         GeometryReader { proxy in
             let view = mapView(size: proxy.size)
             ZStack(alignment: .topTrailing) {
+                // The sky on its own layer: a bridge deck clears what's
+                // under it, and that must not punch through to black.
                 Canvas { context, _ in
-                    if let view { draw(in: &context, view: view) }
+                    if let view { drawScenery(in: &context, view: view) }
+                }
+                Canvas { context, _ in
+                    guard let view else { return }
+                    draw(in: &context, view: view)
+                    if tool == .scenery { drawLandmarkMarks(in: &context, view: view) }
                 }
                 MapGestureSurface(
                     onTap: { point in if let view { tapped(point, view) } },
@@ -137,6 +150,9 @@ struct RailShapeEditor: View {
                 } else if tool == .slopes, let index = selectedSlope, blueprint.slopes.indices.contains(index) {
                     slopePanel(index, view)
                         .padding(10)
+                } else if tool == .scenery, let index = selectedLandmark, scenery.landmarks.indices.contains(index) {
+                    landmarkPanel(index)
+                        .padding(10)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -152,6 +168,10 @@ struct RailShapeEditor: View {
                     .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .topLeading) {
+            // Below the builder's tool chips, which sit over the map's top.
+            if tool == .scenery { sceneryBar.padding(.leading, 10).padding(.top, 52) }
+        }
         .clipped()
         .preference(key: ShapePanelOpen.self, value: panelOpen)
         .onChange(of: tool) { clearSelection(); notice = nil }
@@ -162,6 +182,7 @@ struct RailShapeEditor: View {
         .onChange(of: blueprint.rhythms.count) { old, new in if new < old { selectedRhythm = nil } }
         .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
         .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
+        .onChange(of: scenery.landmarks.count) { old, new in if new < old { selectedLandmark = nil } }
     }
 
     private var panelOpen: Bool {
@@ -170,6 +191,7 @@ struct RailShapeEditor: View {
         case .jumps: selectedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
+        case .scenery: selectedLandmark.map(scenery.landmarks.indices.contains) ?? false
         case .berms, .inside: false
         }
     }
@@ -181,6 +203,7 @@ struct RailShapeEditor: View {
         selectedRhythm = nil
         selectedIsland = nil
         selectedSlope = nil
+        selectedLandmark = nil
         stroke = []
     }
 
@@ -645,6 +668,130 @@ struct RailShapeEditor: View {
         return min(gap, length - gap)
     }
 
+    // MARK: - Scenery
+
+    /// The sky as it will race: the painted one, or the one the track
+    /// picks for itself until the first edit copies it in to be painted.
+    private var scenery: Scenery { blueprint.scenery ?? track.autoScenery }
+
+    private func editScenery(_ change: (inout Scenery) -> Void) {
+        var sky = scenery
+        change(&sky)
+        blueprint.scenery = sky
+    }
+
+    private func nearestLandmark(to point: CGPoint, _ view: MapView) -> Int? {
+        var best: (index: Int, distance: CGFloat)?
+        for (index, landmark) in scenery.landmarks.enumerated() {
+            let distance = point.distance(to: view.screen(landmark.position))
+            let reach = max(Self.reach, CGFloat(landmark.size * view.perUnit))
+            if distance < reach, distance < (best?.distance ?? .infinity) {
+                best = (index, distance)
+            }
+        }
+        return best?.index
+    }
+
+    /// The sky and the landmark stamp, over the map's top corner.
+    private var sceneryBar: some View {
+        HStack(spacing: 6) {
+            Menu {
+                Picker("Sky", selection: Binding(get: { scenery.theme }, set: { theme in editScenery { $0.theme = theme } })) {
+                    ForEach(Scenery.Theme.allCases) { Text($0.title).tag($0) }
+                }
+            } label: {
+                chip("Sky: \(scenery.theme.title)", systemImage: "sparkles")
+            }
+            Menu {
+                Picker("Stamp", selection: $stamp) {
+                    ForEach(Scenery.Kind.allCases) { Text($0.title).tag($0) }
+                }
+            } label: {
+                chip("Stamp: \(stamp.title)", systemImage: "circle.hexagongrid")
+            }
+            if blueprint.scenery != nil {
+                Button {
+                    blueprint.scenery = nil
+                    selectedLandmark = nil
+                } label: {
+                    chip("Auto", systemImage: "wand.and.stars")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Use the track's own scenery")
+            }
+        }
+    }
+
+    private func chip(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(Color.black.opacity(0.7)))
+            .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
+            .contentShape(Capsule())
+    }
+
+    private func landmarkPanel(_ index: Int) -> some View {
+        func update(_ change: @escaping (inout Scenery.Landmark) -> Void) {
+            guard scenery.landmarks.indices.contains(index) else { return }
+            editScenery { change(&$0.landmarks[index]) }
+        }
+        let landmark = scenery.landmarks[index]
+        return panel(landmark.kind.title, close: { selectedLandmark = nil }, accent: Color(hue: landmark.hue, saturation: 0.7, brightness: 1)) {
+            Picker("Kind", selection: Binding(get: { landmark.kind }, set: { kind in update { $0.kind = kind } })) {
+                ForEach(Scenery.Kind.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .tint(.white)
+            slider("Size", value: Binding(get: { landmark.size }, set: { value in update { $0.size = (value * 100).rounded() / 100 } }), in: Scenery.sizeRange, format: "%.2f")
+            slider("Colour", value: Binding(get: { landmark.hue }, set: { value in update { $0.hue = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f", scale: 360)
+            slider("Turn", value: Binding(get: { landmark.turn }, set: { value in update { $0.turn = value } }), in: 0 ... 2 * .pi, format: "%.0f°", scale: 180 / .pi)
+            Button(role: .destructive) {
+                editScenery { $0.landmarks.remove(at: index) }
+                selectedLandmark = nil
+            } label: {
+                Label("Remove landmark", systemImage: "trash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        }
+    }
+
+    /// The sky's colour and its landmarks, under everything else.
+    private func drawScenery(in context: inout GraphicsContext, view: MapView) {
+        let sky = scenery
+        context.fill(Path(CGRect(origin: .zero, size: view.fit.size)), with: .color(Color(uiColor: SceneryArt.background(sky.theme))))
+        for landmark in sky.landmarks {
+            let centre = view.screen(landmark.position)
+            let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.extent(landmark.kind)
+            guard half > 1 else { continue }
+            let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: min(1024, half * 2 * 2))
+            var layer = context
+            layer.opacity = SceneryArt.alpha(landmark.kind)
+            layer.translateBy(x: centre.x, y: centre.y)
+            // SpriteKit turns counter-clockwise with y up; the map's y runs down.
+            layer.rotate(by: .radians(-landmark.turn))
+            layer.draw(Image(uiImage: image), in: CGRect(x: -half, y: -half, width: half * 2, height: half * 2))
+        }
+    }
+
+    /// Rings over each landmark while the scenery tool is up, so a faint
+    /// nebula can still be found and grabbed.
+    private func drawLandmarkMarks(in context: inout GraphicsContext, view: MapView) {
+        for (index, landmark) in scenery.landmarks.enumerated() {
+            let centre = view.screen(landmark.position)
+            let radius = max(10, CGFloat(landmark.size * view.perUnit))
+            let ring = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            let chosen = index == selectedLandmark
+            context.stroke(ring, with: .color(.white.opacity(chosen ? 0.9 : 0.35)), style: StrokeStyle(lineWidth: chosen ? 2 : 1, dash: chosen ? [] : [4, 4]))
+        }
+    }
+
     // MARK: - Gestures
 
     private func tapped(_ point: CGPoint, _ view: MapView) {
@@ -739,6 +886,22 @@ struct RailShapeEditor: View {
                 across: (across * 50).rounded() / 50
             ))
             selectedIsland = blueprint.islands.count - 1
+        case .scenery:
+            if let landmark = nearestLandmark(to: point, view) {
+                selectedLandmark = selectedLandmark == landmark ? nil : landmark
+                return
+            }
+            if selectedLandmark != nil {
+                selectedLandmark = nil
+                return
+            }
+            guard scenery.landmarks.count < Scenery.maximumLandmarks else {
+                notice = "The sky is full: \(Scenery.maximumLandmarks) landmarks at most"
+                return
+            }
+            let at = view.world(point)
+            editScenery { $0.landmarks.append(.init(kind: stamp, x: at.x, y: at.y, hue: .random(in: 0 ... 1), turn: .random(in: 0 ... 2 * .pi))) }
+            selectedLandmark = scenery.landmarks.count - 1
         case .slopes:
             // A tap on the road over a slope picks it, before the rail
             // gets a look: zoomed out, every spot on the road is within
@@ -840,6 +1003,14 @@ struct RailShapeEditor: View {
             blueprint.islands.remove(at: island)
             selectedIsland = nil
             FeedbackCenter.shared.controlPressed()
+        case .scenery:
+            guard let landmark = nearestLandmark(to: point, view) else {
+                notice = "No landmark there to remove"
+                return
+            }
+            editScenery { $0.landmarks.remove(at: landmark) }
+            selectedLandmark = nil
+            FeedbackCenter.shared.controlPressed()
         case .slopes:
             let arc = nearestRail(to: point, view)?.arc
                 ?? roadPlacement(point, view).map { $0.progress * track.totalLength }
@@ -886,6 +1057,10 @@ struct RailShapeEditor: View {
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
         case .slopes:
             return nil
+        case .scenery:
+            guard let landmark = nearestLandmark(to: start, view) else { return nil }
+            selectedLandmark = landmark
+            return hold(.landmark(landmark), at: scenery.landmarks[landmark].position, near: nil)
         case .inside:
             guard let placement = roadPlacement(start, view) else { return nil }
             insideStart = nil
@@ -921,6 +1096,17 @@ struct RailShapeEditor: View {
                 pan = CGSize(width: panStart.width + move.width, height: panStart.height + move.height)
                 return
             }
+            // A landmark hangs in the sky, not on the road: it goes
+            // wherever the finger does.
+            if case .landmark(let index) = drag {
+                guard scenery.landmarks.indices.contains(index) else { return }
+                let at = dragGrab + view.world(move)
+                editScenery {
+                    $0.landmarks[index].x = (at.x * 100).rounded() / 100
+                    $0.landmarks[index].y = (at.y * 100).rounded() / 100
+                }
+                return
+            }
             // Where the grabbed thing is now: along the lap and across the
             // road, measured on the road under it, so it follows a corner.
             let placement = track.placement(of: dragGrab + view.world(move), near: dragHint)
@@ -952,6 +1138,8 @@ struct RailShapeEditor: View {
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)
                 blueprint.islands[index].at = spot
                 blueprint.islands[index].across = (across * 50).rounded() / 50
+            case .landmark:
+                return
             case .stroke:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(

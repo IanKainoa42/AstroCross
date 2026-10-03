@@ -332,6 +332,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// The built-in this track was forked from, so an export can go back in
     /// under the built-in's own id.
     public var origin: String?
+    /// The sky and landmarks painted in the builder. Nil: never dressed, so
+    /// the track draws `Scenery.generated` -- an empty one is a bare sky on
+    /// purpose. Cosmetic only; the engine never reads it.
+    public var scenery: Scenery?
 
     public init(
         id: String,
@@ -345,7 +349,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         insideLines: [InsideLine] = [],
         islands: [Island] = [],
         slopes: [BermStretch] = [],
-        origin: String? = nil
+        origin: String? = nil,
+        scenery: Scenery? = nil
     ) {
         self.id = id
         self.name = name
@@ -359,10 +364,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.islands = islands
         self.slopes = slopes
         self.origin = origin
+        self.scenery = scenery
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, origin
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, origin, scenery
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -381,6 +387,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         islands = try container.decodeIfPresent([Island].self, forKey: .islands) ?? []
         slopes = try container.decodeIfPresent([BermStretch].self, forKey: .slopes) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
+        scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -397,6 +404,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !islands.isEmpty { try container.encode(islands, forKey: .islands) }
         if !slopes.isEmpty { try container.encode(slopes, forKey: .slopes) }
         try container.encodeIfPresent(origin, forKey: .origin)
+        try container.encodeIfPresent(scenery, forKey: .scenery)
     }
 
     /// The same track with every piece's berm lifted off the piece and
@@ -918,6 +926,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
     public let blueprint: TrackBlueprint
+    /// The scenery this track draws when its blueprint was never dressed,
+    /// worked out once here rather than on every frame that draws it.
+    public private(set) var autoScenery = Scenery()
+    /// What the track looks like past its rails: as painted, or as picked.
+    public var scenery: Scenery { blueprint.scenery ?? autoScenery }
 
     public func berm(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermLeft : bermRight
@@ -1658,6 +1671,7 @@ public struct TrackGeometry: Equatable, Sendable {
             ))
         }
         self.blocks = blocks
+        autoScenery = Scenery.generated(for: self)
     }
 
     /// A rhythm as laid: pocket handles and berms, and any chicane pulls,

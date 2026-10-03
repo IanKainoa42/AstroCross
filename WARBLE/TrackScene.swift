@@ -133,6 +133,27 @@ final class TrackScene: SKScene {
     private var appliedIanMazeCoverage: CGFloat = 0.8
     private var panOffset: CGPoint = .zero
     private var boundsMaxPan: CGPoint = .zero
+    /// The rail envelope on the scene, for the spectator camera's bounds.
+    private var sceneTrackBounds: CGRect = .zero
+
+    /// Once the pilot's own race is over -- wrecked or flagged -- the camera
+    /// is theirs: it follows any ship they pick, or goes where they drag it,
+    /// and zooms out as far as the whole lap.
+    var spectating = false {
+        didSet {
+            guard spectating != oldValue else { return }
+            focusCar = 0
+            freeLook = false
+            targetScale = 1
+        }
+    }
+    /// The ship the camera follows while spectating.
+    private(set) var focusCar = 0
+    /// Dragged off any ship: holds where the pilot left it.
+    private(set) var freeLook = false
+    /// The camera's zoom: 1 is the race view, larger shows more of the lap.
+    private var viewScale: CGFloat = 1
+    private var targetScale: CGFloat = 1
     private var isBuilt = false
     private var lastTick: UInt64?
     private var shake: CGFloat = 0
@@ -267,7 +288,9 @@ final class TrackScene: SKScene {
         actorLayer.zPosition = 20
         // Above a bridge deck (+deckLift) and the ships on it.
         effectLayer.zPosition = 60
-        addChild(starLayer)
+        // Fixed to the glass: it rides the camera, so a zoomed-out spectator
+        // never sees past its edges.
+        cameraNode.addChild(starLayer)
         worldLayer.addChild(trackLayer)
         worldLayer.addChild(actorLayer)
         worldLayer.addChild(effectLayer)
@@ -292,6 +315,8 @@ final class TrackScene: SKScene {
         isBuilt = false
         lastTick = nil
         shake = 0
+        spectating = false
+        viewScale = 1
         drawnRutRevision = 0
         effectLayer.removeAllChildren()
         impactMeter.removeAllChildren()
@@ -478,6 +503,9 @@ final class TrackScene: SKScene {
             boundsMaxPan = .zero
         }
         panOffset = .zero
+        let corners = [low, SIMD2(low.x, high.y), high, SIMD2(high.x, low.y)].map { worldLayer.convert(point($0), to: self) }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        sceneTrackBounds = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
     }
 
     /// The fully bendable rail envelope, shared by live and reference tracks.
@@ -978,6 +1006,28 @@ final class TrackScene: SKScene {
         ground.zPosition = -5
         trackLayer.addChild(ground)
 
+        // The track's sky: its colour, its glow, and its landmarks hung
+        // behind the road, dim enough that every ship still reads.
+        let scenery = track.scenery
+        backgroundColor = SceneryArt.background(scenery.theme)
+        if let sky = SceneryArt.sky(scenery.theme, size: size) {
+            let wash = SKSpriteNode(texture: SKTexture(image: sky), size: size)
+            wash.zPosition = -1
+            starLayer.addChild(wash)
+        }
+        let scale = UIScreen.main.scale
+        for landmark in scenery.landmarks {
+            let side = CGFloat(landmark.size) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
+            guard side > 2 else { continue }
+            let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: side * scale)
+            let node = SKSpriteNode(texture: SKTexture(image: image), size: CGSize(width: side, height: side))
+            node.position = point(landmark.position)
+            node.zRotation = CGFloat(landmark.turn)
+            node.alpha = SceneryArt.alpha(landmark.kind)
+            node.zPosition = -8
+            trackLayer.addChild(node)
+        }
+
         // Stars across the glass itself; the view never moves, so neither do they.
         var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
         func random() -> CGFloat {
@@ -985,14 +1035,14 @@ final class TrackScene: SKScene {
             return CGFloat(Double(seed >> 11) / Double(UInt64(1) << 53))
         }
         let stars = CGMutablePath()
-        for _ in 0 ..< 110 {
+        for _ in 0 ..< SceneryArt.starCount(scenery.theme) {
             let x = (random() - 0.5) * size.width
             let y = (random() - 0.5) * size.height
             let r = 0.4 + random() * 0.7
             stars.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
         }
         let field = SKShapeNode(path: stars)
-        field.fillColor = SKColor(white: 1, alpha: 0.32)
+        field.fillColor = SceneryArt.starTint(scenery.theme)
         field.strokeColor = .clear
         starLayer.addChild(field)
     }
@@ -1259,26 +1309,13 @@ final class TrackScene: SKScene {
     /// The view holds still, except to flinch when the pilot hits something.
     private func updateShake(dt: Double) {
         shake *= CGFloat(exp(-dt * 14))
-        
-        if pointsPerUnit > naturalPoints, let car = snapshot?.cars.first {
-            // Extract the perfect centerline position so the camera ignores the car's side-to-side swerving
-            let normal = track.samples[car.sampleIndex].normal
-            let centerWorld = car.position - normal * car.railOffset
-            let centerPos = point(centerWorld)
-            let sceneCenterPos = worldLayer.convert(centerPos, to: self)
-            
-            let playWidth = max(1, size.width - playInsets.left - playInsets.right)
-            let playHeight = max(1, size.height - playInsets.top - playInsets.bottom)
-            
-            let areaMidX = -size.width / 2 + playInsets.left + playWidth / 2
-            let areaMidY = -size.height / 2 + playInsets.bottom + playHeight / 2
-            
-            let targetPanX = sceneCenterPos.x - areaMidX
-            let targetPanY = sceneCenterPos.y - areaMidY
-            
-            let clampedX = min(max(targetPanX, -boundsMaxPan.x), boundsMaxPan.x) * cameraFollowAmount
-            let clampedY = min(max(targetPanY, -boundsMaxPan.y), boundsMaxPan.y) * cameraFollowAmount
-            
+        if spectating {
+            updateSpectatorCamera(dt: dt)
+        } else if pointsPerUnit > naturalPoints, let car = snapshot?.cars.first {
+            let target = followTarget(car)
+            let clampedX = min(max(target.x, -boundsMaxPan.x), boundsMaxPan.x) * cameraFollowAmount
+            let clampedY = min(max(target.y, -boundsMaxPan.y), boundsMaxPan.y) * cameraFollowAmount
+
             // A gentle smooth on the centerline tracking. Because it ignores side-to-side car movement,
             // the camera will glide perfectly along the track like a progress meter.
             let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed)))
@@ -1293,11 +1330,103 @@ final class TrackScene: SKScene {
                 y: panOffset.y * (1 - smooth)
             )
         }
+        if !spectating {
+            let smooth = 1.0 - CGFloat(exp(-dt * 6))
+            viewScale += (1 - viewScale) * smooth
+        }
 
+        cameraNode.setScale(viewScale)
         cameraNode.position = shake > 0.2
             ? CGPoint(x: panOffset.x + .random(in: -shake ... shake), y: panOffset.y + .random(in: -shake ... shake))
             : panOffset
     }
+
+    /// The middle of the play area, on the glass.
+    private var areaMid: CGPoint {
+        let playWidth = max(1, size.width - playInsets.left - playInsets.right)
+        let playHeight = max(1, size.height - playInsets.top - playInsets.bottom)
+        return CGPoint(x: -size.width / 2 + playInsets.left + playWidth / 2, y: -size.height / 2 + playInsets.bottom + playHeight / 2)
+    }
+
+    /// Where the camera sits to put a ship's stretch of road in the middle
+    /// of the play area, at the race zoom.
+    private func followTarget(_ car: CarState) -> CGPoint {
+        // Extract the perfect centerline position so the camera ignores the car's side-to-side swerving
+        let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
+        let centerWorld = car.position - track.samples[sample].normal * car.railOffset
+        let sceneCenterPos = worldLayer.convert(point(centerWorld), to: self)
+        return CGPoint(x: sceneCenterPos.x - areaMid.x, y: sceneCenterPos.y - areaMid.y)
+    }
+
+    /// Most a spectator can zoom out: the whole lap and a little sky.
+    private var maximumViewScale: CGFloat {
+        max(1.6, pointsPerUnit / max(1, naturalPoints) * 1.1)
+    }
+
+    private func updateSpectatorCamera(dt: Double) {
+        let zoom = 1.0 - CGFloat(exp(-dt * 8))
+        viewScale += (targetScale - viewScale) * zoom
+        if !freeLook, let cars = snapshot?.cars, cars.indices.contains(focusCar) {
+            let target = followTarget(cars[focusCar])
+            // Seen from further out, the middle of the play area is further
+            // from the camera.
+            let goal = CGPoint(x: target.x + areaMid.x - areaMid.x * viewScale, y: target.y + areaMid.y - areaMid.y * viewScale)
+            let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed)))
+            panOffset = CGPoint(x: panOffset.x + (goal.x - panOffset.x) * smooth, y: panOffset.y + (goal.y - panOffset.y) * smooth)
+        }
+        panOffset = clampedToTrack(panOffset)
+    }
+
+    /// Keeps the camera over the lap: the glass may run off one edge of the
+    /// rail envelope but never lose it entirely.
+    private func clampedToTrack(_ camera: CGPoint) -> CGPoint {
+        guard sceneTrackBounds.width > 0 else { return camera }
+        let bounds = sceneTrackBounds
+        let halfWidth = size.width * viewScale / 2
+        let halfHeight = size.height * viewScale / 2
+        func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat, _ half: CGFloat) -> CGFloat {
+            low + half > high - half ? (low + high) / 2 : min(max(value, low + half), high - half)
+        }
+        return CGPoint(
+            x: clamp(camera.x, bounds.minX - size.width * 0.15, bounds.maxX + size.width * 0.15, halfWidth),
+            y: clamp(camera.y, bounds.minY - size.height * 0.15, bounds.maxY + size.height * 0.15, halfHeight)
+        )
+    }
+
+    /// Spectating: put the camera on a ship and keep it there.
+    func watch(car: Int) {
+        guard spectating else { return }
+        focusCar = car
+        freeLook = false
+    }
+
+    /// Spectating: a one-finger drag moves the camera with the finger.
+    func look(by move: CGSize) {
+        guard spectating else { return }
+        freeLook = true
+        panOffset = clampedToTrack(CGPoint(x: panOffset.x - move.width * viewScale, y: panOffset.y + move.height * viewScale))
+    }
+
+    /// Spectating: pinch in (factor above 1) to come closer, out to see more.
+    func zoomView(by factor: CGFloat) {
+        guard spectating, factor > 0 else { return }
+        targetScale = min(max(targetScale / factor, 0.8), maximumViewScale)
+        viewScale = targetScale
+    }
+
+    /// Spectating: flips between the race zoom and the whole lap.
+    func toggleOverview() {
+        guard spectating else { return }
+        if targetScale > 1.05 {
+            targetScale = 1
+        } else {
+            targetScale = maximumViewScale
+            freeLook = true
+            panOffset = CGPoint(x: sceneTrackBounds.midX, y: sceneTrackBounds.midY)
+        }
+    }
+
+    var isOverview: Bool { targetScale > 1.05 }
 
     // MARK: - Effects
 
