@@ -93,7 +93,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 27: snapshots pack and compress numeric arrays and carry rail offset.
     /// 28: weapons refire at 0.5 s, not 0.4; a guest predicting at the old
     /// rate would see shots the host never fired.
-    public static let currentVersion: UInt16 = 28
+    /// 29: the host re-sends `.seating` mid-match to seat a late or returning
+    /// pilot; an older guest ignores it and races a different field.
+    /// 30: Floopfinity joins the built-ins.
+    public static let currentVersion: UInt16 = 30
 
     public var version: UInt16
     public var sequence: UInt64
@@ -574,6 +577,22 @@ public enum OnlineSeating {
         for (offset, id) in Set(peerIDs).subtracting([hostID]).sorted().prefix(maximumPilots - 1).enumerated() {
             plan[id] = offset + 1
         }
+        return plan
+    }
+
+    /// A pilot arriving at a table already racing. Someone who held a seat
+    /// gets that car back; a newcomer takes the lowest car nobody holds, and
+    /// only once every car is held, one whose pilot has left. Nil when all
+    /// four seats are flown.
+    public static func lateSeat(for id: String, seating: [String: Int], dropped: Set<Int>) -> [String: Int]? {
+        if seating[id] != nil { return seating }
+        let held = Set(seating.values)
+        if let free = (1 ..< maximumPilots).first(where: { !held.contains($0) }) {
+            return seating.merging([id: free]) { $1 }
+        }
+        guard let car = dropped.filter({ $0 != 0 }).min() else { return nil }
+        var plan = seating.filter { $0.value != car }
+        plan[id] = car
         return plan
     }
 

@@ -17,7 +17,9 @@ struct SceneryTests {
 
     @Test("Generated landmarks keep off the road")
     func generatedClearsRoad() {
-        for track in TrackCatalog.onlineTracks {
+        // Only generated skies: a sky painted in the builder is where Ian put it.
+        let painted = Set(TrackCatalog.builtInBlueprints.filter { $0.scenery != nil }.map(\.id))
+        for track in TrackCatalog.onlineTracks where !painted.contains(track.id) {
             for landmark in track.scenery.landmarks where landmark.kind != .nebula {
                 let nearest = track.samples.map { simd_distance($0.point, landmark.position) }.min() ?? .infinity
                 #expect(nearest > landmark.size, "\(track.id): \(landmark.kind) sits under the road")
