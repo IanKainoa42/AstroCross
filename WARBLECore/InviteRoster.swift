@@ -19,6 +19,10 @@ public enum OnlineTimeouts {
     /// A pilot has connected, so the grid seats with whoever is here rather
     /// than waiting on someone who may never answer.
     public static let seatWithWhoIsHereSeconds = 30
+    /// A pilot said yes but the link never came up. GameKit connects an
+    /// accepted invite in seconds; past this it is the network (a VPN, or
+    /// Game Center holding a dead match), and waiting longer fixes nothing.
+    public static let acceptedConnectSeconds = 30
 }
 
 /// What an invited pilot has said, if anything.

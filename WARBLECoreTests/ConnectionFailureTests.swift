@@ -109,6 +109,14 @@ import Testing
         #expect(reason.userMessage.lowercased().contains("try again"))
     }
 
+    @Test func acceptedNeverConnectedNamesPilotAndSaysWhatToDo() {
+        let message = ConnectionFailureReason.acceptedNeverConnected(name: "Wren").userMessage
+        #expect(message.contains("Wren"))
+        #expect(message.contains("VPN"))
+        #expect(message.contains("restart both phones"))
+        #expect(OnlineTimeouts.acceptedConnectSeconds < OnlineTimeouts.connectSeconds)
+    }
+
     @Test func handshakeTimeoutSuggestsRetry() {
         let reason = ConnectionFailureReason.handshakeTimeout
         #expect(reason.userMessage.lowercased().contains("try again"))
@@ -150,6 +158,7 @@ import Testing
     @Test func inviteNoticeMessages() {
         #expect(InviteNotice.signingIn.message.contains("SIGNING IN"))
         #expect(InviteNotice.joining(hostName: "Ivan").message.contains("IVAN"))
+        #expect(InviteNotice.connecting(name: "Ivan").message == "CONNECTING TO IVAN…")
         #expect(InviteNotice.accepted(name: "judy").message.contains("JUDY"))
         #expect(InviteNotice.declined(name: "Kim").message.contains("KIM"))
         #expect(InviteNotice.wireMismatch(name: "Leo", theyNeedUpdate: true).message == "LEO NEEDS THE UPDATE · CAN'T JOIN")
@@ -195,6 +204,7 @@ import Testing
             .wireMismatch(peerName: "X", peerVersion: 1, localVersion: 2),
             .wireUnreadable(peerName: "X"),
             .connectTimeout,
+            .acceptedNeverConnected(name: "X"),
             .handshakeTimeout,
             .peerLeftBeforeStart(name: "X"),
             .hostLeft(name: "X"),

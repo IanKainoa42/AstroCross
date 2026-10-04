@@ -66,6 +66,8 @@ public enum ConnectionFailureReason: Equatable, Sendable {
 
     /// Timed out waiting for a pilot to connect after matchmaking.
     case connectTimeout
+    /// The invite was accepted but the two phones never connected.
+    case acceptedNeverConnected(name: String)
     /// Timed out waiting for a peer to complete the handshake.
     case handshakeTimeout
     /// A peer disconnected before the race started.
@@ -160,6 +162,8 @@ public extension ConnectionFailureReason {
         // Handshake
         case .connectTimeout:
             return "Pilot never connected · try again"
+        case let .acceptedNeverConnected(name):
+            return "Accepted, but couldn't connect to \(name) · turn off any VPN, restart both phones, try again"
         case .handshakeTimeout:
             return "Pilot never answered · try again"
         case let .peerLeftBeforeStart(name):
@@ -203,6 +207,8 @@ public extension ConnectionFailureReason {
 public enum InviteNotice: Equatable, Sendable {
     case signingIn
     case joining(hostName: String)
+    /// Accepted; waiting for the link to the other phone to come up.
+    case connecting(name: String)
     case accepted(name: String)
     case declined(name: String)
     case failedToDeliver(name: String)
@@ -240,6 +246,8 @@ public enum InviteNotice: Equatable, Sendable {
             return "SIGNING IN TO GAME CENTER…"
         case let .joining(hostName):
             return "JOINING \(hostName.uppercased())"
+        case let .connecting(name):
+            return "CONNECTING TO \(name.uppercased())…"
         case let .accepted(name):
             return "\(name.uppercased()) · ACCEPTED"
         case let .declined(name):

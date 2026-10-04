@@ -242,6 +242,8 @@ final class OnlineMatchCoordinator: NSObject,
     /// an earlier request cannot touch the current one.
     private var matchmakingGeneration = 0
     private var doorTask: Task<Void, Never>?
+    /// Runs from an accepted invite until the other phone is on the link.
+    private var acceptedConnectTask: Task<Void, Never>?
     /// Uptime the current table started waiting for someone to connect.
     private var waitingSince: TimeInterval?
     private var mismatchedPeers: Set<String> = []
@@ -708,7 +710,10 @@ final class OnlineMatchCoordinator: NSObject,
                 self.note("INVITE → \(name): \(Self.describe(response))")
                 self.inviteRoster.answer(id: playerID, with: Self.inviteState(for: response))
                 if let notice = Self.inviteNotice(for: response, name: name) { self.inviteNotice = notice }
-                guard response != .accepted else { return }
+                guard response != .accepted else {
+                    self.watchAcceptedConnect(to: name)
+                    return
+                }
                 // A pilot who has not answered yet is not a pilot who said no:
                 // the table keeps their seat until the door closes or Ian
                 // withdraws it. Only a real no ends the search.
@@ -909,6 +914,38 @@ final class OnlineMatchCoordinator: NSObject,
                     }
                 }
                 try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// An accepted invite connects in seconds. One that has not after
+    /// `acceptedConnectSeconds` never will — a VPN, or Game Center holding a
+    /// dead match — and both phones used to sit on JOINING for minutes
+    /// with nothing said (10-03). Say who we are waiting on, then fail with
+    /// what fixed it.
+    private func watchAcceptedConnect(to name: String) {
+        acceptedConnectTask?.cancel()
+        let generation = matchmakingGeneration
+        let since = Self.now
+        inviteNotice = .connecting(name: name)
+        acceptedConnectTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, generation == self.matchmakingGeneration,
+                      case .matching = self.status else { return }
+                if !(self.match?.players.isEmpty ?? true) {
+                    if self.inviteNotice == .connecting(name: name) {
+                        self.inviteNotice = self.role == .invitee ? .joining(hostName: name) : .pilotJoining(name: name)
+                    }
+                    return
+                }
+                let waited = Int(Self.now - since)
+                if waited >= OnlineTimeouts.acceptedConnectSeconds {
+                    self.note("ACCEPTED BUT \(name) NEVER CONNECTED AFTER \(waited)s")
+                    self.leaveMatch()
+                    self.status = .failed(reason: .acceptedNeverConnected(name: name))
+                    return
+                }
             }
         }
     }
@@ -1585,8 +1622,8 @@ final class OnlineMatchCoordinator: NSObject,
         let generation = matchmakingGeneration
         role = .invitee
         inviterID = invite.sender.gamePlayerID
-        inviteNotice = .joining(hostName: senderDisplayName)
         status = .matching
+        watchAcceptedConnect(to: senderDisplayName)
         GKMatchmaker.shared().match(for: invite) { [weak self] match, error in
             nonisolated(unsafe) let match = match
             let failureReason = error.map { self?.failureReason(from: $0) ?? .inviteOpenFailed }
@@ -1630,6 +1667,8 @@ final class OnlineMatchCoordinator: NSObject,
         handshakeTask = nil
         doorTask?.cancel()
         doorTask = nil
+        acceptedConnectTask?.cancel()
+        acceptedConnectTask = nil
         doorSecondsRemaining = nil
         waitingSince = nil
         openRequest = nil
