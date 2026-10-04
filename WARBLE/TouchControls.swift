@@ -406,7 +406,9 @@ struct TouchControls: View {
                         .stroke(Color.white.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
                         .contentShape(Rectangle())
                         .gesture(
-                            DragGesture()
+                            // Global, not local: the pad moves under the finger, so
+                            // a local translation fights the offset and jitters.
+                            DragGesture(coordinateSpace: .global)
                                 .onChanged { dragging[id] = $0.translation }
                                 .onEnded { value in
                                     let proposed = CGSize(
@@ -421,8 +423,10 @@ struct TouchControls: View {
                         )
                 }
             }
-            // Measured before the offset goes on, so this is the pad's anchor:
-            // where it sits with no offset at all.
+            .offset(x: applied.width, y: applied.height)
+            // Measured outside the offset, so this is the pad's anchor: where it
+            // sits with no offset at all. Inside it, the reader saw the moved pad
+            // and `onGlass` counted the offset twice, snapping the drop elsewhere.
             .background {
                 GeometryReader { proxy in
                     Color.clear
@@ -431,7 +435,6 @@ struct TouchControls: View {
                         }
                 }
             }
-            .offset(x: applied.width, y: applied.height)
     }
 
     /// Pulls a proposed offset back until the pad sits inside the window.
