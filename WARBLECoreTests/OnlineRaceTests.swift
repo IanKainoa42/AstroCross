@@ -473,7 +473,7 @@ import simd
         // The guest's scores see their own laps and a P2, not a win.
         var tracker = LeaderboardTracker()
         let submissions = tracker.consume(guest, trackID: "serpent", fieldSize: 4)
-        #expect(submissions == [.lap(leaderboardID: "astrocross.bestlap.serpent", hundredths: 3000)])
+        #expect(submissions == [.lap(leaderboardID: "astrocross.bestlap.superpent", hundredths: 3000)])
         #expect(host.localized(for: 0) == host)
     }
 

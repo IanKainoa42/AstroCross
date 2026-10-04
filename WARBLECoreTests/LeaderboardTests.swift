@@ -5,23 +5,23 @@ import simd
 
 @Suite struct LeaderboardTests {
     @Test func bestLapIDsFollowTrackIDs() {
-        #expect(Leaderboards.bestLapID(trackID: "serpent") == "astrocross.bestlap.serpent")
+        #expect(Leaderboards.bestLapID(trackID: "serpent") == "astrocross.bestlap.superpent")
         #expect(TrackCatalog.builtInBlueprints.map { Leaderboards.bestLapID(trackID: $0.id) } == [
-            "astrocross.bestlap.iansmaze",
-            "astrocross.bestlap.omega",
-            "astrocross.bestlap.crossover",
-            "astrocross.bestlap.lasso",
-            "astrocross.bestlap.serpent",
-            "astrocross.bestlap.oval",
-            "astrocross.bestlap.wedge",
+            "astrocross.bestlap.iansmaze.v2",
+            "astrocross.bestlap.omega.v2",
+            "astrocross.bestlap.crossover.v2",
+            "astrocross.bestlap.lasso.v2",
+            "astrocross.bestlap.superpent",
+            "astrocross.bestlap.oval.v2",
+            "astrocross.bestlap.wedge.v2",
             "astrocross.bestlap.claw",
             "astrocross.bestlap.bozo",
-            "astrocross.bestlap.bristler",
+            "astrocross.bestlap.bristler.v2",
             "astrocross.bestlap.floopfinity",
-            "astrocross.bestlap.sharkbait",
-            "astrocross.bestlap.treblecliffs",
-            "astrocross.bestlap.warble",
-            "astrocross.bestlap.wetzel",
+            "astrocross.bestlap.sharkbait.v2",
+            "astrocross.bestlap.treblecliffs.v2",
+            "astrocross.bestlap.warble.v2",
+            "astrocross.bestlap.wetzel.v2",
         ])
         #expect(Leaderboards.winsID == "astrocross.wins")
     }
@@ -49,7 +49,7 @@ import simd
             .lapCompleted(car: 0, lap: 1, seconds: 10.5),
             .railStrike(car: 0, position: .zero, severity: 0.5, angle: 0.7, impactSpeed: 1),
         ], trackID: "oval", fieldSize: 3)
-        #expect(first == [.lap(leaderboardID: "astrocross.bestlap.oval", hundredths: 1050)])
+        #expect(first == [.lap(leaderboardID: "astrocross.bestlap.oval.v2", hundredths: 1050)])
 
         let finish = tracker.consume([
             .lapCompleted(car: 0, lap: 2, seconds: 9.99),
@@ -57,7 +57,7 @@ import simd
             .raceFinished(place: 1),
             .lapCompleted(car: 0, lap: 3, seconds: 8),
         ], trackID: "oval", fieldSize: 3)
-        #expect(finish == [.lap(leaderboardID: "astrocross.bestlap.oval", hundredths: 999), .raceWon])
+        #expect(finish == [.lap(leaderboardID: "astrocross.bestlap.oval.v2", hundredths: 999), .raceWon])
 
         // Autopilot laps after the flag never count.
         #expect(tracker.consume([.lapCompleted(car: 0, lap: 4, seconds: 7)], trackID: "oval", fieldSize: 3).isEmpty)

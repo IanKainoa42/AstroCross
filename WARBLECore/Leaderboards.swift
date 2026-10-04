@@ -6,9 +6,26 @@ public enum Leaderboards {
     /// Integer, high to low: races the pilot has won, all time.
     public static let winsID = "astrocross.wins"
 
-    /// Time, low to high, one board per track. New tracks follow the pattern.
+    /// Time, low to high, one board per track. App Store Connect IDs can
+    /// diverge from the in-game track id (e.g. Superpent still races as
+    /// `serpent`; v2 boards append `.v2` to the slug).
     public static func bestLapID(trackID: String) -> String {
-        "astrocross.bestlap.\(trackID)"
+        "astrocross.bestlap.\(bestLapSlug(forTrackID: trackID))"
+    }
+
+    /// App Store Connect slug for a track's best-lap board. Unlisted built-ins
+    /// and custom tracks keep their track id; see `bestLapID(trackID:)`.
+    public static func bestLapSlug(forTrackID trackID: String) -> String {
+        switch trackID {
+        case "serpent":
+            // Reshaped Superpent still uses id `serpent`; the old serpent board is gone.
+            "superpent"
+        case "iansmaze", "omega", "crossover", "lasso", "oval", "wedge",
+             "sharkbait", "treblecliffs", "warble", "bristler", "wetzel":
+            "\(trackID).v2"
+        default:
+            trackID
+        }
     }
 
     /// Game Center time boards store hundredths of a second as the score.
