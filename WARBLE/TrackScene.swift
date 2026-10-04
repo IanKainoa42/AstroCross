@@ -98,15 +98,8 @@ final class TrackScene: SKScene {
     private var drawnRevision: UInt64 = 0
     private var drawnRutRevision: UInt64 = 0
     private var rutFrame = 0
-    private lazy var boltNode: SKShapeNode = {
-        let node = SKShapeNode()
-        node.fillColor = Self.boltColor
-        node.strokeColor = .white
-        node.lineWidth = 1
-        node.glowWidth = 3
-        node.zPosition = 19
-        return node
-    }()
+    /// Bolts in flight, one node per hull so each burns its shooter's colour.
+    private var boltNodes: [Hull: SKShapeNode] = [:]
     private lazy var ropeNode: SKShapeNode = {
         let node = SKShapeNode()
         node.strokeColor = Self.ropeColor
@@ -237,7 +230,8 @@ final class TrackScene: SKScene {
     private final class Ship {
         let body: SKShapeNode
         let glow: SKShapeNode
-        let flame: SKShapeNode
+        /// One plume per nozzle, each with its hot core, from the hull's look.
+        let flame: SKNode
         let retro: SKShapeNode
         let ring: SKShapeNode?
         let tag: SKLabelNode
@@ -248,11 +242,13 @@ final class TrackScene: SKScene {
         /// Up on a bridge, drawn over the road and ships below it.
         var raised = false
         var bodyScale: CGFloat = 1
+        /// How far the plumes' length jumps frame to frame, from the look.
+        var flicker: CGFloat = 0.1
 
         init(
             body: SKShapeNode,
             glow: SKShapeNode,
-            flame: SKShapeNode,
+            flame: SKNode,
             retro: SKShapeNode,
             ring: SKShapeNode?,
             tag: SKLabelNode,
@@ -335,6 +331,7 @@ final class TrackScene: SKScene {
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             let scaleMultiplier: CGFloat = index == 0 ? 1.25 : 1.0
             ship.bodyScale = radius * CGFloat(shipScale) * scaleMultiplier / extent
+            shapeFlame(ship, hull: hull(forCar: index))
         }
     }
 
@@ -1100,16 +1097,7 @@ final class TrackScene: SKScene {
             glow.strokeColor = .clear
             glow.zPosition = 1
 
-            let flamePath = CGMutablePath()
-            flamePath.addLines(between: [
-                CGPoint(x: -radius * 0.7, y: radius * 0.34),
-                CGPoint(x: -radius * 2.3, y: 0),
-                CGPoint(x: -radius * 0.7, y: -radius * 0.34),
-            ])
-            flamePath.closeSubpath()
-            let flame = SKShapeNode(path: flamePath)
-            flame.fillColor = SKColor(red: 1.0, green: 0.46, blue: 0.08, alpha: 0.95)
-            flame.strokeColor = .clear
+            let flame = SKNode()
             flame.zPosition = 2
 
             let retroPath = CGMutablePath()
@@ -1171,6 +1159,7 @@ final class TrackScene: SKScene {
                 ring: ring, tag: tag, velocityLine: velocityLine
             )
             ship.bodyScale = scale
+            shapeFlame(ship, hull: hull(forCar: car))
             ships.append(ship)
         }
     }
@@ -1194,6 +1183,37 @@ final class TrackScene: SKScene {
             ship.body.path = path
             ship.bodyScale = radius * shipScale * scaleMultiplier / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
+            shapeFlame(ship, hull: hull(forCar: car))
+        }
+    }
+
+    /// The hull's own engine from `Ships.json`: a plume at each nozzle on the
+    /// tail, in its flame colour round a hot core, as long and as wide as the
+    /// Ship Workshop drew it. Flame space has +x toward the nose, so a hull
+    /// point (x, y) lands at (y, -x).
+    private func shapeFlame(_ ship: Ship, hull: Hull) {
+        let look = hull.look
+        let scale = ship.bodyScale
+        let length = 9 * CGFloat(look.flameLength) * scale
+        let halfWidth = 3.5 * CGFloat(hull.spec.exhaustWidth) / CGFloat(look.nozzles) * scale
+        func plume(_ length: CGFloat, _ halfWidth: CGFloat, _ colour: SIMD3<Double>, alpha: CGFloat) -> SKShapeNode {
+            let path = CGMutablePath()
+            path.addLines(between: [CGPoint(x: 0, y: halfWidth), CGPoint(x: -length, y: 0), CGPoint(x: 0, y: -halfWidth)])
+            path.closeSubpath()
+            let node = SKShapeNode(path: path)
+            node.fillColor = SKColor(red: colour.x, green: colour.y, blue: colour.z, alpha: alpha)
+            node.strokeColor = .clear
+            return node
+        }
+        ship.flame.removeAllChildren()
+        ship.flicker = CGFloat(look.flicker)
+        for offset in look.nozzleOffsets {
+            let outer = plume(length, halfWidth, look.flame, alpha: 0.95)
+            outer.position = CGPoint(x: CGFloat(look.nozzleY) * scale, y: -CGFloat(offset) * scale)
+            let core = plume(length * 0.55, halfWidth * 0.45, look.flameCore, alpha: 1)
+            core.zPosition = 0.01
+            outer.addChild(core)
+            ship.flame.addChild(outer)
         }
     }
 
@@ -1241,7 +1261,12 @@ final class TrackScene: SKScene {
             ship.body.alpha = car.wrecked ? 0.3 : 1
             ship.glow.alpha = car.wrecked ? 0 : 1
             ship.ring?.alpha = car.wrecked ? 0 : 1
-            if car.thrusting { ship.flame.xScale = .random(in: 0.75 ... 1.2) }
+            if car.thrusting {
+                // At the Lancet's 0.1 this is the old 0.75...1.2 jump.
+                for plume in ship.flame.children {
+                    plume.xScale = .random(in: (1 - 2.5 * ship.flicker) ... (1 + 2 * ship.flicker))
+                }
+            }
             ship.retro.position = position
             ship.retro.zRotation = heading
             ship.retro.isHidden = !car.retroing
@@ -1449,10 +1474,10 @@ final class TrackScene: SKScene {
                 burst(at: point(position), intensity: min(1, severity * 1.3), colour: .white)
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
                 if (first == 0 || second == 0), shakeEnabled { shake = max(shake, 1 + 2.6 * CGFloat(severity)) }
-            case let .boltFired(_, position):
-                burst(at: point(position), intensity: 0.25, colour: Self.boltColor)
-            case let .boltHit(_, target, position):
-                burst(at: point(position), intensity: 0.9, colour: Self.boltColor)
+            case let .boltFired(car, position):
+                burst(at: point(position), intensity: 0.25, colour: boltColor(forCar: car))
+            case let .boltHit(car, target, position):
+                burst(at: point(position), intensity: 0.9, colour: boltColor(forCar: car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
                 if target == 0, shakeEnabled { shake = max(shake, 2.2) }
             case let .ropeCast(_, target, from, to):
@@ -1471,7 +1496,11 @@ final class TrackScene: SKScene {
         }
     }
 
-    private static let boltColor = SKColor(red: 1.0, green: 0.9, blue: 0.25, alpha: 1)
+    /// The shooter's hull colour from `Ships.json`, as the Ship Workshop set it.
+    private func boltColor(forCar car: Int) -> SKColor {
+        let primary = hull(forCar: car).look.primary
+        return SKColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1)
+    }
     private static let ropeColor = SKColor(red: 0.72, green: 0.45, blue: 1.0, alpha: 1)
 
     private func ropeFlash(from: CGPoint, to: CGPoint) {
@@ -1490,8 +1519,8 @@ final class TrackScene: SKScene {
     /// are never more than a handful.
     private func drawWeapons(_ snapshot: TrackState) {
         // A rebuilt scene empties the effect layer.
-        for node in [boltNode, ropeNode] where node.parent == nil { effectLayer.addChild(node) }
-        let bolts = CGMutablePath()
+        if ropeNode.parent == nil { effectLayer.addChild(ropeNode) }
+        var bolts: [Hull: CGMutablePath] = [:]
         // Fast, narrow Star-Wars-style laser rods. Their heading is their
         // flight velocity, so a turned-around ship visibly fires backward.
         let length = max(12, 0.20 * pointsPerUnit)
@@ -1502,12 +1531,26 @@ final class TrackScene: SKScene {
             let direction = CGPoint(x: CGFloat(bolt.velocity.x / speed), y: CGFloat(bolt.velocity.y / speed))
             let tail = CGPoint(x: at.x - direction.x * length * 0.5, y: at.y - direction.y * length * 0.5)
             let tip = CGPoint(x: at.x + direction.x * length * 0.5, y: at.y + direction.y * length * 0.5)
-            bolts.move(to: tail)
-            bolts.addLine(to: tip)
+            let path = bolts[hull(forCar: bolt.owner), default: CGMutablePath()]
+            path.move(to: tail)
+            path.addLine(to: tip)
+            bolts[hull(forCar: bolt.owner)] = path
         }
-        boltNode.path = bolts
-        boltNode.strokeColor = Self.boltColor
-        boltNode.lineWidth = max(2, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.8)
+        for hull in Set(bolts.keys).union(boltNodes.keys) {
+            let node = boltNodes[hull] ?? {
+                let node = SKShapeNode()
+                node.glowWidth = 3
+                node.zPosition = 19
+                boltNodes[hull] = node
+                return node
+            }()
+            // A rebuilt scene empties the effect layer.
+            if node.parent == nil { effectLayer.addChild(node) }
+            let primary = hull.look.primary
+            node.strokeColor = SKColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1)
+            node.path = bolts[hull]
+            node.lineWidth = max(2, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.8)
+        }
         let ropes = CGMutablePath()
         for rope in snapshot.ropes where snapshot.cars.indices.contains(rope.owner) {
             ropes.move(to: point(snapshot.cars[rope.owner].position))

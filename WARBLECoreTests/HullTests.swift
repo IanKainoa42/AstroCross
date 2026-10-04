@@ -49,6 +49,30 @@ struct HullCatalogTests {
         #expect(Hull.grid(cars: 0, pilots: [0: .comet]).isEmpty)
     }
 
+    /// Shared with ASTROSPIKE: its Ship Workshop exports this file and
+    /// `ships.py import` writes it into both games.
+    @Test("Ships.json lists the hulls in catalogue order")
+    func shipsFileOrder() {
+        let file = ShipDesigns.file
+        #expect(file.schema == ShipDesignFile.schemaName)
+        #expect(file.hulls.map(\.id) == Hull.allCases.map(\.rawValue))
+        #expect(Hull.lancet.spec.outline.silhouette.first == SIMD2(0, 30))
+    }
+
+    @Test("Every hull's look stays inside the workshop's limits")
+    func looksInRange() {
+        let limits = HullLook.limits
+        for hull in Hull.allCases {
+            let look = hull.look
+            #expect(limits.flameLength.contains(look.flameLength), "\(hull)")
+            #expect(limits.flicker.contains(look.flicker), "\(hull)")
+            #expect(limits.nozzles.contains(look.nozzles), "\(hull)")
+            #expect(limits.nozzleY.contains(look.nozzleY), "\(hull)")
+            #expect(limits.exhaustWidth.contains(hull.spec.exhaustWidth), "\(hull)")
+        }
+        #expect(Hull.hornet.look.nozzleOffsets == [-17, 17])
+    }
+
     @Test("Profile payload survives a wire round trip")
     func profileRoundTrip() throws {
         let envelope = WireEnvelope(sequence: 7, payload: .profile(seat: 2, hull: .hornet))
