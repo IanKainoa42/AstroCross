@@ -1164,8 +1164,10 @@ final class TrackScene: SKScene {
         }
     }
 
+    /// A guest's snapshot bolts carry owner -1 (the wire drops it), so `car`
+    /// can be negative -- `hulls[-1]` crashed every guest at the first shot (b64).
     private func hull(forCar car: Int) -> Hull {
-        car < hulls.count ? hulls[car] : Hull.forCar(OnlineSeating.localCar(car, seat: colorSeat))
+        hulls.indices.contains(car) ? hulls[car] : Hull.forCar(OnlineSeating.localCar(car, seat: colorSeat))
     }
 
     /// Swap hull outlines on the ships already on the track, keeping every
