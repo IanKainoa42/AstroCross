@@ -96,7 +96,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 29: the host re-sends `.seating` mid-match to seat a late or returning
     /// pilot; an older guest ignores it and races a different field.
     /// 30: Floopfinity joins the built-ins.
-    public static let currentVersion: UInt16 = 30
+    /// 31: Omega reshaped again -- an older peer races other rails.
+    public static let currentVersion: UInt16 = 31
 
     public var version: UInt16
     public var sequence: UInt64
@@ -417,6 +418,10 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
 /// on the other side of that line from the host's while the guest carves
 /// its own wear on top.
 public struct RutSnapshot: Codable, Equatable, Sendable {
+    /// How often the host sends what the field carved. Half a second since
+    /// Omega's reshape (wire v31): a full second of a full field there ran
+    /// ~78 KB, too near Game Center's 87 KB reliable ceiling.
+    public static let interval: Double = 0.5
     /// Wear tops out here in the map; the full sixteen bits span it.
     static let fullWear: Float = 1.5
     static let fullLevel = Float(UInt16.max)

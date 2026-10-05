@@ -83,7 +83,7 @@ final class TrackSession {
     private var sentRutRevision: UInt64 = 0
     private var rutsSentAt: CFTimeInterval = 0
     private var sentRuts: TrackRutMap?
-    private static let rutInterval: CFTimeInterval = 1
+    private static let rutInterval: CFTimeInterval = RutSnapshot.interval
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
     private var acknowledger = InputAcknowledger()

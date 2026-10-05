@@ -14,7 +14,7 @@ import simd
 
     // MARK: Wire
 
-    @Test("A second of a full field's ruts fits one reliable packet")
+    @Test("One send's worth of a full field's ruts fits one reliable packet")
     func aSecondOfRutsFitsOneReliablePacket() throws {
         let codec = WireCodec()
         var tuning = TrackTuningSnapshot.defaults
@@ -23,9 +23,10 @@ import simd
         var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
         var sent = engine.state.rutMap
         var largest = 0
+        let every = Int(RutSnapshot.interval * 120)
         for tick in 0 ..< 40 * 120 {
             engine.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
-            guard tick % 120 == 119 else { continue }
+            guard tick % every == every - 1 else { continue }
             let carved = RutSnapshot(engine.state.rutMap, since: sent)
             sent = engine.state.rutMap
             largest = max(largest, try codec.encode(WireEnvelope(sequence: 1, payload: .ruts(carved))).count)
