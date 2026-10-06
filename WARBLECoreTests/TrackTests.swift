@@ -1401,3 +1401,33 @@ struct GravityRutTests {
         #expect(totalCenterBermCount < totalOuterBermCount)
     }
 }
+
+struct SettleTests {
+    @Test("A pilot wrecked in the lead is passed by the field that races on")
+    func wreckedLeaderTakesWhatIsLeft() {
+        var engine = CloseRacingFixtures.engine(rivals: 3)
+        for _ in 0 ..< 1500 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: true)]) }
+        #expect(engine.state.phase == .racing)
+        // Park the pilot a nose ahead of every rival, then wreck them there.
+        let lead = engine.state.cars.dropFirst().map(\.lapProgress).max()! + 0.02
+        CloseRacingFixtures.place(&engine, car: 0, arc: lead * engine.track.totalLength)
+        engine.state.cars[0].wrecked = true
+        engine.state.phase = .finished
+        #expect(engine.state.place(of: 0) == 1)
+        #expect(!engine.isSettled)
+
+        let began = Date()
+        let from = engine.state.tick
+        let produced = engine.runToFinish(maxTicks: 120 * 240)
+        let seconds = Date().timeIntervalSince(began)
+        print("SETTLE ticks=\(engine.state.tick - from) wall=\(seconds)s")
+        #expect(engine.isSettled, "field never got in: \(engine.state.finishOrder)")
+        #expect(engine.state.finishOrder.count == 3)
+        #expect(!produced.isEmpty)
+        #expect(engine.state.place(of: 0) == 4)
+        // Done means done: another pass steps nothing.
+        let tick = engine.state.tick
+        engine.runToFinish(maxTicks: 100)
+        #expect(engine.state.tick == tick)
+    }
+}

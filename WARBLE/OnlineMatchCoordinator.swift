@@ -241,6 +241,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// Bumped on every search, invite, join and cancel, so a completion from
     /// an earlier request cannot touch the current one.
     private var matchmakingGeneration = 0
+    /// The host of the last table this phone left as a guest, so the garage
+    /// can offer the way back in while that race is still running.
+    private(set) var lastHost: (id: String, name: String)?
     private var doorTask: Task<Void, Never>?
     /// Runs from an accepted invite until the other phone is on the link.
     private var acceptedConnectTask: Task<Void, Never>?
@@ -262,6 +265,14 @@ final class OnlineMatchCoordinator: NSObject,
     private var ownPings: [UInt64] = []
     private var isListenerRegistered = false
     private var pendingMatchmakingIntent: MatchmakingIntent?
+    /// Host only: pilots who came onto the table mid-race, seated at the
+    /// next vote.
+    private var arrivals: Set<String> = []
+    /// Host only: pilots seated after the grid was set, by when, until they
+    /// shake hands. Their seating is said again every second meanwhile.
+    private var lateSeats: [String: TimeInterval] = [:]
+    /// Said once per table: this phone joined a race already running.
+    private var toldJoinsNextRace = false
     private var signInAttempt: UUID?
 
     /// The host's grid and this guest's disagree, so no snapshot can be drawn.
@@ -463,18 +474,13 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     /// Invitations straight from the app, so the pilot waits on the home
-    /// screen instead of in a modal sheet. With a table already open and no
-    /// race on it, the pilot is added to that table rather than being told to
-    /// cancel and start over.
+    /// screen instead of in a modal sheet. With a table already open — still
+    /// seating, or already racing — the pilot is added to that table rather
+    /// than being told to cancel and start over.
     func invite(_ players: [GKPlayer]) {
         guard requireSignIn(.invite(players)) else { return }
-        let players = Array(players.prefix(OnlineSeating.maximumPilots - 1))
         guard !players.isEmpty else { return }
-        if match != nil, lifecycle.phase == .configuring {
-            addToOpenTable(players)
-        } else {
-            startMatchmaking(recipients: players)
-        }
+        ask(players)
     }
 
     /// Asks a pilot again without disturbing anyone already at the table.
@@ -482,11 +488,34 @@ final class OnlineMatchCoordinator: NSObject,
         guard requireSignIn(.invite([player])) else { return }
         note("RE-INVITING \(player.displayName)")
         inviteNotice = .inviteResent(name: player.displayName)
-        if match != nil, lifecycle.phase == .configuring {
-            addToOpenTable([player])
+        ask([player])
+    }
+
+    private func ask(_ players: [GKPlayer]) {
+        if match != nil, lifecycle.acceptsNetworkMessages {
+            addToOpenTable(players)
+        } else if let pending = recipientsStillAsked {
+            // Nobody has accepted yet, so there is no match to add to: Game
+            // Center's `findMatch` only calls back once someone says yes. A
+            // second invite used to start a fresh search and silently drop
+            // the first pilot. Ask everyone again, together, in one search.
+            let fresh = players.filter { player in !pending.contains { $0.gamePlayerID == player.gamePlayerID } }
+            let everyone = Array((pending + fresh).prefix(OnlineSeating.maximumPilots - 1))
+            note("ADDING \(fresh.map(\.displayName).joined(separator: ", ")) · RE-ASKING \(everyone.count) TOGETHER")
+            GKMatchmaker.shared().cancel()
+            startMatchmaking(recipients: everyone)
         } else {
-            startMatchmaking(recipients: [player])
+            startMatchmaking(recipients: Array(players.prefix(OnlineSeating.maximumPilots - 1)))
         }
+    }
+
+    /// The pilots this phone's search is still waiting on, while no table
+    /// exists yet. Nil when there is no invite search out.
+    private var recipientsStillAsked: [GKPlayer]? {
+        guard match == nil, role == .inviter, case .matching = status,
+              let asked = openRequest?.recipients else { return nil }
+        let waiting = Set(inviteRoster.waiting.map(\.id))
+        return asked.filter { waiting.contains($0.gamePlayerID) }
     }
 
     /// Withdraws one invite. The rest of the table is untouched, and the door
@@ -503,19 +532,30 @@ final class OnlineMatchCoordinator: NSObject,
     /// invite stand on its own: the seat is held here while Game Center
     /// carries the ask.
     private func addToOpenTable(_ players: [GKPlayer]) {
-        guard let match, let request = openRequest else {
+        guard let match else {
             startMatchmaking(recipients: players)
             return
         }
         for player in players {
             inviteRoster.invite(id: player.gamePlayerID, name: player.displayName, at: Self.now)
         }
-        request.recipients = players
+        // A fresh request every time: a guest pulling a pilot in never built
+        // one, and the old one's answers belong to its own recipients.
+        let request = GKMatchRequest()
+        request.minPlayers = 2
         request.maxPlayers = OnlineSeating.maximumPilots
+        request.inviteMessage = Self.inviteMessage
+        request.recipients = players
+        request.recipientResponseHandler = responseHandler(generation: matchmakingGeneration)
+        openRequest = request
         note("ADDING TO TABLE: \(players.map(\.displayName).joined(separator: ", "))")
         inviteNotice = .inviteSent(name: players.map(\.displayName).joined(separator: ", "))
-        status = .matching
-        beginDoorWatch()
+        // A table already racing keeps racing: no FINDING PILOT, no door
+        // clock. The host seats whoever arrives at the next vote.
+        if lifecycle.phase == .configuring {
+            status = .matching
+            beginDoorWatch()
+        }
         // Only the Sendable parts cross into the completion handler.
         let askedIDs = players.map(\.gamePlayerID)
         let askedNames = players.map(\.displayName).joined(separator: ", ")
@@ -586,6 +626,47 @@ final class OnlineMatchCoordinator: NSObject,
         guard let player = invitees.first(where: { $0.gamePlayerID == pilotID }) else { return }
         invite([player])
     }
+
+    /// On a table already racing: whether a pilot can still be pulled in —
+    /// a seat nobody holds, one whose pilot left, or their own old car.
+    func hasRoom(for pilotID: String) -> Bool {
+        guard match != nil, lifecycle.phase == .active else { return false }
+        return OnlineSeating.lateSeat(for: pilotID, seating: seating, dropped: droppedCars) != nil
+    }
+
+    /// Whether this phone sits at a table that is racing.
+    var isAtRacingTable: Bool { match != nil && lifecycle.phase == .active }
+
+    /// Whether this pilot already flies a car at this table.
+    func isFlyingHere(_ pilotID: String) -> Bool {
+        guard isAtRacingTable, let car = seating[pilotID] else { return false }
+        return !droppedCars.contains(car)
+    }
+
+    /// Seats a racing table can still hand out; a full grid when not racing.
+    var seatsFree: Int {
+        guard isAtRacingTable else { return OnlineSeating.maximumPilots - 1 }
+        let flying = seating.values.filter { !droppedCars.contains($0) }.count
+        return max(0, OnlineSeating.maximumPilots - flying)
+    }
+
+    /// Whether this phone holds a match at all, racing or still forming.
+    var isInMatch: Bool { match != nil }
+
+    /// A JOIN ask is out: said here, where the garage shows it, since the
+    /// live invite only arrives once the racing pilot's board pulls them in.
+    func askedToJoin(_ name: String) {
+        note("ASKED \(name) TO PULL US IN")
+        inviteNotice = .askedToJoin(name: name)
+    }
+
+    /// A JOIN ask that never became a seat: turned away, or left unanswered.
+    func joinAskEnded(_ name: String, refused: Bool) {
+        note(refused ? "\(name) TURNED DOWN OUR JOIN" : "\(name) NEVER PULLED US IN")
+        inviteNotice = refused ? .joinRefused(name: name) : .joinUnanswered(name: name)
+    }
+
+    func forgetLastHost() { lastHost = nil }
 
     /// Why the friends half of the list is empty, in the one log Ian can read
     /// on the phone: refused, restricted, or never asked.
@@ -692,7 +773,7 @@ final class OnlineMatchCoordinator: NSObject,
         request.minPlayers = 2
         request.maxPlayers = partySize
         request.defaultNumberOfPlayers = partySize
-        request.inviteMessage = "Race me in AstroCross"
+        request.inviteMessage = Self.inviteMessage
         request.recipients = recipients
         role = recipients != nil ? .inviter : .automatch
         inviteRoster.removeAll()
@@ -702,25 +783,7 @@ final class OnlineMatchCoordinator: NSObject,
         openRequest = request
         matchmakingGeneration += 1
         let generation = matchmakingGeneration
-        request.recipientResponseHandler = { [weak self] player, response in
-            let name = player.displayName
-            let playerID = player.gamePlayerID
-            Task { @MainActor in
-                guard let self, generation == self.matchmakingGeneration else { return }
-                self.note("INVITE → \(name): \(Self.describe(response))")
-                self.inviteRoster.answer(id: playerID, with: Self.inviteState(for: response))
-                if let notice = Self.inviteNotice(for: response, name: name) { self.inviteNotice = notice }
-                guard response != .accepted else {
-                    self.watchAcceptedConnect(to: name)
-                    return
-                }
-                // A pilot who has not answered yet is not a pilot who said no:
-                // the table keeps their seat until the door closes or Ian
-                // withdraws it. Only a real no ends the search.
-                self.closeDoorIfSpent()
-                if case .matching = self.status { self.tryStartAsHost() }
-            }
-        }
+        request.recipientResponseHandler = responseHandler(generation: generation)
         inviteNotice = recipients.map { .inviteSent(name: $0.map(\.displayName).joined(separator: ", ")) }
         if let recipients {
             note("INVITING \(recipients.map(\.displayName).joined(separator: ", "))")
@@ -747,6 +810,30 @@ final class OnlineMatchCoordinator: NSObject,
                 }
                 self.note("MATCH FOUND: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount)")
                 self.configure(match)
+            }
+        }
+    }
+
+    private static let inviteMessage = "Race me in AstroCross"
+
+    private func responseHandler(generation: Int) -> (GKPlayer, GKInviteRecipientResponse) -> Void {
+        { [weak self] player, response in
+            let name = player.displayName
+            let playerID = player.gamePlayerID
+            Task { @MainActor in
+                guard let self, generation == self.matchmakingGeneration else { return }
+                self.note("INVITE → \(name): \(Self.describe(response))")
+                self.inviteRoster.answer(id: playerID, with: Self.inviteState(for: response))
+                if let notice = Self.inviteNotice(for: response, name: name) { self.inviteNotice = notice }
+                guard response != .accepted else {
+                    self.watchAcceptedConnect(to: name)
+                    return
+                }
+                // A pilot who has not answered yet is not a pilot who said no:
+                // the table keeps their seat until the door closes or Ian
+                // withdraws it. Only a real no ends the search.
+                self.closeDoorIfSpent()
+                if case .matching = self.status { self.tryStartAsHost() }
             }
         }
     }
@@ -845,6 +932,9 @@ final class OnlineMatchCoordinator: NSObject,
         isAuthoritative = false
         localCar = 0
         sendFailureNoted = false
+        arrivals = []
+        lateSeats = [:]
+        toldJoinsNextRace = false
     }
 
     /// Holds the table open while somebody might still turn up, and says how
@@ -988,6 +1078,7 @@ final class OnlineMatchCoordinator: NSObject,
         doorSecondsRemaining = nil
         waitingSince = nil
         localCar = car
+        if lastHost?.id == hostID { lastHost = nil }
         note("SEATED IN CAR \(car) · \(isAuthoritative ? "HOST" : "GUEST") · \(seating.count) PILOTS · \(hostTuning.trackID.uppercased())")
         lifecycle.beginMatch()
         snapshotGate.reset()
@@ -1076,6 +1167,7 @@ final class OnlineMatchCoordinator: NSObject,
                 guard let self, !Task.isCancelled, self.match != nil else { return }
                 self.sendPing()
                 self.checkPeerLiveness()
+                self.chaseLateSeats()
             }
         }
     }
@@ -1176,6 +1268,8 @@ final class OnlineMatchCoordinator: NSObject,
             status = .failed(reason: .hostLeft(name: name))
             return
         }
+        arrivals.remove(playerID)
+        lateSeats[playerID] = nil
         guard let car = seating[playerID], car != 0, !droppedCars.contains(car) else { return }
         droppedCars.insert(car)
         inputBuffers[car] = nil
@@ -1198,6 +1292,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// points table; nil before the first race.
     func openLobby(recording finishingOrder: [Int]? = nil) {
         guard isAuthoritative, lifecycle.acceptsGameplayData, stage != .lobby else { return }
+        let onLink = Set(match?.players.map(\.gamePlayerID) ?? [])
+        for id in arrivals.sorted() where onLink.contains(id) { seatLate(id, name: nameOf(id)) }
+        arrivals = []
         if race == 0 { series = freshSeries() }
         if let finishingOrder, stage == .racing { series.record(finishingOrder) }
         lobby = OnlineLobby(race: race + 1, series: series)
@@ -1233,6 +1330,83 @@ final class OnlineMatchCoordinator: NSObject,
                 self.send(.lobby(self.lobby), mode: .reliable)
             }
         }
+    }
+
+    // MARK: - Late arrivals
+
+    /// Host only: a pilot came onto a table whose grid is already set — a
+    /// newcomer someone added, or a pilot who left and was pulled back in.
+    /// In the vote they are seated now; mid-race, at the next vote, so no
+    /// grid changes under a race being flown.
+    private func admit(_ playerID: String, name: String) {
+        guard isAuthoritative, lifecycle.phase == .active, !mismatchedPeers.contains(playerID) else { return }
+        if let car = seating[playerID], !droppedCars.contains(car) { return }
+        guard stage == .lobby else {
+            if arrivals.insert(playerID).inserted {
+                note("\(name) ARRIVED MID-RACE · SEATED AT THE NEXT VOTE")
+                inviteNotice = .pilotSeatedLate(name: name, nextRace: true)
+            }
+            return
+        }
+        guard seatLate(playerID, name: name) else { return }
+        lobby.series = series
+        send(.lobby(lobby), mode: .reliable)
+        // A fresh count, so the newcomer has the whole vote to shake hands
+        // and pick a track rather than landing with two seconds left.
+        beginLobbyClock()
+    }
+
+    /// Puts a late pilot in a car and tells the table. Their old car if they
+    /// had one; the series table grows when the field does.
+    @discardableResult
+    private func seatLate(_ playerID: String, name: String) -> Bool {
+        guard let plan = OnlineSeating.lateSeat(for: playerID, seating: seating, dropped: droppedCars),
+              let car = plan[playerID] else {
+            note("TABLE FULL · \(name) NOT SEATED")
+            inviteNotice = .tableFull(name: name)
+            return false
+        }
+        let returning = seating[playerID] == car
+        seating = plan
+        droppedCars.remove(car)
+        readyPeers.remove(playerID)
+        inputBuffers[car] = nil
+        if !returning { hulls[car] = nil }
+        liveness.heard(playerID, at: Self.now)
+        lateSeats[playerID] = Self.now
+        let cars = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count).rivalCount + 1
+        if series.cars < cars { series.cars = cars }
+        note("\(name) \(returning ? "BACK" : "SEATED LATE") IN CAR \(car) · \(seatedPilotIDs.count) PILOTS")
+        inviteNotice = returning ? .pilotBack(name: name) : .pilotSeatedLate(name: name, nextRace: false)
+        if status == .failed(reason: .everyoneLeft) { status = .connected }
+        send(.seating(plan: seating, tuning: hostTuning), mode: .reliable)
+        return true
+    }
+
+    /// Once a second on the host: say the seating again to anyone seated
+    /// late who has not shaken hands (GameKit drops what lands before their
+    /// delegate is up), and hand the car to a bot if they never do. Never
+    /// the handshake timeout — that one ends the whole table.
+    private func chaseLateSeats() {
+        guard isAuthoritative, !lateSeats.isEmpty else { return }
+        let now = Self.now
+        var chasing = false
+        for (id, since) in lateSeats {
+            guard !readyPeers.contains(id), let car = seating[id], !droppedCars.contains(car) else {
+                lateSeats[id] = nil
+                continue
+            }
+            if now - since >= TimeInterval(Self.handshakeTimeoutSeconds) {
+                lateSeats[id] = nil
+                droppedCars.insert(car)
+                let name = nameOf(id)
+                note("\(name) NEVER SHOOK HANDS · CAR \(car) TO A BOT")
+                inviteNotice = .lateJoinFailed(name: name)
+                continue
+            }
+            chasing = true
+        }
+        if chasing { send(.seating(plan: seating, tuning: hostTuning), mode: .reliable) }
     }
 
     /// Pilots still at the table.
@@ -1401,6 +1575,13 @@ final class OnlineMatchCoordinator: NSObject,
             }
             return
         }
+        if lifecycle.phase == .configuring, role == .invitee, !toldJoinsNextRace, case .snapshot = envelope.payload {
+            // Someone on this table is already flying a race: the host seats
+            // this phone at the next vote, and the warm-up fills the wait.
+            toldJoinsNextRace = true
+            note("RACE ALREADY ON · SEATED AT THE NEXT VOTE")
+            inviteNotice = .joinsNextRace(hostName: nameOf(playerID))
+        }
         switch envelope.payload {
         case let .input(seat, raceNumber, value):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
@@ -1438,12 +1619,35 @@ final class OnlineMatchCoordinator: NSObject,
             note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
             beginRace(number)
         case let .seating(plan, tuning):
-            guard lifecycle.phase == .configuring, plan[GKLocalPlayer.local.gamePlayerID] != nil,
+            let localID = GKLocalPlayer.local.gamePlayerID
+            let onLink = Set(match?.players.map(\.gamePlayerID) ?? [])
+            if lifecycle.phase == .active {
+                // The host seated somebody late. Same car for this board, or
+                // it is not this table's plan.
+                // A pilot coming back keeps their car, so the plan can be
+                // unchanged while who is flying it is not.
+                guard !isAuthoritative, playerID == hostID, plan[localID] == localCar else { return }
+                let flying = droppedCars
+                for (id, car) in plan where id != localID && id != playerID {
+                    if onLink.contains(id) { droppedCars.remove(car) } else { droppedCars.insert(car) }
+                }
+                if plan != seating || flying != droppedCars {
+                    note("TABLE NOW \(plan.count) SEATS · \(plan.count - droppedCars.count) PILOTS")
+                }
+                seating = plan
+                return
+            }
+            guard lifecycle.phase == .configuring, plan[localID] != nil,
                   !refuses(tuning, from: playerID) else { return }
             seating = plan
             hostID = playerID
             hostTuning = tuning
             isAuthoritative = false
+            // Joining late: a seat whose pilot has already left is a bot, not
+            // somebody to wait on, or this board's handshake never finishes.
+            for (id, car) in plan where id != localID && id != playerID && !onLink.contains(id) {
+                droppedCars.insert(car)
+            }
             startConfiguredMatch()
         case let .snapshot(snapshot):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
@@ -1466,6 +1670,9 @@ final class OnlineMatchCoordinator: NSObject,
             guard lifecycle.acceptsNetworkMessages else { return }
             let firstHearing = readyPeers.insert(playerID).inserted
             guard lifecycle.phase == .active else { return }
+            // A guest seated before this board could see them is flying after
+            // all. The host decides its own bots.
+            if !isAuthoritative, let car = seating[playerID], car != 0 { droppedCars.remove(car) }
             if firstHearing {
                 note("HANDSHAKE: \(nameOf(playerID)) READY (\(readyPeers.count)/\(max(1, seating.count - 1)))")
                 sendHandshake()
@@ -1554,8 +1761,12 @@ final class OnlineMatchCoordinator: NSObject,
                 }
                 if self.lifecycle.phase == .configuring {
                     self.tryStartAsHost()
-                } else if self.lifecycle.phase == .active, self.seating[playerID] == nil {
-                    self.note("\(displayName) ARRIVED AFTER THE GRID WAS SET · NOT SEATED")
+                } else if self.lifecycle.phase == .active {
+                    if self.isAuthoritative {
+                        self.admit(playerID, name: displayName)
+                    } else if self.seating[playerID] == nil {
+                        self.note("\(displayName) ARRIVED · THE HOST SEATS THEM")
+                    }
                 }
             case .disconnected:
                 if self.lifecycle.phase == .configuring {
@@ -1660,6 +1871,9 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// Leaves whatever is going on. A failure already on screen stays there.
     func leaveMatch() {
+        if !isAuthoritative, lifecycle.phase == .active, let hostID {
+            lastHost = (hostID, nameOf(hostID))
+        }
         voidOutstandingInvites()
         saveLastMatchOpponents()
         disconnectTransport()

@@ -10,3 +10,4 @@ WARBLE.xcodeproj/
 previews/resized/
 fastlane/AuthKey.json
 .swiftpm/
+AuthKey.json

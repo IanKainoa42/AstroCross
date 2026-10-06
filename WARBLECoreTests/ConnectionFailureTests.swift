@@ -46,6 +46,14 @@ import Testing
             .inviteWithdrawn(name: "Jake"),
             .pilotJoining(name: "Jake"),
             .inviteSendFailed(name: "Jake", detail: "GK2 comms"),
+            .joinsNextRace(hostName: "Jake"),
+            .pilotSeatedLate(name: "Jake", nextRace: true),
+            .pilotSeatedLate(name: "Jake", nextRace: false),
+            .tableFull(name: "Jake"),
+            .askedToJoin(name: "Jake"),
+            .joinRefused(name: "Jake"),
+            .joinUnanswered(name: "Jake"),
+            .lateJoinFailed(name: "Jake"),
         ]
         for notice in notices {
             #expect(notice.message.contains("JAKE"), "\(notice) never named the pilot")

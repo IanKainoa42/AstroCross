@@ -9,6 +9,8 @@ struct LobbyView: View {
     /// go and the garage agree.
     @Bindable var tuning: TrackTuningStore
     let leave: () -> Void
+    /// Opens the Pilots sheet, to pull more pilots onto this table.
+    let invite: () -> Void
 
     @State private var showLog = false
     @State private var confirmLeave = false
@@ -43,7 +45,9 @@ struct LobbyView: View {
             Button("Leave Match", role: .destructive, action: leave)
             Button("Stay", role: .cancel) {}
         } message: {
-            Text("Everyone else keeps the table. Getting back in takes a new invite.")
+            Text(online.isAuthoritative
+                 ? "You're the host: leaving ends the table for everyone."
+                 : "Everyone else keeps racing. While they do, REJOIN in the garage pulls you back in.")
         }
     }
 
@@ -92,6 +96,16 @@ struct LobbyView: View {
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
+
+            Button(action: invite) {
+                Label("INVITE PILOTS", systemImage: "person.badge.plus")
+                    .frame(maxWidth: .infinity, minHeight: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .padding(.top, 4)
+            .accessibilityIdentifier("lobby-invite-pilots")
 
             HStack(spacing: 8) {
                 Button { confirmLeave = true } label: {

@@ -220,6 +220,20 @@ import simd
 
     // MARK: Seating
 
+    @Test func aLateArrivalGetsTheirOldCarOrTheFirstFreeOne() {
+        let table = ["H": 0, "A": 1, "B": 2]
+        // A pilot who left and came back flies the car they had.
+        #expect(OnlineSeating.lateSeat(for: "A", seating: table, dropped: [1]) == table)
+        // A newcomer never takes a seat someone may come back to while one is free.
+        #expect(OnlineSeating.lateSeat(for: "N", seating: table, dropped: [1]) == ["H": 0, "A": 1, "B": 2, "N": 3])
+        #expect(OnlineSeating.lateSeat(for: "N", seating: ["H": 0, "B": 2], dropped: []) == ["H": 0, "B": 2, "N": 1])
+        // Full: only a car whose pilot has gone, never the host's.
+        let full = ["H": 0, "A": 1, "B": 2, "C": 3]
+        #expect(OnlineSeating.lateSeat(for: "N", seating: full, dropped: [2, 3]) == ["H": 0, "A": 1, "N": 2, "C": 3])
+        #expect(OnlineSeating.lateSeat(for: "N", seating: full, dropped: [0]) == nil)
+        #expect(OnlineSeating.lateSeat(for: "N", seating: full, dropped: []) == nil)
+    }
+
     @Test func seatingIsTheSameOnEveryBoard() {
         #expect(OnlineSeating.localHosts(localID: "B", peerIDs: ["A"], role: .inviter))
         #expect(!OnlineSeating.localHosts(localID: "A", peerIDs: ["B"], role: .invitee))

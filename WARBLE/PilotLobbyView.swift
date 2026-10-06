@@ -17,6 +17,18 @@ struct PilotLobbyView: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var now = Date.now
+    /// Pilots ticked for one invite, in the order they were picked.
+    @State private var picks: [Pick] = []
+
+    private struct Pick: Equatable {
+        let id: String
+        let name: String
+        /// Not here now: the ask is written down to keep for a day as well.
+        let anytime: Bool
+    }
+
+    /// Every seat but this pilot's, or what a racing table has left.
+    private var maximumPicks: Int { online.seatsFree }
 
     private var localID: String { lobby.localID ?? "" }
 
@@ -29,6 +41,7 @@ struct PilotLobbyView: View {
                 anytimeSection
             }
             .listStyle(.insetGrouped)
+            .safeAreaInset(edge: .bottom) { sendBar }
             .navigationTitle("Pilots")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,21 +110,37 @@ struct PilotLobbyView: View {
     }
 
     private var pilotsSection: some View {
+        // Already racing at this table: nothing to invite them to.
         let pilots = lobby.snapshot.onlinePilots(at: now, friends: lobby.friends, excluding: localID)
+            .filter { !online.isFlyingHere($0.id) }
         return Section("HERE NOW · \(pilots.count)") {
+            if online.isAtRacingTable && maximumPicks == 0 {
+                Text("GRID FULL · EVERY SEAT AT THIS TABLE IS FLOWN")
+                    .font(.caption.monospaced().weight(.bold))
+                    .foregroundStyle(.orange)
+            }
             if pilots.isEmpty {
                 Text("Nobody else has the app open. Ask somebody below — the invite keeps for a day.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             ForEach(pilots) { pilot in
+                // Racing somewhere else while this phone is not: ask to be
+                // let in rather than invite them out of their race.
+                let canJoin = pilot.activity == .racing && !online.isAtRacingTable
                 LobbyPilotRow(
                     pilot: pilot,
                     isFriend: lobby.friends.contains(pilot.id),
-                    isInvited: lobby.hasStandingInvite(to: pilot.id)
+                    isInvited: lobby.hasStandingInvite(to: pilot.id),
+                    isPicked: isPicked(pilot.id),
+                    canJoin: canJoin
                 ) {
-                    lobby.invite(pilotID: pilot.id, name: pilot.name, using: online)
-                    dismiss()
+                    if canJoin {
+                        lobby.askToJoin(pilotID: pilot.id, name: pilot.name, using: online)
+                        dismiss()
+                    } else {
+                        toggle(Pick(id: pilot.id, name: pilot.name, anytime: false))
+                    }
                 }
             }
         }
@@ -134,17 +163,16 @@ struct PilotLobbyView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(away, id: \.gamePlayerID) { player in
+                let picked = isPicked(player.gamePlayerID)
                 Button {
-                    lobby.inviteAnytime(pilotID: player.gamePlayerID, name: player.displayName, using: online)
+                    toggle(Pick(id: player.gamePlayerID, name: player.displayName, anytime: true))
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "person.crop.circle")
                             .font(.title3).foregroundStyle(.secondary)
                         Text(player.displayName).font(.headline)
                         Spacer()
-                        Label("ASK", systemImage: "paperplane")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.cyan)
+                        PickMark(isPicked: picked)
                     }
                     .contentShape(Rectangle())
                 }
@@ -154,6 +182,75 @@ struct PilotLobbyView: View {
         }
         .accessibilityIdentifier("lobby-anytime")
     }
+
+    // MARK: Picking
+
+    private func isPicked(_ id: String) -> Bool { picks.contains { $0.id == id } }
+
+    private func toggle(_ pick: Pick) {
+        if let index = picks.firstIndex(where: { $0.id == pick.id }) {
+            picks.remove(at: index)
+        } else if picks.count < maximumPicks {
+            picks.append(pick)
+        }
+    }
+
+    /// One invite for everyone ticked. Game Center gets them as a single
+    /// ask, so nobody picked earlier is dropped by somebody picked later.
+    @ViewBuilder
+    private var sendBar: some View {
+        if !picks.isEmpty {
+            VStack(spacing: 4) {
+                if picks.count >= maximumPicks {
+                    Text("FULL GRID · \(maximumPicks) \(maximumPicks == 1 ? "SEAT" : "SEATS") LEFT")
+                        .font(.caption2.monospaced().weight(.bold))
+                        .foregroundStyle(.secondary)
+                }
+                Button(action: sendPicks) {
+                    Label(
+                        "\(online.isAtRacingTable ? "ADD TO RACE" : "RACE") · \(picks.map(\.name).joined(separator: ", "))",
+                        systemImage: "flag.checkered"
+                    )
+                    .font(.headline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .accessibilityIdentifier("lobby-send-invites")
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+    }
+
+    private func sendPicks() {
+        let chosen = picks
+        picks = []
+        // Live first, as one Game Center invite; the durable asks for the
+        // pilots who are away are written alongside, so they keep a day.
+        lobby.invite(pilots: chosen.map { ($0.id, $0.name) }, using: online)
+        Task {
+            for pick in chosen where pick.anytime {
+                await lobby.openStandingInvite(pilotID: pick.id, name: pick.name)
+            }
+        }
+        dismiss()
+    }
+}
+
+/// A tick on a pilot row.
+private struct PickMark: View {
+    let isPicked: Bool
+
+    var body: some View {
+        Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
+            .font(.title3)
+            .foregroundStyle(isPicked ? .cyan : .secondary)
+            .accessibilityLabel(isPicked ? "Picked" : "Not picked")
+    }
 }
 
 /// One pilot who is here right now.
@@ -161,39 +258,53 @@ private struct LobbyPilotRow: View {
     let pilot: PilotPresence
     let isFriend: Bool
     let isInvited: Bool
-    let invite: () -> Void
+    let isPicked: Bool
+    /// Racing while this phone is not: the row asks to join instead.
+    let canJoin: Bool
+    let tap: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(CarSwatch.color(pilot.car))
-                .frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(pilot.name).font(.headline)
-                    if isFriend {
-                        Image(systemName: "person.2.fill")
-                            .font(.caption2).foregroundStyle(.secondary)
+        Button(action: tap) {
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(CarSwatch.color(pilot.car))
+                    .frame(width: 18, height: 18)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(pilot.name).font(.headline)
+                        if isFriend {
+                            Image(systemName: "person.2.fill")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
+                    Text(pilot.activity.label)
+                        .font(.caption2.monospaced()).foregroundStyle(.secondary)
                 }
-                Text(pilot.activity.label)
-                    .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                Spacer()
+                trailing
             }
-            Spacer()
-            if isInvited {
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("lobby-invite-\(pilot.id)")
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        if canJoin {
+            Label(isInvited ? "ASKED · AGAIN" : "JOIN", systemImage: "arrow.right.circle.fill")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.green)
+        } else if isInvited, !isPicked {
+            HStack(spacing: 6) {
                 Text("WAITING")
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.secondary)
-            } else {
-                Button(action: invite) {
-                    Label("RACE", systemImage: "flag.checkered")
-                        .font(.caption.weight(.bold))
-                }
-                .buttonStyle(.borderedProminent).tint(.cyan)
-                .accessibilityIdentifier("lobby-invite-\(pilot.id)")
+                PickMark(isPicked: false)
             }
+        } else {
+            PickMark(isPicked: isPicked)
         }
-        .accessibilityElement(children: .contain)
     }
 }
 

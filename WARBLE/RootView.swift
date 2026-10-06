@@ -52,6 +52,8 @@ struct RootView: View {
                     LobbyView(online: online, tuning: tuning) {
                         online.leaveMatch()
                         onlineRacing = false
+                    } invite: {
+                        isShowingLobby = true
                     }
                 }
             } else if warmingUp {
@@ -84,6 +86,8 @@ struct RootView: View {
             }
         }
         .onChange(of: online.stage) { _, stage in
+            // The lights are going: the Pilots sheet must not sit over the race.
+            if stage == .racing { isShowingLobby = false }
             if stage != .none, !onlineRacing {
                 activeModal = nil
                 racing = false
@@ -118,6 +122,20 @@ struct RootView: View {
             // that simply goes stale is how a pilot fades out of the lobby.
             phase == .active ? lobby.start() : lobby.stop()
         }
+        // A racing table watches the lobby for pilots asking to be let in,
+        // and pulls them in while there is a seat.
+        .task(id: onlineRacing) {
+            guard onlineRacing else { return }
+            await lobby.admitJoiners(using: online)
+        }
+        // The garage reads who is racing, for JOIN / REJOIN.
+        .task(id: isHome) {
+            guard isHome else { return }
+            while !Task.isCancelled {
+                await lobby.refresh()
+                try? await Task.sleep(for: .seconds(LobbyService.pollSeconds * 2))
+            }
+        }
         .onChange(of: lobbyActivity, initial: true) { _, activity in
             lobby.setActivity(activity)
         }
@@ -148,6 +166,18 @@ struct RootView: View {
         if warmingUp || online.status == .matching { return .matching }
         return .idle
     }
+
+    /// Pilots here who are on a grid, when this phone is not.
+    private var racingPilots: [PilotPresence] {
+        guard !online.isAtRacingTable, let localID = lobby.localID else { return [] }
+        let back = online.lastHost?.id
+        return lobby.snapshot.onlinePilots(at: .now, friends: lobby.friends, excluding: localID)
+            .filter { $0.activity == .racing }
+            .sorted { ($0.id == back ? 0 : 1) < ($1.id == back ? 0 : 1) }
+    }
+
+    /// The garage is on screen, so who is racing has to stay fresh.
+    private var isHome: Bool { !onlineRacing && !warmingUp && !racing && gameCenter.isSignedIn }
 
     private var lobbyLabel: String {
         let waiting = lobby.standingInviteInbox.count
@@ -202,6 +232,27 @@ struct RootView: View {
                     .tint(.orange)
                     .accessibilityIdentifier("withdraw-invites")
                 }
+            }
+            // A race somebody here is flying right now — the one this pilot
+            // just left first. JOIN asks them to pull this phone in.
+            ForEach(racingPilots) { pilot in
+                let rejoin = online.lastHost?.id == pilot.id
+                let asked = lobby.hasStandingInvite(to: pilot.id)
+                Button {
+                    lobby.askToJoin(pilotID: pilot.id, name: pilot.name, using: online)
+                } label: {
+                    Label(
+                        asked ? "ASKED \(pilot.name.uppercased()) · ASK AGAIN"
+                            : "\(rejoin ? "REJOIN" : "JOIN") · \(pilot.name.uppercased())'S RACE",
+                        systemImage: rejoin ? "arrow.uturn.backward.circle.fill" : "arrow.right.circle.fill"
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .lineLimit(1)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.green)
+                .accessibilityIdentifier("join-race-\(pilot.id)")
             }
             // Friend-first: rematch is the primary action.
             if online.canRematch {

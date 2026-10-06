@@ -239,6 +239,20 @@ public enum InviteNotice: Equatable, Sendable {
     /// The host's garage track is a custom, which stays solo. `racing` is the
     /// built-in flown instead, once the lights go with no vote.
     case soloTrack(name: String, racing: String?)
+    /// Joined a table mid-race: the host seats them at the next vote.
+    case joinsNextRace(hostName: String)
+    /// A pilot came onto a table already racing.
+    case pilotSeatedLate(name: String, nextRace: Bool)
+    /// Every seat on the table is flown by a pilot.
+    case tableFull(name: String)
+    /// Asked a racing pilot to be let in; they pull this phone in.
+    case askedToJoin(name: String)
+    /// The racing pilot's board turned the JOIN ask down (full grid, or by hand).
+    case joinRefused(name: String)
+    /// The JOIN ask ran out with no live invite arriving.
+    case joinUnanswered(name: String)
+    /// A late arrival never finished shaking hands; their car is a bot.
+    case lateJoinFailed(name: String)
 
     public var message: String {
         switch self {
@@ -288,6 +302,20 @@ public enum InviteNotice: Equatable, Sendable {
             return "COULDN'T INVITE \(name.uppercased()) · \(detail.uppercased())"
         case let .soloTrack(name, racing):
             return "\(name.uppercased()) IS SOLO ONLY · " + (racing.map { "RACING \($0.uppercased())" } ?? "VOTE A TRACK")
+        case let .joinsNextRace(hostName):
+            return "\(hostName.uppercased())'S RACE IS ON · YOU'RE IN AT THE NEXT VOTE"
+        case let .pilotSeatedLate(name, nextRace):
+            return nextRace ? "\(name.uppercased()) JOINS AT THE NEXT VOTE" : "\(name.uppercased()) JOINED"
+        case let .tableFull(name):
+            return "TABLE FULL · \(name.uppercased()) CAN'T BE SEATED"
+        case let .askedToJoin(name):
+            return "ASKED \(name.uppercased()) TO LET YOU IN · WATCH FOR THE GAME CENTER INVITE"
+        case let .joinRefused(name):
+            return "\(name.uppercased()) DIDN'T LET YOU IN · TABLE FULL OR DECLINED"
+        case let .joinUnanswered(name):
+            return "\(name.uppercased()) DIDN'T PULL YOU IN · ASK AGAIN"
+        case let .lateJoinFailed(name):
+            return "\(name.uppercased()) COULDN'T JOIN · BOT FLYING"
         }
     }
 }

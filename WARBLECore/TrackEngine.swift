@@ -544,6 +544,34 @@ public struct TrackEngine: Sendable {
         lastEvents = events
     }
 
+    /// Every ship is in: over the line or wrecked. Nothing left to race.
+    public var isSettled: Bool {
+        state.cars.allSatisfy { $0.finishSeconds != nil || $0.wrecked }
+    }
+
+    /// Races the rest of the field with nobody on the pads -- bots on their
+    /// line, any pilot's car on autopilot -- until every ship is in or
+    /// `maxTicks` are spent. A pilot who wrecked in the lead is passed by
+    /// everyone who would have passed them, and takes whatever is left.
+    /// Returns the finishes and wrecks it produced, in order; laps, strikes
+    /// and shots along the way are not worth announcing at this speed.
+    @discardableResult
+    public mutating func runToFinish(maxTicks: Int) -> [TrackEvent] {
+        var produced: [TrackEvent] = []
+        var spent = 0
+        while state.phase != .countdown, !isSettled, spent < maxTicks {
+            step(inputs: [:])
+            spent += 1
+            for event in lastEvents {
+                switch event {
+                case .carFinished, .carWrecked: produced.append(event)
+                default: break
+                }
+            }
+        }
+        return produced
+    }
+
     /// The lights go green: anyone already on the gas jumped it, everyone
     /// else is timed to their first press, and weapons stay cold a while.
     private mutating func goGreen(inputs: [Int: PlayerInput], events: inout [TrackEvent]) {

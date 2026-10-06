@@ -87,6 +87,15 @@ final class TrackSession {
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
     private var acknowledger = InputAcknowledger()
+    /// Once every pilot is in, the rest of the field races on at speed so
+    /// a pilot wrecked in the lead is passed by whoever would have passed
+    /// them. This many extra ticks a frame (about 12x), and this many in
+    /// all before a stuck bot is left where it is.
+    private static let settleTicksPerFrame = 24
+    private static let settleMaxTicks = 120 * 180
+    private var settleBudget = TrackSession.settleMaxTicks
+    /// The pilot wrecked: their form waits for the settled place.
+    private var formPending = false
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
     /// late, so the host's own pads wait the same, and nobody flies a
     /// snappier ship than anyone else. Its pads, newest last.
@@ -209,6 +218,7 @@ final class TrackSession {
     /// the series is over, starts it again from round one.
     func nextRound() {
         guard !isOnline else { return }
+        settleForm()
         soloSeries.record(state.standings)
         if soloSeries.isComplete { soloSeries = soloSeries.restarted() }
         if let next = soloSeries.nextTrackID { tuning.trackID = next }
@@ -217,6 +227,19 @@ final class TrackSession {
 
     /// Host only: every pilot still at the table has taken the flag.
     var everyPilotFinished: Bool { pilotsStillRacing == 0 }
+
+    /// Solo or host: every pilot is in, and so is the rest of the field --
+    /// over the line, wrecked, or stuck past the settle budget. Results and
+    /// the Grand Prix table are final only once this is true.
+    var raceSettled: Bool {
+        guard state.phase == .finished, pilotsIn else { return false }
+        return engine.isSettled || settleBudget == 0
+    }
+
+    /// Whether the field is still racing on after every pilot is in.
+    var fieldRacingOn: Bool { state.phase == .finished && pilotsIn && !raceSettled }
+
+    private var pilotsIn: Bool { online == nil ? true : everyPilotFinished }
 
     /// Pilots at the table who have not crossed the line yet. Bots are never
     /// waited on; a pilot who drops is a bot.
@@ -313,6 +336,7 @@ final class TrackSession {
         frameDriver?.stop()
         frameDriver = nil
         previousTimestamp = nil
+        settleForm()
         SoundBank.shared.stopEverything()
         GameCenter.shared.setRaceActive(false)
     }
@@ -363,6 +387,8 @@ final class TrackSession {
         scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
         accumulator = 0
         tick = 0
+        settleBudget = Self.settleMaxTicks
+        formPending = false
         isPaused = false
         isNewPersonalBest = false
         newPersonalBestSeconds = nil
@@ -489,6 +515,13 @@ final class TrackSession {
             events += engine.lastEvents
             if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
         }
+        if fieldRacingOn {
+            let ticks = min(Self.settleTicksPerFrame, settleBudget)
+            events += engine.runToFinish(maxTicks: ticks)
+            settleBudget -= ticks
+            snapshotDue = true
+        }
+        if formPending, raceSettled { settleForm() }
         // Published once a frame, not once a tick: the HUD redraws at the
         // display's rate, not the physics'.
         state = engine.state
@@ -726,13 +759,18 @@ final class TrackSession {
                     FeedbackCenter.shared.startLight(go: false)
                 }
             case let .raceFinished(place):
+                let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
                 // Where the pilot finishes sets where they qualify next time.
+                // A wreck's place is not known until the field has raced on.
                 if state.cars.count > 1 {
-                    PilotFormStore.shared.record(place: place, field: state.cars.count)
+                    if wrecked, online == nil || online?.isAuthoritative == true {
+                        formPending = true
+                    } else {
+                        PilotFormStore.shared.record(place: place, field: state.cars.count)
+                    }
                     Self.finishedThisLaunch = true
                 }
                 SoundBank.shared.stopEverything()
-                let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
                 if place == 1, !wrecked {
                     FeedbackCenter.shared.win()
                 } else {
@@ -742,6 +780,14 @@ final class TrackSession {
                 break
             }
         }
+    }
+
+    /// Records a wrecked pilot's form at the place they settled to -- or,
+    /// leaving before the field is in, where they stand now.
+    private func settleForm() {
+        guard formPending else { return }
+        formPending = false
+        PilotFormStore.shared.record(place: state.place(of: 0), field: state.cars.count)
     }
 
     /// Whether the pilot has finished a race against a field since launch.

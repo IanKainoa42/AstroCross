@@ -230,6 +230,7 @@ final class LobbyService {
             // INVITE WAITING lines for invites that arrived yesterday.
             if lastRefresh != nil { noteInviteChanges(from: inviteBook, to: book, at: now) }
             inviteBook = book
+            settleJoinAsks(at: now)
             snapshot = LobbySnapshot(pilots: try await pilots.compactMap(Records.pilot(from:)))
             lastRefresh = now
             notice = nil
@@ -333,6 +334,125 @@ final class LobbyService {
                 self.notice = nil
                 online.invite(players)
             }
+        }
+    }
+
+    /// Several pilots in one go. Each is resolved first, then the lot goes
+    /// to Game Center as a single invite: one call per pilot used to replace
+    /// the search before anyone had answered, so only the last one was asked.
+    func invite(pilots: [(id: String, name: String)], using online: OnlineMatchCoordinator) {
+        guard !pilots.isEmpty else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            var found: [GKPlayer] = []
+            var missing: [String] = []
+            for pilot in pilots {
+                if let player = await self.player(for: pilot.id, name: pilot.name) {
+                    found.append(player)
+                } else {
+                    missing.append(pilot.name)
+                }
+            }
+            if !missing.isEmpty {
+                self.note("INVITE: COULDN'T FIND \(missing.joined(separator: ", ").uppercased())")
+                self.notice = "Couldn't reach \(missing.joined(separator: ", ")). Are they on your Game Center friend list?"
+            }
+            guard !found.isEmpty else { return }
+            if missing.isEmpty { self.notice = nil }
+            online.invite(found)
+        }
+    }
+
+    /// A lobby pilot as a `GKPlayer`: friend list first, then a lookup,
+    /// then one friend-list reload. Nil if Game Center can't place them.
+    private func player(for pilotID: String, name: String) async -> GKPlayer? {
+        if let player = knownPlayers[pilotID] { return player }
+        note("INVITE: RESOLVING \(name.uppercased()) \(pilotID.prefix(6))…")
+        let looked: GKPlayer? = await withCheckedContinuation { continuation in
+            GKPlayer.loadPlayers(forIdentifiers: [pilotID]) { players, error in
+                nonisolated(unsafe) let player = players?.first
+                if error != nil { continuation.resume(returning: nil) } else { continuation.resume(returning: player) }
+            }
+        }
+        if let looked { return looked }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            loadFriends { continuation.resume() }
+        }
+        return knownPlayers[pilotID]
+    }
+
+    // MARK: - Joining a race already running
+
+    /// How long a JOIN ask stays live for a racing board to act on. Past
+    /// it, it is an ordinary standing invite again, answered by hand.
+    static let joinAskSeconds: TimeInterval = 180
+
+    /// JOIN asks this phone has out, by racing pilot, until the table pulls
+    /// it in, the ask is declined, or the window runs out unanswered.
+    private var joinAsks: [String: (name: String, sent: Date)] = [:]
+    private weak var joinCoordinator: OnlineMatchCoordinator?
+
+    /// Asks a pilot who is racing to pull this phone into their table.
+    /// Written as a standing invite (no new record type, so nothing to
+    /// deploy): the racing board reads it within a poll and sends the live
+    /// Game Center invite, which lands here as a banner to tap.
+    func askToJoin(pilotID: String, name: String, using online: OnlineMatchCoordinator) {
+        Task { [weak self] in
+            guard let self else { return }
+            await self.openStandingInvite(pilotID: pilotID, name: name)
+            guard self.hasStandingInvite(to: pilotID) else { return }
+            self.joinAsks[pilotID] = (name, .now)
+            self.joinCoordinator = online
+            online.askedToJoin(name)
+        }
+    }
+
+    /// A JOIN ask must end on screen: pulled in, turned away, or ignored.
+    /// Without this a declined or unanswered ask left "WATCH FOR THE GAME
+    /// CENTER INVITE" up for good while the garage button quietly reset.
+    private func settleJoinAsks(at now: Date) {
+        guard !joinAsks.isEmpty, let localID, let online = joinCoordinator else { return }
+        if online.isInMatch { joinAsks = [:]; return }
+        for (pilotID, ask) in joinAsks {
+            let latest = inviteBook.invites
+                .filter { $0.hostID == localID && $0.guestID == pilotID && $0.createdAt >= ask.sent.addingTimeInterval(-60) }
+                .max { $0.createdAt < $1.createdAt }
+            if let latest, inviteBook.status(of: latest, at: now) == .declined {
+                joinAsks[pilotID] = nil
+                online.joinAskEnded(ask.name, refused: true)
+            } else if now.timeIntervalSince(ask.sent) > Self.joinAskSeconds {
+                joinAsks[pilotID] = nil
+                online.joinAskEnded(ask.name, refused: false)
+            }
+        }
+    }
+
+    /// While this board is racing: keep the lobby fresh and pull in anyone
+    /// here who just asked, while there is a seat for them.
+    func admitJoiners(using online: OnlineMatchCoordinator) async {
+        while !Task.isCancelled {
+            await refresh()
+            admitFreshAsks(using: online)
+            try? await Task.sleep(for: .seconds(Self.pollSeconds))
+        }
+    }
+
+    private func admitFreshAsks(using online: OnlineMatchCoordinator) {
+        guard online.isAtRacingTable, let localID else { return }
+        let now = Date.now
+        let here = Set(snapshot.onlinePilots(at: now, friends: friends, excluding: localID).map(\.id))
+        // Only friends, or a pilot who already had a seat at this table: a
+        // stranger's ask waits in the Pilots sheet to be answered by hand.
+        for ask in standingInviteInbox
+        where here.contains(ask.hostID) && now.timeIntervalSince(ask.createdAt) < Self.joinAskSeconds
+            && (friends.contains(ask.hostID) || online.seating[ask.hostID] != nil) {
+            guard online.hasRoom(for: ask.hostID) else {
+                note("JOIN ASK FROM \(ask.hostName.uppercased()) · TABLE FULL")
+                answerStandingInvite(ask, accept: false, using: online)
+                continue
+            }
+            note("JOIN ASK FROM \(ask.hostName.uppercased()) · PULLING THEM IN")
+            answerStandingInvite(ask, accept: true, using: online)
         }
     }
 

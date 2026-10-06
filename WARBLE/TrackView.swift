@@ -223,7 +223,10 @@ struct TrackView: View {
                 // seconds after the last pilot is in -- never before, however
                 // long they take. Nobody re-invites anybody.
                 if let online, online.isAuthoritative, session.state.phase == .finished {
-                    while !Task.isCancelled, !session.everyPilotFinished {
+                    // ...and then for the rest of the field to race on, so
+                    // a pilot wrecked in the lead gets passed by whoever
+                    // would have passed them before the points are dealt.
+                    while !Task.isCancelled, !session.everyPilotFinished || !session.raceSettled {
                         try? await Task.sleep(for: .seconds(1))
                     }
                     // A series' last round shows its results and then the
@@ -684,7 +687,11 @@ private struct RaceResultsOverlay: View {
                 roundResults(series)
                     .transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
             }
-            if session.online != nil {
+            if session.fieldRacingOn {
+                Text("THE FIELD RACES ON · PLACES SETTLE WHEN THEY ARE IN")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.orange.opacity(0.85))
+            } else if session.online != nil {
                 Text(seriesOver ? "EVERY PILOT IS IN · FINAL TABLE · THEN THE LOBBY" : "EVERY PILOT IS IN · SAME TABLE · BACK TO THE VOTE")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.65))
@@ -881,6 +888,7 @@ private struct RaceResultsOverlay: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.cyan)
+                .disabled(session.fieldRacingOn)
                 .accessibilityIdentifier("race-again")
             }
             if let builder {
