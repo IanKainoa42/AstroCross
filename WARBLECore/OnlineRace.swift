@@ -97,7 +97,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// pilot; an older guest ignores it and races a different field.
     /// 30: Floopfinity joins the built-ins.
     /// 31: Omega reshaped again -- an older peer races other rails.
-    public static let currentVersion: UInt16 = 31
+    /// 32: Kraken joins the built-ins.
+    public static let currentVersion: UInt16 = 32
 
     public var version: UInt16
     public var sequence: UInt64
