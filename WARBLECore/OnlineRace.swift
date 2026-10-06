@@ -97,7 +97,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// pilot; an older guest ignores it and races a different field.
     /// 30: Floopfinity joins the built-ins.
     /// 31: Omega reshaped again -- an older peer races other rails.
-    /// 32: Kraken joins the built-ins.
+    /// 32: Kraken joins the built-ins; damage rides in the laps word.
     public static let currentVersion: UInt16 = 32
 
     public var version: UInt16
@@ -163,7 +163,7 @@ public struct WireCodec: Sendable {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 15
+    static let fieldsPerCar = 14
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -205,10 +205,15 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             [
                 Float(car.position.x), Float(car.position.y),
                 Float(car.velocity.x), Float(car.velocity.y),
-                Float(car.heading), Float(car.damage),
+                Float(car.heading),
                 Float(car.lapProgress), Float(car.lapClock),
                 Float(car.bestLapSeconds ?? -1), Float(car.finishSeconds ?? -1),
-                Float(car.lapsCompleted),
+                // Laps (under 64) and damage in thousandths share a word: a
+                // float of its own cost ~2 bytes a ship even compressed, and
+                // with hull damage on by default (wire v32) a full field ran
+                // past 1000 bytes.
+                Float(min(63, max(0, car.lapsCompleted))
+                    + 64 * Int((min(1, max(0, car.damage)) * 1000).rounded())),
                 Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
                     + (car.wrecked ? 4 : 0) + (car.railContact ? 16 : 0)),
                 // What the next tick's physics reads besides the motion: the
@@ -297,20 +302,21 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         var built: [CarState] = []
         for index in 0 ..< carCount {
             let f = Array(cars[(index * Self.fieldsPerCar) ..< ((index + 1) * Self.fieldsPerCar)])
-            let packed = Int(f[11])
-            let bookkeeping = Int(f[12])
+            let packed = Int(f[10])
+            let bookkeeping = Int(f[11])
             var car = CarState(
                 position: SIMD2(Double(f[0]), Double(f[1])),
                 heading: Double(f[4]),
                 velocity: SIMD2(Double(f[2]), Double(f[3])),
                 sampleIndex: packed >> 5,
-                lapProgress: Double(f[6])
+                lapProgress: Double(f[5])
             )
-            car.damage = Double(f[5])
-            car.lapClock = Double(f[7])
-            car.bestLapSeconds = f[8] < 0 ? nil : Double(f[8])
-            car.finishSeconds = f[9] < 0 ? nil : Double(f[9])
-            car.lapsCompleted = Int(f[10])
+            let laps = Int(f[9])
+            car.lapsCompleted = laps & 63
+            car.damage = Double(laps >> 6) / 1000
+            car.lapClock = Double(f[6])
+            car.bestLapSeconds = f[7] < 0 ? nil : Double(f[7])
+            car.finishSeconds = f[8] < 0 ? nil : Double(f[8])
             car.thrusting = packed & 1 != 0
             car.retroing = packed & 2 != 0
             car.wrecked = packed & 4 != 0
@@ -320,8 +326,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.inRut = bookkeeping & 1024 != 0
             car.rutWobbleSign = bookkeeping & 2048 != 0 ? 1 : -1
             car.spin = Double((bookkeeping >> 12) - 2048) / 16
-            car.rutWobbleIntensity = Double(f[13])
-            car.railOffset = Double(f[14])
+            car.rutWobbleIntensity = Double(f[12])
+            car.railOffset = Double(f[13])
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

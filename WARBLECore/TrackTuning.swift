@@ -78,13 +78,13 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         glanceAngle: Double = 55,
         headOnSpeedKept: Double = 0.5,
         bendPerHit: Double = 0.100,
-        hullDamage: Bool = false,
+        hullDamage: Bool = true,
         crashOutMode: Bool = true,
-        crashOutWallSpeed: Double = 2.4,
-        crashOutShipSpeed: Double = 3.75,
-        wreckAtFullDamage: Bool = false,
-        damagePerHit: Double = 0.06,
-        powerAtWreck: Double = 0.91,
+        crashOutWallSpeed: Double = 2.7,
+        crashOutShipSpeed: Double = 4.5,
+        wreckAtFullDamage: Bool = true,
+        damagePerHit: Double = 0.03,
+        powerAtWreck: Double = 0.85,
         rutWearRate: Double = 0.003,
         rutGrip: Double = 0.2,
         rutDrive: Double = 0.08,
@@ -216,11 +216,11 @@ public final class TrackTuningStore {
         static let turnRate = "warble.turnRate3"
         static let friction = "warble.friction3"
         static let shipScale = "warble.shipScale3"
-        static let hullDamage = "warble.hullDamage2"
+        static let hullDamage = "warble.hullDamage3"
         static let crashOutMode = "warble.crashOutMode1"
-        static let crashOutWallSpeed = "warble.crashOutWallSpeed1"
-        static let crashOutShipSpeed = "warble.crashOutShipSpeed1"
-        static let wreckAtFullDamage = "warble.wreckAtFullDamage1"
+        static let crashOutWallSpeed = "warble.crashOutWallSpeed2"
+        static let crashOutShipSpeed = "warble.crashOutShipSpeed2"
+        static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
         static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
@@ -229,8 +229,8 @@ public final class TrackTuningStore {
         static let glanceAngle = "warble.glanceAngle1"
         static let headOnSpeedKept = "warble.headOnSpeedKept1"
         static let bendPerHit = "warble.bendPerHit3"
-        static let damagePerHit = "warble.damagePerHit2"
-        static let powerAtWreck = "warble.powerAtWreck2"
+        static let damagePerHit = "warble.damagePerHit3"
+        static let powerAtWreck = "warble.powerAtWreck3"
         static let rutWearRate = "warble.rutWearRate3"
         static let rutGrip = "warble.rutGrip3"
         static let rutDrive = "warble.rutDrive2"

@@ -699,6 +699,7 @@ struct TrackPhysicsTests {
         var tuning = TrackTuningSnapshot.defaults
         tuning.crashOutWallSpeed = 2.1
         tuning.crashOutShipSpeed = 0.9
+        tuning.hullDamage = false
         tuning.wreckAtFullDamage = true
         #expect(tuning.configuration.crashOutWallSpeed == 2.1)
         #expect(tuning.configuration.crashOutClosingSpeed == 0.9)
@@ -1126,8 +1127,11 @@ struct TrackTuningTests {
         #expect(defaults.bermHold == 0.8)
         #expect(defaults.railHold == 0.2)
         #expect(defaults.railScrape == 0.35)
-        #expect(defaults.crashOutWallSpeed == 2.4)
-        #expect(defaults.crashOutShipSpeed == 3.75)
+        #expect(defaults.crashOutWallSpeed == 2.7)
+        #expect(defaults.crashOutShipSpeed == 4.5)
+        #expect(defaults.hullDamage && defaults.wreckAtFullDamage)
+        #expect(defaults.damagePerHit == 0.03)
+        #expect(defaults.powerAtWreck == 0.85)
     }
 }
 

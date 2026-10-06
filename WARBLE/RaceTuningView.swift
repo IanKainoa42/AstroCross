@@ -156,13 +156,13 @@ struct RaceTuningView: View {
                             TuningSlider(
                                 title: "Crash Out: wall slam speed",
                                 value: $tuning.crashOutWallSpeed,
-                                range: 0.6 ... 3,
+                                range: 0.6 ... 6,
                                 step: 0.05
                             )
                             TuningSlider(
                                 title: "Crash Out: ship hit speed",
                                 value: $tuning.crashOutShipSpeed,
-                                range: 0.6 ... 3,
+                                range: 0.6 ... 6,
                                 step: 0.05
                             )
                         }
