@@ -173,3 +173,7 @@ Two tests pin specific geometry and will fail if you change it:
 `oval` **piece 0** must keep its bare `kickers` (the rhythm-section test reads
 its rail dips), and `oval` **piece 4** must stay a dead-flat, warble-free
 `.flex` (nine physics tests measure from the middle of it).
+
+## Itzakadoozie
+
+`WARBLECore/Tracks/itzakadoozie.json` is Ian’s 42-piece Desktop export, shipped as a built-in for every player. Its geometry and features are unchanged; only its custom ID was changed to the stable built-in ID `itzakadoozie`.

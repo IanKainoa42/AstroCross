@@ -98,7 +98,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 30: Floopfinity joins the built-ins.
     /// 31: Omega reshaped again -- an older peer races other rails.
     /// 32: Kraken joins the built-ins; damage rides in the laps word.
-    public static let currentVersion: UInt16 = 32
+    // v33: Itzakadoozie joins the built-in catalog; every peer must have it.
+    public static let currentVersion: UInt16 = 33
 
     public var version: UInt16
     public var sequence: UInt64

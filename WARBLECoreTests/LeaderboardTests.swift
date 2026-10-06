@@ -18,6 +18,7 @@ import simd
             "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler.v2",
             "astrocross.bestlap.floopfinity",
+            "astrocross.bestlap.itzakadoozie",
             "astrocross.bestlap.kraken",
             "astrocross.bestlap.sharkbait.v2",
             "astrocross.bestlap.treblecliffs.v2",
