@@ -98,6 +98,17 @@ final class TrackScene: SKScene {
     private var drawnRevision: UInt64 = 0
     private var drawnRutRevision: UInt64 = 0
     private var rutFrame = 0
+    /// The rut map's wear as the chunks last drew it, bin for bin, so a
+    /// fresh revision redraws only the chunks a ship has just worn.
+    private var drawnWear: [Float] = []
+    /// Chunks whose grooves have changed since they were drawn.
+    private var rutDirty: Set<Int> = []
+    /// Damage arcs and smoke are drawn from these, never from fresh nodes.
+    private var arcPool: [SKShapeNode] = []
+    private var smokePool: [SKShapeNode] = []
+    private var smokeRadius: CGFloat = 0
+    /// Which way the slope under the pilot pulls, drawn on the ship.
+    private let pullArrow = SKShapeNode()
     /// Bolts in flight, one node per hull so each burns its shooter's colour.
     private var boltNodes: [Hull: SKShapeNode] = [:]
     private lazy var ropeNode: SKShapeNode = {
@@ -170,6 +181,13 @@ final class TrackScene: SKScene {
     private static let deckLatticeColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
     /// Seconds for a pull's chevrons to march one full step.
     private static let flowPeriod: TimeInterval = 0.9
+    /// Arc length between rows of a slope's chevrons, and between the
+    /// chevrons across a row.
+    private static let slopeArrowSpacing = 0.22
+    /// How many chunks' grooves are redrawn in one frame at most.
+    private static let rutRedrawsPerFrame = 4
+    private static let arcPoolSize = 6
+    private static let smokePoolSize = 10
     private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
     private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
 
@@ -207,6 +225,9 @@ final class TrackScene: SKScene {
         /// node per beat of the march.
         let bermBands = (0 ..< 3).map { _ in SKShapeNode() }
         let slopeBands = (0 ..< 3).map { _ in SKShapeNode() }
+        /// A slope's chevrons, pointing the way it pulls: one node per beat
+        /// of the march, so they flow that way too.
+        let slopeArrows = (0 ..< 3).map { _ in SKShapeNode() }
         let bermLip = SKShapeNode()
         /// Only a deck's: the force field's lattice.
         let lattice = SKShapeNode()
@@ -221,7 +242,7 @@ final class TrackScene: SKScene {
 
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts]
-                + slopeBands + bermBands
+                + slopeBands + slopeArrows + bermBands
                 + [bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
         }
     }
@@ -314,9 +335,13 @@ final class TrackScene: SKScene {
         spectating = false
         viewScale = 1
         drawnRutRevision = 0
+        drawnWear = []
+        rutDirty = []
         effectLayer.removeAllChildren()
         impactMeter.removeAllChildren()
         effectLayer.addChild(impactMeter)
+        pullArrow.isHidden = true
+        effectLayer.addChild(pullArrow)
         snapshot = state
     }
 
@@ -400,11 +425,15 @@ final class TrackScene: SKScene {
             }
             march(chunk.bermBands)
             march(chunk.slopeBands)
+            march(chunk.slopeArrows)
             draw(chunk: index, deformation: deformation)
         }
         drawnLeft = deformation.left
         drawnRight = deformation.right
         drawnRevision = deformation.revision
+        drawnWear = snapshot?.rutMap.wear ?? []
+        rutDirty = []
+        buildPullArrow()
         addIslands()
         addStartLine()
         buildShips()
@@ -622,6 +651,13 @@ final class TrackScene: SKScene {
             node.fillColor = Self.slopeColor.withAlphaComponent([0.15, 0.25, 0.35][band])
             node.zPosition = 0.6 + CGFloat(band) * 0.01
         }
+        for node in chunk.slopeArrows {
+            node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
+            node.lineWidth = stroke(0.014, atLeast: 1.4)
+            node.lineCap = .round
+            node.lineJoin = .round
+            node.zPosition = 0.7
+        }
         for (band, node) in chunk.bermBands.enumerated() {
             node.fillColor = Self.bermBankColor.withAlphaComponent([0.15, 0.25, 0.35][band])
             node.zPosition = 2.5 + CGFloat(band) * 0.01
@@ -775,14 +811,16 @@ final class TrackScene: SKScene {
         chunk.bermLip.path = bermLipPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
 
-        // Gravity slopes: the road glows deeper toward the rail it tips to.
+        // Gravity slopes: the road glows deeper toward the rail it tips to,
+        // as far across as the sideways share of the pull. One pulling down
+        // the road, or back up it, tips to neither rail and gets no glow --
+        // it used to shade from the left rail, which read as a pull to the
+        // left -- so the chevrons below are what say which way it pulls.
         let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
-        // A slope pulling down the road rather than across it shades from
-        // the left rail
-        func strength(_ i: Int) -> Double { simd_length(track.slopeVector(at: wrap(i))) }
+        func tilt(_ i: Int) -> Double { abs(track.slope(at: wrap(i))) }
         for low in RailSide.allCases {
             let high: RailSide = low == .left ? .right : .left
-            let run = (start ... end).filter { strength($0) > 0.02 && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
+            let run = (start ... end).filter { tilt($0) > 0.02 && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
             for stretch in Self.runs(of: run) {
                 func across(_ i: Int, _ share: Double) -> CGPoint {
                     let bottom = track.railPoint(low, index: wrap(i), deformation: deformation)
@@ -792,13 +830,38 @@ final class TrackScene: SKScene {
                 for (band, path) in slopeBands.enumerated() {
                     let reach = Double(3 - band) / 3
                     let outer = stretch.map { rail(low, $0) }
-                    let inner = stretch.reversed().map { across($0, reach * min(1, strength($0))) }
+                    let inner = stretch.reversed().map { across($0, reach * min(1, tilt($0))) }
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
             }
         }
         for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }
+
+        // Chevrons across the road in rows, every one pointing the exact
+        // way the slope pulls there -- across, onward, back, or on a slant
+        // -- and bigger the harder it pulls. Each takes its beat from how
+        // far along the pull it sits, so the march flows downhill.
+        let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
+        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
+            let index = wrap(i)
+            let pull = track.slopeVector(at: index)
+            let felt = simd_length(pull)
+            guard felt > 0.05 else { continue }
+            let direction = pull / felt
+            let leftRail = track.railPoint(.left, index: index)
+            let rightRail = track.railPoint(.right, index: index)
+            let road = simd_length(leftRail - rightRail)
+            let columns = max(1, Int(road / Self.slopeArrowSpacing))
+            let arrowSize = min(0.05 + 0.05 * min(1, felt), road * 0.22)
+            for column in 0 ..< columns {
+                let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
+                let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
+                let beat = (along % 3 + 3) % 3
+                chevron(into: slopeArrows[beat], at: centre, pointing: direction, size: arrowSize)
+            }
+        }
+        for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
 
         // Motocross center berm ridges for inside lines
         let centerGlowPath = CGMutablePath()
@@ -970,12 +1033,48 @@ final class TrackScene: SKScene {
         chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: min(0.35, 0.10 + 0.25 * wearFactor))
     }
 
-    /// Redraws gravity ruts across chunks when ships carve new wear.
+    /// Marks the chunks whose grooves changed since they were drawn. The
+    /// map's revision moves on every tick a ship is rolling, and redrawing
+    /// every chunk on each one rebuilt the whole lap's grooves ten times a
+    /// second, at a cost that grew with every lap carved -- the race got
+    /// laggier the longer it ran. The rails diff per sample the same way.
     private func refreshRuts(_ rutMap: TrackRutMap) {
-        for index in chunks.indices {
-            drawRuts(chunk: index, rutMap: rutMap)
-        }
         drawnRutRevision = rutMap.revision
+        let count = track.samples.count
+        let bins = TrackRutMap.binCount
+        guard !chunks.isEmpty, chunkOf.count == count, rutMap.sampleCount == count, rutMap.wear.count == count * bins else { return }
+        let wear = rutMap.wear
+        guard drawnWear.count == wear.count else {
+            rutDirty.formUnion(chunks.indices)
+            drawnWear = wear
+            return
+        }
+        for i in 0 ..< count {
+            let base = i * bins
+            var changed = false
+            for b in base ..< base + bins where wear[b] != drawnWear[b] {
+                changed = true
+                break
+            }
+            guard changed else { continue }
+            // A chunk's grooves run on to the sample past its end, so a
+            // change there redraws the chunk before it as well.
+            rutDirty.insert(chunkOf[i])
+            rutDirty.insert(chunkOf[(i - 1 + count) % count])
+        }
+        drawnWear = wear
+    }
+
+    /// Redraws a few of the chunks waiting on new grooves. A chunk drawn
+    /// late draws the latest map, and anything carved since the last look
+    /// marks it again, so nothing is lost by spreading the work out.
+    private func drainRutRedraws(_ rutMap: TrackRutMap) {
+        var budget = Self.rutRedrawsPerFrame
+        while budget > 0, let index = rutDirty.first {
+            rutDirty.remove(index)
+            if chunks.indices.contains(index) { drawRuts(chunk: index, rutMap: rutMap) }
+            budget -= 1
+        }
     }
 
     private func buildBackdrop() {
@@ -1231,11 +1330,13 @@ final class TrackScene: SKScene {
         if snapshot.deformation.revision != drawnRevision {
             refreshRails(snapshot.deformation)
         }
-        // Ruts deepen slowly; a redraw every few frames is plenty.
+        // Ruts deepen slowly; a look every few frames is plenty, and only
+        // the chunks that changed are redrawn, a few a frame.
         rutFrame &+= 1
         if snapshot.rutMap.revision != drawnRutRevision, rutFrame % 6 == 0 || drawnRutRevision == 0 {
             refreshRuts(snapshot.rutMap)
         }
+        if !rutDirty.isEmpty { drainRutRedraws(snapshot.rutMap) }
         drawWeapons(snapshot)
         drawAim(snapshot)
         if let pilot = snapshot.cars.first { impactMeter.position = point(pilot.position) }
@@ -1246,6 +1347,10 @@ final class TrackScene: SKScene {
         lastTick = snapshot.tick
 
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        // A worn field used to spawn arcs and smoke without limit: a few a
+        // frame, on ships in view, keeps the effects from reading as lag.
+        var arcsLeft = 2
+        var puffsLeft = 1
         for (index, car) in snapshot.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let position = point(car.position)
@@ -1323,13 +1428,18 @@ final class TrackScene: SKScene {
             // Damage never recolours the ship -- its colour is who flies it.
             // It arcs more the worse it gets, and smokes past half.
             let damage = CGFloat(car.damage)
-            if damage > 0.05, CGFloat.random(in: 0 ... 1) < damage * 0.22 {
-                arc(at: position, reach: radius * 2.2)
-            }
-            if damage > 0.5, CGFloat.random(in: 0 ... 1) < (damage - 0.5) * 0.35 {
-                smoke(at: position, radius: radius)
+            if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
+                if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.22 {
+                    arcsLeft -= 1
+                    arc(at: position, reach: radius * 2.2)
+                }
+                if puffsLeft > 0, damage > 0.5, CGFloat.random(in: 0 ... 1) < (damage - 0.5) * 0.35 {
+                    puffsLeft -= 1
+                    smoke(at: position, radius: radius)
+                }
             }
         }
+        if let pilot = snapshot.cars.first { showPull(under: pilot) }
         updateShake(dt: dt)
     }
 
@@ -1755,7 +1865,21 @@ final class TrackScene: SKScene {
         core.run(.sequence([.fadeOut(withDuration: 0.3), .removeFromParent()]))
     }
 
+    /// A damage arc from the pool: a worn field used to make and tear down
+    /// a shape node most frames, and the churn read as lag late in a race.
+    /// With every arc in the pool still lit, this one goes unseen.
     private func arc(at position: CGPoint, reach: CGFloat) {
+        let bolt: SKShapeNode
+        if let free = arcPool.first(where: { $0.parent == nil }) {
+            bolt = free
+        } else if arcPool.count < Self.arcPoolSize {
+            bolt = SKShapeNode()
+            bolt.strokeColor = Self.arcColor
+            bolt.lineWidth = 0.8
+            arcPool.append(bolt)
+        } else {
+            return
+        }
         let path = CGMutablePath()
         let start = Double.random(in: 0 ..< 2 * .pi)
         path.move(to: position)
@@ -1764,23 +1888,84 @@ final class TrackScene: SKScene {
             let hop = reach * CGFloat(step) / 3
             path.addLine(to: CGPoint(x: position.x + cos(angle) * hop, y: position.y + sin(angle) * hop))
         }
-        let bolt = SKShapeNode(path: path)
-        bolt.strokeColor = Self.arcColor
-        bolt.lineWidth = 0.8
+        bolt.removeAllActions()
+        bolt.path = path
+        bolt.alpha = 1
         effectLayer.addChild(bolt)
         bolt.run(.sequence([.fadeOut(withDuration: 0.12), .removeFromParent()]))
     }
 
+    /// A smoke puff from the pool; every ship is the same size, so one
+    /// circle serves them all and no puff is ever shaped twice.
     private func smoke(at position: CGPoint, radius: CGFloat) {
-        let puff = SKShapeNode(circleOfRadius: radius * 0.6)
-        puff.fillColor = SKColor(white: 0.55, alpha: 0.35)
-        puff.strokeColor = .clear
+        if smokeRadius != radius {
+            smokePool.forEach { $0.removeFromParent() }
+            smokePool = []
+            smokeRadius = radius
+        }
+        let puff: SKShapeNode
+        if let free = smokePool.first(where: { $0.parent == nil }) {
+            puff = free
+        } else if smokePool.count < Self.smokePoolSize {
+            puff = SKShapeNode(circleOfRadius: radius * 0.6)
+            puff.fillColor = SKColor(white: 0.55, alpha: 0.35)
+            puff.strokeColor = .clear
+            smokePool.append(puff)
+        } else {
+            return
+        }
+        puff.removeAllActions()
+        puff.setScale(1)
+        puff.alpha = 1
         puff.position = position
         effectLayer.addChild(puff)
         puff.run(.sequence([
             .group([.scale(to: 2.6, duration: 0.7), .fadeOut(withDuration: 0.7)]),
             .removeFromParent(),
         ]))
+    }
+
+    /// The pull arrow: an arrow a hull and a half long, pointing +x, that
+    /// `showPull` turns the way the slope under the pilot pulls.
+    private func buildPullArrow() {
+        let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
+        let path = CGMutablePath()
+        let tail = radius * 1.5
+        let tip = radius * 3.4
+        let head = radius * 0.7
+        path.move(to: CGPoint(x: tail, y: 0))
+        path.addLine(to: CGPoint(x: tip, y: 0))
+        path.move(to: CGPoint(x: tip - head, y: head))
+        path.addLine(to: CGPoint(x: tip, y: 0))
+        path.addLine(to: CGPoint(x: tip - head, y: -head))
+        pullArrow.path = path
+        pullArrow.strokeColor = Self.slopeColor
+        pullArrow.lineWidth = max(2, radius * 0.22)
+        pullArrow.lineCap = .round
+        pullArrow.lineJoin = .round
+        pullArrow.zPosition = 20
+        pullArrow.isHidden = true
+        if pullArrow.parent == nil { effectLayer.addChild(pullArrow) }
+    }
+
+    /// On a slope, the pilot's ship wears an arrow pointing the exact way
+    /// it is being pulled, brighter and longer the harder the pull; off
+    /// one, nothing. The road's chevrons say the same from above, but the
+    /// arrow is on the ship, whatever the zoom.
+    private func showPull(under car: CarState) {
+        let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
+        let pull = track.slopeVector(at: sample)
+        let felt = simd_length(pull)
+        guard felt > 0.05, !car.wrecked else {
+            pullArrow.isHidden = true
+            return
+        }
+        pullArrow.isHidden = false
+        pullArrow.position = point(car.position)
+        pullArrow.zRotation = CGFloat(atan2(pull.y, pull.x))
+        let share = CGFloat(min(1, felt))
+        pullArrow.setScale(0.75 + 0.45 * share)
+        pullArrow.alpha = 0.45 + 0.5 * share
     }
 
     // MARK: - Helpers
