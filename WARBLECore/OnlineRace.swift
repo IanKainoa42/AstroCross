@@ -100,7 +100,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 32: Kraken joins the built-ins; damage rides in the laps word.
     // v33: Itzakadoozie joins the built-in catalog; every peer must have it.
     /// 34: laps 0 means auto, by track length -- an older peer would race none.
-    public static let currentVersion: UInt16 = 34
+    /// 35: launches carry their reaction and every ship is paid by it, a
+    /// jump start floods until it is pumped back (`.relit`), bolts 20%
+    /// lighter, refire 0.65 s, one-letter snapshot keys.
+    public static let currentVersion: UInt16 = 35
 
     public var version: UInt16
     public var sequence: UInt64
@@ -234,8 +237,12 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         }
     }
 
+    // One-letter keys: a plist stores each key once and short unique text
+    // barely compresses, so this is ~50 bytes off every snapshot whatever
+    // the race looks like (a full omega field sat on the 1000 ceiling).
     private enum CodingKeys: String, CodingKey {
-        case race, tick, phase, elapsed, lapsToWin, finishOrder, cars, inputTicks, bolts, ropes
+        case race = "r", tick = "t", phase = "p", elapsed = "e", lapsToWin = "l"
+        case finishOrder = "f", cars = "c", inputTicks = "i", bolts = "b", ropes = "o"
     }
 
     // Binary plists store each array number as a separate object. Pack the
@@ -551,8 +558,10 @@ public extension Array where Element == TrackEvent {
                 if car == seat { local.append(.raceFinished(place: place)) }
             case let .impact(car, share):
                 local.append(.impact(car: map(car), share: share))
-            case let .launch(car, grade):
-                local.append(.launch(car: map(car), grade: grade))
+            case let .launch(car, grade, reaction):
+                local.append(.launch(car: map(car), grade: grade, reaction: reaction))
+            case let .relit(car):
+                local.append(.relit(car: map(car)))
             case .raceFinished:
                 break
             }

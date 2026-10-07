@@ -128,7 +128,9 @@ struct TrackView: View {
                         .accessibilityIdentifier("final-lap")
                 }
                 if session.state.phase != .finished, session.launchCall != nil || session.state.phase == .racing && session.weaponsColdSecondsRemaining > 0 {
-                    LaunchCallout(grade: session.launchCall, weaponsCold: session.weaponsColdSecondsRemaining)
+                    LaunchCallout(grade: session.launchCall, reaction: session.launchReaction,
+                                  pumpsLeft: session.flooded ? session.pumpsLeft : nil,
+                                  weaponsCold: session.weaponsColdSecondsRemaining)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)
@@ -979,6 +981,9 @@ struct StartLightsView: View {
 /// cold after it.
 private struct LaunchCallout: View {
     let grade: LaunchGrade?
+    let reaction: Double
+    /// A flooded engine: pumps of the gas still owed, nil once it runs.
+    let pumpsLeft: Int?
     let weaponsCold: Double
 
     var body: some View {
@@ -991,6 +996,18 @@ private struct LaunchCallout: View {
                     .shadow(color: tint(grade).opacity(0.6), radius: 8)
                     .transition(.scale(scale: 1.3).combined(with: .opacity))
                     .accessibilityIdentifier("launch-call")
+                if grade != .jumped {
+                    Text("\(Int((reaction * 1000).rounded())) ms")
+                        .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(tint(grade))
+                        .accessibilityIdentifier("launch-reaction")
+                }
+            }
+            if let pumpsLeft {
+                Text(pumpsLeft > 0 ? "PUMP THE GAS  " + String(repeating: "●", count: pumpsLeft) : "ENGINE CATCHING…")
+                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("relight-pumps")
             }
             if weaponsCold > 0 {
                 Label("WEAPONS ARM IN \(Int(weaponsCold.rounded(.up)))", systemImage: "lock.fill")
@@ -1006,7 +1023,8 @@ private struct LaunchCallout: View {
         switch grade {
         case .perfect: "PERFECT LAUNCH"
         case .good: "GOOD LAUNCH"
-        case .jumped: "JUMP START"
+        case .late: "LATE LAUNCH"
+        case .jumped: "ENGINE FLOODED"
         }
     }
 
@@ -1014,6 +1032,7 @@ private struct LaunchCallout: View {
         switch grade {
         case .perfect: .green
         case .good: .cyan
+        case .late: .yellow
         case .jumped: .red
         }
     }

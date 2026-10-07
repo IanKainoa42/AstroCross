@@ -1409,7 +1409,9 @@ struct SettleTests {
     @Test("A pilot wrecked in the lead is passed by the field that races on")
     func wreckedLeaderTakesWhatIsLeft() {
         var engine = CloseRacingFixtures.engine(rivals: 3)
-        for _ in 0 ..< 1500 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: true)]) }
+        // The pilot sits on the grid while the rivals get going: flown
+        // straight off a launch boost they would wreck on the first bend.
+        for _ in 0 ..< 1500 { engine.step(inputs: [0: .idle(tick: engine.state.tick)]) }
         #expect(engine.state.phase == .racing)
         // Park the pilot a nose ahead of every rival, then wreck them there.
         let lead = engine.state.cars.dropFirst().map(\.lapProgress).max()! + 0.02

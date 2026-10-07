@@ -138,6 +138,11 @@ public enum RopeTarget: Codable, Equatable, Sendable {
     case car(Int)
     case wall(SIMD2<Double>)
 
+    var isCar: Bool {
+        if case .car = self { return true }
+        return false
+    }
+
     func mapped(_ f: (Int) -> Int) -> RopeTarget {
         switch self {
         case .car(let c): return .car(f(c))
@@ -181,17 +186,23 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     case impact(car: Int, share: Double)
     /// The pilot took the flag.
     case raceFinished(place: Int)
-    /// How a pilot left the line when the lights went green.
-    case launch(car: Int, grade: LaunchGrade)
+    /// How a ship left the line when the lights went green, and its
+    /// reaction in seconds (0 for a jump start).
+    case launch(car: Int, grade: LaunchGrade, reaction: Double)
+    /// A jump-started engine caught again.
+    case relit(car: Int)
 }
 
-/// A pilot's start. The lights hold on red for a random beat, so a launch
-/// is a reaction, never a count: on the gas inside `launchPerfectSeconds`
-/// of the green is a perfect launch, inside `launchGoodSeconds` a good one,
-/// and on the gas before it a jump start that stalls the engine.
+/// A ship's start. The lights hold on red for a random beat, so a launch
+/// is a reaction, never a count. The boost is paid by the millisecond
+/// (`TrackConfiguration.launchBoost(reaction:)`); the grade is only its
+/// name: inside `launchPerfectSeconds` perfect, inside `launchGoodSeconds`
+/// good, later than that late, and on the gas before the green a jump
+/// start that floods the engine.
 public enum LaunchGrade: String, Codable, Equatable, Sendable {
     case perfect
     case good
+    case late
     case jumped
 }
 
@@ -204,7 +215,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A laser bolt's impact transfer as a share of a ship's velocity.
     /// Its effect is deliberately stronger than the firing recoil: a bolt
     /// should create a passing/elimination opportunity, not stop its owner.
-    public var boltMass = 0.55
+    /// 0.44, not 0.55: a bolt in the tail used to fling its target into
+    /// the lead (Ian, 2026-10-07, "about 20% too strong").
+    public var boltMass = 0.44
     /// How fast a laser bolt leaves the nose, over the shooter's own speed.
     public var boltSpeed = 7.5
     /// A laser has no kick: firing must not cost the attacker their line.
@@ -236,9 +249,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
     /// ships to a rail.
     public var slopePull = 1.4
-    /// Seconds both weapon pads stay dead after a bolt or a cast. 0.5, not
-    /// 0.4: at 0.4 the air was 20% too busy (Ian, 2026-10-02).
-    public var refireSeconds = 0.5
+    /// Seconds both weapon pads stay dead after a bolt or a cast. 0.65,
+    /// not 0.5 (Ian, 2026-10-07: "a little longer"); a solo slider.
+    public var refireSeconds = 0.65
     /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75
@@ -252,17 +265,25 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// back of the grid used to empty its bolts into the tails in front
     /// of it before anyone had moved; this lets the field string out first.
     public var weaponsColdSeconds = 3.0
-    /// On the gas this soon after the green: a perfect launch.
-    public var launchPerfectSeconds = 0.3
-    /// On the gas this soon after the green: a good launch.
-    public var launchGoodSeconds = 0.6
-    /// Speed handed straight to a perfect launch, along the nose. About a
-    /// third of a second of full burn: a real edge into the first corner,
-    /// not a race-winner on its own.
-    public var launchPerfectBoost = 1.0
-    public var launchGoodBoost = 0.5
-    /// A jump start: no burn for this long after the green.
-    public var jumpStartStallSeconds = 0.6
+    /// On the gas this soon after the green: called a perfect launch.
+    public var launchPerfectSeconds = 0.15
+    /// On the gas this soon after the green: called a good launch.
+    public var launchGoodSeconds = 0.3
+    /// Speed handed along the nose to a reaction of zero. It falls away on
+    /// the square of the reaction and is gone at `launchWindowSeconds`, so
+    /// every millisecond off the green costs more than the one after it:
+    /// 0.1 s against 0.3 s comes out about 0.47 s apart a second and a half
+    /// in -- the 0.2 s reaction gap, amplified 2.3x.
+    public var launchBoostMax = 2.0
+    public var launchWindowSeconds = 0.6
+    /// A jump start floods the engine: no burn for at least this long...
+    public var jumpStartStallSeconds = 1.0
+    /// ...and then only once the pilot has pumped the gas this many times
+    /// (presses, not a hold), the pod-racer restart.
+    public var relightPumps = 3
+    /// A flooded engine catches on its own after this long regardless, so
+    /// a pilot who never pumps (or an auto-thrust pad) is never left dead.
+    public var relightAutoSeconds = 2.5
     /// Bounce off a rail taken at a shallow angle. Low, so a glance settles
     /// the ship onto the rail to ride it; a kicker's ramp throws it back off
     /// on its own (`kickerBounce`).
@@ -330,6 +351,12 @@ public struct TrackConfiguration: Equatable, Sendable {
 
     public init() {}
 
+    /// Speed a launch this many seconds after the green is paid.
+    public func launchBoost(reaction: Double) -> Double {
+        let left = max(0, 1 - reaction / launchWindowSeconds)
+        return launchBoostMax * left * left
+    }
+
     public var cruiseSpeed: Double {
         if dragRate < 2.0 {
             return max(0.2, terminalSpeed - 0.02 * dragRate)
@@ -349,7 +376,7 @@ public struct TrackEngine: Sendable {
     public internal(set) var state: TrackState
     public private(set) var lastEvents: [TrackEvent] = []
     private var countdownRemaining: Double
-    private struct Trigger: Sendable {
+    struct Trigger: Equatable, Sendable {
         var fireHeld = false
         var ropeHeld = false
         var cooldown = 0
@@ -364,8 +391,11 @@ public struct TrackEngine: Sendable {
     /// Racing ticks left before weapons are live; set at the green.
     private var weaponsColdTicks = 0
     private struct Launch: Sendable {
-        /// A jump start: ticks left with the burn cut.
-        var stallTicks = 0
+        /// A jump start: the engine is flooded until it relights.
+        var flooded = false
+        /// Pumps of the gas since the jump; the gas as it stood last tick.
+        var pumps = 0
+        var gasWasOn = true
         /// A pilot who was off the gas at the green and has not pressed yet.
         var watching = false
         /// A rival's reaction: no burn before this many seconds of racing.
@@ -581,8 +611,8 @@ public struct TrackEngine: Sendable {
             var launch = Launch()
             if let input = inputs[index] {
                 if input.thrust {
-                    launch.stallTicks = Int((configuration.jumpStartStallSeconds / dt).rounded())
-                    events.append(.launch(car: index, grade: .jumped))
+                    launch.flooded = true
+                    events.append(.launch(car: index, grade: .jumped, reaction: 0))
                 } else {
                     launch.watching = true
                 }
@@ -593,36 +623,63 @@ public struct TrackEngine: Sendable {
         }
     }
 
-    /// The first second or so of a race: a stalled jump start burns
-    /// nothing, rivals wait out their reaction, and a pilot's first press
-    /// is graded and paid out along the nose.
+    /// The first seconds of a race: a flooded jump start burns nothing
+    /// until it is pumped back to life, rivals wait out their reaction, and
+    /// every ship's first press is timed and paid out along the nose.
     private mutating func launch(inputs: [Int: PlayerInput], controls: inout [PlayerInput], events: inout [TrackEvent]) {
         guard !launches.isEmpty else { return }
         for index in controls.indices where index < launches.count {
-            if launches[index].stallTicks > 0 {
-                launches[index].stallTicks -= 1
-                controls[index].thrust = false
+            if launches[index].flooded {
+                // Pumps are read off the raw pad: the burn below is cut.
+                let gas = inputs[index]?.thrust ?? false
+                if gas, !launches[index].gasWasOn { launches[index].pumps += 1 }
+                launches[index].gasWasOn = gas
+                let pumped = launches[index].pumps >= configuration.relightPumps
+                    && state.elapsed >= configuration.jumpStartStallSeconds
+                if pumped || state.elapsed >= configuration.relightAutoSeconds {
+                    launches[index].flooded = false
+                    events.append(.relit(car: index))
+                } else {
+                    controls[index].thrust = false
+                }
+                continue
             }
-            if inputs[index] == nil, state.elapsed < launches[index].holdUntil {
-                controls[index].thrust = false
+            if inputs[index] == nil, launches[index].holdUntil > 0 {
+                // A rival goes on its reaction, and is paid for it like
+                // anyone: the field strings out off the line.
+                if state.elapsed < launches[index].holdUntil {
+                    controls[index].thrust = false
+                    continue
+                }
+                let reaction = launches[index].holdUntil
+                launches[index].holdUntil = 0
+                pay(launch: index, reaction: reaction, events: &events)
+                continue
             }
+            // A seat with no pads at the green that has them now (a late
+            // guest) launches as a pilot would have: unpaid, and never later.
+            launches[index].holdUntil = 0
             guard launches[index].watching, inputs[index] != nil else { continue }
             if controls[index].thrust {
                 launches[index].watching = false
-                let grade: LaunchGrade? = state.elapsed <= configuration.launchPerfectSeconds ? .perfect
-                    : state.elapsed <= configuration.launchGoodSeconds ? .good : nil
-                guard let grade else { continue }
-                let car = state.cars[index]
-                let boost = grade == .perfect ? configuration.launchPerfectBoost : configuration.launchGoodBoost
-                state.cars[index].velocity += SIMD2(cos(car.heading), sin(car.heading)) * boost
-                events.append(.launch(car: index, grade: grade))
-            } else if state.elapsed > configuration.launchGoodSeconds {
+                pay(launch: index, reaction: state.elapsed, events: &events)
+            } else if state.elapsed > configuration.launchWindowSeconds {
                 launches[index].watching = false
             }
         }
-        if launches.allSatisfy({ $0.stallTicks == 0 && !$0.watching && state.elapsed >= $0.holdUntil }) {
+        if launches.allSatisfy({ !$0.flooded && !$0.watching && $0.holdUntil == 0 }) {
             launches = []
         }
+    }
+
+    private mutating func pay(launch index: Int, reaction: Double, events: inout [TrackEvent]) {
+        let boost = configuration.launchBoost(reaction: reaction)
+        guard boost > 0 else { return }
+        let car = state.cars[index]
+        state.cars[index].velocity += SIMD2(cos(car.heading), sin(car.heading)) * boost
+        let grade: LaunchGrade = reaction <= configuration.launchPerfectSeconds ? .perfect
+            : reaction <= configuration.launchGoodSeconds ? .good : .late
+        events.append(.launch(car: index, grade: grade, reaction: reaction))
     }
 
     private mutating func integrate(car index: Int, control: PlayerInput) {
@@ -702,70 +759,108 @@ public struct TrackEngine: Sendable {
     }
 
     private mutating func fireWeapons(controls: [PlayerInput], events: inout [TrackEvent]) {
-        let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
         if triggers.count != state.cars.count {
             triggers = Array(repeating: Trigger(), count: state.cars.count)
         }
         for index in state.cars.indices {
-            let control = controls[index]
-            var trigger = triggers[index]
-            defer {
-                trigger.fireHeld = control.fire
-                trigger.ropeHeld = control.rope
-                triggers[index] = trigger
-            }
-            // A fresh press lets go immediately, even during the refire delay.
-            // Release never depends on whether the pilot is still thrusting.
-            if control.rope, !trigger.ropeHeld,
-               let attached = state.ropes.first(where: { $0.owner == index }) {
+            let pull = Self.pullTrigger(
+                &state.cars[index],
+                trigger: &triggers[index],
+                control: controls[index],
+                roped: state.ropes.contains { $0.owner == index },
+                weaponsCold: weaponsColdTicks > 0,
+                configuration: configuration
+            )
+            switch pull {
+            case .none:
+                break
+            case .release:
+                guard let attached = state.ropes.first(where: { $0.owner == index }) else { break }
                 state.ropes.removeAll { $0.owner == index }
                 events.append(.ropeSnapped(car: index, target: attached.target))
-                if trigger.cooldown > 0 { trigger.cooldown -= 1 }
-                continue
-            }
-            if trigger.cooldown > 0 {
-                trigger.cooldown -= 1
-                continue
-            }
-            // Off the line nothing fires.
-            if weaponsColdTicks > 0 {
-                state.cars[index].ropeCharge = 0
-                continue
-            }
-            guard state.cars[index].finishSeconds == nil, !state.cars[index].wrecked else { continue }
-            let car = state.cars[index]
-            let nose = SIMD2(cos(car.heading), sin(car.heading))
-            let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
-            
-            state.cars[index].ropeCharge = 0
-
-            if control.fire, !trigger.fireHeld {
+            case let .bolt(muzzle, velocity):
                 state.bolts.append(Bolt(
                     owner: index,
                     position: muzzle,
-                    velocity: car.velocity + nose * configuration.boltSpeed,
-                    sampleIndex: car.sampleIndex,
+                    velocity: velocity,
+                    sampleIndex: state.cars[index].sampleIndex,
                     ticksLeft: Int((configuration.boltSeconds / configuration.stepDuration).rounded())
                 ))
-                state.cars[index].velocity -= nose * configuration.boltRecoil
-                trigger.cooldown = refire
                 events.append(.boltFired(car: index, position: muzzle))
-            } else if control.rope, !trigger.ropeHeld {
-                // One tap sends a full-reach line. The catch point, rather than
-                // the amount of time spent on the pad, determines rope length.
-                state.cars[index].velocity -= nose * configuration.ropeRecoil
-                trigger.cooldown = refire
+            case let .rope(muzzle):
                 let cast = castRope(from: index, charge: 1)
                 if let target = cast.target {
-                    state.ropes.append(Rope(
-                        owner: index,
-                        target: target,
-                        ticksLeft: Int((configuration.ropeSeconds / configuration.stepDuration).rounded())
-                    ))
+                    state.ropes.append(Rope(owner: index, target: target, ticksLeft: Self.ropeTicks(configuration)))
                 }
                 events.append(.ropeCast(car: index, target: cast.target, from: muzzle, to: cast.end))
             }
         }
+    }
+
+    /// What one ship's pads did with its weapons this tick.
+    enum TriggerPull: Equatable, Sendable {
+        case none
+        /// A fresh rope press with a rope out lets it go.
+        case release
+        /// A bolt left the muzzle at this velocity.
+        case bolt(muzzle: SIMD2<Double>, velocity: SIMD2<Double>)
+        /// A rope went out from the muzzle; where it lands is the caller's.
+        case rope(muzzle: SIMD2<Double>)
+    }
+
+    static func ropeTicks(_ configuration: TrackConfiguration) -> Int {
+        Int((configuration.ropeSeconds / configuration.stepDuration).rounded())
+    }
+
+    /// One ship's trigger for one tick: the refire delay, the cold start,
+    /// and the recoil a shot or a cast costs the shooter. The host runs it
+    /// for every car and a predicting guest for its own, so a guest's ship
+    /// kicks back the moment it fires instead of a round trip later.
+    static func pullTrigger(
+        _ car: inout CarState,
+        trigger: inout Trigger,
+        control: PlayerInput,
+        roped: Bool,
+        weaponsCold: Bool,
+        configuration: TrackConfiguration
+    ) -> TriggerPull {
+        defer {
+            trigger.fireHeld = control.fire
+            trigger.ropeHeld = control.rope
+        }
+        // A fresh press lets go immediately, even during the refire delay.
+        // Release never depends on whether the pilot is still thrusting.
+        if control.rope, !trigger.ropeHeld, roped {
+            if trigger.cooldown > 0 { trigger.cooldown -= 1 }
+            return .release
+        }
+        if trigger.cooldown > 0 {
+            trigger.cooldown -= 1
+            return .none
+        }
+        // Off the line nothing fires.
+        if weaponsCold {
+            car.ropeCharge = 0
+            return .none
+        }
+        guard car.finishSeconds == nil, !car.wrecked else { return .none }
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
+        car.ropeCharge = 0
+        let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
+        if control.fire, !trigger.fireHeld {
+            let velocity = car.velocity + nose * configuration.boltSpeed
+            car.velocity -= nose * configuration.boltRecoil
+            trigger.cooldown = refire
+            return .bolt(muzzle: muzzle, velocity: velocity)
+        } else if control.rope, !trigger.ropeHeld {
+            // One tap sends a full-reach line. The catch point, rather than
+            // the amount of time spent on the pad, determines rope length.
+            car.velocity -= nose * configuration.ropeRecoil
+            trigger.cooldown = refire
+            return .rope(muzzle: muzzle)
+        }
+        return .none
     }
 
     func castRope(from index: Int, charge: Double) -> (target: RopeTarget?, end: SIMD2<Double>) {
@@ -782,18 +877,30 @@ public struct TrackEngine: Sendable {
         track: TrackGeometry,
         configuration: TrackConfiguration
     ) -> (target: RopeTarget?, end: SIMD2<Double>) {
-        let car = state.cars[index]
+        castRope(from: index, charge: charge, cars: state.cars, deformation: state.deformation,
+                 track: track, configuration: configuration)
+    }
+
+    static func castRope(
+        from index: Int,
+        charge: Double,
+        cars: [CarState],
+        deformation: RailDeformation,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> (target: RopeTarget?, end: SIMD2<Double>) {
+        let car = cars[index]
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let maxReach = configuration.ropeRange * charge
         let reach = clearRun(
             from: car.position, along: nose, limit: maxReach, near: car.sampleIndex,
-            track: track, deformation: state.deformation, stride: configuration.shipRadius
+            track: track, deformation: deformation, stride: configuration.shipRadius
         )
         let catchRadius = configuration.shipRadius * configuration.ropeCatch
         var caughtCar: (index: Int, along: Double)?
-        for other in state.cars.indices where other != index && !state.cars[other].wrecked {
-            guard track.sameLevel(car.sampleIndex, state.cars[other].sampleIndex) else { continue }
-            let gap = state.cars[other].position - car.position
+        for other in cars.indices where other != index && !cars[other].wrecked {
+            guard track.sameLevel(car.sampleIndex, cars[other].sampleIndex) else { continue }
+            let gap = cars[other].position - car.position
             let along = simd_dot(gap, nose)
             guard along > 0, along <= reach else { continue }
             let off = abs(gap.x * nose.y - gap.y * nose.x)
@@ -844,44 +951,56 @@ public struct TrackEngine: Sendable {
     /// lost. It lets go when time runs out, the pair close up or pull too
     /// far apart, a rail comes between them, or either takes the flag.
     private mutating func haulRopes(events: inout [TrackEvent]) {
-        let dt = configuration.stepDuration
         state.ropes = state.ropes.compactMap { rope in
             var rope = rope
             let owner = state.cars[rope.owner]
             rope.ticksLeft -= 1
             let active = rope.ticksLeft > 0 && owner.finishSeconds == nil && !owner.wrecked
             
-            switch rope.target {
-            case .car(let targetIndex):
-                let target = state.cars[targetIndex]
-                let gap = target.position - owner.position
-                let length = simd_length(gap)
-                let holds = active
-                    && length > configuration.shipRadius * 2.5
-                    && length < configuration.ropeRange * 1.3
-                    && target.finishSeconds == nil
-                    && !target.wrecked
-                    && track.sameLevel(owner.sampleIndex, target.sampleIndex)
-                    && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex) >= length - 0.01
-                guard holds else {
-                    events.append(.ropeSnapped(car: rope.owner, target: rope.target))
-                    return nil
-                }
-                let pull = gap / length * (configuration.ropePull * dt)
-                state.cars[rope.owner].velocity += pull
-                state.cars[targetIndex].velocity -= pull
-                return rope
-                
-            case .wall(let anchorPoint):
-                guard active, let pull = Self.wallRopeImpulse(owner: owner, anchor: anchorPoint,
-                    remainingTicks: rope.ticksLeft, configuration: configuration, track: track,
-                    deformation: state.deformation) else {
-                    events.append(.ropeSnapped(car: rope.owner, target: rope.target))
-                    return nil
-                }
-                state.cars[rope.owner].velocity += pull
-                return rope
+            var target: CarState?
+            if case let .car(targetIndex) = rope.target { target = state.cars[targetIndex] }
+            guard let pull = Self.ropeHaul(owner: owner, rope: rope, target: target, active: active,
+                track: track, configuration: configuration, deformation: state.deformation) else {
+                events.append(.ropeSnapped(car: rope.owner, target: rope.target))
+                return nil
             }
+            state.cars[rope.owner].velocity += pull
+            if case let .car(targetIndex) = rope.target { state.cars[targetIndex].velocity -= pull }
+            return rope
+        }
+    }
+
+    /// One tick of a holding rope's pull on its owner, or nil if it lets go.
+    /// A ship on the end is pulled back by as much. `rope.ticksLeft` is
+    /// already this tick's.
+    static func ropeHaul(
+        owner: CarState,
+        rope: Rope,
+        target: CarState?,
+        active: Bool,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) -> SIMD2<Double>? {
+        switch rope.target {
+        case .car:
+            guard let target else { return nil }
+            let gap = target.position - owner.position
+            let length = simd_length(gap)
+            let holds = active
+                && length > configuration.shipRadius * 2.5
+                && length < configuration.ropeRange * 1.3
+                && target.finishSeconds == nil
+                && !target.wrecked
+                && track.sameLevel(owner.sampleIndex, target.sampleIndex)
+                && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                            track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
+            guard holds else { return nil }
+            return gap / length * (configuration.ropePull * configuration.stepDuration)
+        case .wall(let anchorPoint):
+            guard active else { return nil }
+            return wallRopeImpulse(owner: owner, anchor: anchorPoint, remainingTicks: rope.ticksLeft,
+                configuration: configuration, track: track, deformation: deformation)
         }
     }
 
@@ -1749,11 +1868,81 @@ public extension TrackEngine {
         rutMap: TrackRutMap,
         phase: RacePhase
     ) -> SettledShip {
+        var arms = ShipArms()
+        return stepShip(ship, control: control, track: track, configuration: configuration,
+                        deformation: deformation, rutMap: rutMap, phase: phase,
+                        arms: &arms, weaponsCold: true, field: [])
+    }
+
+    /// One ship's own weapons, as the host keeps them for its car: the
+    /// trigger and the rope it has out.
+    struct ShipArms: Equatable, Sendable {
+        var trigger = Trigger()
+        var rope: Rope?
+    }
+
+    /// The same tick with the ship's own weapons in it, in the host's order:
+    /// flight, then the trigger (recoil, a cast), then the rope's haul, then
+    /// the rails. `field` is every ship as last heard, by car, with this one
+    /// as car zero; a cast catches one of them and a rope on one hauls
+    /// towards where it was. A bolt that leaves is the host's to fly; only
+    /// its kick on the shooter is here.
+    internal static func stepShip(
+        _ ship: CarState,
+        control: PlayerInput,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        rutMap: TrackRutMap,
+        phase: RacePhase,
+        arms: inout ShipArms,
+        weaponsCold: Bool,
+        field: [CarState]
+    ) -> SettledShip {
         // On the grid nothing moves; the host's step does not integrate either.
-        guard phase != .countdown, !ship.wrecked else { return SettledShip(car: ship) }
-        let grip = wallGrip(ship, track: track, configuration: configuration, deformation: deformation)
-        let flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
-        return settle(
+        guard phase != .countdown else { return SettledShip(car: ship) }
+        var flown = ship
+        if !ship.wrecked {
+            let grip = wallGrip(ship, track: track, configuration: configuration, deformation: deformation)
+            flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
+        }
+        var events: [TrackEvent] = []
+        let pull = pullTrigger(&flown, trigger: &arms.trigger, control: control, roped: arms.rope != nil,
+                               weaponsCold: weaponsCold, configuration: configuration)
+        switch pull {
+        case .none:
+            break
+        case .release:
+            if let rope = arms.rope { events.append(.ropeSnapped(car: 0, target: rope.target)) }
+            arms.rope = nil
+        case let .bolt(muzzle, _):
+            events.append(.boltFired(car: 0, position: muzzle))
+        case let .rope(muzzle):
+            var cars = field.isEmpty ? [flown] : field
+            cars[0] = flown
+            let cast = castRope(from: 0, charge: 1, cars: cars, deformation: deformation,
+                                track: track, configuration: configuration)
+            if let target = cast.target {
+                arms.rope = Rope(owner: 0, target: target, ticksLeft: ropeTicks(configuration))
+            }
+            events.append(.ropeCast(car: 0, target: cast.target, from: muzzle, to: cast.end))
+        }
+        if var rope = arms.rope {
+            rope.ticksLeft -= 1
+            let active = rope.ticksLeft > 0 && flown.finishSeconds == nil && !flown.wrecked
+            var target: CarState?
+            if case let .car(index) = rope.target, index > 0, field.indices.contains(index) { target = field[index] }
+            if let haul = ropeHaul(owner: flown, rope: rope, target: target, active: active,
+                                   track: track, configuration: configuration, deformation: deformation) {
+                flown.velocity += haul
+                arms.rope = rope
+            } else {
+                events.append(.ropeSnapped(car: 0, target: rope.target))
+                arms.rope = nil
+            }
+        }
+        guard !ship.wrecked else { return SettledShip(car: flown, events: events) }
+        var settled = settle(
             flown,
             index: 0,
             track: track,
@@ -1765,5 +1954,7 @@ public extension TrackEngine {
             lapsToWin: .max,
             elapsed: 0
         )
+        settled.events = events + settled.events
+        return settled
     }
 }

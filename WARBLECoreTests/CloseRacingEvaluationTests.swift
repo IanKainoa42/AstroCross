@@ -50,6 +50,7 @@ struct CloseRacingEvaluationTests {
                 for (eventIndex,event) in engine.lastEvents.enumerated() {
                     if case let .impact(_, share) = event, eventIndex < firstRail, share > 1 { shipImpacts.append(share * config.crashOutClosingSpeed) }
                     if case .carWrecked(let car, _, _, _) = event {
+                        print("EVALWRECK \(id) car=\(car) at=\(String(format: "%.2f", engine.state.elapsed))")
                         if engine.lastEvents.contains(where: { if case .railStrike(let index, _, _, _, _) = $0 { return index == car }; return false }) { fatalWalls += 1 }
                         else { fatalShips += 1 }
                     }

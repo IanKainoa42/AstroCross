@@ -95,7 +95,16 @@ struct BotWeaponPlan: Sendable {
         } else if case .car(let index) = cast.target {
             let distance = simd_distance(c.car.position, c.state.cars[index].position)
             // Alternate available attacks; neither is exclusive to a profile.
-            if (Int(c.state.elapsed / 1.1) + c.carIndex) % 2 == 0 && distance > 0.25 {
+            let window = Int(c.state.elapsed / 1.1)
+            if (window + c.carIndex) % 2 == 0 && distance > 0.25 {
+                // Two lasso chances in five are let go: bots roped about
+                // 40% too often (Ian, 2026-10-07). The pause is as long as
+                // a held rope ties the bot up (`ropeSeconds` + the 1 s
+                // after), so a passed-up lasso turns into no other throw.
+                if (window / 2 + c.carIndex) % 5 < 2 {
+                    nextAction = c.state.elapsed + c.configuration.ropeSeconds + 1.0
+                    return input
+                }
                 target = .car(index); began = c.state.elapsed
                 return apply(to: input, route: route, context: c)
             } else if distance < 1.2 {
