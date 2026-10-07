@@ -402,7 +402,7 @@ struct RootView: View {
                         in: 1 ... GrandPrix.maximumRounds
                     )
                     .accessibilityIdentifier("home-races")
-                    Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+                    Stepper(tuning.laps == TrackTuningSnapshot.autoLaps ? "Laps: Auto (\(tuning.snapshot.racedLaps))" : "Laps: \(tuning.laps)", value: $tuning.laps, in: TrackTuningSnapshot.autoLaps ... 10)
                         .accessibilityIdentifier("home-laps")
                     Stepper(
                         tuning.rivalCount == 0 ? "Time trial" : "Rivals: \(tuning.rivalCount)",

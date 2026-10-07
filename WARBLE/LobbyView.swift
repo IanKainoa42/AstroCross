@@ -197,7 +197,11 @@ struct LobbyView: View {
             )
             .disabled(!formatOpen)
             .accessibilityIdentifier("lobby-ships")
-            Stepper("LAPS: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+            Stepper(
+                tuning.laps == TrackTuningSnapshot.autoLaps ? "LAPS: AUTO" : "LAPS: \(tuning.laps)",
+                value: $tuning.laps,
+                in: TrackTuningSnapshot.autoLaps ... 10
+            )
                 .accessibilityIdentifier("lobby-laps")
             Stepper(
                 tuning.races == 1 ? "SINGLE RACE" : "GRAND PRIX: \(tuning.races)",

@@ -800,7 +800,7 @@ final class TrackSession {
         startHold: Double = 0
     ) -> TrackEngine {
         TrackEngine(
-            track: tuning.track, configuration: tuning.configuration, laps: tuning.laps,
+            track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps,
             pilots: pilots, grid: grid, startHold: startHold
         )
     }

@@ -427,3 +427,15 @@ public enum TrackCatalog {
 
 /// Finds the framework's own bundle when built by Xcode rather than SwiftPM.
 private final class TrackBundleToken {}
+
+public extension TrackCatalog {
+    /// Auto laps race about the same distance everywhere: ten laps of Oval.
+    static let autoLapDistance = 240.0
+
+    /// Three laps on the long tracks, up to ten on short ones like Oval; a
+    /// track sitting halfway between two counts gets the extra lap.
+    static func laps(forLength length: Double) -> Int {
+        guard length > 0 else { return 3 }
+        return min(10, max(3, Int((autoLapDistance / length).rounded(.toNearestOrAwayFromZero))))
+    }
+}

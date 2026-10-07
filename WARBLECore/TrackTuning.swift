@@ -4,6 +4,7 @@ import Observation
 /// Everything a race is set up with, as plain values.
 public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var trackID: String
+    /// Laps to race; `autoLaps` (0) picks them from the track's length.
     public var laps: Int
     /// Races in a Grand Prix; one is a plain race.
     public var races: Int
@@ -64,7 +65,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public init(
         trackID: String = TrackCatalog.defaultID,
-        laps: Int = 2,
+        laps: Int = TrackTuningSnapshot.autoLaps,
         races: Int = 4,
         rivalCount: Int = 10,
         rivalPace: Double = 3.0,
@@ -133,6 +134,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let defaults = TrackTuningSnapshot()
 
     public var track: TrackGeometry { TrackCatalog.track(id: trackID) }
+
+    /// The laps setting that means "by the track's length".
+    public static let autoLaps = 0
+    /// What the race is actually run over: the pilot's pick, or on auto
+    /// the track's own count (`TrackCatalog.laps(forLength:)`).
+    public var racedLaps: Int { laps > 0 ? laps : TrackCatalog.laps(forLength: track.totalLength) }
 
     public var configuration: TrackConfiguration {
         var configuration = TrackConfiguration()
@@ -208,7 +215,7 @@ public final class TrackTuningStore {
 
     private enum Keys {
         static let trackID = "warble.trackID"
-        static let laps = "warble.laps2"
+        static let laps = "warble.laps3"
         static let races = "warble.races1"
         static let rivalCount = "warble.rivalCount2"
         static let rivalPace = "warble.rivalPace2"
