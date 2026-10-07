@@ -997,7 +997,7 @@ private struct LaunchCallout: View {
                     .transition(.scale(scale: 1.3).combined(with: .opacity))
                     .accessibilityIdentifier("launch-call")
                 if grade != .jumped {
-                    Text("\(Int((reaction * 1000).rounded())) ms")
+                    Text("\(Int((min(max(reaction.isFinite ? reaction : 0, 0), 10) * 1000).rounded())) ms")
                         .font(.system(size: 14, weight: .heavy, design: .monospaced))
                         .foregroundStyle(tint(grade))
                         .accessibilityIdentifier("launch-reaction")

@@ -163,7 +163,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.crashOutWallSpeed = crashOutWallSpeed
         configuration.crashOutClosingSpeed = crashOutShipSpeed
         configuration.wreckAtFullDamage = hullDamage && wreckAtFullDamage
-        configuration.refireSeconds = refireSeconds
+        // Rides the host's tuning online: keep it finite and in the slider's range.
+        configuration.refireSeconds = refireSeconds.isFinite ? min(max(refireSeconds, 0.3), 1.5) : 0.65
         configuration.powerAtWreck = powerAtWreck
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
