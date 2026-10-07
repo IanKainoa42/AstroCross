@@ -39,6 +39,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var crashOutShipSpeed: Double
     /// With hull damage on, a hull worn to 100% blows the ship up.
     public var wreckAtFullDamage: Bool
+    /// Seconds both weapon pads stay dead after a bolt or a cast.
+    public var refireSeconds: Double
     public var damagePerHit: Double
     public var powerAtWreck: Double
     /// How fast lines get carved and darkened into the tarmac per lap.
@@ -83,6 +85,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         crashOutWallSpeed: Double = 2.7,
         crashOutShipSpeed: Double = 4.5,
         wreckAtFullDamage: Bool = true,
+        refireSeconds: Double = 0.65,
         damagePerHit: Double = 0.03,
         powerAtWreck: Double = 0.85,
         rutWearRate: Double = 0.003,
@@ -116,6 +119,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.crashOutWallSpeed = crashOutWallSpeed
         self.crashOutShipSpeed = crashOutShipSpeed
         self.wreckAtFullDamage = wreckAtFullDamage
+        self.refireSeconds = refireSeconds
         self.damagePerHit = damagePerHit
         self.powerAtWreck = powerAtWreck
         self.rutWearRate = rutWearRate
@@ -152,6 +156,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.crashOutWallSpeed = crashOutWallSpeed
         configuration.crashOutClosingSpeed = crashOutShipSpeed
         configuration.wreckAtFullDamage = hullDamage && wreckAtFullDamage
+        configuration.refireSeconds = refireSeconds
         configuration.powerAtWreck = powerAtWreck
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
@@ -193,6 +198,7 @@ public final class TrackTuningStore {
     public var crashOutWallSpeed: Double { didSet { defaults.set(crashOutWallSpeed, forKey: Keys.crashOutWallSpeed) } }
     public var crashOutShipSpeed: Double { didSet { defaults.set(crashOutShipSpeed, forKey: Keys.crashOutShipSpeed) } }
     public var wreckAtFullDamage: Bool { didSet { defaults.set(wreckAtFullDamage, forKey: Keys.wreckAtFullDamage) } }
+    public var refireSeconds: Double { didSet { defaults.set(refireSeconds, forKey: Keys.refireSeconds) } }
     public var damagePerHit: Double { didSet { defaults.set(damagePerHit, forKey: Keys.damagePerHit) } }
     public var powerAtWreck: Double { didSet { defaults.set(powerAtWreck, forKey: Keys.powerAtWreck) } }
     public var rutWearRate: Double { didSet { defaults.set(rutWearRate, forKey: Keys.rutWearRate) } }
@@ -221,6 +227,7 @@ public final class TrackTuningStore {
         static let crashOutWallSpeed = "warble.crashOutWallSpeed2"
         static let crashOutShipSpeed = "warble.crashOutShipSpeed2"
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
+        static let refireSeconds = "warble.refireSeconds1"
         static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
@@ -264,6 +271,7 @@ public final class TrackTuningStore {
         crashOutWallSpeed = read(Keys.crashOutWallSpeed, fallback.crashOutWallSpeed)
         crashOutShipSpeed = read(Keys.crashOutShipSpeed, fallback.crashOutShipSpeed)
         wreckAtFullDamage = defaults.object(forKey: Keys.wreckAtFullDamage) as? Bool ?? fallback.wreckAtFullDamage
+        refireSeconds = read(Keys.refireSeconds, fallback.refireSeconds)
         drift = read(Keys.drift, fallback.drift)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
@@ -306,6 +314,7 @@ public final class TrackTuningStore {
             crashOutWallSpeed: crashOutWallSpeed,
             crashOutShipSpeed: crashOutShipSpeed,
             wreckAtFullDamage: wreckAtFullDamage,
+            refireSeconds: refireSeconds,
             damagePerHit: damagePerHit,
             powerAtWreck: powerAtWreck,
             rutWearRate: rutWearRate,
@@ -343,6 +352,7 @@ public final class TrackTuningStore {
         crashOutWallSpeed = fallback.crashOutWallSpeed
         crashOutShipSpeed = fallback.crashOutShipSpeed
         wreckAtFullDamage = fallback.wreckAtFullDamage
+        refireSeconds = fallback.refireSeconds
         damagePerHit = fallback.damagePerHit
         powerAtWreck = fallback.powerAtWreck
         rutWearRate = fallback.rutWearRate

@@ -159,7 +159,7 @@ final class TrackScene: SKScene {
     private var viewScale: CGFloat = 1
     private var targetScale: CGFloat = 1
     private var isBuilt = false
-    private var lastTick: UInt64?
+    private var lastRenderTime: CFTimeInterval?
     private var shake: CGFloat = 0
 
     private static let chunkSize = 24
@@ -330,7 +330,7 @@ final class TrackScene: SKScene {
         fieldSize = state.cars.count
         self.shipScale = CGFloat(shipScale)
         isBuilt = false
-        lastTick = nil
+        lastRenderTime = nil
         shake = 0
         spectating = false
         viewScale = 1
@@ -1340,11 +1340,12 @@ final class TrackScene: SKScene {
         drawWeapons(snapshot)
         drawAim(snapshot)
         if let pilot = snapshot.cars.first { impactMeter.position = point(pilot.position) }
+        let now = CACurrentMediaTime()
         var dt = 1.0 / 60
-        if let lastTick, snapshot.tick > lastTick {
-            dt = min(0.1, Double(snapshot.tick - lastTick) * configuration.stepDuration)
+        if let lastRenderTime {
+            dt = min(0.1, now - lastRenderTime)
         }
-        lastTick = snapshot.tick
+        lastRenderTime = now
 
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         // A worn field used to spawn arcs and smoke without limit: a few a
@@ -1602,7 +1603,7 @@ final class TrackScene: SKScene {
                 if car == 0, shakeEnabled { shake = max(shake, 5) }
             case let .impact(car, share) where car == 0:
                 showImpact(share: share)
-            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact, .launch:
+            case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact, .launch, .relit:
                 break
             }
         }

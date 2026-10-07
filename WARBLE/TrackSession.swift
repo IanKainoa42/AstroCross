@@ -33,9 +33,17 @@ final class TrackSession {
     /// restart or the next round of a Grand Prix calls it again with
     /// nothing to reset.
     private var startCall: Int?
-    /// The pilot's launch off the green, on screen for a beat.
+    /// The pilot's launch off the green, on screen for a beat, and its
+    /// reaction in seconds.
     private(set) var launchCall: LaunchGrade?
+    private(set) var launchReaction = 0.0
     private var launchShown = 0.0
+    /// A jump start flooded the engine: pumps of the gas still owed before
+    /// it catches. The engine decides when it relights (`.relit`); this
+    /// count is only the HUD's, from this board's own pad.
+    private(set) var flooded = false
+    private(set) var pumpsLeft = 0
+    private var floodGas = true
     /// Seconds since the green on this board.
     private var sinceGreen = 0.0
     /// Auto-accelerate hands the burn over only once the pilot has launched
@@ -481,6 +489,12 @@ final class TrackSession {
             sinceGreen = 0
             autoLaunched = false
             launchPressed = false
+            flooded = false
+        } else if flooded {
+            // Pumping: the pad is raw gas, and auto-accelerate waits.
+            sinceGreen += elapsed
+            if thrust, !floodGas { pumpsLeft = max(0, pumpsLeft - 1) }
+            floodGas = thrust
         } else {
             sinceGreen += elapsed
             if !autoLaunched {
@@ -491,7 +505,7 @@ final class TrackSession {
                 }
             }
         }
-        if launchCall != nil {
+        if launchCall != nil, !flooded {
             launchShown += elapsed
             if launchShown > 1.4 { launchCall = nil }
         }
@@ -591,7 +605,7 @@ final class TrackSession {
         // is for everyone, and a pilot who never touches it is handed the
         // burn a beat after the green, too late for a graded launch.
         let burning: Bool
-        if !UserDefaults.standard.bool(forKey: "autoThrust") {
+        if !UserDefaults.standard.bool(forKey: "autoThrust") || flooded {
             burning = thrust
         } else if autoLaunched {
             burning = !thrust
@@ -620,18 +634,21 @@ final class TrackSession {
             // here now instead of a round trip from now.
             var flown = heldPads
             flown.tick = tick
-            if let strikes = predictor?.advance(flown, phase: phase) {
-                predicted += strikes
+            // A flooded engine burns nothing on the host; the pumps still go
+            // out on the wire, but the predicted ship must not fly on them.
+            if flooded { flown.thrust = false }
+            if let events = predictor?.advance(flown, phase: phase) {
+                predicted += events
             }
         }
         predictor?.decay(dt: elapsed)
-        // The ship hits the rail on this screen the moment it happens here;
-        // the host's own word on that strike is dropped in `receive(_:)`.
-        // Laps and the flag stay the host's call.
-        let strikes = predicted.filter { if case .railStrike = $0 { true } else { false } }
-        if !strikes.isEmpty {
-            scene.present(strikes)
-            announce(strikes)
+        // The ship hits the rail, fires and casts on this screen the moment
+        // it happens here; the host's own word on those is dropped in
+        // `receive(_:)`. Laps and the flag stay the host's call.
+        let own = predicted.filter(Self.isPredicted)
+        if !own.isEmpty {
+            scene.present(own)
+            announce(own)
         }
         guard let hostState else { return }
         smoothing.decay(dt: elapsed)
@@ -651,11 +668,23 @@ final class TrackSession {
         if let predictor, shown.cars[0].finishSeconds == nil, !shown.cars[0].wrecked {
             shown.cars[0] = predictor.displayed
             shown.deformation = predictor.deformation
+            shown.ropes.removeAll { $0.owner == 0 }
+            if let rope = predictor.rope { shown.ropes.append(rope) }
         }
         state = shown
         refreshTags()
         refreshHulls()
         scene.snapshot = state
+    }
+
+    /// What a guest's own ship does that its prediction shows first.
+    private static func isPredicted(_ event: TrackEvent) -> Bool {
+        switch event {
+        case .railStrike(car: 0, _, _, _, _), .boltFired(car: 0, _), .ropeCast(car: 0, _, _, _), .ropeSnapped(car: 0, _):
+            true
+        default:
+            false
+        }
     }
 
     private func receive(_ snapshot: RaceSnapshot) {
@@ -676,7 +705,8 @@ final class TrackSession {
             rails: rails,
             railsTick: railsTick,
             ruts: ruts,
-            rutsTick: rutsTick
+            rutsTick: rutsTick,
+            field: corrected
         )
         if let predicted = predictor?.tick, predicted > tick {
             // A stall here let the host get ahead of our count: pick up
@@ -688,9 +718,10 @@ final class TrackSession {
     private func receive(_ events: [TrackEvent]) {
         var local = events.localized(for: seat)
         if predictor != nil {
-            // Our own rail strikes already sparked when the prediction hit;
-            // the host's, a round trip later, would spark them twice.
-            local.removeAll { if case .railStrike(car: 0, _, _, _, _) = $0 { true } else { false } }
+            // Our own strikes, shots and casts already showed when the
+            // prediction made them; the host's, a round trip later, would
+            // show them twice.
+            local.removeAll(where: Self.isPredicted)
         }
         guard !local.isEmpty else { return }
         scene.present(local)
@@ -744,8 +775,9 @@ final class TrackSession {
                 } else {
                     FeedbackCenter.shared.tap()
                 }
-            case let .launch(car, grade) where car == 0:
+            case let .launch(car, grade, reaction) where car == 0:
                 launchCall = grade
+                launchReaction = reaction
                 launchShown = 0
                 switch grade {
                 case .perfect:
@@ -754,10 +786,20 @@ final class TrackSession {
                 case .good:
                     SpatialAudioCenter.shared.play(frequency: 1175, duration: 0.14, positionX: 0)
                     FeedbackCenter.shared.tap()
+                case .late:
+                    SpatialAudioCenter.shared.play(frequency: 660, duration: 0.12, positionX: 0)
                 case .jumped:
                     SpatialAudioCenter.shared.play(frequency: 220, duration: 0.35, positionX: 0)
                     FeedbackCenter.shared.startLight(go: false)
+                    flooded = true
+                    pumpsLeft = engine.configuration.relightPumps
+                    floodGas = true
                 }
+            case .relit(0):
+                flooded = false
+                launchCall = nil
+                SpatialAudioCenter.shared.play(frequency: 440, duration: 0.18, positionX: 0)
+                FeedbackCenter.shared.startLight(go: true)
             case let .raceFinished(place):
                 let wrecked = events.contains { if case .carWrecked(0, _, _, _) = $0 { return true }; return false }
                 // Where the pilot finishes sets where they qualify next time.

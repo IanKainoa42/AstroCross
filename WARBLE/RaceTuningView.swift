@@ -149,6 +149,8 @@ struct RaceTuningView: View {
                 }
                 GroupBox("Derby") {
                     VStack(spacing: 14) {
+                        TuningSlider(title: "Weapon refire, solo (seconds)", value: $tuning.refireSeconds, range: 0.3 ... 1.5, step: 0.05)
+                            .accessibilityIdentifier("refire-slider")
                         Toggle("Crash Out: any hard hit, wall or ship, blows you up", isOn: $tuning.crashOutMode)
                             .tint(.orange)
                             .accessibilityIdentifier("crash-out-toggle")

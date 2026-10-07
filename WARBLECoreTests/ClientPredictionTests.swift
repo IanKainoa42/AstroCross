@@ -47,8 +47,18 @@ private struct Table {
     var tick = 0
     /// Every reconciliation's correction, in order.
     var corrections: [Double] = []
+    /// How far each reconciliation moved the predicted ship itself, easing
+    /// aside: what the prediction got wrong.
+    var errors: [Double] = []
+    /// Ropes the host has seen the guest cast.
+    var casts = 0
+    /// The pilot's pads, by tick.
+    var script: (Int) -> PlayerInput = pads
     /// Pad packets the link loses, by the tick they were sent.
     var dropped: Set<Int> = []
+    /// Extra ticks on the wire for pad packets sent in a window: a ping
+    /// spike. Later packets queue behind them and land in a burst.
+    var spike: (from: Int, to: Int, extra: Int)?
     /// The rails and ruts as the guest has heard them: a quarter second and
     /// a second behind the host, plus the transit, as in the session.
     var rails: RailDeformation
@@ -90,20 +100,27 @@ private struct Table {
         }
         while let first = snapshotsInFlight.first, first.arrives <= tick {
             snapshotsInFlight.removeFirst()
+            let predicted = guest.car.position
+            let field = first.snapshot.state(deformation: rails, rutMap: ruts)
             guest.reconcile(
-                authoritative: first.snapshot.state(deformation: rails, rutMap: ruts).cars[0],
+                authoritative: field.cars[0],
                 acknowledgedTick: first.snapshot.inputTick(forCar: 0) ?? 0,
                 phase: .racing,
                 rails: rails,
                 railsTick: railsTick,
                 ruts: ruts,
-                rutsTick: rutsTick
+                rutsTick: rutsTick,
+                field: field
             )
             corrections.append(guest.lastCorrection)
+            errors.append(simd_length(guest.car.position - predicted))
         }
         if tick % 2 == 0 {
-            held = pads(tick: tick)
-            if !dropped.contains(tick) { padsInFlight.append((tick + delay, held)) }
+            held = script(tick)
+            var arrives = tick + delay
+            if let spike, (spike.from ... spike.to).contains(tick) { arrives = spike.to + delay + spike.extra }
+            arrives = max(arrives, padsInFlight.last?.arrives ?? 0)
+            if !dropped.contains(tick) { padsInFlight.append((arrives, held)) }
         }
         var flown = held
         flown.tick = UInt64(tick)
@@ -120,6 +137,7 @@ private struct Table {
         }
         guard let latest else { return }
         host.step(inputs: [0: latest])
+        casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
         acknowledger.step(inputs: [0: latest])
         if tick % 4 == 0 {
             snapshotsInFlight.append((tick + delay, RaceSnapshot(host.state, inputTicks: acknowledger.applied)))
@@ -178,6 +196,48 @@ private struct Table {
         #expect(strikes > 0, "\(trackID): the script should hit the rails")
     }
 
+    @Test(arguments: ["oval", "serpent"]) func armedStepShipFiresAndHaulsLikeTheEngine(trackID: String) {
+        let tuning = soloTuning(trackID)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        engine.state.phase = .racing
+        var ship = engine.state.cars[0]
+        var arms = TrackEngine.ShipArms()
+        var shots = 0
+        var casts = 0
+        var hauled = 0
+        for tick in 0 ..< 120 * 12 {
+            var input = pads(tick: tick)
+            input.fire = tick % 240 < 4
+            input.rope = tick % 240 >= 120 && tick % 240 < 150
+            let stepped = TrackEngine.stepShip(
+                ship,
+                control: input,
+                track: tuning.track,
+                configuration: tuning.configuration,
+                deformation: engine.state.deformation,
+                rutMap: engine.state.rutMap,
+                phase: engine.state.phase,
+                arms: &arms,
+                weaponsCold: false,
+                field: engine.state.cars
+            )
+            engine.step(input: input)
+            ship = stepped.car
+            if arms.rope != nil { hauled += 1 }
+            for event in stepped.events {
+                if case .boltFired = event { shots += 1 }
+                if case .ropeCast = event { casts += 1 }
+            }
+            guard ship == engine.state.cars[0], arms.rope?.target == engine.state.ropes.first?.target else {
+                Issue.record("\(trackID): tick \(tick) drifted from the engine")
+                return
+            }
+        }
+        #expect(shots > 0, "\(trackID): the script should fire")
+        #expect(casts > 0, "\(trackID): the script should cast")
+        #expect(hauled > 0, "\(trackID): a cast should catch something and haul")
+    }
+
     @Test func stepShipHoldsStillThroughTheCountdown() {
         let tuning = soloTuning("oval")
         let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
@@ -213,6 +273,43 @@ private struct Table {
         let settled = table.corrections.dropFirst(10)
         #expect(!settled.isEmpty)
         #expect(settled.max() ?? 1 < 0.05, "worst correction \(settled.max() ?? -1)")
+    }
+
+    @Test func aPingSpikeDoesNotLeaveTheGuestsPadsLateForGood() {
+        // A third of a second's spike, then a clean link again. Once the
+        // burst has landed, the host must fly the guest's pads on the ticks
+        // the guest flew them, or every turn after it is corrected late.
+        var table = Table(trackID: "serpent", delay: 12)
+        table.run(ticks: 600)
+        table.spike = (from: 600, to: 640, extra: 40)
+        table.run(ticks: 400)
+        let settledFrom = table.errors.count
+        table.run(ticks: 120 * 8)
+        let settled = table.errors[settledFrom...]
+        #expect(settled.max() ?? 1 < 0.02, "worst prediction error long after the spike \(settled.max() ?? -1)")
+        table.drainHost()
+        #expect(simd_length(table.guest.car.position - table.host.state.cars[0].position) < 0.02)
+    }
+
+    @Test func theGuestsOwnBoltsAndRopesMoveItsShipAtOnce() {
+        // Recoil and a rope's haul are the guest's own doing: predicted, not
+        // handed back a round trip late by the host.
+        var table = Table(trackID: "serpent", delay: 12)
+        table.script = { tick in
+            var input = pads(tick: tick)
+            input.fire = tick % 240 < 4
+            input.rope = tick % 240 >= 120 && tick % 240 < 124
+            return input
+        }
+        // Past the cold start, as the guest's own count will be.
+        table.host.state.elapsed = 10
+        table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
+        table.run(ticks: 120 * 20)
+        #expect(table.host.state.bolts.count + table.casts > 0)
+        let settled = table.errors.dropFirst(10)
+        #expect(settled.max() ?? 1 < 0.02, "worst prediction error \(settled.max() ?? -1)")
+        table.drainHost()
+        #expect(simd_length(table.guest.car.position - table.host.state.cars[0].position) < 0.02)
     }
 
     @Test func aLostPadPacketIsCorrectedNotSnapped() {

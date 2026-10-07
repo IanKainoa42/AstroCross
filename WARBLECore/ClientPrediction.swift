@@ -157,6 +157,17 @@ public struct ShipPredictor: Sendable {
     private var ownWear: [(tick: UInt64, wear: TrackEngine.RutWear)] = []
 
     private var history: InputHistory
+    /// The ship's own trigger and rope, as flown here, and the race clock
+    /// that says when weapons warm up. Kept per tick so a reconciliation
+    /// can rewind them to the tick the host acknowledged: neither the
+    /// trigger nor a rope's time left is on the wire.
+    private var arms = TrackEngine.ShipArms()
+    private var elapsed = 0.0
+    private var armsLog: [(tick: UInt64, arms: TrackEngine.ShipArms, elapsed: Double)] = []
+    /// Every ship as the host last told it, by car on this board, for a
+    /// cast to catch and a rope to haul towards.
+    private var field: [CarState] = []
+    private var fieldTick: UInt64 = 0
     /// What is left of the last correction: added to `car` when drawn, and
     /// decaying towards zero.
     private var positionOffset = SIMD2<Double>.zero
@@ -187,11 +198,16 @@ public struct ShipPredictor: Sendable {
     /// How many of the guest's inputs the host has yet to fly.
     public var unacknowledgedCount: Int { history.count }
 
+    /// The rope this ship has out, as flown here: drawn before the host's
+    /// snapshot says so.
+    public var rope: Rope? { arms.rope }
+
     /// The pilot's pads for one tick, applied at once: the ship moves now,
     /// not a round trip from now. `input.tick` becomes the predictor's tick;
     /// a tick that is not newer than the last is ignored. Returns the tick's
-    /// rail strikes (in the guest's own numbering, car zero) so sparks and
-    /// haptics can fire the moment the ship hits, not when the host says so.
+    /// rail strikes, shots, casts and released ropes (in the guest's own
+    /// numbering, car zero) so they fire the moment they happen here, not
+    /// when the host says so.
     @discardableResult
     public mutating func advance(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
         guard input.tick > tick, history.record(input) else { return [] }
@@ -221,11 +237,33 @@ public struct ShipPredictor: Sendable {
         rails: RailDeformation,
         railsTick: UInt64,
         ruts: TrackRutMap,
-        rutsTick: UInt64
+        rutsTick: UInt64,
+        field: TrackState? = nil
     ) {
         let shownBefore = displayed
         self.acknowledgedTick = acknowledgedTick
         history.acknowledge(through: acknowledgedTick)
+
+        // The trigger and rope as they stood once this ship had flown the
+        // acknowledged tick here; the host's snapshot has the last word on
+        // whether a rope is out at all.
+        if let flown = armsLog.last(where: { $0.tick == acknowledgedTick }) {
+            arms = flown.arms
+            elapsed = flown.elapsed
+        }
+        armsLog.removeAll { $0.tick < acknowledgedTick }
+        if let field {
+            self.field = field.cars
+            fieldTick = acknowledgedTick
+            elapsed = field.elapsed
+            if let held = field.ropes.first(where: { $0.owner == 0 }) {
+                if arms.rope?.target.isCar != held.target.isCar {
+                    arms.rope = Rope(owner: 0, target: held.target, ticksLeft: TrackEngine.ropeTicks(configuration))
+                }
+            } else {
+                arms.rope = nil
+            }
+        }
 
         // The track as the host has it, plus what this ship did to it that
         // the host's copies do not show yet. What the host has flown is
@@ -252,7 +290,9 @@ public struct ShipPredictor: Sendable {
             // this end): nothing to replay, and our clock catches up.
             tick = acknowledgedTick
             history.removeAll()
+            armsLog.removeAll()
         } else {
+            armsLog.removeAll { $0.tick > acknowledgedTick }
             for input in history.unacknowledged(after: acknowledgedTick) {
                 _ = fly(input, phase: phase)
             }
@@ -288,12 +328,17 @@ public struct ShipPredictor: Sendable {
 
     /// Forgets the correction, every unflown input and every unconfirmed
     /// dent, and takes `car` as the ship: for a fresh grid.
-    public mutating func reset(car: CarState, tick: UInt64) {
+    public mutating func reset(car: CarState, tick: UInt64, elapsed: Double = 0) {
         self.car = car
         self.tick = tick
+        self.elapsed = elapsed
         acknowledgedTick = 0
         lastCorrection = 0
         history.removeAll()
+        arms = TrackEngine.ShipArms()
+        armsLog.removeAll()
+        field = []
+        fieldTick = 0
         ownBends.removeAll()
         ownWear.removeAll()
         positionOffset = .zero
@@ -304,6 +349,12 @@ public struct ShipPredictor: Sendable {
     /// into this ship's copy of the track unless the host's copy already
     /// has that tick, and are kept so a reconciliation can put them back.
     private mutating func fly(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
+        // The host's clock and cold start, counted the same way: a racing
+        // tick adds a step, and weapons stay cold for its first
+        // `weaponsColdSeconds` of steps.
+        let step = configuration.stepDuration
+        if phase != .countdown { elapsed += step }
+        let cold = Int((elapsed / step).rounded()) < Int((configuration.weaponsColdSeconds / step).rounded())
         let settled = TrackEngine.stepShip(
             car,
             control: input,
@@ -311,9 +362,14 @@ public struct ShipPredictor: Sendable {
             configuration: configuration,
             deformation: deformation,
             rutMap: rutMap,
-            phase: phase
+            phase: phase,
+            arms: &arms,
+            weaponsCold: cold,
+            field: fieldAhead(at: input.tick)
         )
         car = settled.car
+        armsLog.append((input.tick, arms, elapsed))
+        if armsLog.count > history.capacity { armsLog.removeFirst(armsLog.count - history.capacity) }
         if input.tick > railsTick, let bend = settled.bend {
             press(bend)
             ownBends.append((input.tick, bend))
@@ -326,6 +382,19 @@ public struct ShipPredictor: Sendable {
         ownBends.removeFirst(ownBends.prefix { $0.tick <= horizon }.count)
         ownWear.removeFirst(ownWear.prefix { $0.tick <= horizon }.count)
         return settled.events
+    }
+
+    /// The other ships carried on along their velocity from the tick the
+    /// host sent them to `tick`: a cast aims at where a rival is now, not
+    /// where it was a round trip ago.
+    private func fieldAhead(at tick: UInt64) -> [CarState] {
+        guard tick > fieldTick, field.count > 1 else { return field }
+        let ahead = Double(tick - fieldTick) * configuration.stepDuration
+        var cars = field
+        for index in cars.indices.dropFirst() where !cars[index].wrecked {
+            cars[index].position += cars[index].velocity * ahead
+        }
+        return cars
     }
 
     private mutating func press(_ bend: TrackEngine.RailBend) {

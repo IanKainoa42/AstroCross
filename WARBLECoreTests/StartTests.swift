@@ -24,7 +24,19 @@ import simd
     }
 
     private func launches(_ events: [TrackEvent]) -> [(car: Int, grade: LaunchGrade)] {
-        events.compactMap { if case let .launch(car, grade) = $0 { (car, grade) } else { nil } }
+        events.compactMap { if case let .launch(car, grade, _) = $0 { (car, grade) } else { nil } }
+    }
+
+    /// The pilot's ship after `seconds` of racing, on the gas from
+    /// `reaction` after the green.
+    private func launched(at reaction: Double, seconds: Double) -> CarState {
+        var race = engine(rivals: 0)
+        _ = toTheGreen(&race)
+        let dt = race.configuration.stepDuration
+        for tick in 0 ..< Int((seconds / dt).rounded()) {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: Double(tick + 1) * dt >= reaction))
+        }
+        return race.state.cars[0]
     }
 
     // MARK: Grid
@@ -114,26 +126,44 @@ import simd
 
     // MARK: Launch
 
-    @Test func onTheGasAtTheGreenIsAJumpStart() {
-        var race = engine()
+    @Test func onTheGasAtTheGreenFloodsTheEngine() {
+        var race = engine(rivals: 0)
         let events = toTheGreen(&race, thrust: true)
         #expect(launches(events).map(\.grade) == [.jumped])
-        let start = race.state.cars[0].position
-        let stall = Int(race.configuration.jumpStartStallSeconds / race.configuration.stepDuration) - 2
-        for tick in 0 ..< stall {
+        let dt = race.configuration.stepDuration
+        var relit: Double?
+        var burned = false
+        // Held on the gas, it never catches until the engine gives in.
+        for tick in 0 ..< Int(race.configuration.relightAutoSeconds / dt) + 2 {
             race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+            if relit == nil, race.lastEvents.contains(.relit(car: 0)) { relit = race.state.elapsed }
+            if relit == nil, race.state.cars[0].thrusting { burned = true }
         }
-        // Half a second of full burn covers about a third of a track unit;
-        // a stalled ship only drifts with whatever slope it sits on.
-        #expect(simd_distance(race.state.cars[0].position, start) < 0.03, "a stalled engine burns nothing")
+        #expect(abs((relit ?? 0) - race.configuration.relightAutoSeconds) < 0.02)
+        #expect(!burned, "a flooded engine burns nothing")
         for tick in 0 ..< 60 {
             race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
         }
         #expect(race.state.cars[0].speed > 0.1)
     }
 
-    @Test(arguments: [(0.1, LaunchGrade?.some(.perfect)), (0.45, .some(.good)), (0.9, nil)])
-    func aLaunchIsGradedOnTheReaction(reaction: Double, grade: LaunchGrade?) {
+    @Test func pumpingTheGasRelightsAFloodedEngine() {
+        var race = engine()
+        _ = toTheGreen(&race, thrust: true)
+        let dt = race.configuration.stepDuration
+        var relit: Double?
+        // Off, on, off, on, off, on: three pumps in the first half second.
+        for tick in 0 ..< Int(race.configuration.relightAutoSeconds / dt) {
+            let gas = tick < 60 ? (tick / 10) % 2 == 1 : true
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: gas))
+            if relit == nil, race.lastEvents.contains(.relit(car: 0)) { relit = race.state.elapsed }
+        }
+        // Pumped early, it still owes the minimum flood.
+        #expect(abs((relit ?? 0) - race.configuration.jumpStartStallSeconds) < 0.02)
+    }
+
+    @Test(arguments: [(0.1, LaunchGrade.perfect), (0.25, .good), (0.45, .late)])
+    func aLaunchIsGradedOnTheReaction(reaction: Double, grade: LaunchGrade) {
         var race = engine()
         _ = toTheGreen(&race)
         let wait = Int((reaction / race.configuration.stepDuration).rounded())
@@ -142,14 +172,27 @@ import simd
             race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: tick >= wait))
             events += race.lastEvents
         }
-        #expect(launches(events).filter { $0.car == 0 }.map(\.grade) == (grade.map { [$0] } ?? []))
-        let boost = switch grade {
-        case .perfect: race.configuration.launchPerfectBoost
-        case .good: race.configuration.launchGoodBoost
-        default: 0.0
-        }
+        #expect(launches(events).filter { $0.car == 0 }.map(\.grade) == [grade])
+        let boost = race.configuration.launchBoost(reaction: race.state.elapsed)
         #expect(race.state.cars[0].speed > boost * 0.95)
         #expect(race.state.cars[0].speed < boost + 0.1)
+    }
+
+    @Test func theBoostIsPaidByTheMillisecond() {
+        let configuration = TrackConfiguration()
+        let boosts = stride(from: 0.0, through: 0.6, by: 0.05).map { configuration.launchBoost(reaction: $0) }
+        #expect(zip(boosts, boosts.dropFirst()).allSatisfy { $0 > $1 || $1 == 0 })
+        #expect(configuration.launchBoost(reaction: configuration.launchWindowSeconds) == 0)
+        #expect(configuration.launchBoost(reaction: 1.0) == 0)
+    }
+
+    @Test func a100msLaunchLeavesA300msOneBehind() {
+        // A second and a half in -- the run to the first corner -- the
+        // 0.2 s between the reactions has grown to over 0.4 s of road.
+        let sharp = launched(at: 0.1, seconds: 1.5), slow = launched(at: 0.3, seconds: 1.5)
+        let behind = simd_distance(sharp.position, slow.position) / slow.speed
+        #expect(behind > 0.4)
+        #expect(sharp.lapProgress > slow.lapProgress)
     }
 
     @Test func rivalsWaitOutTheirReaction() {
@@ -160,7 +203,9 @@ import simd
         for car in 1 ..< race.state.cars.count {
             #expect(simd_distance(race.state.cars[car].position, start[car]) < 1e-9)
         }
-        for tick in 0 ..< 70 { race.step(input: .idle(tick: UInt64(tick))) }
+        // A second in, every rival is away: the slowest reaction is 0.5 s,
+        // and one passed by a sharper starter may have to lift for it.
+        for tick in 0 ..< 120 { race.step(input: .idle(tick: UInt64(tick))) }
         for car in 1 ..< race.state.cars.count {
             #expect(race.state.cars[car].speed > 0.05, "rival \(car) never launched")
         }
@@ -203,9 +248,9 @@ import simd
 
     @Test func aLaunchCrossesTheWire() throws {
         let codec = WireCodec()
-        let events: [TrackEvent] = [.launch(car: 2, grade: .perfect)]
+        let events: [TrackEvent] = [.launch(car: 2, grade: .perfect, reaction: 0.123), .relit(car: 2)]
         let data = try codec.encode(WireEnvelope(sequence: 1, payload: .events(events)))
         #expect(try codec.decode(data).payload == .events(events))
-        #expect(events.localized(for: 2) == [.launch(car: 0, grade: .perfect)])
+        #expect(events.localized(for: 2) == [.launch(car: 0, grade: .perfect, reaction: 0.123), .relit(car: 0)])
     }
 }

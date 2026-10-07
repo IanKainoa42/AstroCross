@@ -57,7 +57,9 @@ struct BotTacticsTests {
         #expect(input.torque != 0)
     }
     @Test func laserAndLassoActuallySpawn() {
-        for attackTime in [0.0, 1.2] {
+        // 0.0 is a laser window for car 1; 3.4 a lasso window it takes
+        // (1.2 is one of the two in five it lets go).
+        for attackTime in [0.0, 3.4] {
             var engine = CloseRacingFixtures.engine()
             CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
             CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
@@ -75,6 +77,21 @@ struct BotTacticsTests {
             }
             #expect(attackTime == 0 ? laser : rope)
         }
+    }
+    @Test func aPassedUpLassoFiresNothing() {
+        var engine = CloseRacingFixtures.engine()
+        CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
+        CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
+        engine.state.elapsed = 1.2
+        var weapon = BotWeaponPlan()
+        var fired = false
+        for _ in 0..<80 {
+            let input = weapon.apply(to: .idle(tick: engine.state.tick), route: nil,
+                context: CloseRacingFixtures.context(engine))
+            fired = fired || input.fire || input.rope
+            engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
+        }
+        #expect(!fired)
     }
     @Test func gapIgnoresLappedAndEliminatedRacers() {
         var engine = CloseRacingFixtures.engine()

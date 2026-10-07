@@ -94,8 +94,12 @@ enum BotRoutePlanner {
         }
         // At most one wall candidate per pass keeps forecasting bounded even on rich terrain.
         // Anchor toward the inside of the coming bend, including slopes pushing toward the opposite wall.
+        // Three bends in ten a bot does not even consider the swing: wall
+        // ropes were about 30% too frequent (Ian, 2026-10-07). Cut here, not
+        // in the weapon plan, so the bot plans a line it will actually fly.
         let curvature = c.track.curvature[index]
-        if abs(curvature) > 0.15, c.car.speed > 0.4, routes.count < 8 {
+        let swingWindow = Int(c.state.elapsed / 1.1) + c.carIndex * 3
+        if abs(curvature) > 0.15, c.car.speed > 0.4, routes.count < 8, swingWindow % 10 >= 3 {
             let side: RailSide = curvature > 0 ? .left : .right
             let sample = c.track.samples[index]
             let width = c.track.halfWidth(side, index: index, deformation: c.state.deformation)

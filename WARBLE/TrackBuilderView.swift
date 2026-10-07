@@ -640,7 +640,7 @@ public struct TrackBuilderView: View {
                 Slider(value: Binding(
                     get: { piece.halfWidth },
                     set: { width in update(piece.id) { $0.halfWidth = round(width * 50) / 50 } }
-                ), in: 0.25 ... 1.0)
+                ), in: 0.25 ... 4.0)
                 Text(String(format: "%.2f", piece.halfWidth))
                     .font(.system(size: 11, design: .monospaced))
                     .frame(width: 40)
