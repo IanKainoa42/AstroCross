@@ -996,8 +996,10 @@ private struct LaunchCallout: View {
                     .shadow(color: tint(grade).opacity(0.6), radius: 8)
                     .transition(.scale(scale: 1.3).combined(with: .opacity))
                     .accessibilityIdentifier("launch-call")
-                if grade != .jumped {
-                    Text("\(Int((reaction * 1000).rounded())) ms")
+                // The reaction comes off the wire on a guest: a non-finite
+                // one would trap the Int conversion.
+                if grade != .jumped, reaction.isFinite {
+                    Text("\(Int((min(max(reaction, 0), 10) * 1000).rounded())) ms")
                         .font(.system(size: 14, weight: .heavy, design: .monospaced))
                         .foregroundStyle(tint(grade))
                         .accessibilityIdentifier("launch-reaction")

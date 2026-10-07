@@ -1002,9 +1002,12 @@ struct TrackRaceTests {
         tuning.trackID = id
         tuning.rivalCount = 3
         // This test requires every ship to finish; crash eliminations have
-        // their own tests and intentionally produce a DNF.
+        // their own tests and intentionally produce a DNF. Hull wear still
+        // counts up (printed below) but never wrecks: on auto laps, Shark
+        // Bait and DaClaww wear bots to 100% in five laps.
         tuning.crashOutMode = false
-        var race = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps)
+        tuning.wreckAtFullDamage = false
+        var race = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps)
         var railStrikes = [Int](repeating: 0, count: 4)
         var worstWindowMiss = 0.0
         while race.state.finishOrder.count < 4, race.state.elapsed < 240 {
@@ -1114,7 +1117,7 @@ struct TrackTuningTests {
     @Test("New races start at two laps and a rival pace of three")
     func newRaceDefaults() {
         let defaults = TrackTuningSnapshot.defaults
-        #expect(defaults.laps == 2)
+        #expect(defaults.laps == TrackTuningSnapshot.autoLaps)
         #expect(defaults.rivalPace == 3)
         #expect(defaults.shipScale == 2.9)
         #expect(defaults.glanceAngle == 55)
@@ -1431,5 +1434,27 @@ struct SettleTests {
         let tick = engine.state.tick
         engine.runToFinish(maxTicks: 100)
         #expect(engine.state.tick == tick)
+    }
+}
+
+struct AutoLapsTests {
+    @Test("Auto laps race about the same distance: ten on Oval, three on the long tracks")
+    func autoLapsFollowTheTrack() {
+        func laps(_ id: String) -> Int {
+            var tuning = TrackTuningSnapshot.defaults
+            tuning.trackID = id
+            return tuning.racedLaps
+        }
+        #expect(laps("oval") == 10)
+        #expect(laps("wedge") == 8)
+        #expect(laps("lasso") == 5)
+        #expect(laps("wetzel") == 4)
+        for id in ["floopfinity", "bozo", "serpent", "omega", "warble"] { #expect(laps(id) == 3, "\(id)") }
+        // Halfway between counts takes the extra lap.
+        #expect(TrackCatalog.laps(forLength: TrackCatalog.autoLapDistance / 4.5) == 5)
+        var picked = TrackTuningSnapshot.defaults
+        picked.trackID = "oval"
+        picked.laps = 2
+        #expect(picked.racedLaps == 2, "a picked count beats auto")
     }
 }

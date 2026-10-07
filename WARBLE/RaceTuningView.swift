@@ -25,7 +25,7 @@ struct RaceTuningView: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("track-picker")
-                        Stepper("Laps: \(tuning.laps)", value: $tuning.laps, in: 1 ... 10)
+                        Stepper(tuning.laps == TrackTuningSnapshot.autoLaps ? "Laps: Auto (\(tuning.snapshot.racedLaps))" : "Laps: \(tuning.laps)", value: $tuning.laps, in: TrackTuningSnapshot.autoLaps ... 10)
                             .accessibilityIdentifier("laps-stepper")
                         Stepper(
                             tuning.races == 1 ? "Races: 1 (single race)" : "Races: \(tuning.races) (Grand Prix)",

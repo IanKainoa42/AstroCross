@@ -99,10 +99,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 31: Omega reshaped again -- an older peer races other rails.
     /// 32: Kraken joins the built-ins; damage rides in the laps word.
     // v33: Itzakadoozie joins the built-in catalog; every peer must have it.
-    /// 34: launches carry their reaction and every ship is paid by it, a
+    /// 34: laps 0 means auto, by track length -- an older peer would race none.
+    /// 35: launches carry their reaction and every ship is paid by it, a
     /// jump start floods until it is pumped back (`.relit`), bolts 20%
     /// lighter, refire 0.65 s, one-letter snapshot keys.
-    public static let currentVersion: UInt16 = 34
+    public static let currentVersion: UInt16 = 35
 
     public var version: UInt16
     public var sequence: UInt64

@@ -5,7 +5,7 @@ import simd
 
 @Suite("Online racing") struct OnlineRaceTests {
     private func raced(_ tuning: TrackTuningSnapshot, pilots: Int = 1, seconds: Double) -> TrackEngine {
-        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: pilots)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: pilots)
         for tick in 0 ..< Int(seconds * 120) {
             engine.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
         }
@@ -20,7 +20,7 @@ import simd
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "omega"
         tuning.rivalCount = TrackEngine.maximumRivals
-        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         var sent = engine.state.rutMap
         var largest = 0
         let every = Int(RutSnapshot.interval * 120)
@@ -101,7 +101,7 @@ import simd
     @Test func snapshotPreservesRailOffsetForPrediction() throws {
         var tuning = TrackTuningSnapshot.defaults
         tuning.rivalCount = 0
-        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps)
         engine.state.cars[0].railOffset = -0.625
         engine.state.cars[0].railContact = true
         let codec = WireCodec()

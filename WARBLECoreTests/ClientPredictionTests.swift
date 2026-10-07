@@ -73,7 +73,7 @@ private struct Table {
     init(trackID: String, delay: Int) {
         tuning = soloTuning(trackID)
         self.delay = delay
-        host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
         guest = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
         rails = host.state.deformation
@@ -168,7 +168,7 @@ private struct Table {
 
     @Test(arguments: ["oval", "serpent"]) func stepShipIsTheEngineTickForTick(trackID: String) {
         let tuning = soloTuning(trackID)
-        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         // Launch grading belongs to the engine; this test compares only
         // racing integration, not the green-light boost.
         engine.state.phase = .racing
@@ -240,7 +240,7 @@ private struct Table {
 
     @Test func stepShipHoldsStillThroughTheCountdown() {
         let tuning = soloTuning("oval")
-        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         let stepped = TrackEngine.stepShip(
             engine.state.cars[0],
             control: PlayerInput(tick: 1, torque: 1, thrust: true),
@@ -327,7 +327,7 @@ private struct Table {
 
     @Test func aCorrectionEasesOutInsteadOfJumping() {
         let tuning = soloTuning("oval")
-        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         var predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: engine.state.cars[0])
         for tick in 1 ... 60 {
             predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
@@ -352,7 +352,7 @@ private struct Table {
 
     @Test func aHostAheadOfTheGuestPullsItsClockForward() {
         let tuning = soloTuning("oval")
-        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         var predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: engine.state.cars[0])
         for tick in 1 ... 10 {
             predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
@@ -376,7 +376,7 @@ private struct Table {
         // reconciliations, so its ship rides them as the host's does. Each
         // packet then takes them over, and nothing changes under the ship.
         let tuning = soloTuning("serpent")
-        var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
         var predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
         var rails = (copy: host.state.deformation, tick: UInt64(0))
@@ -417,7 +417,7 @@ private struct Table {
 
     @Test func rutDeltasAddUpToTheHostsMap() throws {
         let tuning = soloTuning("oval")
-        var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)
+        var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
         var guest = TrackRutMap(sampleCount: tuning.track.samples.count)
         var sent: TrackRutMap?
@@ -496,7 +496,7 @@ private struct Table {
     @Test func theSnapshotCarriesEveryPilotsAcknowledgedTick() throws {
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "oval"
-        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 3)
+        let engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 3)
         let snapshot = RaceSnapshot(engine.state, race: 2, inputTicks: [1: 4_000, 2: 123_456_789])
         let codec = WireCodec()
         let data = try codec.encode(WireEnvelope(sequence: 1, payload: .snapshot(snapshot)))
