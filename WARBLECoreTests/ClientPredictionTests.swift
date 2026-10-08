@@ -66,6 +66,7 @@ private struct Table {
     var ruts: TrackRutMap
     var rutsTick: UInt64 = 0
     var sentRailRevision: UInt64 = 0
+    var sentRails: RailDeformation?
     var sentRuts: TrackRutMap?
     var railsInFlight: [(arrives: Int, rails: RailSnapshot)] = []
     var rutsInFlight: [(arrives: Int, carved: RutSnapshot)] = []
@@ -90,7 +91,7 @@ private struct Table {
         // tick's pads.
         while let first = railsInFlight.first, first.arrives <= tick {
             railsInFlight.removeFirst()
-            rails = first.rails.deformation
+            rails = first.rails.applied(to: rails)
             railsTick = first.rails.inputTick(forCar: 0) ?? 0
         }
         while let first = rutsInFlight.first, first.arrives <= tick {
@@ -144,7 +145,8 @@ private struct Table {
         }
         if tick % 30 == 0, host.state.deformation.revision != sentRailRevision {
             sentRailRevision = host.state.deformation.revision
-            railsInFlight.append((tick + delay, RailSnapshot(host.state.deformation, inputTicks: acknowledger.applied)))
+            railsInFlight.append((tick + delay, RailSnapshot(host.state.deformation, since: sentRails, inputTicks: acknowledger.applied)))
+            sentRails = host.state.deformation
         }
         if tick % 120 == 0 {
             let carved = RutSnapshot(host.state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)

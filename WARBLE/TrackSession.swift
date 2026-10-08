@@ -82,6 +82,8 @@ final class TrackSession {
 
     // Host.
     private var sentRailRevision: UInt64 = 0
+    /// The rails as the guests have them: each packet is the dents since.
+    private var sentRails: RailDeformation?
     private var railsSentAt: CFTimeInterval = 0
     private static let snapshotEveryTicks: UInt64 = 4
     private static let railInterval: CFTimeInterval = 0.25
@@ -554,9 +556,11 @@ final class TrackSession {
         if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
         if !events.isEmpty { online.sendEvents(events) }
         if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval {
+            let dented = RailSnapshot(state.deformation, since: sentRails, inputTicks: acknowledger.applied)
             sentRailRevision = state.deformation.revision
             railsSentAt = timestamp
-            online.sendRails(RailSnapshot(state.deformation, inputTicks: acknowledger.applied))
+            sentRails = state.deformation
+            if !dented.isEmpty { online.sendRails(dented) }
         }
         if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval {
             let carved = RutSnapshot(state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)
@@ -733,7 +737,7 @@ final class TrackSession {
 
     private func receive(_ wire: RailSnapshot) {
         guard wire.revision > rails.revision, wire.sampleCount == rails.left.count else { return }
-        rails = wire.deformation
+        rails = wire.applied(to: rails)
         railsTick = wire.inputTick(forCar: seat) ?? 0
         hostState?.deformation = rails
     }

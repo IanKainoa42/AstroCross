@@ -169,9 +169,10 @@ final class OnlineMatchCoordinator: NSObject,
     }
     var onRails: ((RailSnapshot) -> Void)? {
         didSet {
-            if let onRails, let pendingRails {
-                self.pendingRails = nil
-                onRails(pendingRails)
+            if let onRails, !pendingRails.isEmpty {
+                let rails = pendingRails
+                pendingRails = []
+                rails.forEach(onRails)
             }
         }
     }
@@ -186,7 +187,8 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
     private var pendingEvents: [TrackEvent] = []
-    private var pendingRails: RailSnapshot?
+    /// Each is the dents since the one before, so none can be dropped.
+    private var pendingRails: [RailSnapshot] = []
     private var pendingRuts: [RutSnapshot] = []
 
     /// Names by car on the host's grid, for pilots still at the table.
@@ -915,7 +917,7 @@ final class OnlineMatchCoordinator: NSObject,
         droppedCars = []
         hulls = [:]
         pendingEvents = []
-        pendingRails = nil
+        pendingRails = []
         pendingRuts = []
         liveness.reset()
         stalledPeers = []
@@ -1469,7 +1471,7 @@ final class OnlineMatchCoordinator: NSObject,
         snapshotGate.reset()
         eventGate.reset()
         pendingEvents = []
-        pendingRails = nil
+        pendingRails = []
         pendingRuts = []
         // The last race's session is gone; the next one hooks itself on start.
         onSnapshot = nil
@@ -1659,7 +1661,7 @@ final class OnlineMatchCoordinator: NSObject,
             if let onEvents { onEvents(events) } else { pendingEvents += events }
         case let .rails(rails):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
-            if let onRails { onRails(rails) } else { pendingRails = rails }
+            if let onRails { onRails(rails) } else { pendingRails.append(rails) }
         case let .ruts(ruts):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
             if let onRuts { onRuts(ruts) } else { pendingRuts.append(ruts) }

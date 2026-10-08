@@ -103,7 +103,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 35: launches carry their reaction and every ship is paid by it, a
     /// jump start floods until it is pumped back (`.relit`), bolts 20%
     /// lighter, refire 0.65 s, one-letter snapshot keys.
-    public static let currentVersion: UInt16 = 35
+    /// 36: rails go as dents since the last packet, rails and ruts as raw
+    /// bytes -- an older peer would read deltas as the whole rail.
+    public static let currentVersion: UInt16 = 36
 
     public var version: UInt16
     public var sequence: UInt64
@@ -383,6 +385,11 @@ enum AcknowledgedTicks {
     }
 }
 
+/// The rails dented since the last one of these: only the samples that
+/// moved. Dents only ever deepen, so a guest's rails are the sum of them,
+/// reliable and in order. Sending every dent four times a second grew with
+/// the race -- past 100 KB a packet late on Serpent, over Game Center's
+/// reliable ceiling, and the backlog held up the pads behind it (wire v36).
 public struct RailSnapshot: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var sampleCount: Int
@@ -392,22 +399,31 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
     /// Per host car, the tick of that pilot's pads whose dents are in here.
     public var inputTicks: [UInt32]
 
-    public init(_ deformation: RailDeformation, inputTicks: [Int: UInt64] = [:]) {
+    /// The samples of `deformation` that read differently from `previous`;
+    /// every dented sample when there is no previous.
+    public init(_ deformation: RailDeformation, since previous: RailDeformation? = nil, inputTicks: [Int: UInt64] = [:]) {
         revision = deformation.revision
         sampleCount = deformation.left.count
         self.inputTicks = AcknowledgedTicks.packed(inputTicks)
+        let before = previous?.left.count == deformation.left.count ? previous : nil
         var indices: [UInt16] = []
         var left: [Float] = []
         var right: [Float] = []
-        for index in deformation.left.indices where deformation.left[index] != 0 || deformation.right[index] != 0 {
+        for index in deformation.left.indices {
+            let l = Float(deformation.left[index])
+            let r = Float(deformation.right[index])
+            let was = before.map { (Float($0.left[index]), Float($0.right[index])) } ?? (0, 0)
+            guard l != was.0 || r != was.1 else { continue }
             indices.append(UInt16(clamping: index))
-            left.append(Float(deformation.left[index]))
-            right.append(Float(deformation.right[index]))
+            left.append(l)
+            right.append(r)
         }
         self.indices = indices
         self.left = left
         self.right = right
     }
+
+    public var isEmpty: Bool { indices.isEmpty }
 
     /// The tick of `car`'s own pads the host had flown when it sent these
     /// rails, in the host's numbering; nil when it had none of them yet.
@@ -415,14 +431,100 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
         AcknowledgedTicks.tick(inputTicks, forCar: car)
     }
 
-    public var deformation: RailDeformation {
-        var l = Array(repeating: 0.0, count: sampleCount)
-        var r = Array(repeating: 0.0, count: sampleCount)
-        for (slot, index) in indices.enumerated() where Int(index) < sampleCount {
+    /// `rails` with these samples written over it, at this revision.
+    public func applied(to rails: RailDeformation) -> RailDeformation {
+        var l = rails.left.count == sampleCount ? rails.left : Array(repeating: 0.0, count: sampleCount)
+        var r = rails.right.count == sampleCount ? rails.right : Array(repeating: 0.0, count: sampleCount)
+        for (slot, index) in indices.enumerated() where Int(index) < sampleCount && slot < left.count && slot < right.count {
             l[Int(index)] = Double(left[slot])
             r[Int(index)] = Double(right[slot])
         }
         return RailDeformation(left: l, right: r, revision: revision)
+    }
+
+    /// The rails this alone describes: straight wherever it says nothing.
+    public var deformation: RailDeformation {
+        applied(to: RailDeformation(sampleCount: sampleCount))
+    }
+
+    // Raw bytes, not a plist number per value: a number costs a plist
+    // three or four times its own size.
+    private enum CodingKeys: String, CodingKey { case v, n, i, l, r, t }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try c.decode(UInt64.self, forKey: .v)
+        sampleCount = try c.decode(Int.self, forKey: .n)
+        indices = WireBytes.unpack(try c.decode(Data.self, forKey: .i))
+        left = WireBytes.unpack(try c.decode(Data.self, forKey: .l))
+        right = WireBytes.unpack(try c.decode(Data.self, forKey: .r))
+        inputTicks = try c.decode([UInt32].self, forKey: .t)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(revision, forKey: .v)
+        try c.encode(sampleCount, forKey: .n)
+        try c.encode(WireBytes.pack(indices), forKey: .i)
+        try c.encode(WireBytes.pack(left), forKey: .l)
+        try c.encode(WireBytes.pack(right), forKey: .r)
+        try c.encode(inputTicks, forKey: .t)
+    }
+}
+
+/// Fixed-width numbers to and from little-endian bytes, for the wire.
+enum WireBytes {
+    static func pack<T: FixedWidthInteger>(_ values: [T]) -> Data {
+        var data = Data(capacity: values.count * MemoryLayout<T>.size)
+        for value in values { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        return data
+    }
+
+    static func unpack<T: FixedWidthInteger>(_ data: Data) -> [T] {
+        let size = MemoryLayout<T>.size
+        let bytes = [UInt8](data)
+        return stride(from: 0, to: bytes.count - size + 1, by: size).map { start in
+            var value: T = 0
+            for offset in 0 ..< size { value |= T(truncatingIfNeeded: bytes[start + offset]) << (8 * offset) }
+            return value
+        }
+    }
+
+    /// Ascending indices as (start, count) pairs, 32 and 16 bits.
+    static func runs(_ indices: [UInt32]) -> Data {
+        var pairs: [(UInt32, UInt16)] = []
+        for index in indices {
+            if let last = pairs.last, last.1 < UInt16.max, index == last.0 &+ UInt32(last.1) {
+                pairs[pairs.count - 1].1 += 1
+            } else {
+                pairs.append((index, 1))
+            }
+        }
+        var data = Data(capacity: pairs.count * 6)
+        for (start, count) in pairs {
+            data.append(pack([start]))
+            data.append(pack([count]))
+        }
+        return data
+    }
+
+    static func expandRuns(_ data: Data) -> [UInt32] {
+        let bytes = [UInt8](data)
+        var indices: [UInt32] = []
+        var at = 0
+        while at + 6 <= bytes.count {
+            let start: UInt32 = unpack(Data(bytes[at ..< at + 4]))[0]
+            let count: UInt16 = unpack(Data(bytes[at + 4 ..< at + 6]))[0]
+            indices.append(contentsOf: (0 ..< UInt32(count)).map { start &+ $0 })
+            at += 6
+        }
+        return indices
+    }
+
+    static func pack(_ values: [Float]) -> Data { pack(values.map(\.bitPattern)) }
+
+    static func unpack(_ data: Data) -> [Float] {
+        (unpack(data) as [UInt32]).map(Float.init(bitPattern:))
     }
 }
 
@@ -470,6 +572,28 @@ public struct RutSnapshot: Codable, Equatable, Sendable {
     }
 
     public var isEmpty: Bool { indices.isEmpty }
+
+    // Raw bytes, as the rails, and the bins as runs: a ship wears a strip of
+    // neighbours at once, so a run's start and length beat an index a bin.
+    private enum CodingKeys: String, CodingKey { case v, n, i, w, t }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try c.decode(UInt64.self, forKey: .v)
+        sampleCount = try c.decode(Int.self, forKey: .n)
+        indices = WireBytes.expandRuns(try c.decode(Data.self, forKey: .i))
+        wear = WireBytes.unpack(try c.decode(Data.self, forKey: .w))
+        inputTicks = try c.decode([UInt32].self, forKey: .t)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(revision, forKey: .v)
+        try c.encode(sampleCount, forKey: .n)
+        try c.encode(WireBytes.runs(indices), forKey: .i)
+        try c.encode(WireBytes.pack(wear), forKey: .w)
+        try c.encode(inputTicks, forKey: .t)
+    }
 
     /// The tick of `car`'s own pads the host had flown when it sent these
     /// ruts, in the host's numbering; nil when it had none of them yet.

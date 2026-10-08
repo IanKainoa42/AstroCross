@@ -186,6 +186,61 @@ import simd
         }
     }
 
+    @Test func railAndRutPacketsStayBoundedAndAddUpToTheHostsTrack() throws {
+        // A full field worn into Serpent for a minute. Every dent ever made
+        // went four times a second until wire v36: past 100 KB a packet late
+        // in a race, over Game Center's reliable ceiling, and the backlog
+        // held up the guest's pads behind it.
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "serpent"
+        tuning.rivalCount = 7
+        tuning.laps = 99
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 2)
+        engine.state.phase = .racing
+        let codec = WireCodec()
+        var sentRails: RailDeformation?
+        var sentRuts: TrackRutMap?
+        var guestRails = RailDeformation(sampleCount: tuning.track.samples.count)
+        var guestRuts = TrackRutMap(sampleCount: tuning.track.samples.count)
+        var railPackets = 0
+        for tick in 1 ... 120 * 60 {
+            engine.step(inputs: [:])
+            if tick % 30 == 0 {
+                let dented = RailSnapshot(engine.state.deformation, since: sentRails, inputTicks: [1: UInt64(tick)])
+                sentRails = engine.state.deformation
+                if !dented.isEmpty {
+                    let data = try codec.encode(WireEnvelope(sequence: 0, payload: .rails(dented)))
+                    #expect(data.count < 4_000, "rails packet \(data.count) bytes at tick \(tick)")
+                    guard case let .rails(back) = try codec.decode(data).payload else { Issue.record("not rails"); return }
+                    #expect(back == dented)
+                    guestRails = back.applied(to: guestRails)
+                    railPackets += 1
+                }
+            }
+            if tick % 60 == 0 {
+                let carved = RutSnapshot(engine.state.rutMap, since: sentRuts)
+                sentRuts = engine.state.rutMap
+                if !carved.isEmpty {
+                    let data = try codec.encode(WireEnvelope(sequence: 0, payload: .ruts(carved)))
+                    #expect(data.count < 20_000, "ruts packet \(data.count) bytes at tick \(tick)")
+                    guard case let .ruts(back) = try codec.decode(data).payload else { Issue.record("not ruts"); return }
+                    #expect(back == carved)
+                    guestRuts = back.applied(to: guestRuts)
+                }
+            }
+        }
+        #expect(railPackets > 10, "the field should have dented the rails")
+        let host = engine.state.deformation
+        #expect(guestRails.revision == host.revision)
+        for index in host.left.indices {
+            #expect(Float(guestRails.left[index]) == Float(host.left[index]))
+            #expect(Float(guestRails.right[index]) == Float(host.right[index]))
+        }
+        for (index, wear) in engine.state.rutMap.wear.enumerated() {
+            #expect(abs(guestRuts.wear[index] - wear) <= RutSnapshot.fullWear / RutSnapshot.fullLevel)
+        }
+    }
+
     // MARK: Lobby
 
     @Test func mostVotesWinsAndATieIsRolled() {
