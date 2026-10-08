@@ -255,7 +255,8 @@ public struct ShipPredictor: Sendable {
         if let field {
             self.field = field.cars
             fieldTick = acknowledgedTick
-            elapsed = field.elapsed
+            // From the wire: a non-finite clock would trap the tick maths.
+            elapsed = field.elapsed.isFinite ? min(max(field.elapsed, 0), 86_400) : elapsed
             if let held = field.ropes.first(where: { $0.owner == 0 }) {
                 if arms.rope?.target.isCar != held.target.isCar {
                     arms.rope = Rope(owner: 0, target: held.target, ticksLeft: TrackEngine.ropeTicks(configuration))
