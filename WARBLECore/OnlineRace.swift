@@ -991,33 +991,105 @@ public struct PeerLivenessMonitor: Equatable, Sendable {
 // MARK: - Guest smoothing
 
 /// A guest draws the host's race 30 times a second at 60 or 120 frames.
-/// Between snapshots each ship runs on along its velocity (a short way, so a
-/// lost packet does not fling it); when a snapshot lands, the jump from what
-/// was on screen is kept as an offset that decays over a few frames. A jump
-/// bigger than `snapDistance` is a real correction and snaps.
+/// Snapshots go into a short buffer keyed by host tick, and each frame is
+/// drawn a little behind the newest one, between the two snapshots either
+/// side of that moment, so a packet that lands early or late moves nothing.
+/// Past the newest snapshot the ships run on along their velocity (a short
+/// way, so a lost packet does not fling them). The clock that says what host
+/// time it is now is the least arrival lag seen, crept up slowly; when it
+/// jumps, the jump is kept as an offset that decays over a few frames. A
+/// jump bigger than `snapDistance` is a real correction and snaps.
+///
+/// It used to extrapolate each snapshot from its arrival time and measure
+/// the correction against the raw snapshot, so every packet surged each
+/// rival ahead by the ping lead and then eased it back: the field moved at
+/// an uneven speed even on a good connection.
 public struct RaceSmoothing: Sendable {
+    public var stepDuration: Double
     public var decayRate: Double
     public var snapDistance: Double
     public var maximumLead: TimeInterval
+    /// How far behind the newest snapshot's host time the field is drawn
+    /// at zero jitter; measured jitter adds to it, up to `maximumDelay`.
+    public var renderDelay: TimeInterval
+    public var maximumDelay: TimeInterval
+
+    private struct Keyframe: Sendable {
+        var arrived: TimeInterval
+        var state: TrackState
+    }
+
+    private var keyframes: [Keyframe] = []
+    /// Arrival time minus host time, at best.
+    private var lag: Double?
+    /// What `lag` was before it last jumped, until the jump is folded away.
+    private var previousLag: Double?
+    /// How late packets run behind the best, eased.
+    private var jitter = 0.0
+    /// The delay in use, walked towards what the jitter asks for a little
+    /// a packet: fed in raw, every packet nudged every ship on screen.
+    private var currentDelay: Double
     private var offsets: [SIMD2<Double>] = []
     private var headingOffsets: [Double] = []
 
-    public init(decayRate: Double = 12, snapDistance: Double = 0.3, maximumLead: TimeInterval = 0.12) {
+    public init(
+        stepDuration: Double = 1.0 / 120.0,
+        decayRate: Double = 12,
+        snapDistance: Double = 0.3,
+        maximumLead: TimeInterval = 0.12,
+        renderDelay: TimeInterval = 0.05,
+        maximumDelay: TimeInterval = 0.15
+    ) {
+        self.stepDuration = stepDuration
         self.decayRate = decayRate
         self.snapDistance = snapDistance
         self.maximumLead = maximumLead
+        self.renderDelay = renderDelay
+        self.maximumDelay = maximumDelay
+        currentDelay = renderDelay
     }
 
-    public mutating func capture(displayed: TrackState?, corrected: TrackState) {
-        offsets = Array(repeating: .zero, count: corrected.cars.count)
-        headingOffsets = Array(repeating: 0, count: corrected.cars.count)
-        guard let displayed, displayed.cars.count == corrected.cars.count else { return }
-        for index in corrected.cars.indices {
-            let offset = displayed.cars[index].position - corrected.cars[index].position
-            guard simd_length(offset) <= snapDistance else { continue }
-            offsets[index] = offset
-            headingOffsets[index] = remainder(displayed.cars[index].heading - corrected.cars[index].heading, 2 * .pi)
+    public var newest: TrackState? { keyframes.last?.state }
+
+    /// The delay the field is drawn at, for the HUD.
+    public var delay: TimeInterval { currentDelay }
+
+    private func hostTime(_ state: TrackState) -> Double { Double(state.tick) * stepDuration }
+
+    public mutating func insert(_ state: TrackState, arrivedAt: TimeInterval) {
+        let sample = arrivedAt - hostTime(state)
+        if let lag, abs(sample - lag) < 1 {
+            if sample < lag {
+                if lag - sample > 0.002, previousLag == nil { previousLag = lag }
+                self.lag = sample
+                jitter *= 0.9
+            } else {
+                // A path that got slower for good shows as every packet
+                // late: creep up, slowly enough that one fast packet still
+                // sets the clock.
+                self.lag = lag + (sample - lag) * 0.002
+                jitter += (sample - lag - jitter) * 0.1
+            }
+        } else {
+            lag = sample
+            previousLag = nil
+            jitter = 0
+            offsets = []
+            headingOffsets = []
         }
+        let wanted = min(maximumDelay, renderDelay + 2 * jitter)
+        currentDelay += max(-0.0005, min(0.0005, wanted - currentDelay))
+        let frame = Keyframe(arrived: arrivedAt, state: state)
+        if let last = keyframes.last, state.tick <= last.state.tick {
+            guard !keyframes.contains(where: { $0.state.tick == state.tick }) else { return }
+            let at = keyframes.firstIndex { $0.state.tick > state.tick } ?? keyframes.count
+            keyframes.insert(frame, at: at)
+        } else {
+            keyframes.append(frame)
+        }
+        let horizon = state.tick > UInt64(1 / stepDuration) ? state.tick - UInt64(1 / stepDuration) : 0
+        keyframes.removeAll { $0.state.tick < horizon }
+        if keyframes.count > 12 { keyframes.removeFirst(keyframes.count - 12) }
     }
 
     public mutating func decay(dt: Double) {
@@ -1029,23 +1101,91 @@ public struct RaceSmoothing: Sendable {
     }
 
     public mutating func reset() {
+        keyframes = []
+        lag = nil
+        previousLag = nil
+        jitter = 0
+        currentDelay = renderDelay
         offsets = []
         headingOffsets = []
     }
 
-    /// `age` is how long ago the snapshot arrived.
-    public func apply(to state: TrackState, age: TimeInterval) -> TrackState {
-        var shown = state
-        let lead = state.phase == .countdown ? 0 : min(max(0, age), maximumLead)
-        for index in shown.cars.indices {
-            shown.cars[index].position += shown.cars[index].velocity * lead
-            if offsets.indices.contains(index) {
-                shown.cars[index].position += offsets[index]
-                shown.cars[index].heading += headingOffsets[index]
+    /// The field as drawn at local time `now`; `transit` is half the ping,
+    /// the lead that puts it where the host has it rather than where it
+    /// was when the packet left.
+    public mutating func shown(at now: TimeInterval, transit: TimeInterval) -> TrackState? {
+        guard let lag, !keyframes.isEmpty else { return nil }
+        var shown = field(at: now - lag + transit - currentDelay)
+        if shown.cars.count != offsets.count {
+            offsets = Array(repeating: .zero, count: shown.cars.count)
+            headingOffsets = Array(repeating: 0, count: shown.cars.count)
+        }
+        if let previousLag {
+            // The clock just jumped: keep each ship where the old clock had
+            // it and let the difference fade, unless it is a real correction.
+            self.previousLag = nil
+            let before = field(at: now - previousLag + transit - currentDelay)
+            if before.cars.count == shown.cars.count {
+                for index in shown.cars.indices {
+                    let offset = before.cars[index].position - shown.cars[index].position + offsets[index]
+                    guard simd_length(offset) <= snapDistance else {
+                        offsets[index] = .zero
+                        headingOffsets[index] = 0
+                        continue
+                    }
+                    offsets[index] = offset
+                    headingOffsets[index] += remainder(before.cars[index].heading - shown.cars[index].heading, 2 * .pi)
+                }
             }
         }
-        for index in shown.bolts.indices {
-            shown.bolts[index].position += shown.bolts[index].velocity * lead
+        for index in shown.cars.indices {
+            shown.cars[index].position += offsets[index]
+            shown.cars[index].heading += headingOffsets[index]
+        }
+        return shown
+    }
+
+    /// The field at host time `target`: between the two snapshots either
+    /// side of it, or run on from the newest.
+    private func field(at target: Double) -> TrackState {
+        let last = keyframes[keyframes.count - 1]
+        let lastTime = hostTime(last.state)
+        if target >= lastTime || keyframes.count == 1 {
+            var shown = last.state
+            let lead = last.state.phase == .countdown ? 0 : min(max(0, target - lastTime), maximumLead)
+            for index in shown.cars.indices {
+                shown.cars[index].position += shown.cars[index].velocity * lead
+            }
+            for index in shown.bolts.indices {
+                shown.bolts[index].position += shown.bolts[index].velocity * lead
+            }
+            return shown
+        }
+        guard let after = keyframes.firstIndex(where: { hostTime($0.state) > target }), after > 0 else {
+            return keyframes[0].state
+        }
+        let a = keyframes[after - 1].state
+        let b = keyframes[after].state
+        let span = hostTime(b) - hostTime(a)
+        return Self.blend(a, b, span > 0 ? (target - hostTime(a)) / span : 1)
+    }
+
+    /// `b` with its ships and bolts slid `t` of the way back towards `a`.
+    private static func blend(_ a: TrackState, _ b: TrackState, _ t: Double) -> TrackState {
+        var shown = b
+        let t = min(max(t, 0), 1)
+        guard a.cars.count == b.cars.count else { return shown }
+        for index in shown.cars.indices {
+            let from = a.cars[index]
+            let to = b.cars[index]
+            shown.cars[index].position = from.position + (to.position - from.position) * t
+            shown.cars[index].velocity = from.velocity + (to.velocity - from.velocity) * t
+            shown.cars[index].heading = from.heading + remainder(to.heading - from.heading, 2 * .pi) * t
+        }
+        if a.bolts.count == b.bolts.count {
+            for index in shown.bolts.indices where a.bolts[index].owner == b.bolts[index].owner {
+                shown.bolts[index].position = a.bolts[index].position + (b.bolts[index].position - a.bolts[index].position) * t
+            }
         }
         return shown
     }

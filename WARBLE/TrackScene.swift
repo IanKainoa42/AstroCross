@@ -103,6 +103,7 @@ final class TrackScene: SKScene {
     private var drawnWear: [Float] = []
     /// Chunks whose grooves have changed since they were drawn.
     private var rutDirty: Set<Int> = []
+    private var rutDrawnAt: [Int: TimeInterval] = [:]
     /// Damage arcs and smoke are drawn from these, never from fresh nodes.
     private var arcPool: [SKShapeNode] = []
     private var smokePool: [SKShapeNode] = []
@@ -186,6 +187,7 @@ final class TrackScene: SKScene {
     private static let slopeArrowSpacing = 0.22
     /// How many chunks' grooves are redrawn in one frame at most.
     private static let rutRedrawsPerFrame = 4
+    private static let rutRedrawInterval: TimeInterval = 0.25
 
     /// A `side`-wide square at every grid line crossing, in premultiplied
     /// white at 6%: `u_cells` is the grid's size in cells, `u_half` half a
@@ -399,6 +401,7 @@ final class TrackScene: SKScene {
         drawnRutRevision = 0
         drawnWear = []
         rutDirty = []
+        rutDrawnAt = [:]
         effectLayer.removeAllChildren()
         impactMeter.removeAllChildren()
         effectLayer.addChild(impactMeter)
@@ -497,6 +500,7 @@ final class TrackScene: SKScene {
         drawnRevision = deformation.revision
         drawnWear = snapshot?.rutMap.wear ?? []
         rutDirty = []
+        rutDrawnAt = [:]
         buildPullArrow()
         addIslands()
         addStartLine()
@@ -1012,54 +1016,74 @@ final class TrackScene: SKScene {
     }
 
     private static let bakesPerFrame = 3
+    /// The chunk the next frame's scan starts from, so a long track's
+    /// chunks take turns. The grid sits on the last chunk, and with ruts
+    /// carving four chunks a frame ahead of it in the scan, it never got
+    /// a bake on Itzakadoozie.
+    private var bakeCursor = 0
 
     /// Sends every painting whose paths changed since it was last drawn
     /// off to be stroked, a few a frame, and hangs each one on its sprite
-    /// as it comes back. The frame is the paths' bounds plus their line
-    /// width, so round caps and joins fit; the bitmap is at the glass's
-    /// pixel density and the sprite is sized in points, so the paint sits
-    /// exactly where the shapes were.
+    /// as it comes back. Paintings never yet baked go first, the rest in
+    /// turn from `bakeCursor`.
     private func bakePaintings() {
+        guard !chunks.isEmpty else { return }
+        var due: [(chunk: Int, painting: Chunk.Painting)] = []
+        for (index, chunk) in chunks.enumerated() {
+            for painting in chunk.paintings where painting.dirty && !painting.baking && painting.sprite.texture == nil {
+                due.append((index, painting))
+            }
+        }
+        for step in chunks.indices {
+            let index = (bakeCursor + step) % chunks.count
+            for painting in chunks[index].paintings where painting.dirty && !painting.baking && painting.sprite.texture != nil {
+                due.append((index, painting))
+            }
+        }
         let scale = UIScreen.main.scale
-        var budget = Self.bakesPerFrame
-        for chunk in chunks {
-            for painting in chunk.paintings where painting.dirty && !painting.baking {
-                guard budget > 0 else { return }
-                budget -= 1
-                painting.dirty = false
-                let sprite = painting.sprite
-                var frame = CGRect.null
-                let brushes: [Brush] = painting.nodes.compactMap { node in
-                    guard let path = node.path, !path.isEmpty else { return nil }
-                    let fill = node.fillColor.cgColor
-                    let stroke = node.strokeColor.cgColor
-                    let brush = Brush(
-                        path: path,
-                        fill: fill.alpha > 0 ? fill : nil,
-                        stroke: stroke.alpha > 0 && node.lineWidth > 0 ? stroke : nil,
-                        lineWidth: node.lineWidth, lineCap: node.lineCap, lineJoin: node.lineJoin
-                    )
-                    guard brush.fill != nil || brush.stroke != nil else { return nil }
-                    frame = frame.union(path.boundingBoxOfPath.insetBy(dx: -node.lineWidth, dy: -node.lineWidth))
-                    return brush
-                }
-                guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width < 8192, frame.height < 8192 else {
-                    sprite.texture = nil
-                    sprite.size = .zero
-                    continue
-                }
-                frame = frame.insetBy(dx: -2, dy: -2).integral
-                painting.baking = true
-                Task.detached(priority: .userInitiated) {
-                    let image = Self.paint(brushes, in: frame, scale: scale)
-                    await MainActor.run {
-                        painting.baking = false
-                        guard let image else { return }
-                        sprite.texture = SKTexture(cgImage: image)
-                        sprite.size = frame.size
-                        sprite.position = CGPoint(x: frame.midX, y: frame.midY)
-                    }
-                }
+        for (index, painting) in due.prefix(Self.bakesPerFrame) {
+            bake(painting, scale: scale)
+            bakeCursor = (index + 1) % chunks.count
+        }
+    }
+
+    /// The frame is the paths' bounds plus their line width, so round caps
+    /// and joins fit; the bitmap is at the glass's pixel density and the
+    /// sprite is sized in points, so the paint sits exactly where the
+    /// shapes were.
+    private func bake(_ painting: Chunk.Painting, scale: CGFloat) {
+        painting.dirty = false
+        let sprite = painting.sprite
+        var frame = CGRect.null
+        let brushes: [Brush] = painting.nodes.compactMap { node in
+            guard let path = node.path, !path.isEmpty else { return nil }
+            let fill = node.fillColor.cgColor
+            let stroke = node.strokeColor.cgColor
+            let brush = Brush(
+                path: path,
+                fill: fill.alpha > 0 ? fill : nil,
+                stroke: stroke.alpha > 0 && node.lineWidth > 0 ? stroke : nil,
+                lineWidth: node.lineWidth, lineCap: node.lineCap, lineJoin: node.lineJoin
+            )
+            guard brush.fill != nil || brush.stroke != nil else { return nil }
+            frame = frame.union(path.boundingBoxOfPath.insetBy(dx: -node.lineWidth, dy: -node.lineWidth))
+            return brush
+        }
+        guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width < 8192, frame.height < 8192 else {
+            sprite.texture = nil
+            sprite.size = .zero
+            return
+        }
+        frame = frame.insetBy(dx: -2, dy: -2).integral
+        painting.baking = true
+        Task.detached(priority: .userInitiated) {
+            let image = Self.paint(brushes, in: frame, scale: scale)
+            await MainActor.run {
+                painting.baking = false
+                guard let image else { return }
+                sprite.texture = SKTexture(cgImage: image)
+                sprite.size = frame.size
+                sprite.position = CGPoint(x: frame.midX, y: frame.midY)
             }
         }
     }
@@ -1233,11 +1257,18 @@ final class TrackScene: SKScene {
     /// Redraws a few of the chunks waiting on new grooves. A chunk drawn
     /// late draws the latest map, and anything carved since the last look
     /// marks it again, so nothing is lost by spreading the work out.
+    /// A chunk is redrawn at most `rutRedrawInterval` apart: every carve
+    /// under every ship marks its chunk, and redrawing (and re-baking) a
+    /// chunk per carve cost ~110 bakes a second late in a race.
     private func drainRutRedraws(_ rutMap: TrackRutMap) {
         var budget = Self.rutRedrawsPerFrame
-        while budget > 0, let index = rutDirty.first {
+        let now = CACurrentMediaTime()
+        for index in rutDirty.sorted() {
+            guard budget > 0 else { break }
+            if let last = rutDrawnAt[index], now - last < Self.rutRedrawInterval { continue }
             rutDirty.remove(index)
             if chunks.indices.contains(index) { drawRuts(chunk: index, rutMap: rutMap) }
+            rutDrawnAt[index] = now
             budget -= 1
         }
     }

@@ -571,25 +571,88 @@ import simd
         #expect(host.localized(for: 0) == host)
     }
 
-    @Test func smoothingSlidesOntoTheTruth() {
-        let state = raced(.defaults, seconds: 6).state
-        var smoothing = RaceSmoothing()
-        smoothing.capture(displayed: nil, corrected: state)
-        #expect(smoothing.apply(to: state, age: 0) == state)
+    @Test func smoothingDrawsBetweenSnapshotsAndRunsOnPastTheNewest() {
+        var state = raced(.defaults, seconds: 6).state
+        state.cars[1].velocity = SIMD2(1, 0)
+        var smoothing = RaceSmoothing(renderDelay: 0, maximumDelay: 0)
+        let step = smoothing.stepDuration
+        // Two snapshots four ticks apart, the host's clock at zero lag.
+        var a = state
+        a.tick = 1200
+        var b = state
+        b.tick = 1204
+        b.cars[1].position.x += 4 * step
+        smoothing.insert(a, arrivedAt: 1200 * step)
+        smoothing.insert(b, arrivedAt: 1204 * step)
 
-        var moved = state
-        moved.cars[1].position += SIMD2(0.1, 0)
-        moved.cars[2].position += SIMD2(2, 0) // a real correction: snaps
-        smoothing.capture(displayed: state, corrected: moved)
-        let shown = smoothing.apply(to: moved, age: 0)
-        #expect(simd_distance(shown.cars[1].position, state.cars[1].position) < 1e-9)
-        #expect(shown.cars[2].position == moved.cars[2].position)
+        // Halfway between them in host time: halfway between them on screen.
+        let mid = smoothing.shown(at: 1202 * step, transit: 0)!
+        #expect(abs(mid.cars[1].position.x - (a.cars[1].position.x + 2 * step)) < 1e-9)
+        #expect(mid.cars[0] == b.cars[0])
+
+        // Past the newest the ships run on along their velocity, but not far.
+        let later = smoothing.shown(at: 1204 * step + 5, transit: 0)!
+        let lead = b.cars[1].velocity * smoothing.maximumLead
+        #expect(simd_distance(later.cars[1].position, b.cars[1].position + lead) < 1e-9)
+        let lead2 = b.cars[2].velocity * smoothing.maximumLead
+
+        // The clock jumps 10 ms earlier on a faster packet: the ship stays
+        // where the old clock had it and slides onto the new one.
+        var c = b
+        c.tick = 1208
+        c.cars[1].position = b.cars[1].position + SIMD2(4 * step, 0)
+        smoothing.insert(c, arrivedAt: 1208 * step - 0.01)
+        let now = 1208 * step + 0.05
+        let shown = smoothing.shown(at: now, transit: 0)!
+        #expect(abs(shown.cars[1].position.x - (c.cars[1].position.x + 0.05)) < 1e-9)
         smoothing.decay(dt: 1)
-        #expect(simd_distance(smoothing.apply(to: moved, age: 0).cars[1].position, moved.cars[1].position) < 1e-5)
+        let settled = smoothing.shown(at: now, transit: 0)!
+        #expect(abs(settled.cars[1].position.x - (c.cars[1].position.x + 0.06)) < 1e-5)
+    }
 
-        // Between packets ships run on along their velocity, but not far.
-        let later = smoothing.apply(to: moved, age: 5)
-        let lead = moved.cars[0].velocity * smoothing.maximumLead
-        #expect(simd_distance(later.cars[0].position, moved.cars[0].position + lead) < 1e-5)
+    /// Snapshots every four ticks, landing anything up to 40 ms late: a
+    /// rival on screen must still move at one steady speed. The old
+    /// extrapolate-from-arrival drawing surged it ahead on every packet.
+    @Test func rivalsGlideThroughJitteredSnapshots() {
+        var state = raced(.defaults, seconds: 6).state
+        state.phase = .racing
+        let speed = 3.0
+        state.cars[1].velocity = SIMD2(speed, 0)
+        var smoothing = RaceSmoothing()
+        let step = smoothing.stepDuration
+        var seed: UInt64 = 7
+        func noise() -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 33) / Double(1 << 31)
+        }
+        let transit = 0.03
+        let startX = state.cars[1].position.x
+        var nextTick: UInt64 = 0
+        var now = 0.0
+        var lastX: Double?
+        var steps: [Double] = []
+        while now < 4 {
+            while Double(nextTick) * step + transit <= now {
+                var snapshot = state
+                snapshot.tick = nextTick
+                snapshot.cars[1].position.x += speed * Double(nextTick) * step
+                smoothing.insert(snapshot, arrivedAt: Double(nextTick) * step + transit + 0.04 * noise())
+                nextTick += 4
+            }
+            let dt = 1.0 / 60
+            smoothing.decay(dt: dt)
+            if let shown = smoothing.shown(at: now, transit: transit), now > 1 {
+                let x = shown.cars[1].position.x - startX
+                if let lastX { steps.append((x - lastX) / dt) }
+                lastX = x
+                // Never more than a quarter second behind the host.
+                #expect(speed * (now - 0.25) <= x && x <= speed * (now + 0.01))
+            }
+            now += dt
+        }
+        let slowest = steps.min()!
+        let fastest = steps.max()!
+        #expect(slowest > speed * 0.7, "stalled to \(slowest)")
+        #expect(fastest < speed * 1.3, "surged to \(fastest)")
     }
 }

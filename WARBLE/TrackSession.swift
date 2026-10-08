@@ -130,11 +130,7 @@ final class TrackSession {
     private var railsTick: UInt64 = 0
     private var rutsTick: UInt64 = 0
     private var hostState: TrackState?
-    private var hostStateArrivedAt: CFTimeInterval = 0
     private var smoothing = RaceSmoothing()
-    /// The host's race as last drawn, before the predicted ship replaced
-    /// car zero: what the smoothing measures its corrections against.
-    private var hostView: TrackState?
     private var lastInputTick: UInt64 = 0
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     private var transit = 0.0
@@ -169,6 +165,7 @@ final class TrackSession {
         )
         rails = engine.state.deformation
         ruts = engine.state.rutMap
+        smoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
         let localized = engine.state.localized(for: seat)
         state = localized
         if let online, !online.isAuthoritative {
@@ -664,8 +661,11 @@ final class TrackSession {
         let targetTransit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
         let slew = Self.transitSlewPerSecond * elapsed
         transit += max(-slew, min(slew, targetTransit - transit))
-        var shown = smoothing.apply(to: hostState, age: CACurrentMediaTime() - hostStateArrivedAt + transit)
-        hostView = shown
+        var shown = smoothing.shown(at: CACurrentMediaTime(), transit: transit) ?? hostState
+        // Dents and wear arrive on their own packets, after the snapshots
+        // they belong to.
+        shown.deformation = hostState.deformation
+        shown.rutMap = hostState.rutMap
         // Our own ship is ours to draw until the flag, on rails with the
         // dents it just made; after it the host's autopilot flies it, like
         // every other finished car.
@@ -697,9 +697,8 @@ final class TrackSession {
             return
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
-        smoothing.capture(displayed: hostView, corrected: corrected)
+        smoothing.insert(corrected, arrivedAt: CACurrentMediaTime())
         hostState = corrected
-        hostStateArrivedAt = CACurrentMediaTime()
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
         predictor?.reconcile(
