@@ -186,6 +186,30 @@ import simd
         }
     }
 
+    @Test func aRutPacketCannotAskForMoreBinsThanItCarries() throws {
+        // One six-byte run claiming 65,535 bins with no wear behind it.
+        struct Forged: Encodable {
+            enum CodingKeys: String, CodingKey { case v, n, i, w, t }
+            var n = 100
+            var i = WireBytes.pack([UInt32(0)]) + WireBytes.pack([UInt16.max])
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(UInt64(1), forKey: .v)
+                try c.encode(n, forKey: .n)
+                try c.encode(i, forKey: .i)
+                try c.encode(Data(), forKey: .w)
+                try c.encode([UInt32](), forKey: .t)
+            }
+        }
+        let forged = try PropertyListEncoder().encode(Forged())
+        #expect(throws: DecodingError.self) { try PropertyListDecoder().decode(RutSnapshot.self, from: forged) }
+        let huge = try PropertyListEncoder().encode(Forged(n: Int.max, i: Data()))
+        #expect(throws: DecodingError.self) { try PropertyListDecoder().decode(RutSnapshot.self, from: huge) }
+        for track in TrackCatalog.all {
+            #expect(track.samples.count <= WireBytes.maxSamples, "\(track.id)")
+        }
+    }
+
     @Test func railAndRutPacketsStayBoundedAndAddUpToTheHostsTrack() throws {
         // A full field worn into Serpent for a minute. Every dent ever made
         // went four times a second until wire v36: past 100 KB a packet late

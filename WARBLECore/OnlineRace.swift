@@ -455,6 +455,9 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         revision = try c.decode(UInt64.self, forKey: .v)
         sampleCount = try c.decode(Int.self, forKey: .n)
+        guard (0 ... WireBytes.maxSamples).contains(sampleCount) else {
+            throw DecodingError.dataCorruptedError(forKey: .n, in: c, debugDescription: "sample count out of range")
+        }
         indices = WireBytes.unpack(try c.decode(Data.self, forKey: .i))
         left = WireBytes.unpack(try c.decode(Data.self, forKey: .l))
         right = WireBytes.unpack(try c.decode(Data.self, forKey: .r))
@@ -508,10 +511,25 @@ enum WireBytes {
         return data
     }
 
-    static func expandRuns(_ data: Data) -> [UInt32] {
+    /// The most samples a track sent over the wire may claim; a peer's
+    /// count sizes arrays on this end, so it is checked before any are made.
+    static let maxSamples = 1 << 16
+
+    /// The indices `runs` packed, or nil when they come to more than
+    /// `limit`: six bytes can ask for 65,535 of them, so a bad peer could
+    /// otherwise make a few kilobytes cost gigabytes.
+    static func expandRuns(_ data: Data, limit: Int) -> [UInt32]? {
         let bytes = [UInt8](data)
-        var indices: [UInt32] = []
+        var total = 0
         var at = 0
+        while at + 6 <= bytes.count {
+            total += Int((unpack(Data(bytes[at + 4 ..< at + 6])) as [UInt16])[0])
+            guard total <= limit else { return nil }
+            at += 6
+        }
+        var indices: [UInt32] = []
+        indices.reserveCapacity(total)
+        at = 0
         while at + 6 <= bytes.count {
             let start: UInt32 = unpack(Data(bytes[at ..< at + 4]))[0]
             let count: UInt16 = unpack(Data(bytes[at + 4 ..< at + 6]))[0]
@@ -581,8 +599,15 @@ public struct RutSnapshot: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         revision = try c.decode(UInt64.self, forKey: .v)
         sampleCount = try c.decode(Int.self, forKey: .n)
-        indices = WireBytes.expandRuns(try c.decode(Data.self, forKey: .i))
+        guard (0 ... WireBytes.maxSamples).contains(sampleCount) else {
+            throw DecodingError.dataCorruptedError(forKey: .n, in: c, debugDescription: "sample count out of range")
+        }
         wear = WireBytes.unpack(try c.decode(Data.self, forKey: .w))
+        guard let indices = WireBytes.expandRuns(try c.decode(Data.self, forKey: .i), limit: wear.count),
+              indices.count == wear.count else {
+            throw DecodingError.dataCorruptedError(forKey: .i, in: c, debugDescription: "runs do not match the wear")
+        }
+        self.indices = indices
         inputTicks = try c.decode([UInt32].self, forKey: .t)
     }
 
