@@ -272,18 +272,23 @@ final class TrackScene: SKScene {
         /// stroked shape node on every frame it draws, so a whole track of
         /// round-capped lines cost the main thread most of a frame on a Mac
         /// window, and the bill grew with every groove carved. The shape
-        /// nodes live off the scene in `source`; `TrackScene.bake` renders
-        /// them through the view. (`SKEffectNode.shouldRasterize` did the
-        /// same for free, but on Mac Catalyst drew each texture a second
-        /// time, shrunk, in the middle of its chunk.)
+        /// nodes never join the scene: `TrackScene.bakePaintings` copies
+        /// their paths and paint out as `Brush`es and strokes them with
+        /// Core Graphics off the main thread. (`SKView.texture(from:)` did
+        /// it on the GPU, but every call blocked the main thread until the
+        /// frame in flight was done, and ruts carve a few chunks a frame;
+        /// `SKEffectNode.shouldRasterize` drew each texture a second time,
+        /// shrunk, in the middle of its chunk on Mac Catalyst.)
         @MainActor
         final class Painting {
-            let source = SKNode()
+            let nodes: [SKShapeNode]
             let sprite = SKSpriteNode()
             var dirty = true
+            /// A bake is on the queue; the next look waits for it.
+            var baking = false
             init(z: CGFloat, _ nodes: [SKShapeNode]) {
+                self.nodes = nodes
                 sprite.zPosition = z
-                nodes.forEach { source.addChild($0) }
             }
         }
 
@@ -995,31 +1000,103 @@ final class TrackScene: SKScene {
         chunk.paintings.forEach { $0.dirty = true }
     }
 
-    /// Renders every painting whose paths changed since it was last drawn
-    /// into its sprite, at the glass's pixel density. A painting's frame is
-    /// measured unscaled and the source blown up by the screen scale for
-    /// the render, so the sprite sits exactly where the shapes were.
+    /// One shape node's path and paint, as a value a bake can carry off
+    /// the main thread while the scene moves on.
+    private struct Brush: @unchecked Sendable {
+        let path: CGPath
+        let fill: CGColor?
+        let stroke: CGColor?
+        let lineWidth: CGFloat
+        let lineCap: CGLineCap
+        let lineJoin: CGLineJoin
+    }
+
+    private static let bakesPerFrame = 3
+
+    /// Sends every painting whose paths changed since it was last drawn
+    /// off to be stroked, a few a frame, and hangs each one on its sprite
+    /// as it comes back. The frame is the paths' bounds plus their line
+    /// width, so round caps and joins fit; the bitmap is at the glass's
+    /// pixel density and the sprite is sized in points, so the paint sits
+    /// exactly where the shapes were.
     private func bakePaintings() {
-        guard let view else { return }
         let scale = UIScreen.main.scale
+        var budget = Self.bakesPerFrame
         for chunk in chunks {
-            for painting in chunk.paintings where painting.dirty {
+            for painting in chunk.paintings where painting.dirty && !painting.baking {
+                guard budget > 0 else { return }
+                budget -= 1
                 painting.dirty = false
                 let sprite = painting.sprite
-                let frame = painting.source.calculateAccumulatedFrame().insetBy(dx: -4, dy: -4)
-                guard frame.width > 8, frame.height > 8, frame.width.isFinite, frame.height.isFinite else {
+                var frame = CGRect.null
+                let brushes: [Brush] = painting.nodes.compactMap { node in
+                    guard let path = node.path, !path.isEmpty else { return nil }
+                    let fill = node.fillColor.cgColor
+                    let stroke = node.strokeColor.cgColor
+                    let brush = Brush(
+                        path: path,
+                        fill: fill.alpha > 0 ? fill : nil,
+                        stroke: stroke.alpha > 0 && node.lineWidth > 0 ? stroke : nil,
+                        lineWidth: node.lineWidth, lineCap: node.lineCap, lineJoin: node.lineJoin
+                    )
+                    guard brush.fill != nil || brush.stroke != nil else { return nil }
+                    frame = frame.union(path.boundingBoxOfPath.insetBy(dx: -node.lineWidth, dy: -node.lineWidth))
+                    return brush
+                }
+                guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width < 8192, frame.height < 8192 else {
                     sprite.texture = nil
                     sprite.size = .zero
                     continue
                 }
-                painting.source.setScale(scale)
-                let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
-                sprite.texture = view.texture(from: painting.source, crop: crop)
-                painting.source.setScale(1)
-                sprite.size = frame.size
-                sprite.position = CGPoint(x: frame.midX, y: frame.midY)
+                frame = frame.insetBy(dx: -2, dy: -2).integral
+                painting.baking = true
+                Task.detached(priority: .userInitiated) {
+                    let image = Self.paint(brushes, in: frame, scale: scale)
+                    await MainActor.run {
+                        painting.baking = false
+                        guard let image else { return }
+                        sprite.texture = SKTexture(cgImage: image)
+                        sprite.size = frame.size
+                        sprite.position = CGPoint(x: frame.midX, y: frame.midY)
+                    }
+                }
             }
         }
+    }
+
+    /// Strokes and fills `brushes` in order into a bitmap covering `frame`,
+    /// `scale` pixels to the point. Core Graphics and SpriteKit both put y
+    /// up, so the image lands on the sprite the way it was drawn.
+    private nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat) -> CGImage? {
+        let width = Int((frame.width * scale).rounded(.up))
+        let height = Int((frame.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+              let context = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -frame.minX, y: -frame.minY)
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        for brush in brushes {
+            if let fill = brush.fill {
+                context.setFillColor(fill)
+                context.addPath(brush.path)
+                context.fillPath()
+            }
+            if let stroke = brush.stroke {
+                context.setStrokeColor(stroke)
+                context.setLineWidth(brush.lineWidth)
+                context.setLineCap(brush.lineCap)
+                context.setLineJoin(brush.lineJoin)
+                context.addPath(brush.path)
+                context.strokePath()
+            }
+        }
+        return context.makeImage()
     }
 
     /// Consecutive indices split into unbroken runs, each at least two long.
