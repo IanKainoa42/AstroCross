@@ -186,6 +186,27 @@ final class TrackScene: SKScene {
     private static let slopeArrowSpacing = 0.22
     /// How many chunks' grooves are redrawn in one frame at most.
     private static let rutRedrawsPerFrame = 4
+
+    /// A `side`-wide square at every grid line crossing, in premultiplied
+    /// white at 6%: `u_cells` is the grid's size in cells, `u_half` half a
+    /// square in cells.
+    private static let dotShaderSource = """
+    void main() {
+        vec2 p = fract(v_tex_coord * u_cells);
+        vec2 d = min(p, 1.0 - p);
+        float on = step(d.x, u_half) * step(d.y, u_half) * 0.06;
+        gl_FragColor = vec4(on, on, on, on);
+    }
+    """
+
+    /// A white pixel for sprites a shader paints.
+    private static let blankTexture: SKTexture = {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        return SKTexture(image: image)
+    }()
     private static let arcPoolSize = 6
     private static let smokePoolSize = 10
     private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
@@ -244,6 +265,42 @@ final class TrackScene: SKScene {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + slopeArrows + bermBands
                 + [bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
+        }
+
+        /// Still paint, stroked once into a texture and drawn as a sprite
+        /// until a path in it changes. SpriteKit re-tessellates every
+        /// stroked shape node on every frame it draws, so a whole track of
+        /// round-capped lines cost the main thread most of a frame on a Mac
+        /// window, and the bill grew with every groove carved. The shape
+        /// nodes live off the scene in `source`; `TrackScene.bake` renders
+        /// them through the view. (`SKEffectNode.shouldRasterize` did the
+        /// same for free, but on Mac Catalyst drew each texture a second
+        /// time, shrunk, in the middle of its chunk.)
+        @MainActor
+        final class Painting {
+            let source = SKNode()
+            let sprite = SKSpriteNode()
+            var dirty = true
+            init(z: CGFloat, _ nodes: [SKShapeNode]) {
+                sprite.zPosition = z
+                nodes.forEach { source.addChild($0) }
+            }
+        }
+
+        /// Three paintings a chunk, split where the pulsing nodes (`loose`)
+        /// sit in z: the lattice and slope bands between the tarmac and the
+        /// lines, the berm bands between the kerbs and the rails. Those
+        /// animate every frame, so they stay shape nodes.
+        let ground: Painting
+        let lines: Painting
+        let rails: Painting
+        var paintings: [Painting] { [ground, lines, rails] }
+        var loose: [SKShapeNode] { [lattice] + slopeBands + slopeArrows + bermBands }
+
+        init() {
+            ground = Painting(z: 0, [tarmac])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermGlow, centerBerm, kerbRed, kerbWhite])
+            rails = Painting(z: 3, [halo, core, bermLip, kickers, dents])
         }
     }
 
@@ -403,13 +460,15 @@ final class TrackScene: SKScene {
         for (index, span) in spans.enumerated() {
             let chunk = Chunk()
             style(chunk)
-            chunk.all.forEach { trackLayer.addChild($0) }
+            chunk.paintings.forEach { trackLayer.addChild($0.sprite) }
+            chunk.loose.forEach { trackLayer.addChild($0) }
             chunks.append(chunk)
             // A chunk up on a bridge draws over the road and ships beneath
             // it, and throws a shadow down onto them. No chunk is part deck
             // and part ground: one that was drew ground over the deck.
             if track.isRaised(span.lowerBound) {
-                chunk.all.forEach { $0.zPosition += Self.deckLift }
+                chunk.paintings.forEach { $0.sprite.zPosition += Self.deckLift }
+                chunk.loose.forEach { $0.zPosition += Self.deckLift }
                 // A field throws light, not shade, down onto the road.
                 chunk.shadow.fillColor = Self.deckLatticeColor.withAlphaComponent(0.10)
                 chunk.shadow.strokeColor = .clear
@@ -933,6 +992,34 @@ final class TrackScene: SKScene {
         chunk.dents.path = dents
         let heat = CGFloat(min(1, deepest / max(configuration.bendCap, 1e-6)))
         chunk.dents.strokeColor = Self.dentColor.withAlphaComponent(0.45 + 0.55 * heat)
+        chunk.paintings.forEach { $0.dirty = true }
+    }
+
+    /// Renders every painting whose paths changed since it was last drawn
+    /// into its sprite, at the glass's pixel density. A painting's frame is
+    /// measured unscaled and the source blown up by the screen scale for
+    /// the render, so the sprite sits exactly where the shapes were.
+    private func bakePaintings() {
+        guard let view else { return }
+        let scale = UIScreen.main.scale
+        for chunk in chunks {
+            for painting in chunk.paintings where painting.dirty {
+                painting.dirty = false
+                let sprite = painting.sprite
+                let frame = painting.source.calculateAccumulatedFrame().insetBy(dx: -4, dy: -4)
+                guard frame.width > 8, frame.height > 8, frame.width.isFinite, frame.height.isFinite else {
+                    sprite.texture = nil
+                    sprite.size = .zero
+                    continue
+                }
+                painting.source.setScale(scale)
+                let crop = CGRect(x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale, height: frame.height * scale)
+                sprite.texture = view.texture(from: painting.source, crop: crop)
+                painting.source.setScale(1)
+                sprite.size = frame.size
+                sprite.position = CGPoint(x: frame.midX, y: frame.midY)
+            }
+        }
     }
 
     /// Consecutive indices split into unbroken runs, each at least two long.
@@ -1031,6 +1118,7 @@ final class TrackScene: SKScene {
         chunk.ruts.strokeColor = SKColor(red: 0.010, green: 0.014, blue: 0.024, alpha: alpha)
         chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
         chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: min(0.35, 0.10 + 0.25 * wearFactor))
+        chunk.lines.dirty = true
     }
 
     /// Marks the chunks whose grooves changed since they were drawn. The
@@ -1086,20 +1174,25 @@ final class TrackScene: SKScene {
         }
 
         // A faint dot grid fixed to the ground, out past the glass's edges.
+        // One sprite with a fragment shader: as a shape node of thousands of
+        // squares, the renderer copied every square's vertices again on
+        // every frame, a tenth of a Mac's frame budget.
         let pad = 3.0
         let step = 0.25
         let side = max(1, 0.009 * pointsPerUnit)
-        let dots = CGMutablePath()
-        for y in stride(from: ((low.y - pad) / step).rounded(.down) * step, through: high.y + pad, by: step) {
-            for x in stride(from: ((low.x - pad) / step).rounded(.down) * step, through: high.x + pad, by: step) {
-                let p = point(SIMD2(x, y))
-                dots.addRect(CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side))
-            }
-        }
-        let ground = SKShapeNode(path: dots)
-        ground.fillColor = SKColor(white: 1, alpha: 0.06)
-        ground.strokeColor = .clear
+        let x0 = ((low.x - pad) / step).rounded(.down) * step
+        let y0 = ((low.y - pad) / step).rounded(.down) * step
+        let cells = SIMD2(((high.x + pad - x0) / step).rounded(.up), ((high.y + pad - y0) / step).rounded(.up))
+        let origin = point(SIMD2(x0, y0))
+        let far = point(SIMD2(x0 + cells.x * step, y0 + cells.y * step))
+        let ground = SKSpriteNode(texture: Self.blankTexture, size: CGSize(width: far.x - origin.x, height: far.y - origin.y))
+        ground.anchorPoint = .zero
+        ground.position = origin
         ground.zPosition = -5
+        ground.shader = SKShader(source: Self.dotShaderSource, uniforms: [
+            SKUniform(name: "u_cells", vectorFloat2: vector_float2(Float(cells.x), Float(cells.y))),
+            SKUniform(name: "u_half", float: Float(side / (CGFloat(step) * pointsPerUnit) / 2)),
+        ])
         trackLayer.addChild(ground)
 
         // The track's sky: its colour, its glow, and its landmarks hung
@@ -1337,6 +1430,7 @@ final class TrackScene: SKScene {
             refreshRuts(snapshot.rutMap)
         }
         if !rutDirty.isEmpty { drainRutRedraws(snapshot.rutMap) }
+        bakePaintings()
         drawWeapons(snapshot)
         drawAim(snapshot)
         if let pilot = snapshot.cars.first { impactMeter.position = point(pilot.position) }
