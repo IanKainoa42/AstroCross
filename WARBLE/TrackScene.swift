@@ -879,26 +879,24 @@ final class TrackScene: SKScene {
         chunk.bermLip.path = bermLipPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
 
-        // Gravity slopes: the road glows deeper toward the rail it tips to,
-        // as far across as the sideways share of the pull. One pulling down
-        // the road, or back up it, tips to neither rail and gets no glow --
-        // it used to shade from the left rail, which read as a pull to the
-        // left -- so the chevrons below are what say which way it pulls.
+        // Gravity slopes: the pull is the same across the whole road, so the
+        // glow always covers it edge to edge. Strength shows as intensity:
+        // each band is laid only where the pull clears its threshold, so a
+        // weak slope is one faint layer and a hard one stacks all three.
+        // One pulling down the road, or back up it, tips to neither rail
+        // and gets no glow -- the chevrons below say which way it pulls.
         let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
         func tilt(_ i: Int) -> Double { abs(track.slope(at: wrap(i))) }
+        let bandFloor = [0.02, 0.5, 1.0]
         for low in RailSide.allCases {
             let high: RailSide = low == .left ? .right : .left
-            let run = (start ... end).filter { tilt($0) > 0.02 && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
-            for stretch in Self.runs(of: run) {
-                func across(_ i: Int, _ share: Double) -> CGPoint {
-                    let bottom = track.railPoint(low, index: wrap(i), deformation: deformation)
-                    let top = track.railPoint(high, index: wrap(i), deformation: deformation)
-                    return point(bottom + (top - bottom) * share)
-                }
-                for (band, path) in slopeBands.enumerated() {
-                    let reach = Double(3 - band) / 3
+            for (band, path) in slopeBands.enumerated() {
+                let run = (start ... end).filter { tilt($0) >= bandFloor[band] && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
+                for stretch in Self.runs(of: run) {
                     let outer = stretch.map { rail(low, $0) }
-                    let inner = stretch.reversed().map { across($0, reach * min(1, tilt($0))) }
+                    let inner = stretch.reversed().map { i in
+                        point(track.railPoint(high, index: wrap(i), deformation: deformation))
+                    }
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }

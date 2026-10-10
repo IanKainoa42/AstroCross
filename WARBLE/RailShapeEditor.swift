@@ -1207,27 +1207,25 @@ struct RailShapeEditor: View {
     /// as far across as the pull is strong, and arrows pointing downhill.
     private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], raised: Bool) {
         let alpha = tool == .slopes ? 1.0 : 0.6
-        var shade = Path()
         for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
             let next = indices[(slot + 1) % indices.count]
             let slope = simd_length(track.slopeVector(at: index)), onward = simd_length(track.slopeVector(at: next))
-            // Shaded from the rail it tips toward; one pulling straight
-            // down the road shades from the left.
             let low: RailSide = track.slope(at: index) >= 0 ? .left : .right
             guard slope > 0.02, onward > 0.02, (track.slope(at: next) >= 0 ? RailSide.left : .right) == low, track.isRaised(next) == raised else { continue }
-            func reach(_ at: Int, _ pull: Double) -> SIMD2<Double> {
-                let rail = track.railPoint(low, index: at)
-                return rail + (track.railPoint(low == .left ? .right : .left, index: at) - rail) * min(1, abs(pull))
-            }
-            shade.addLines([
+            // The pull is the same across the whole road, so the shade covers
+            // it edge to edge; strength shows as how deep the green is.
+            let high: RailSide = low == .left ? .right : .left
+            var quad = Path()
+            quad.addLines([
                 view.screen(track.railPoint(low, index: index)),
                 view.screen(track.railPoint(low, index: next)),
-                view.screen(reach(next, onward)),
-                view.screen(reach(index, slope)),
+                view.screen(track.railPoint(high, index: next)),
+                view.screen(track.railPoint(high, index: index)),
             ])
-            shade.closeSubpath()
+            quad.closeSubpath()
+            let strength = min(1, (slope + onward) / 2 / 2)
+            context.fill(quad, with: .color(Self.slopeGreen.opacity((0.08 + 0.30 * strength) * alpha)))
         }
-        context.fill(shade, with: .color(Self.slopeGreen.opacity(0.28 * alpha)))
 
         // Arrows every so often down the middle of the road.
         var arrows = Path()
