@@ -105,7 +105,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// lighter, refire 0.65 s, one-letter snapshot keys.
     /// 36: rails go as dents since the last packet, rails and ruts as raw
     /// bytes -- an older peer would read deltas as the whole rail.
-    public static let currentVersion: UInt16 = 36
+    public static let currentVersion: UInt16 = 37
 
     public var version: UInt16
     public var sequence: UInt64

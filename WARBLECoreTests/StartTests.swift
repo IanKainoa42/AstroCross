@@ -115,13 +115,16 @@ import simd
     @Test func threeRedsThenAHeldGreen() {
         var race = engine(hold: 1.0)
         let configuration = race.configuration
-        #expect(TrackEngine.redLights(tick: 0, configuration: configuration) == 1)
-        #expect(TrackEngine.redLights(tick: 130, configuration: configuration) == 2)
-        #expect(TrackEngine.redLights(tick: 250, configuration: configuration) == 3)
-        #expect(TrackEngine.redLights(tick: 400, configuration: configuration) == 3)
+        // 2.5 s staging (300 ticks) with the lights dark, then a red a second.
+        #expect(TrackEngine.redLights(tick: 0, configuration: configuration) == 0)
+        #expect(TrackEngine.redLights(tick: 290, configuration: configuration) == 0)
+        #expect(TrackEngine.redLights(tick: 300, configuration: configuration) == 1)
+        #expect(TrackEngine.redLights(tick: 430, configuration: configuration) == 2)
+        #expect(TrackEngine.redLights(tick: 550, configuration: configuration) == 3)
+        #expect(TrackEngine.redLights(tick: 700, configuration: configuration) == 3)
         _ = toTheGreen(&race)
-        // Three seconds of reds and one of hold.
-        #expect(abs(Double(race.state.tick) * configuration.stepDuration - 4.0) < 0.02)
+        // Staging, three seconds of reds and one of hold.
+        #expect(abs(Double(race.state.tick) * configuration.stepDuration - 6.5) < 0.02)
     }
 
     // MARK: Launch

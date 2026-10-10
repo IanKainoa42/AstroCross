@@ -234,7 +234,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var ropeRange = 2.2
     /// How far off the line a hull's middle may be and still be caught, as
     /// a share of its radius. Over one: a graze still catches.
-    public var ropeCatch = 1.1
+    /// 2.4, not 1.1 (Ian, 2026-10-10: "really hard to lasso somebody"):
+    /// a rival a full hull off the nose line is still caught.
+    public var ropeCatch = 2.4
     /// Kept for existing tuning snapshots; tap casts now use full reach.
     public var ropeChargeSeconds = 0.35
     public var ropeSeconds = 1.25
@@ -261,6 +263,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// second; then they hold for the engine's random `startHold` and go
     /// green.
     public var countdownSeconds = 3.0
+    /// Dark lights on the grid before the first red: the track finishes
+    /// painting in and the field sits waiting (Ian, 2026-10-10: the race
+    /// went before the whole track had loaded).
+    public var stagingSeconds = 2.5
     /// Seconds after the green before a bolt or rope can be thrown. The
     /// back of the grid used to empty its bolts into the tails in front
     /// of it before anyone had moved; this lets the field string out first.
@@ -427,7 +433,7 @@ public struct TrackEngine: Sendable {
         self.track = track
         self.configuration = configuration
         self.startHold = max(0, startHold)
-        countdownRemaining = configuration.countdownSeconds + max(0, startHold)
+        countdownRemaining = configuration.stagingSeconds + configuration.countdownSeconds + max(0, startHold)
         let field = Self.field(for: configuration)
         let people = max(1, min(field, pilots))
         humanSeats = people
@@ -468,15 +474,17 @@ public struct TrackEngine: Sendable {
     public var countdownSecondsRemaining: Double { max(0, countdownRemaining) }
 
     public static func countdownSecondsRemaining(tick: UInt64, configuration: TrackConfiguration) -> Double {
-        max(0, configuration.countdownSeconds - Double(tick) * configuration.stepDuration)
+        max(0, configuration.stagingSeconds + configuration.countdownSeconds - Double(tick) * configuration.stepDuration)
     }
 
-    /// Red lights lit on the grid at `tick`, one to three. All three stay
+    /// Red lights lit on the grid at `tick`: none while staging, then one
+    /// to three. All three stay
     /// lit through the random hold, until the race goes green. Worked out
     /// from the tick alone, so a guest's lights match the host's.
     public static func redLights(tick: UInt64, configuration: TrackConfiguration) -> Int {
         let interval = max(configuration.stepDuration, configuration.countdownSeconds / 3)
-        let seconds = Double(tick) * configuration.stepDuration
+        let seconds = Double(tick) * configuration.stepDuration - configuration.stagingSeconds
+        guard seconds >= 0 else { return 0 }
         return max(1, min(3, Int(seconds / interval) + 1))
     }
 

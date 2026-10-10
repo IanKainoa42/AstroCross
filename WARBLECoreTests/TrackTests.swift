@@ -760,16 +760,16 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].spin == 0)
     }
 
-    @Test("A graze catches: a hull's radius off the line is still roped")
+    @Test("A wide graze catches: two hull radii off the line is still roped")
     func ropeCatchesAGraze() {
-        var race = chase(across: TrackConfiguration().shipRadius)
+        var race = chase(across: TrackConfiguration().shipRadius * 2)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
     }
 
-    @Test("The rope is still a line: a hull and a half off it is a miss, and the miss still costs the cast")
+    @Test("The rope is still a line: three hulls off it is a miss, and the miss still costs the cast")
     func ropeIsThin() {
-        var race = chase(across: TrackConfiguration().shipRadius * 1.5)
+        var race = chase(across: TrackConfiguration().shipRadius * 3)
         let speed = race.state.cars[0].speed
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.isEmpty)

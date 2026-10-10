@@ -393,6 +393,7 @@ final class TrackSession {
         state = engine.state
         scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
         accumulator = 0
+        paintWait = 0
         tick = 0
         settleBudget = Self.settleMaxTicks
         formPending = false
@@ -510,6 +511,10 @@ final class TrackSession {
         }
     }
 
+    /// Most the grid holds at tick 0 for the track to finish baking.
+    private static let paintWaitSeconds = 4.0
+    private var paintWait = 0.0
+
     /// Solo, or hosting: step the engine, then tell the table.
     private func hostFrame(timestamp: CFTimeInterval, elapsed: Double) {
         let step = engine.configuration.stepDuration
@@ -517,7 +522,13 @@ final class TrackSession {
         var snapshotDue = false
         let remote = online?.remoteInputs ?? [:]
         adjustSharedDelay(timestamp: timestamp)
-        accumulator += elapsed
+        // The grid waits on the paint: lights stay dark until every chunk
+        // of track has baked in, or `paintWaitSeconds` has gone by.
+        if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {
+            paintWait += elapsed
+        } else {
+            accumulator += elapsed
+        }
         while accumulator >= step {
             accumulator -= step
             var inputs = remote

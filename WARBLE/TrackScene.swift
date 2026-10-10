@@ -175,6 +175,8 @@ final class TrackScene: SKScene {
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
     private static let bermLipColor = SKColor(red: 0.95, green: 0.50, blue: 1.0, alpha: 1.0)
+    /// How far a berm's mound heaps up behind its rail at its middle.
+    private static let bermMoundDepth = 0.12
     private static let bermBankColor = SKColor(red: 0.85, green: 0.35, blue: 1.0, alpha: 1)
     private static let slopeColor = SKColor(red: 0.40, green: 1.0, blue: 0.50, alpha: 1)
     /// A bridge deck is a force field: see-through, lit from inside.
@@ -239,6 +241,8 @@ final class TrackScene: SKScene {
         let dashes = SKShapeNode()
         let guideLines = SKShapeNode()
         let laneDividers = SKShapeNode()
+        /// The inside berm's mound: a fill that swells in the middle.
+        let centerBermMound = SKShapeNode()
         let centerBermGlow = SKShapeNode()
         let centerBerm = SKShapeNode()
         let rutLips = SKShapeNode()
@@ -252,6 +256,10 @@ final class TrackScene: SKScene {
         /// of the march, so they flow that way too.
         let slopeArrows = (0 ..< 3).map { _ in SKShapeNode() }
         let bermLip = SKShapeNode()
+        /// A berm's mound of dirt, heaped up behind its rail.
+        let bermMound = SKShapeNode()
+        /// The ridge along the top of a berm's mound.
+        let bermCrest = SKShapeNode()
         /// Only a deck's: the force field's lattice.
         let lattice = SKShapeNode()
         let kerbRed = SKShapeNode()
@@ -264,9 +272,9 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, centerBermGlow, centerBerm, rutLips, ruts]
+            [tarmac, lattice, guideLines, dashes, laneDividers, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + slopeArrows + bermBands
-                + [bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
+                + [bermMound, bermCrest, bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
         }
 
         /// Still paint, stroked once into a texture and drawn as a sprite
@@ -306,8 +314,8 @@ final class TrackScene: SKScene {
 
         init() {
             ground = Painting(z: 0, [tarmac])
-            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermGlow, centerBerm, kerbRed, kerbWhite])
-            rails = Painting(z: 3, [halo, core, bermLip, kickers, dents])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite])
+            rails = Painting(z: 3, [bermMound, halo, core, bermCrest, bermLip, kickers, dents])
         }
     }
 
@@ -684,6 +692,11 @@ final class TrackScene: SKScene {
         chunk.laneDividers.zPosition = 1.1
 
         // Motocross center berm ridges for inside banking
+        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.3)
+        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.35)
+        chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.centerBermMound.zPosition = 1.45
+
         chunk.centerBermGlow.strokeColor = Self.centerBermGlow
         chunk.centerBermGlow.lineWidth = stroke(0.055, atLeast: 4.5)
         chunk.centerBermGlow.lineCap = .round
@@ -731,8 +744,19 @@ final class TrackScene: SKScene {
             node.zPosition = 2.5 + CGFloat(band) * 0.01
         }
 
+        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.5)
+        chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.25)
+        chunk.bermMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.bermMound.lineJoin = .round
+
+        chunk.bermCrest.strokeColor = Self.bermLipColor.withAlphaComponent(0.55)
+        chunk.bermCrest.lineWidth = stroke(0.014, atLeast: 1.3)
+        chunk.bermCrest.lineCap = .round
+        chunk.bermCrest.lineJoin = .round
+        chunk.bermCrest.zPosition = 4.1
+
         chunk.bermLip.strokeColor = Self.bermLipColor
-        chunk.bermLip.lineWidth = stroke(0.032, atLeast: 2.8)
+        chunk.bermLip.lineWidth = stroke(0.024, atLeast: 2.2)
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
 
@@ -854,6 +878,8 @@ final class TrackScene: SKScene {
         // Gravity berms: a glow that deepens up to the rail, and chevrons
         // marching along it and into it -- the way a berm carries a ship.
         let bermLipPath = CGMutablePath()
+        let bermCrestPath = CGMutablePath()
+        let bermMoundPath = CGMutablePath()
         let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
@@ -864,7 +890,23 @@ final class TrackScene: SKScene {
             }
             func inward(_ i: Int) -> SIMD2<Double> { -track.samples[wrap(i)].normal * side.sign }
             func bank(_ i: Int) -> Double { 0.4 * track.halfWidth(side, index: wrap(i)) * track.berm(side, at: wrap(i)) }
+            // A mound of dirt heaped behind the rail, off the road: thin at
+            // the ends of the whole painted run, swelling in its middle.
+            // Drawn only -- the road and the hold are untouched.
             for stretch in Self.runs(of: run) {
+                var first = stretch[0], last = stretch[stretch.count - 1]
+                while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
+                while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
+                let span = Double(max(1, last - first))
+                func heap(_ i: Int) -> Double {
+                    Self.bermMoundDepth * (0.25 + 0.75 * pow(sin(Double.pi * Double(i - first) / span), 0.7))
+                }
+                func behind(_ i: Int, _ share: Double) -> CGPoint {
+                    point(track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i) * (heap(i) * share))
+                }
+                bermMoundPath.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { behind($0, 1) })
+                bermMoundPath.closeSubpath()
+                bermCrestPath.addLines(between: stretch.map { behind($0, 0.5) })
                 for (band, path) in bermBands.enumerated() {
                     let share = Double(3 - band) / 3
                     let outer = stretch.map { rail(side, $0) }
@@ -877,6 +919,8 @@ final class TrackScene: SKScene {
             }
         }
         chunk.bermLip.path = bermLipPath
+        chunk.bermCrest.path = bermCrestPath
+        chunk.bermMound.path = bermMoundPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
 
         // Gravity slopes: the pull is the same across the whole road, so the
@@ -943,6 +987,21 @@ final class TrackScene: SKScene {
             centerLinePath.move(to: p1)
             centerLinePath.addLine(to: p2)
         }
+        // The inside berm's mound, as wide as the berm is tall, so it swells
+        // in the middle and thins to nothing at its ends.
+        let moundPath = CGMutablePath()
+        let ridged = (start ..< end).filter { track.centerBerm(at: wrap($0)) > 0.05 }
+        for stretch in Self.runs(of: ridged) {
+            func side(_ i: Int, _ sign: Double) -> CGPoint {
+                let index = wrap(i)
+                let along = track.insideBermDirection(at: index)
+                let across = SIMD2(-along.y, along.x)
+                return point(track.insideBermPoint(at: index) + across * (sign * 0.1 * track.centerBerm(at: index)))
+            }
+            moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
+            moundPath.closeSubpath()
+        }
+        chunk.centerBermMound.path = moundPath
         chunk.centerBermGlow.path = centerGlowPath
         chunk.centerBerm.path = centerLinePath
 
@@ -1014,6 +1073,11 @@ final class TrackScene: SKScene {
     }
 
     private static let bakesPerFrame = 3
+
+    /// Every chunk's still paint is on the glass: nothing waiting to bake.
+    var paintReady: Bool {
+        chunks.allSatisfy { $0.paintings.allSatisfy { !$0.dirty && !$0.baking } }
+    }
     /// The chunk the next frame's scan starts from, so a long track's
     /// chunks take turns. The grid sits on the last chunk, and with ruts
     /// carving four chunks a frame ahead of it in the scan, it never got

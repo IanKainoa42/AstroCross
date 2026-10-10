@@ -421,7 +421,7 @@ import simd
         var byHand = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 3)
         var botsOnly = byHand
         var single = byHand
-        for tick in 0 ..< 600 {
+        for tick in 0 ..< 900 {  // 5.5 s of staging and lights, then racing
             let t = UInt64(tick)
             let host = PlayerInput(tick: t, torque: 0, thrust: true)
             byHand.step(inputs: [0: host, 2: PlayerInput(tick: t, torque: 1, thrust: true)])

@@ -935,7 +935,7 @@ private struct RaceResultsOverlay: View {
 /// Three reds coming on a second apart, then -- after a hold nobody can
 /// count -- all green. Replaces the old 3-2-1: the start is a reaction.
 struct StartLightsView: View {
-    /// Reds lit, one to three.
+    /// Reds lit: none while staging, then one to three.
     let lit: Int
     let green: Bool
 
@@ -950,7 +950,7 @@ struct StartLightsView: View {
             .padding(.vertical, 12)
             .background(.black.opacity(0.7), in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.2)))
-            Text(green ? "GO" : lit < 3 ? "GET READY" : "WAIT FOR GREEN")
+            Text(green ? "GO" : lit == 0 ? "STAGING" : lit < 3 ? "GET READY" : "WAIT FOR GREEN")
                 .font(.system(size: green ? 40 : 14, weight: .black, design: .rounded))
                 .tracking(green ? 4 : 2)
                 .foregroundStyle(green ? Color.green : .white.opacity(0.75))
