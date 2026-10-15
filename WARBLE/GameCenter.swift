@@ -4,6 +4,13 @@ import UIKit
 import WARBLECore
 import os
 
+/// One Game Center lap submit still in flight. The token lets every waiter
+/// retire that attempt without clearing a newer one that replaced it.
+private struct LapFlight: Sendable {
+    let token: UUID
+    let task: Task<Int?, Never>
+}
+
 /// Game Center sign-in, score submission and the leaderboards screen.
 /// The app's only `authenticateHandler` lives here; online racing hears
 /// about sign-in through `OnlineMatchCoordinator.signedIn()`.
@@ -80,6 +87,10 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
     private(set) var isRaceActive = false
     private var queuedSubmissions: [LeaderboardSubmission] = []
     private var pendingWinsSync = false
+    /// Best hundredths Game Center has accepted this launch, per board.
+    /// Keeps a second send of the same lap from writing it back into the outbox.
+    private var acceptedLaps: [String: Int] = [:]
+    private var inFlightLaps: [String: LapFlight] = [:]
 
     func setRaceActive(_ active: Bool) {
         isRaceActive = active
@@ -98,10 +109,18 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         for submission in pending {
             switch submission {
             case let .lap(leaderboardID, hundredths):
-                submit(hundredths, to: leaderboardID)
+                sendLapWithoutWaiting(leaderboardID: leaderboardID, hundredths: hundredths)
             case .raceWon:
                 submit(wins, to: Leaderboards.winsID)
             }
+        }
+        // A lap staged on an earlier launch never entered this race's queue.
+        flushPendingLaps()
+    }
+
+    private func flushPendingLaps() {
+        for lap in PendingLapOutbox.shared.pending {
+            sendLapWithoutWaiting(leaderboardID: lap.leaderboardID, hundredths: lap.hundredths)
         }
     }
 
@@ -110,12 +129,17 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         logger.info("Signed in: \(name, privacy: .private)")
         status = .signedIn(playerName: name)
         // Wins earned while signed out land on the board now, but never mid-race.
+        // Laps still owed — a force-quit on the results card, or a submit Game
+        // Center refused — ride the same rule.
         if wins > 0 {
             if isRaceActive {
                 pendingWinsSync = true
             } else {
                 submit(wins, to: Leaderboards.winsID)
             }
+        }
+        if !isRaceActive {
+            flushPendingLaps()
         }
         OnlineMatchCoordinator.shared.signedIn()
     }
@@ -133,12 +157,30 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
 
     /// Opens the leaderboard for a specific track, preferring friends scope.
     /// Falls back to global if friends scope isn't available.
+    /// A lap still owed for this board is sent first. The board stays closed
+    /// when that submit does not land — the list would be the one from before
+    /// the lap the results card just announced.
     func openLeaderboard(forTrack trackID: String) {
         guard GKLocalPlayer.local.isAuthenticated else {
             authenticate()
             return
         }
         let leaderboardID = Leaderboards.bestLapID(trackID: trackID)
+        guard let owed = PendingLapOutbox.shared.owedHundredths(leaderboardID: leaderboardID) else {
+            presentTrackLeaderboard(leaderboardID)
+            return
+        }
+        Task { @MainActor in
+            guard let accepted = await self.sendLap(leaderboardID: leaderboardID, hundredths: owed),
+                  PendingLapOutbox.mayOfferBoard(announcedHundredths: owed, acceptedHundredths: accepted) else {
+                self.logger.error("Not opening \(leaderboardID, privacy: .public): the lap is not on the board yet")
+                return
+            }
+            self.presentTrackLeaderboard(leaderboardID)
+        }
+    }
+
+    private func presentTrackLeaderboard(_ leaderboardID: String) {
         let controller = GKGameCenterViewController(
             leaderboardID: leaderboardID,
             playerScope: .friendsOnly,
@@ -161,10 +203,14 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         for submission in submissions {
             switch submission {
             case let .lap(leaderboardID, hundredths):
+                // On disk before the race view can go away. Game Center itself
+                // waits until the race is over, so a lap crossing does not
+                // do network work while the ship is still flying.
+                PendingLapOutbox.shared.remember(leaderboardID: leaderboardID, hundredths: hundredths)
                 if isRaceActive {
                     queuedSubmissions.append(.lap(leaderboardID: leaderboardID, hundredths: hundredths))
                 } else {
-                    submit(hundredths, to: leaderboardID)
+                    sendLapWithoutWaiting(leaderboardID: leaderboardID, hundredths: hundredths)
                 }
             case .raceWon:
                 wins += 1
@@ -178,7 +224,17 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         }
     }
 
-    /// Fire and forget: a failed submit is logged, never surfaced mid-race.
+    /// Sends the announced lap while the results card is up. The race view is
+    /// still active then (`stop` runs from `onDisappear`), so this is the one
+    /// Game Center call that happens before the queue flushes. Returns the
+    /// hundredths Game Center accepted, or nil when the lap is still owed.
+    func submitAnnouncedLap(trackID: String, hundredths: Int) async -> Int? {
+        let leaderboardID = Leaderboards.bestLapID(trackID: trackID)
+        return await sendLap(leaderboardID: leaderboardID, hundredths: hundredths)
+    }
+
+    /// Fire and forget for the win count: a failed submit is logged.
+    /// Laps do not use this — a failed lap stays in `PendingLapOutbox`.
     private func submit(_ score: Int, to leaderboardID: String) {
         guard GKLocalPlayer.local.isAuthenticated else { return }
         let logger = logger
@@ -189,6 +245,81 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             } catch {
                 logger.error("Submit \(score) to \(leaderboardID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
             }
+        }
+    }
+
+    private func sendLapWithoutWaiting(leaderboardID: String, hundredths: Int) {
+        Task { @MainActor in
+            _ = await self.sendLap(leaderboardID: leaderboardID, hundredths: hundredths)
+        }
+    }
+
+    /// Sends the fastest lap still owed for this board. Nil means it is still owed.
+    private func sendLap(leaderboardID: String, hundredths: Int) async -> Int? {
+        if PendingLapOutbox.shared.owedHundredths(leaderboardID: leaderboardID) == nil,
+           let accepted = acceptedLaps[leaderboardID], accepted <= hundredths {
+            return accepted
+        }
+        PendingLapOutbox.shared.remember(leaderboardID: leaderboardID, hundredths: hundredths)
+        return await drainLap(leaderboardID: leaderboardID)
+    }
+
+    private func drainLap(leaderboardID: String) async -> Int? {
+        if let existing = inFlightLaps[leaderboardID] {
+            return await finish(existing, leaderboardID: leaderboardID)
+        }
+        guard let score = PendingLapOutbox.shared.owedHundredths(leaderboardID: leaderboardID) else {
+            return acceptedLaps[leaderboardID]
+        }
+        let flight = LapFlight(token: UUID(), task: Task { @MainActor [weak self] in
+            guard let self else { return nil }
+            return await self.performLapSubmit(leaderboardID: leaderboardID, score: score)
+        })
+        inFlightLaps[leaderboardID] = flight
+        return await finish(flight, leaderboardID: leaderboardID)
+    }
+
+    /// Waits out one attempt. Any waiter may retire it, so a results-card
+    /// task ending early cannot leave the lap stuck in flight.
+    private func finish(_ flight: LapFlight, leaderboardID: String) async -> Int? {
+        let accepted = await flight.task.value
+        if inFlightLaps[leaderboardID]?.token == flight.token {
+            inFlightLaps[leaderboardID] = nil
+        }
+        guard let accepted else { return nil }
+        dropQueuedLaps(leaderboardID: leaderboardID, coveredBy: accepted)
+        if let stillOwed = PendingLapOutbox.shared.owedHundredths(leaderboardID: leaderboardID), stillOwed < accepted {
+            return await drainLap(leaderboardID: leaderboardID)
+        }
+        return accepted
+    }
+
+    private func performLapSubmit(leaderboardID: String, score: Int) async -> Int? {
+        guard GKLocalPlayer.local.isAuthenticated else {
+            logger.info("Holding lap \(score) for \(leaderboardID, privacy: .public) until Game Center sign-in")
+            return nil
+        }
+        do {
+            try await GKLeaderboard.submitScore(score, context: 0, player: GKLocalPlayer.local, leaderboardIDs: [leaderboardID])
+            PendingLapOutbox.shared.didSubmit(leaderboardID: leaderboardID, hundredths: score)
+            // Recorded before this task's result is delivered, so a second
+            // send sees the lap as landed and does not stage it again.
+            let prior = acceptedLaps[leaderboardID] ?? score
+            acceptedLaps[leaderboardID] = min(prior, score)
+            logger.info("Submitted \(score) to \(leaderboardID, privacy: .public)")
+            return score
+        } catch {
+            // Leave the outbox entry. The next sign-in, or the next time the
+            // race view goes away, sends this lap again.
+            logger.error("Submit \(score) to \(leaderboardID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
+    private func dropQueuedLaps(leaderboardID: String, coveredBy hundredths: Int) {
+        queuedSubmissions.removeAll { submission in
+            guard case let .lap(id, queued) = submission else { return false }
+            return id == leaderboardID && queued >= hundredths
         }
     }
 

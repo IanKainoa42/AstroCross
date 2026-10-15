@@ -79,6 +79,9 @@ final class TrackSession {
     private(set) var isNewPersonalBest = false
     /// The new PB time in seconds, if one was set.
     private(set) var newPersonalBestSeconds: Double?
+    /// Hundredths behind `newPersonalBestSeconds`, so the results banner
+    /// submits the exact lap it announced.
+    private(set) var newPersonalBestHundredths: Int?
 
     // Host.
     private var sentRailRevision: UInt64 = 0
@@ -400,6 +403,7 @@ final class TrackSession {
         isPaused = false
         isNewPersonalBest = false
         newPersonalBestSeconds = nil
+        newPersonalBestHundredths = nil
         SoundBank.shared.stopEverything()
     }
 
@@ -553,8 +557,10 @@ final class TrackSession {
             scene.present(events)
             announce(events)
             let submissions = scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count)
-            checkForPersonalBest(submissions)
+            // Stage the lap before the local best, so a kill between the two
+            // still has a time to send. The toast is in-memory either way.
             GameCenter.shared.record(submissions)
+            checkForPersonalBest(submissions)
         }
         refreshTags()
         refreshHulls()
@@ -741,8 +747,8 @@ final class TrackSession {
         scene.present(local)
         announce(local)
         let submissions = scores.consume(local, trackID: tuning.trackID, fieldSize: state.cars.count)
-        checkForPersonalBest(submissions)
         GameCenter.shared.record(submissions)
+        checkForPersonalBest(submissions)
     }
 
     private func receive(_ wire: RailSnapshot) {
@@ -885,6 +891,7 @@ final class TrackSession {
             if case let .lap(_, hundredths) = submission {
                 if PersonalBestStore.shared.record(hundredths: hundredths, forTrack: tuning.trackID) {
                     isNewPersonalBest = true
+                    newPersonalBestHundredths = hundredths
                     newPersonalBestSeconds = Double(hundredths) / 100.0
                 }
             }

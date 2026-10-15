@@ -725,8 +725,8 @@ private struct RaceResultsOverlay: View {
         let seriesPlace = (series.standings.firstIndex(of: 0) ?? 0) + 1
         let round = series.isComplete ? "FINAL ROUND" : "ROUND \(series.roundsDone) OF \(series.rounds)"
         return VStack(spacing: 10) {
-            if session.isNewPersonalBest, let pbTime = session.newPersonalBestSeconds {
-                PersonalBestBanner(time: pbTime, trackID: session.tuning.trackID)
+            if session.isNewPersonalBest, let pbTime = session.newPersonalBestSeconds, let hundredths = session.newPersonalBestHundredths {
+                PersonalBestBanner(time: pbTime, hundredths: hundredths, trackID: session.tuning.trackID)
             }
             VStack(spacing: 2) {
                 Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
@@ -1203,46 +1203,83 @@ private struct LinkLostOverlay: View {
 }
 
 /// Personal best toast shown after a race when a new PB lap is set.
-/// Tapping opens the track's leaderboard with friends scope if possible.
+/// The leaderboard stays closed until Game Center has accepted the time
+/// this card announced. Until then the row is not a button.
 private struct PersonalBestBanner: View {
     let time: Double
+    let hundredths: Int
     let trackID: String
 
+    private enum Offer: Equatable {
+        case sending
+        case ready
+        case held
+    }
+
+    @State private var offer: Offer = .sending
+
     var body: some View {
-        Button {
-            GameCenter.shared.openLeaderboard(forTrack: trackID)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "star.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(.yellow)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("NEW PERSONAL BEST")
-                        .font(.system(size: 12, weight: .black, design: .rounded))
-                        .tracking(1)
-                    Text(String(format: "%.2fs · TAP TO VIEW LEADERBOARD", time))
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.8))
+        Group {
+            if offer == .ready {
+                Button {
+                    GameCenter.shared.openLeaderboard(forTrack: trackID)
+                } label: {
+                    row
                 }
-                Spacer(minLength: 8)
+                .buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
+        .foregroundStyle(.yellow)
+        .accessibilityIdentifier("personal-best-banner")
+        .task {
+            let accepted = await GameCenter.shared.submitAnnouncedLap(trackID: trackID, hundredths: hundredths)
+            offer = PendingLapOutbox.mayOfferBoard(announcedHundredths: hundredths, acceptedHundredths: accepted) ? .ready : .held
+        }
+    }
+
+    private var subtitle: String {
+        switch offer {
+        case .sending:
+            String(format: "%.2fs · SENDING TO LEADERBOARD", time)
+        case .ready:
+            String(format: "%.2fs · TAP TO VIEW LEADERBOARD", time)
+        case .held:
+            String(format: "%.2fs · SAVED ON THIS PHONE", time)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "star.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.yellow)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NEW PERSONAL BEST")
+                    .font(.system(size: 12, weight: .black, design: .rounded))
+                    .tracking(1)
+                Text(subtitle)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Spacer(minLength: 8)
+            if offer == .ready {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white.opacity(0.6))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                LinearGradient(
-                    colors: [Color.yellow.opacity(0.3), Color.orange.opacity(0.3)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                ),
-                in: RoundedRectangle(cornerRadius: 14)
-            )
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.5), lineWidth: 1.5))
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(.yellow)
-        .accessibilityIdentifier("personal-best-banner")
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            LinearGradient(
+                colors: [Color.yellow.opacity(0.3), Color.orange.opacity(0.3)],
+                startPoint: .leading,
+                endPoint: .trailing
+            ),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.5), lineWidth: 1.5))
     }
 }
