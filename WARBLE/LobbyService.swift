@@ -66,9 +66,12 @@ final class LobbyService {
     /// each refresh. Empty when the lobby is unreachable, which reads as
     /// "no invites" rather than a stuck spinner.
     private(set) var inviteBook = StandingInviteBook()
-    /// Standing invites this pilot has answered on this device, so a reply
-    /// that has not round-tripped through CloudKit yet still clears the row.
-    private var answeredLocally: Set<String> = []
+    /// Standing invites this pilot has answered on this device, keyed by
+    /// invite id to the `createdAt` of the ask they answered. A reply that
+    /// has not round-tripped through CloudKit yet still clears that row. A
+    /// newer ask shares the record name, so the stamp is what lets it show
+    /// up again instead of looking already answered for the rest of the session.
+    private var answeredLocally: [String: Date] = []
 
     private var presenceRecord: CKRecord?
 
@@ -476,6 +479,34 @@ final class LobbyService {
         }
     }
 
+    /// Several pilots in one go: a standing invite for each, then a single
+    /// live Game Center invite. One live call per pilot used to replace the
+    /// search before anyone had answered, so only the last one was asked.
+    func inviteAnytime(pilots: [(id: String, name: String)], using online: OnlineMatchCoordinator) {
+        guard !pilots.isEmpty else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            for pilot in pilots {
+                await self.openStandingInvite(pilotID: pilot.id, name: pilot.name)
+            }
+            self.invite(pilots: pilots, using: online)
+        }
+    }
+
+    /// REMATCH. Each opponent gets the 24h ask first, then the live Game
+    /// Center invite the rematch button has always sent.
+    func rematch(using online: OnlineMatchCoordinator) {
+        guard online.canRematch else { return }
+        let opponents = online.lastMatchOpponents.map { (id: $0.gamePlayerID, name: $0.displayName) }
+        Task { [weak self] in
+            guard let self else { return }
+            for pilot in opponents {
+                await self.openStandingInvite(pilotID: pilot.id, name: pilot.name)
+            }
+            online.rematch()
+        }
+    }
+
     /// Writes (or refreshes) the durable ask. The record name is fixed per
     /// pair, so asking twice moves the clock forward instead of stacking a
     /// second row on the other pilot's screen.
@@ -500,9 +531,11 @@ final class LobbyService {
         do {
             _ = try await save(record, policy: .allKeys)
             note("STANDING INVITE → \(name.uppercased()) · KEEPS 24H")
-            // A fresh ask supersedes whatever the last one was answered, so
-            // drop the stale reply rather than leaving the row pre-declined.
-            answeredLocally.remove(invite.id)
+            // The guest owns the reply record, so this save cannot delete it.
+            // A reply older than `createdAt` no longer settles the ask. Drop
+            // a local "already answered" mark for this record name too, in
+            // case this device had one.
+            answeredLocally.removeValue(forKey: invite.id)
             await refresh()
         } catch {
             let detail = describe(error)
@@ -543,8 +576,10 @@ final class LobbyService {
     ) {
         guard let localID, invite.guestID == localID else { return }
         // Clear the row now. The write below may be slow or may fail on a
-        // read-only lobby, and either way the pilot has answered.
-        answeredLocally.insert(invite.id)
+        // read-only lobby, and either way the pilot has answered. The stamp
+        // is this ask's `createdAt`: a later invite with the same record
+        // name has to show up again.
+        answeredLocally[invite.id] = invite.createdAt
         note("STANDING INVITE \(accept ? "ACCEPTED" : "DECLINED") · \(invite.hostName.uppercased())")
         if accept { self.invite(pilotID: invite.hostID, name: invite.hostName, using: online) }
         Task { await publishReply(to: invite, accepted: accept) }
@@ -566,7 +601,7 @@ final class LobbyService {
             // pilot taps, not to remember an answer the host never got. An
             // unsent reply is an unanswered invite, and the ask should be
             // there to answer again rather than silently swallowed.
-            answeredLocally.remove(invite.id)
+            answeredLocally.removeValue(forKey: invite.id)
             note("REPLY FAILED: \(describe(error)) · ASK IS BACK")
             notice = playerFacing(error)
         }
@@ -576,7 +611,10 @@ final class LobbyService {
     var standingInviteInbox: [StandingInvite] {
         guard let localID else { return [] }
         return inviteBook.inbox(for: localID, at: .now)
-            .filter { !answeredLocally.contains($0.id) }
+            .filter { invite in
+                guard let answeredAt = answeredLocally[invite.id] else { return true }
+                return invite.createdAt > answeredAt
+            }
     }
 
     /// Asks this pilot has out that nobody has answered yet.

@@ -155,11 +155,17 @@ public struct StandingInviteBook: Equatable, Sendable {
 
     public func expiry(from now: Date) -> Date { now.addingTimeInterval(Self.lifetime) }
 
+    /// A reply settles only the ask it was written for. The record name is
+    /// stable per pair and the guest's reply is never deleted (the host
+    /// cannot write it), so REJOIN, ASK AGAIN, and a fresh invite arrive as
+    /// the same id with a newer `createdAt`. A reply from before that moment
+    /// belongs to the earlier ask, and this one is open again.
+    ///
     /// Withdrawal beats a reply that has not arrived; an answer beats the
     /// clock, so an invite accepted a minute before it aged out still reads
     /// as accepted rather than silently becoming expired.
     public func status(of invite: StandingInvite, at now: Date) -> StandingInviteStatus {
-        if let reply = replies[invite.id] {
+        if let reply = replies[invite.id], reply.repliedAt >= invite.createdAt {
             return reply.accepted ? .accepted : .declined
         }
         if invite.withdrawn { return .withdrawn }
