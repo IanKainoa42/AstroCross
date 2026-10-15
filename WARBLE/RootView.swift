@@ -257,7 +257,7 @@ struct RootView: View {
             // Friend-first: rematch is the primary action.
             if online.canRematch {
                 Button {
-                    online.rematch()
+                    lobby.rematch(using: online)
                 } label: {
                     Label("REMATCH · \(online.lastMatchOpponentNames)", systemImage: "arrow.counterclockwise")
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -311,7 +311,9 @@ struct RootView: View {
                                 ForEach(pilots) { pilot in
                                     PilotRow(
                                         pilot: pilot,
-                                        invite: { online.invite(pilotID: pilot.id) },
+                                        invite: {
+                                            lobby.inviteAnytime(pilotID: pilot.id, name: pilot.name, using: online)
+                                        },
                                         hide: { directory.hide(pilot.id) }
                                     )
                                 }

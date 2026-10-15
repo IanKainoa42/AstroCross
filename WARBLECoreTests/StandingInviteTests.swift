@@ -96,6 +96,81 @@ private func invite(
         #expect(book.inbox(for: "maya", at: epoch.addingTimeInterval(600)).count == 1)
     }
 
+    @Test func aReplyOlderThanTheAskLeavesItOpen() {
+        // The reply record stays forever under a stable id. A second ask
+        // (REJOIN, ASK AGAIN, a fresh invite) has to read as open while that
+        // earlier answer is still in the book.
+        let again = invite(created: 600)
+        let now = again.createdAt
+        for accepted in [true, false] {
+            let earlier = StandingInviteReply(
+                inviteID: again.id, guestID: "maya", accepted: accepted,
+                repliedAt: now.addingTimeInterval(-1)
+            )
+            let book = StandingInviteBook(invites: [again], replies: [earlier])
+            #expect(book.status(of: again, at: now) == .open)
+            #expect(book.inbox(for: "maya", at: now).map(\.id) == [again.id])
+            #expect(book.outbox(from: "ian", at: now).map(\.id) == [again.id])
+            #expect(book.hasOpenInvite(from: "ian", to: "maya", at: now))
+            #expect(book.answers(for: "ian", at: now).isEmpty)
+        }
+    }
+
+    @Test func reinvitingOverASettledAskOpensItAgain() {
+        let first = invite(created: 0)
+        let second = invite(created: 600)
+        let declined = StandingInviteReply(
+            inviteID: first.id, guestID: "maya", accepted: false,
+            repliedAt: epoch.addingTimeInterval(30)
+        )
+        let book = StandingInviteBook(invites: [first, second], replies: [declined])
+        #expect(book.invites.count == 1)
+        #expect(book.invites.first?.createdAt == second.createdAt)
+        #expect(book.status(of: second, at: second.createdAt) == .open)
+        #expect(book.inbox(for: "maya", at: second.createdAt).count == 1)
+        #expect(book.hasOpenInvite(from: "ian", to: "maya", at: second.createdAt))
+
+        let acceptedLater = StandingInviteReply(
+            inviteID: second.id, guestID: "maya", accepted: true,
+            repliedAt: epoch.addingTimeInterval(700)
+        )
+        let answered = StandingInviteBook(invites: [first, second], replies: [acceptedLater])
+        #expect(answered.status(of: second, at: acceptedLater.repliedAt) == .accepted)
+        #expect(answered.inbox(for: "maya", at: acceptedLater.repliedAt).isEmpty)
+    }
+
+    @Test func aReplyAtOrAfterTheAskStillSettlesIt() {
+        let again = invite(created: 600)
+        let onTime = StandingInviteReply(
+            inviteID: again.id, guestID: "maya", accepted: false, repliedAt: again.createdAt
+        )
+        let later = StandingInviteReply(
+            inviteID: again.id, guestID: "maya", accepted: true,
+            repliedAt: again.createdAt.addingTimeInterval(30)
+        )
+        #expect(StandingInviteBook(invites: [again], replies: [onTime]).status(of: again, at: again.createdAt) == .declined)
+        #expect(StandingInviteBook(invites: [again], replies: [later]).status(of: again, at: later.repliedAt) == .accepted)
+    }
+
+    @Test func aStaleReplyDoesNotOutrankWithdrawalOrExpiry() {
+        let pulled = invite(created: 600, withdrawn: true)
+        let staleYes = StandingInviteReply(
+            inviteID: pulled.id, guestID: "maya", accepted: true,
+            repliedAt: pulled.createdAt.addingTimeInterval(-5)
+        )
+        let withdrawn = StandingInviteBook(invites: [pulled], replies: [staleYes])
+        #expect(withdrawn.status(of: pulled, at: pulled.createdAt) == .withdrawn)
+        #expect(withdrawn.inbox(for: "maya", at: pulled.createdAt).isEmpty)
+
+        let lapsed = invite(created: 0, lifetime: 60)
+        let staleNo = StandingInviteReply(
+            inviteID: lapsed.id, guestID: "maya", accepted: false,
+            repliedAt: epoch.addingTimeInterval(-10)
+        )
+        let expired = StandingInviteBook(invites: [lapsed], replies: [staleNo])
+        #expect(expired.status(of: lapsed, at: epoch.addingTimeInterval(61)) == .expired)
+    }
+
     @Test func theNewestReplyWins() {
         let sent = invite()
         let no = StandingInviteReply(inviteID: sent.id, guestID: "maya", accepted: false, repliedAt: epoch)
