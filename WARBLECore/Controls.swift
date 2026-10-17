@@ -12,6 +12,11 @@ public struct PlayerInput: Codable, Equatable, Sendable {
     public var tractor: Bool
     /// The gravity rope: a thin line cast dead ahead. Fires on the press.
     public var rope: Bool
+    /// A guest's own launch: seconds from the green reaching its screen to
+    /// its first press, timed on its own clock. The host's clock would add a
+    /// whole round trip -- the green out, the press back. Nil for a pad
+    /// whose pilot has not launched, and for the host's own pads.
+    public var launchReaction: Double?
 
     public init(
         tick: UInt64,
@@ -19,7 +24,8 @@ public struct PlayerInput: Codable, Equatable, Sendable {
         thrust: Bool,
         fire: Bool = false,
         tractor: Bool = false,
-        rope: Bool = false
+        rope: Bool = false,
+        launchReaction: Double? = nil
     ) {
         self.tick = tick
         self.torque = max(-1, min(1, torque))
@@ -27,6 +33,7 @@ public struct PlayerInput: Codable, Equatable, Sendable {
         self.fire = fire
         self.tractor = tractor
         self.rope = rope
+        self.launchReaction = launchReaction
     }
 
     public static func idle(tick: UInt64) -> PlayerInput {

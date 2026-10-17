@@ -670,7 +670,7 @@ public struct TrackEngine: Sendable {
             guard launches[index].watching, inputs[index] != nil else { continue }
             if controls[index].thrust {
                 launches[index].watching = false
-                pay(launch: index, reaction: state.elapsed, events: &events)
+                pay(launch: index, reaction: Self.launchReaction(heard: state.elapsed, reported: inputs[index]?.launchReaction), events: &events)
             } else if state.elapsed > configuration.launchWindowSeconds {
                 launches[index].watching = false
             }
@@ -678,6 +678,18 @@ public struct TrackEngine: Sendable {
         if launches.allSatisfy({ !$0.flooded && !$0.watching && $0.holdUntil == 0 }) {
             launches = []
         }
+    }
+
+    /// Most of a round trip a guest's own timing may take off the host's.
+    public static let launchLatencyCredit = 0.3
+
+    /// A launch timed as the pilot saw it: the guest's own reaction, taken
+    /// off when its press reached the host by no more than
+    /// `launchLatencyCredit`, so a claimed reaction never beats a round
+    /// trip it did not have. No report (the host, solo) is the host's clock.
+    public static func launchReaction(heard: Double, reported: Double?) -> Double {
+        guard let reported, reported.isFinite else { return heard }
+        return min(heard, max(reported, heard - launchLatencyCredit, 0))
     }
 
     private mutating func pay(launch index: Int, reaction: Double, events: inout [TrackEvent]) {

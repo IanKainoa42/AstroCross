@@ -52,6 +52,11 @@ final class TrackSession {
     /// the green would be a perfect launch every time.
     private var autoLaunched = false
     private var launchPressed = false
+    /// A guest's launch as it saw it: `sinceGreen` at the first press made
+    /// after the green reached this screen. Gas held through the green
+    /// reports nothing, and the host times it by its own clock.
+    private var guestLaunchReaction: Double?
+    private var guestGasWasOn = true
     private static let autoLaunchSeconds = 0.8
     /// How long GO has stayed up after the lights.
     private var goShown = 0.0
@@ -490,6 +495,8 @@ final class TrackSession {
             autoLaunched = false
             launchPressed = false
             flooded = false
+            guestLaunchReaction = nil
+            guestGasWasOn = thrust
         } else if flooded {
             // Pumping: the pad is raw gas, and auto-accelerate waits.
             sinceGreen += elapsed
@@ -640,6 +647,11 @@ final class TrackSession {
             if tick >= lastInputTick + 2 {
                 lastInputTick = tick
                 heldPads = pads
+                if state.phase != .countdown, heldPads.thrust, !guestGasWasOn, guestLaunchReaction == nil {
+                    guestLaunchReaction = sinceGreen
+                }
+                guestGasWasOn = heldPads.thrust
+                heldPads.launchReaction = guestLaunchReaction
                 online?.sendInput(heldPads)
             }
             // The same held pads the host will fly for this tick, applied

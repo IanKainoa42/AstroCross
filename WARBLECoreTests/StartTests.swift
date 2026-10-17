@@ -198,6 +198,30 @@ import simd
         #expect(sharp.lapProgress > slow.lapProgress)
     }
 
+    @Test func aGuestIsGradedOnTheGreenItSaw() {
+        // The press lands 0.3 s after the host's green, but the guest
+        // pressed 0.12 s after the green reached its screen.
+        var race = engine(rivals: 0)
+        _ = toTheGreen(&race)
+        let dt = race.configuration.stepDuration
+        var reaction: Double?
+        for tick in 0 ..< 60 {
+            let on = Double(tick + 1) * dt >= 0.3
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: on, launchReaction: on ? 0.12 : nil))
+            for case let .launch(0, _, paid) in race.lastEvents { reaction = paid }
+        }
+        #expect(abs((reaction ?? 1) - 0.12) < 0.01)
+    }
+
+    @Test func aGuestsLatencyCreditIsCapped() {
+        // Claimed reactions never beat a round trip of `launchLatencyCredit`,
+        // nor come out slower than the press reached the host.
+        #expect(TrackEngine.launchReaction(heard: 0.8, reported: 0.0) == 0.8 - TrackEngine.launchLatencyCredit)
+        #expect(TrackEngine.launchReaction(heard: 0.2, reported: 0.5) == 0.2)
+        #expect(TrackEngine.launchReaction(heard: 0.2, reported: nil) == 0.2)
+        #expect(TrackEngine.launchReaction(heard: 0.1, reported: -1) == 0)
+    }
+
     @Test func rivalsWaitOutTheirReaction() {
         var race = engine(rivals: 6)
         _ = toTheGreen(&race)
