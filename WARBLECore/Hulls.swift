@@ -37,6 +37,31 @@ public enum Hull: String, Codable, CaseIterable, Sendable, Identifiable {
     }
 
     public var spec: HullSpec { HullCatalog.spec(for: self) }
+
+    /// The bot who always flies this hull: the same name every race, on
+    /// every board, so a rival is someone you know by their ship.
+    public var botName: String {
+        switch self {
+        case .lancet: "NEEDLE"
+        case .anvil: "TANK"
+        case .manta: "STINGRAY"
+        case .kestrel: "TALON"
+        case .bulwark: "BASTION"
+        case .wraith: "SPECTER"
+        case .hornet: "STINGER"
+        case .comet: "HALLEY"
+        }
+    }
+
+    /// The bot name of `car` on a grid flying `hulls`. A field bigger than
+    /// the catalogue flies a hull twice: the second bot on it is II, then III.
+    public static func botName(ofCar car: Int, hulls: [Hull]) -> String {
+        guard hulls.indices.contains(car) else { return "BOT \(car)" }
+        let hull = hulls[car]
+        let earlier = hulls[..<car].filter { $0 == hull }.count
+        let numerals = ["", " II", " III", " IV", " V"]
+        return hull.botName + (earlier < numerals.count ? numerals[earlier] : " \(earlier + 1)")
+    }
 }
 
 /// How a hull is obtained. Premium hulls carry the StoreKit product identifier

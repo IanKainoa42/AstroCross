@@ -310,6 +310,11 @@ final class TrackSession {
         return online.pilotNames[OnlineSeating.localCar(car, seat: seat)]
     }
 
+    /// What the HUD calls a car: its pilot, or the bot who flies its hull.
+    func racerName(ofCar car: Int) -> String {
+        pilotName(ofCar: car)?.uppercased() ?? Hull.botName(ofCar: car, hulls: scene.hulls)
+    }
+
     /// One line for the HUD: role, ping and the state of the link.
     var linkLine: String? {
         guard let online else { return nil }

@@ -137,4 +137,15 @@ struct HullOwnershipTests {
         entitlements.lock(productID: HullCatalog.productID(for: .comet))
         #expect(profile.flownHull(allowedBy: entitlements) == .lancet)
     }
+
+    @Test("Every hull has its own bot, and a hull flown twice is II")
+    func botNames() {
+        #expect(Set(Hull.allCases.map(\.botName)).count == Hull.allCases.count)
+        let hulls = Hull.grid(cars: 10, pilots: [0: .lancet])
+        let names = (1 ..< 10).map { Hull.botName(ofCar: $0, hulls: hulls) }
+        #expect(Set(names).count == names.count)
+        #expect(!names.contains(Hull.lancet.botName))
+        #expect(names.contains { $0.hasSuffix(" II") })
+        #expect(Hull.botName(ofCar: 1, hulls: hulls) == hulls[1].botName)
+    }
 }

@@ -912,7 +912,7 @@ private struct RaceResultsOverlay: View {
     }
 
     private func name(of index: Int) -> some View {
-        Text(index == 0 ? "YOU" : session.pilotName(ofCar: index)?.uppercased() ?? (session.isOnline ? "BOT \(index)" : "RIVAL \(index)"))
+        Text(index == 0 ? "YOU" : session.racerName(ofCar: index))
             .lineLimit(1)
             .fontWeight(index == 0 ? .black : .semibold)
     }
@@ -1080,7 +1080,7 @@ private struct LiveFinishBoard: View {
         return HStack(spacing: 6) {
             Text("P\(place)").frame(width: 26, alignment: .leading)
             Circle().fill(session.color(ofCar: index)).frame(width: 8, height: 8)
-            Text(index == 0 ? "YOU" : session.pilotName(ofCar: index)?.uppercased() ?? "BOT \(index)")
+            Text(index == 0 ? "YOU" : session.racerName(ofCar: index))
                 .lineLimit(1)
                 .fontWeight(index == 0 ? .black : .semibold)
             Spacer(minLength: 6)
@@ -1119,7 +1119,7 @@ private struct SpectatorBar: View {
                             Text(lookingFree ? "FREE LOOK" : "WATCHING")
                                 .font(.system(size: 9, weight: .heavy, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.6))
-                            Text(watched == 0 ? "NOBODY LEFT FLYING" : (session.pilotName(ofCar: watched)?.uppercased() ?? "BOT \(watched)"))
+                            Text(watched == 0 ? "NOBODY LEFT FLYING" : session.racerName(ofCar: watched))
                                 .font(.system(size: 15, weight: .black, design: .rounded))
                                 .lineLimit(1)
                         }
