@@ -23,8 +23,6 @@ struct PilotLobbyView: View {
     private struct Pick: Equatable {
         let id: String
         let name: String
-        /// Not here now: the ask is written down to keep for a day as well.
-        let anytime: Bool
     }
 
     /// Every seat but this pilot's, or what a racing table has left.
@@ -139,7 +137,7 @@ struct PilotLobbyView: View {
                         lobby.askToJoin(pilotID: pilot.id, name: pilot.name, using: online)
                         dismiss()
                     } else {
-                        toggle(Pick(id: pilot.id, name: pilot.name, anytime: false))
+                        toggle(Pick(id: pilot.id, name: pilot.name))
                     }
                 }
             }
@@ -165,7 +163,7 @@ struct PilotLobbyView: View {
             ForEach(away, id: \.gamePlayerID) { player in
                 let picked = isPicked(player.gamePlayerID)
                 Button {
-                    toggle(Pick(id: player.gamePlayerID, name: player.displayName, anytime: true))
+                    toggle(Pick(id: player.gamePlayerID, name: player.displayName))
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "person.crop.circle")
@@ -195,8 +193,10 @@ struct PilotLobbyView: View {
         }
     }
 
-    /// One invite for everyone ticked. Game Center gets them as a single
-    /// ask, so nobody picked earlier is dropped by somebody picked later.
+    /// One invite for everyone ticked. Each ask is written down for a day
+    /// first, here-now and away alike, then Game Center gets them as a
+    /// single live invite so nobody picked earlier is dropped by somebody
+    /// picked later.
     @ViewBuilder
     private var sendBar: some View {
         if !picks.isEmpty {
@@ -229,14 +229,10 @@ struct PilotLobbyView: View {
     private func sendPicks() {
         let chosen = picks
         picks = []
-        // Live first, as one Game Center invite; the durable asks for the
-        // pilots who are away are written alongside, so they keep a day.
-        lobby.invite(pilots: chosen.map { ($0.id, $0.name) }, using: online)
-        Task {
-            for pick in chosen where pick.anytime {
-                await lobby.openStandingInvite(pilotID: pick.id, name: pick.name)
-            }
-        }
+        lobby.inviteAnytime(
+            pilots: chosen.map { (id: $0.id, name: $0.name) },
+            using: online
+        )
         dismiss()
     }
 }
