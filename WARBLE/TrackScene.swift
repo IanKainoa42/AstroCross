@@ -93,6 +93,8 @@ final class TrackScene: SKScene {
     private var chunkOf: [Int] = []
     private var ships: [Ship] = []
     private var kickerMask: [[Bool]] = [[], []]
+    private var teethMask: [[Bool]] = [[], []]
+    private var jumpMask: [[Bool]] = [[], []]
     private var drawnLeft: [Double] = []
     private var drawnRight: [Double] = []
     private var drawnRevision: UInt64 = 0
@@ -141,10 +143,10 @@ final class TrackScene: SKScene {
     private var ledOffset: [Double] = []
     private static let ledBuckets = 4
     private static let ledColours: [SKColor] = [
-        SKColor(red: 1.0, green: 0.62, blue: 1.0, alpha: 1),
-        SKColor(red: 1.0, green: 0.62, blue: 1.0, alpha: 1),
-        SKColor(red: 0.55, green: 1.0, blue: 0.62, alpha: 1),
-        SKColor(red: 0.45, green: 1.0, blue: 1.0, alpha: 1),
+        SKColor(red: 0.72, green: 0.25, blue: 1.0, alpha: 1),
+        SKColor(red: 0.72, green: 0.25, blue: 1.0, alpha: 1),
+        SKColor(red: 0.15, green: 1.0, blue: 0.30, alpha: 1),
+        SKColor(red: 0.05, green: 0.85, blue: 1.0, alpha: 1),
     ]
     private lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
@@ -198,7 +200,11 @@ final class TrackScene: SKScene {
     private static let dentPale = SKColor(red: 0.80, green: 0.83, blue: 0.88, alpha: 1)
     private static let dentWarm = SKColor(red: 0.95, green: 0.62, blue: 0.38, alpha: 1)
     private static let guideLineColor = SKColor(red: 0.35, green: 0.85, blue: 0.95, alpha: 0.22)
+    /// Bumps (alternating kickers, whoops) are yellow, bunker teeth red,
+    /// and a rhythm section's jumps green.
     private static let kickerColor = SKColor(red: 1.0, green: 0.92, blue: 0.10, alpha: 1)
+    private static let teethColor = SKColor(red: 1.0, green: 0.16, blue: 0.16, alpha: 1)
+    private static let jumpColor = SKColor(red: 0.30, green: 1.0, blue: 0.45, alpha: 1)
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
@@ -299,6 +305,8 @@ final class TrackScene: SKScene {
         let halo = SKShapeNode()
         let core = SKShapeNode()
         let kickers = SKShapeNode()
+        let teeth = SKShapeNode()
+        let jumps = SKShapeNode()
         let dents = SKShapeNode()
         /// Only a deck's, and only while it is on the scene.
         let shadow = SKShapeNode()
@@ -306,7 +314,7 @@ final class TrackScene: SKScene {
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + slopeArrows + bermBands
-                + [bermMound, bermCrest, bermLip, kerbRed, kerbWhite, halo, core, kickers, dents]
+                + [bermMound, bermCrest, bermLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
 
         /// Still paint, stroked once into a texture and drawn as a sprite
@@ -347,7 +355,7 @@ final class TrackScene: SKScene {
         init() {
             ground = Painting(z: 0, [tarmac])
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite])
-            rails = Painting(z: 3, [bermMound, halo, core, bermCrest, bermLip, kickers, dents])
+            rails = Painting(z: 3, [bermMound, halo, core, bermCrest, bermLip, kickers, teeth, jumps, dents])
         }
     }
 
@@ -499,7 +507,7 @@ final class TrackScene: SKScene {
         ships = []
 
         let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
-        kickerMask = Self.kickers(on: track)
+        (kickerMask, teethMask, jumpMask) = Self.kickers(on: track)
         buildBackdrop()
         let count = track.samples.count
         spans = Self.spans(count: count, raised: track.isRaised)
@@ -563,11 +571,11 @@ final class TrackScene: SKScene {
                     let node = SKShapeNode()
                     let colour = Self.ledColours[kind.rawValue]
                     let level = CGFloat(bucket + 1) / CGFloat(Self.ledBuckets)
-                    node.fillColor = colour.withAlphaComponent(0.12 + 0.6 * level * level)
-                    node.strokeColor = colour.withAlphaComponent(0.2 + 0.7 * level)
-                    node.lineWidth = stroke(0.008, atLeast: 0.8)
+                    // Plain alpha, not additive: stacked glow washed to white.
+                    node.fillColor = colour.withAlphaComponent(0.25 + 0.4 * level)
+                    node.strokeColor = colour.withAlphaComponent(0.35 + 0.65 * level)
+                    node.lineWidth = stroke(0.006 + 0.004 * Double(level), atLeast: 0.8 + level)
                     node.lineJoin = .round
-                    node.blendMode = .add
                     let base: CGFloat = kind == .slope ? 0.75 : kind == .centre ? 1.6 : 4.3
                     node.zPosition = base + CGFloat(bucket) * 0.001 + (raised == 1 ? Self.deckLift : 0)
                     node.isHidden = true
@@ -604,7 +612,7 @@ final class TrackScene: SKScene {
                 if kind == .slope { ledOffset[i] = offset }
             }
         }
-        for car in snapshot.cars where !car.wrecked {
+        for (carIndex, car) in snapshot.cars.enumerated() where !car.wrecked {
             let i = min(max(0, car.sampleIndex), count - 1)
             let s = track.samples[i]
             let offset = simd_dot(car.position - s.point, s.normal)
@@ -624,6 +632,9 @@ final class TrackScene: SKScene {
                 let gap = abs(offset - track.centerOffset(at: i))
                 let reach = max(0, 1 - gap / (0.1 * ridge + 0.06))
                 inject(.centre, i, ridge * reach * (0.35 + 0.65 * speed), ahead: ahead)
+                if carIndex == 0, !spectating, reach > 0 {
+                    FeedbackCenter.shared.ridgeBump(strength: ridge * reach * (0.4 + 0.6 * speed))
+                }
             }
         }
         guard lit || ledWasLit else { return }
@@ -650,11 +661,11 @@ final class TrackScene: SKScene {
                         let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
                         return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
                     }
-                    path.addLines(between: [edge(i, 0), edge(j, 0), edge(j, 1), edge(i, 1)])
+                    path.addLines(between: [edge(i, 0), edge(j, 0), edge(j, 0.3), edge(i, 0.3)])
                     path.closeSubpath()
                 case .slope:
                     guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
-                    let half = configuration.shipRadius * 1.1
+                    let half = configuration.shipRadius * 0.18
                     func lane(_ k: Int, _ sign: Double) -> CGPoint {
                         point(track.samples[wrap(k)].point + track.samples[wrap(k)].normal * (ledOffset[i] + sign * half))
                     }
@@ -664,13 +675,13 @@ final class TrackScene: SKScene {
                     let pull = track.slopeVector(at: i)
                     let felt = simd_length(pull)
                     let middle = track.samples[i].point + track.samples[i].normal * ledOffset[i]
-                    chevron(into: path, at: middle, pointing: pull / felt, size: configuration.shipRadius * (1.2 + 0.8 * min(1, felt)))
+                    chevron(into: path, at: middle, pointing: pull / felt, size: configuration.shipRadius * (0.9 + 0.5 * min(1, felt)))
                 case .centre:
                     guard track.centerBerm(at: i) > 0.05, track.centerBerm(at: j) > 0.05 else { continue }
                     func side(_ k: Int, _ sign: Double) -> CGPoint {
                         let along = track.insideBermDirection(at: k)
                         let across = SIMD2(-along.y, along.x)
-                        return point(track.insideBermPoint(at: k) + across * (sign * 0.1 * track.centerBerm(at: k)))
+                        return point(track.insideBermPoint(at: k) + across * (sign * 0.025 * track.centerBerm(at: k)))
                     }
                     path.addLines(between: [side(i, 1), side(j, 1), side(j, -1), side(i, -1)])
                     path.closeSubpath()
@@ -794,25 +805,43 @@ final class TrackScene: SKScene {
         return spans
     }
 
-    /// Where each rail is pressed in by a kicker, for the amber that marks a
-    /// rhythm section before the pilot is on it.
-    private static func kickers(on track: TrackGeometry) -> [[Bool]] {
+    /// Where each rail is pressed in: bumps (kickers), bunker teeth, and the
+    /// pockets of a rhythm section's jumps -- each marked in its own colour.
+    private static func kickers(on track: TrackGeometry) -> (bumps: [[Bool]], teeth: [[Bool]], jumps: [[Bool]]) {
         let count = track.samples.count
-        var mask = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
+        let empty = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
+        var bumps = empty, teeth = empty, jumps = empty
         // Read the pieces off the track being drawn. Looking the blueprint
         // back up by id used to hand back a stock track's pieces — or nothing
         // at all — so a custom track's teeth and kickers went unmarked.
         for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) {
             guard let warble = piece.warble else { continue }
             if case .berm = warble { continue }
+            var isTeeth = false
+            if case .teeth = warble { isTeeth = true }
             let length = span.upperBound - span.lowerBound
             for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
                 let kick = TrackGeometry.kick(warble, at: track.samples[index].arcLength - span.lowerBound, along: length)
-                if kick.left > 0.006 { mask[RailSide.left.rawValue][index] = true }
-                if kick.right > 0.006 { mask[RailSide.right.rawValue][index] = true }
+                if kick.left > 0.006 {
+                    if isTeeth { teeth[RailSide.left.rawValue][index] = true } else { bumps[RailSide.left.rawValue][index] = true }
+                }
+                if kick.right > 0.006 {
+                    if isTeeth { teeth[RailSide.right.rawValue][index] = true } else { bumps[RailSide.right.rawValue][index] = true }
+                }
             }
         }
-        return mask
+        // A jump is a rhythm pocket: the run of its rail the pocket bulges.
+        let lap = track.totalLength
+        for pocket in track.rhythmPockets where track.blueprint.rhythms.indices.contains(pocket.rhythm) {
+            let half = max(0.05, track.blueprint.rhythms[pocket.rhythm].width / 2)
+            let at = track.samples[pocket.sampleIndex].arcLength
+            for index in 0 ..< count {
+                var gap = abs(track.samples[index].arcLength - at)
+                gap = min(gap, lap - gap)
+                if gap <= half { jumps[pocket.side.rawValue][index] = true }
+            }
+        }
+        return (bumps, teeth, jumps)
     }
 
     /// A line that keeps its share of the road at any scale, never thinner
@@ -936,6 +965,14 @@ final class TrackScene: SKScene {
         chunk.kickers.lineWidth = stroke(0.022, atLeast: 1.2)
         chunk.kickers.lineCap = .round
         chunk.kickers.zPosition = 5
+        chunk.teeth.strokeColor = Self.teethColor
+        chunk.teeth.lineWidth = stroke(0.022, atLeast: 1.2)
+        chunk.teeth.lineCap = .round
+        chunk.teeth.zPosition = 5.05
+        chunk.jumps.strokeColor = Self.jumpColor
+        chunk.jumps.lineWidth = stroke(0.026, atLeast: 1.4)
+        chunk.jumps.lineCap = .round
+        chunk.jumps.zPosition = 5.1
 
         chunk.dents.lineWidth = stroke(0.026, atLeast: 1.4)
         chunk.dents.lineCap = .round
@@ -1203,15 +1240,20 @@ final class TrackScene: SKScene {
         chunk.kerbRed.path = red
         chunk.kerbWhite.path = white
 
-        let kicks = CGMutablePath()
-        for side in RailSide.allCases {
-            let mask = kickerMask[side.rawValue]
-            for i in start ..< end where mask[i] && mask[wrap(i + 1)] {
-                kicks.move(to: rail(side, i))
-                kicks.addLine(to: rail(side, i + 1))
+        func marked(_ masks: [[Bool]]) -> CGMutablePath {
+            let path = CGMutablePath()
+            for side in RailSide.allCases {
+                let mask = masks[side.rawValue]
+                for i in start ..< end where mask[i] && mask[wrap(i + 1)] {
+                    path.move(to: rail(side, i))
+                    path.addLine(to: rail(side, i + 1))
+                }
             }
+            return path
         }
-        chunk.kickers.path = kicks
+        chunk.kickers.path = marked(kickerMask)
+        chunk.teeth.path = marked(teethMask)
+        chunk.jumps.path = marked(jumpMask)
 
         // Bent rail glows hot, brighter the further it has gone.
         let dents = CGMutablePath()

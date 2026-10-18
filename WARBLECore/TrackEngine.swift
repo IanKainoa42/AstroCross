@@ -428,6 +428,9 @@ public struct TrackEngine: Sendable {
 
     public static let maximumRivals = 10
     static let damageThreshold = 0.35
+    /// Harder hits cost more than their speed alone: 1 at a unit closing
+    /// speed, three quarters at half of it, capped at double.
+    static func impactWeight(_ closing: Double) -> Double { min(2, 0.5 + 0.5 * closing) }
     /// Smallest dent worth pressing into a rail. A shallow berm ride must
     /// still leave a mark (`BermTests`), so this stays low; `bendRadius`
     /// is what keeps a light touch from reading as a nick.
@@ -1441,7 +1444,7 @@ public struct TrackEngine: Sendable {
             let across = car.velocity + normal * into
             car.velocity = across * kept + normal * (into * restitution)
             let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
-            car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor)
+            car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor * Self.impactWeight(into))
             if into > Self.strikeThreshold, car.strikeCooldown == 0 {
                 events.append(.railStrike(
                     car: index,
@@ -1733,7 +1736,7 @@ public struct TrackEngine: Sendable {
         // Only a genuinely nose-first hit costs hull. Anything oblique enough
         // to still be called a glance dents the rail (below) but is free.
         let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
-        car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor)
+        car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor * Self.impactWeight(into))
 
         // Harder and squarer bends more: a glance nudges the rail, a square
         // hit at speed reshapes it for everyone's next lap.

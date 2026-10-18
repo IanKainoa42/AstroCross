@@ -103,6 +103,18 @@ final class FeedbackCenter {
     /// Screen only -- the hand goes by `strikeBand(angle:)`.
     static let impactSeverity = 0.5
 
+    private var lastRidge = 0.0
+    /// Riding the cyan inside berm: a run of firm ticks, faster and harder
+    /// the more berm and speed, so the ridge is felt through the hull.
+    func ridgeBump(strength: Double) {
+        guard hapticsEnabled, strength > 0.05 else { return }
+        let now = CACurrentMediaTime()
+        guard now - lastRidge > 0.09 - 0.04 * min(1, strength) else { return }
+        lastRidge = now
+        detentTick.impactOccurred(intensity: min(1, 0.45 + 0.55 * strength))
+        detentTick.prepare()
+    }
+
     /// Hull on hull, with the pilot's ship in it.
     func shipContact(severity: Double, positionX: Double) {
         SoundBank.shared.play(.offsideOrange, positionX: Float(positionX), volume: Float(0.4 + 0.6 * severity))
