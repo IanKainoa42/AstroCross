@@ -2017,14 +2017,20 @@ public struct TrackGeometry: Equatable, Sendable {
     /// last tick, only the road either side of it is searched: where two
     /// stretches of track run close, a ship near the rail must not snap onto
     /// the neighbouring one and bank or lose a lap.
-    public func placement(of position: SIMD2<Double>, near hint: Int? = nil) -> Placement {
+    ///
+    /// A `window` narrower than `placementWindow` is for marches that move a
+    /// sample or two a step (the beam's `clearRun`, cast by every bot every
+    /// tick): it tests a handful of segments instead of 65, and widens to the
+    /// standard window, then the whole track, the moment the hint is behind.
+    public func placement(of position: SIMD2<Double>, near hint: Int? = nil, window: Int = TrackGeometry.placementWindow) -> Placement {
         let count = samples.count
-        let window = Self.placementWindow
+        let window = max(1, min(window, Self.placementWindow))
         if let hint, count > window * 2 + 1 {
             let windowed = nearest(to: position, from: hint - window, through: hint + window)
             var drift = ((windowed.sampleIndex - hint) % count + count) % count
             if drift > count / 2 { drift -= count }
             if abs(drift) < window { return windowed }
+            if window < Self.placementWindow { return placement(of: position, near: hint) }
             // Lost track of it: look everywhere, but never jump off a bridge
             // onto the road underneath, or up onto one from below.
             return nearest(to: position, from: 0, through: count - 1, level: hasBridges ? isRaised(hint) : nil)

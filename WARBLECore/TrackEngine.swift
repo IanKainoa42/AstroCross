@@ -329,7 +329,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     }
     public var toothShove = 0.9
     public var bendPerHit = 0.03
-    public var bendRadius = 0.12
+    /// Arc length a dent spreads over either side of the strike. 0.12 (two
+    /// and a half hulls) read as sharp little nicks; a dent is now a wider,
+    /// rounder bowl (Ian, 2026-10-17). Not wider still: a guest riding a
+    /// rail a bot dented a round trip ago corrects by the dent's width
+    /// (0.28 fails `thePredictedShipIsWhereTheHostPutsIt` at a 20-tick lag).
+    public var bendRadius = 0.24
     public var bendCap = TrackGeometry.bendCap
     public var damagePerHit = 0.25
     public var powerAtWreck = 0.6
@@ -423,6 +428,10 @@ public struct TrackEngine: Sendable {
 
     public static let maximumRivals = 10
     static let damageThreshold = 0.35
+    /// Smallest dent worth pressing into a rail. A shallow berm ride must
+    /// still leave a mark (`BermTests`), so this stays low; `bendRadius`
+    /// is what keeps a light touch from reading as a nick.
+    static let dentFloor = 0.0002
     static let bendThreshold = 0.1
     static let headOnDamageLow = 0.75
     static let headOnDamageHigh = 0.95
@@ -995,6 +1004,11 @@ public struct TrackEngine: Sendable {
         )
     }
 
+    /// Samples either side of the last placement a beam march searches. The
+    /// Mac host spent a tenth of its frame in `TrackGeometry.nearest` (build
+    /// 81's profile), nearly all of it bots casting the beam every tick.
+    static let clearRunWindow = 4
+
     private static func clearRun(
         from origin: SIMD2<Double>,
         along direction: SIMD2<Double>,
@@ -1008,7 +1022,9 @@ public struct TrackEngine: Sendable {
         var sample = hint
         while run < limit {
             let next = min(limit, run + stride)
-            let placement = track.placement(of: origin + direction * next, near: sample)
+            // A stride of a hull radius moves the hint a sample or two, so a
+            // narrow window finds it; `placement` widens by itself if not.
+            let placement = track.placement(of: origin + direction * next, near: sample, window: Self.clearRunWindow)
             let side: RailSide = placement.offset >= 0 ? .left : .right
             if abs(placement.offset) > track.halfWidth(side, at: placement, deformation: deformation) { return run }
             sample = placement.sampleIndex
@@ -1711,7 +1727,7 @@ public struct TrackEngine: Sendable {
         // Harder and squarer bends more: a glance nudges the rail, a square
         // hit at speed reshapes it for everyone's next lap.
         let dent = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.1 + 0.9 * headOn * headOn)
-        if dent > 0.0002 {
+        if dent > Self.dentFloor {
             bend = RailBend(side: side, sampleIndex: placement.sampleIndex, amount: dent)
         }
 

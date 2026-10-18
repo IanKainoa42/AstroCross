@@ -144,7 +144,11 @@ enum BotRoutePlanner {
             let grip = TrackEngine.wallGrip(ship,track: c.track,configuration: c.configuration,deformation: c.state.deformation)
             ship = TrackEngine.fly(ship,control: input,configuration: c.configuration,wallGrip: grip)
             if let anchor = route.anchor {
-                if !castOnce {
+                // Casting every tick of a 72-step forecast for every wall
+                // candidate was the host's biggest single cost; every third
+                // tick anchors at most 17 ms late in a plan that is replanned
+                // every 200 ms anyway.
+                if !castOnce, step % 3 == 0 {
                     var forecast = c.state
                     forecast.cars[c.carIndex] = ship
                     if case .wall(let actual) = TrackEngine.castRope(from: c.carIndex, charge: 1, state: forecast, track: c.track, configuration: c.configuration).target,

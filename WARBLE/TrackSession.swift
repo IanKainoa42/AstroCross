@@ -108,7 +108,9 @@ final class TrackSession {
     /// ticks a frame dropped the host to 26 FPS and pushed its rut deltas
     /// past 100 KB/s (build 79's meter) -- in slices of this many ticks,
     /// and this many ticks in all before a stuck bot is left where it is.
-    private static let settleFrameSeconds: CFTimeInterval = 0.004
+    /// 3 ms (was 4): the Mac host still dipped to 30 FPS through the settle
+    /// on top of a 60 Hz render that is already most of the frame.
+    private static let settleFrameSeconds: CFTimeInterval = 0.003
     private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
     private var settleBudget = TrackSession.settleMaxTicks
