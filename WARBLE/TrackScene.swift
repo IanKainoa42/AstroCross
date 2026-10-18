@@ -649,6 +649,11 @@ final class TrackScene: SKScene {
                     }
                     path.addLines(between: [lane(i, 1), lane(i + 1, 1), lane(i + 1, -1), lane(i, -1)])
                     path.closeSubpath()
+                    // The pull itself, pointing the way it pushes the hull.
+                    let pull = track.slopeVector(at: i)
+                    let felt = simd_length(pull)
+                    let middle = track.samples[i].point + track.samples[i].normal * ledOffset[i]
+                    chevron(into: path, at: middle, pointing: pull / felt, size: configuration.shipRadius * (1.2 + 0.8 * min(1, felt)))
                 case .centre:
                     guard track.centerBerm(at: i) > 0.05, track.centerBerm(at: j) > 0.05 else { continue }
                     func side(_ k: Int, _ sign: Double) -> CGPoint {
