@@ -259,7 +259,7 @@ public struct ShipPredictor: Sendable {
             elapsed = field.elapsed.isFinite ? min(max(field.elapsed, 0), 86_400) : elapsed
             if let held = field.ropes.first(where: { $0.owner == 0 }) {
                 if arms.rope?.target.isCar != held.target.isCar {
-                    arms.rope = Rope(owner: 0, target: held.target, ticksLeft: TrackEngine.ropeTicks(configuration))
+                    arms.rope = Rope(owner: 0, target: held.target, ticksLeft: TrackEngine.ropeTicks(configuration, target: held.target))
                 }
             } else {
                 arms.rope = nil

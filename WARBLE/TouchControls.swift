@@ -12,7 +12,7 @@ struct TouchControls: View {
     @Binding var thrust: Bool
     @Binding var brake: Bool
     @Binding var fire: Bool
-    /// The gravity rope. `fire` is the bump bolt; on the circuit the two
+    /// The tractor beam, on while held. `fire` is the bump bolt; on the circuit the two
     /// take the pads by thrust.
     @Binding var rope: Bool
     /// The pad coasts instead of burns: see `TrackSession.pads`.
@@ -37,7 +37,7 @@ struct TouchControls: View {
     /// Off the line the bolt and rope are cold (`weaponsColdSeconds`): their
     /// pads dim and show a lock, so a dead press reads as the rule, not a bug.
     var weaponsLocked = false
-    /// A second rope tap releases the current catch.
+    /// The beam has hold of something: the pad stays lit while held.
     var ropeAttached = false
 
     @State private var leftPressed = false
@@ -513,8 +513,8 @@ struct TouchControls: View {
     /// did, so `left` still only says which of the two slots this is.
     private func veerPad(left: Bool, chrome: CGSize, bottomPadding: CGFloat) -> some View {
         ControlZone(
-            icon: weaponsLocked ? "lock.fill" : left ? "bolt.fill" : ropeAttached ? "xmark" : "line.diagonal.arrow",
-            label: left ? "Bump bolt" : ropeAttached ? "Release rope" : "Cast rope",
+            icon: weaponsLocked ? "lock.fill" : left ? "bolt.fill" : "dot.radiowaves.forward",
+            label: left ? "Bump bolt" : "Tractor beam",
             identifier: left ? "bolt-control" : "rope-control",
             tint: left ? .yellow : .purple,
             active: left ? firePressed : tractorPressed || ropeAttached,

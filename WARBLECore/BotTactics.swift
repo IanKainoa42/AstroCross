@@ -26,23 +26,30 @@ enum BotCatchUp {
     }
 }
 
-/// Aim, then tap the same rope input available to a human pilot.
+/// Aim, then press the same beam pad a human pilot has, and hold it for
+/// `ropeSeconds` once it catches.
 struct BotWeaponPlan: Sendable {
     private var target: RopeTarget?
     private var began = 0.0
     private var nextAction = 0.0
+    /// When the beam caught, while it holds.
+    private var holding: Double?
     private(set) var maneuver: BotManeuver?
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
         var input = original
         input.rope = false
         maneuver = nil
-        guard !c.car.wrecked, c.car.finishSeconds == nil else { return input }
+        guard !c.car.wrecked, c.car.finishSeconds == nil else { holding = nil; return input }
         if c.state.ropes.contains(where: { $0.owner == c.carIndex }) {
             target = nil
+            let since = holding ?? c.state.elapsed
+            holding = since
+            input.rope = c.state.elapsed - since < c.configuration.ropeSeconds
             nextAction = c.state.elapsed + 1.0
             return input
         }
+        holding = nil
         if let wanted = target {
             let point: SIMD2<Double>?
             switch wanted {

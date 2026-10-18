@@ -456,16 +456,18 @@ final class TrackSession {
 
         callTheStart(elapsed: elapsed)
 
-        // Show the full-reach cast before the tap. Both weapons share a
-        // cooldown, so a recent press temporarily hides the ready line.
+        // Show the beam's reach before the press. Both weapons share a
+        // cooldown, so a recent press temporarily hides the cone.
         let attached = state.ropes.contains { $0.owner == 0 }
         if (rope && !previousRope && !attached) || (fire && !previousFire) {
             previewCooldownUntil = timestamp + engine.configuration.refireSeconds
         }
         previousRope = rope
         previousFire = fire
+        // A beam held on and sweeping shows its cone through the delay.
         scene.aimReady = state.phase == .racing && !attached
-            && weaponsColdSecondsRemaining == 0 && timestamp >= previewCooldownUntil
+            && weaponsColdSecondsRemaining == 0 && (timestamp >= previewCooldownUntil || rope)
+        scene.beamOn = rope
 
         let isThrusting = thrust && state.phase == .racing
         if previousThrust && !isThrusting {
@@ -663,7 +665,11 @@ final class TrackSession {
         } else {
             burning = thrust || (state.phase != .countdown && sinceGreen > Self.autoLaunchSeconds)
         }
-        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning, fire: fire, tractor: brake, rope: rope)
+        // The beam pad sits under the gas thumb, so holding it burns too:
+        // a pilot never has to choose between the gas and the beam (Ian,
+        // 2026-10-17). A pad any pilot could press, so still fair online.
+        let beamBurn = rope && state.phase == .racing && !flooded
+        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning || beamBurn, fire: fire, tractor: brake, rope: rope)
     }
 
     /// A guest: pads out and into its own predicted ship at once, the host's

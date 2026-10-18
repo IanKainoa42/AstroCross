@@ -121,9 +121,11 @@ final class TrackScene: SKScene {
     }()
     /// Full-reach target preview for a ready pilot.
     var aimReady = false
+    /// The pilot's beam pad is down: the preview lights up.
+    var beamOn = false
     private lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
-        node.lineWidth = 1.5
+        node.lineWidth = 1
         node.zPosition = 19
         return node
     }()
@@ -1858,7 +1860,7 @@ final class TrackScene: SKScene {
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
                 if target == 0, shakeEnabled { shake = max(shake, 2.2) }
             case let .ropeCast(_, target, from, to):
-                // A miss is a thin line that is gone at once; a catch is
+                // A beam switched on over nothing flashes once; a catch is
                 // drawn every frame from the ropes in the snapshot.
                 if target == nil { ropeFlash(from: point(from), to: point(to)) }
             case let .carWrecked(car, position, velocity, _):
@@ -1943,8 +1945,10 @@ final class TrackScene: SKScene {
         ropeNode.lineWidth = .random(in: 1.5 ... 2.5)
     }
 
-    /// While ready: a faint dashed line and a ring on the exact target a
-    /// tap would catch, following the pilot's heading without a hold.
+    /// While ready: the tractor beam's exact catch volume off the nose -- a
+    /// thin tube opening into its narrow cone, cut short by the rail ahead --
+    /// and a ring on what it would grab. Faint while the pad is up, lit
+    /// while the beam is on and sweeping.
     private func drawAim(_ snapshot: TrackState) {
         for node in [aimNode, aimMark] where node.parent == nil { effectLayer.addChild(node) }
         guard aimReady, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
@@ -1953,31 +1957,45 @@ final class TrackScene: SKScene {
             return
         }
         let cast = TrackEngine.castRope(from: 0, charge: 1, state: snapshot, track: track, configuration: configuration)
-        let from = point(car.position)
-        let to = point(cast.end)
-        let line = CGMutablePath()
-        line.move(to: from)
-        line.addLine(to: to)
-        aimNode.path = line.copy(dashingWithPhase: 0, lengths: [4, 3])
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let side = SIMD2(-nose.y, nose.x)
+        let length = max(0.01, simd_dot(cast.end - car.position, nose))
+        let tube = configuration.shipRadius * configuration.ropeCatch
+        let spread = tan(configuration.beamHalfAngle)
+        let opens = min(length, tube / max(spread, 1e-6))
+        let far = max(tube, length * spread)
+        let wedge = CGMutablePath()
+        wedge.move(to: point(car.position + side * tube))
+        wedge.addLine(to: point(car.position + nose * opens + side * tube))
+        wedge.addLine(to: point(car.position + nose * length + side * far))
+        wedge.addLine(to: point(car.position + nose * length - side * far))
+        wedge.addLine(to: point(car.position + nose * opens - side * tube))
+        wedge.addLine(to: point(car.position - side * tube))
+        wedge.closeSubpath()
+        aimNode.path = wedge
         aimNode.isHidden = false
+        let lit: CGFloat = beamOn ? 1 : 0.45
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         switch cast.target {
         case .car(let target):
-            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.42)
+            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.5 * lit)
+            aimNode.fillColor = Self.ropeColor.withAlphaComponent(0.16 * lit)
             aimMark.position = point(snapshot.cars[target].position)
             aimMark.setScale(radius * shipScale * 1.6)
             aimMark.strokeColor = Self.ropeColor.withAlphaComponent(0.75)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
         case .wall:
-            aimNode.strokeColor = .white.withAlphaComponent(0.35)
-            aimMark.position = to
+            aimNode.strokeColor = .white.withAlphaComponent(0.35 * lit)
+            aimNode.fillColor = .white.withAlphaComponent(0.08 * lit)
+            aimMark.position = point(cast.end)
             aimMark.setScale(max(4, radius * 0.8))
             aimMark.strokeColor = .white.withAlphaComponent(0.65)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
         case nil:
-            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.12)
+            aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.25 * lit)
+            aimNode.fillColor = Self.ropeColor.withAlphaComponent(0.07 * lit)
             aimMark.isHidden = true
         }
     }

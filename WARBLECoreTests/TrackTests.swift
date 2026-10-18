@@ -290,7 +290,7 @@ struct TrackPhysicsTests {
         #expect(abs(simd_distance(race.state.player.position, spot.point) - 0.2) < 1e-9)
     }
 
-    @Test("Full burn settles at terminal speed; a wreck settles lower; coasting keeps cruise")
+    @Test("Full burn settles at terminal speed; a wreck settles lower; coasting keeps every bit of it")
     func terminalSpeed() {
         let configuration = TrackConfiguration()
         let burn = PlayerInput(tick: 0, torque: 0, thrust: true, fire: false, tractor: false)
@@ -310,12 +310,15 @@ struct TrackPhysicsTests {
         for _ in 0 ..< 120 { hit = TrackEngine.fly(hit, control: burn, configuration: configuration) }
         #expect(abs(hit.speed - wreckTerminal) < 0.02, "still \(hit.speed) against \(wreckTerminal)")
 
+        // Off the gas at terminal: zero drag, so lifting to fire is free.
+        let flatOut = ship.speed
         for _ in 0 ..< 2400 { ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: configuration) }
-        #expect(abs(ship.speed - configuration.cruiseSpeed) < 0.01)
-        let cruising = ship.speed
-        for _ in 0 ..< 600 { ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: configuration) }
-        #expect(ship.speed <= cruising)
-        #expect(ship.speed > configuration.cruiseSpeed - 1e-9)
+        #expect(abs(ship.speed - flatOut) < 1e-12)
+
+        // Only speed past terminal -- a kicker, a launch -- bleeds back.
+        var flung = CarState(position: .zero, heading: 0, velocity: SIMD2(configuration.terminalSpeed + 1, 0), sampleIndex: 0)
+        for _ in 0 ..< 600 { flung = TrackEngine.fly(flung, control: .idle(tick: 0), configuration: configuration) }
+        #expect(abs(flung.speed - configuration.terminalSpeed) < 0.01)
     }
 
     @Test("A glance settles onto the rail, keeps its speed and costs no hull")
@@ -760,14 +763,36 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].spin == 0)
     }
 
-    @Test("A wide graze catches: two hull radii off the line is still roped")
+    @Test("A graze catches close in: one hull radius off the line is held")
     func ropeCatchesAGraze() {
-        var race = chase(across: TrackConfiguration().shipRadius * 2)
+        var race = chase(across: TrackConfiguration().shipRadius)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
     }
 
-    @Test("The rope is still a line: three hulls off it is a miss, and the miss still costs the cast")
+    @Test("Further out the beam is a narrow cone: inside 6 degrees is held, 9 is a miss")
+    func beamIsANarrowCone() {
+        let degree = Double.pi / 180
+        var inside = chase(gap: 1.0, across: 1.0 * tan(5 * degree))
+        inside.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(inside.state.ropes.first?.target == .car(1))
+        var outside = chase(gap: 1.0, across: 1.0 * tan(9 * degree))
+        outside.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(outside.state.ropes.isEmpty)
+    }
+
+    @Test("A held beam sweeps: a ship that drifts into the cone is caught without a fresh press")
+    func beamSweepsWhileHeld() {
+        var race = chase(gap: 1.0, across: TrackConfiguration().shipRadius * 4, speed: 0)
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.isEmpty)
+        race.state.cars[1].position = race.state.cars[0].position + SIMD2(cos(race.state.cars[0].heading), sin(race.state.cars[0].heading)) * 1.0
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.first?.target == .car(1))
+    }
+
+    @Test("A miss is three hulls off the line close in, and still costs the switch-on")
     func ropeIsThin() {
         var race = chase(across: TrackConfiguration().shipRadius * 3)
         let speed = race.state.cars[0].speed
@@ -788,24 +813,31 @@ struct TrackPhysicsTests {
     func ropeDrains() {
         // Slow enough that the owner stays under cruise, where nothing drags.
         var race = chase(speed: 0.8)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes == [Rope(owner: 0, target: .car(1), ticksLeft: race.state.ropes.first?.ticksLeft ?? 0)])
         let before = momentum(race)
         let owner = race.state.cars[0].speed
         let target = race.state.cars[1].speed
-        for _ in 0 ..< 30 { race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)]) }
+        for _ in 0 ..< 30 { race.step(input: held, rivalInputs: [.idle(tick: 0)]) }
         #expect(simd_distance(momentum(race), before) < 1e-9)
         #expect(race.state.cars[0].speed > owner + 0.3)
         #expect(race.state.cars[1].speed < target - 0.3)
     }
 
-    @Test("A rope lets go: out of time, or once the pair have closed up")
+    @Test("A held beam lets go once the pair have closed up, and holds past a bot's ropeSeconds until then")
     func ropeLetsGo() {
-        var race = chase()
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        var race = chase(gap: 2.0, speed: 0)
+        race.configuration.ropePull = 0.3
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.first?.owner == 0)
         var snapped = false
-        for _ in 0 ..< 200 {
-            race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+        for tick in 0 ..< 400 {
+            race.step(input: held, rivalInputs: [.idle(tick: 0)])
+            if Double(tick) * race.configuration.stepDuration < race.configuration.ropeSeconds + 0.1 {
+                #expect(!race.state.ropes.isEmpty, "a held beam let go at \(tick)")
+            }
             if race.lastEvents.contains(.ropeSnapped(car: 0, target: .car(1))) { snapped = true }
         }
         #expect(snapped)
@@ -825,16 +857,47 @@ struct TrackPhysicsTests {
         }
     }
 
-    @Test("A second tap releases an attached rope without cutting thrust")
+    @Test("Letting go of the pad lets go of the catch without cutting thrust")
     func ropeSecondTapReleases() {
         var race = chase(speed: 0)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.first?.owner == 0)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: false), rivalInputs: [.idle(tick: 0)])
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.isEmpty)
         #expect(race.state.cars[0].thrusting)
         #expect(race.lastEvents.contains { if case .ropeSnapped(car: 0, target: .car(1)) = $0 { return true }; return false })
+    }
+
+    @Test("A beam on the rail is one whip per press: capped at ropeSeconds, never re-grabbed while held")
+    func beamWallIsOneWhip() {
+        var race = chase(gap: 3, speed: 0)
+        race.state.cars[0].heading += .pi / 2
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        var grabs = 0
+        for _ in 0 ..< Int(3.0 / race.configuration.stepDuration) {
+            race.step(input: held, rivalInputs: [.idle(tick: 0)])
+            grabs += race.lastEvents.filter { if case .ropeCast(0, .wall, _, _) = $0 { return true }; return false }.count
+        }
+        #expect(grabs == 1)
+        #expect(race.state.ropes.isEmpty)
+        race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+        race.state.cars[0].velocity = .zero
+        race.state.cars[0].position = Spot(race.track, arc: flatMiddle(race.track) - 1.5).point
+        for _ in 0 ..< Int(race.configuration.refireSeconds / race.configuration.stepDuration) + 2 {
+            race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+        }
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.lastEvents.contains { if case .ropeCast(0, .wall, _, _) = $0 { return true }; return false },
+                "a fresh press grabs the rail again")
+    }
+
+    @Test("A wall whip lets go once the anchor is behind the ship's travel")
+    func wallWhipLetsGoBehind() {
+        let configuration = TrackConfiguration()
+        let owner = CarState(position: .zero, heading: 0, velocity: SIMD2(1, 0), sampleIndex: 0)
+        let behind = SIMD2(-0.5, 0.3)
+        #expect(TrackEngine.wallRopeImpulse(owner: owner, anchor: behind, remainingTicks: 100,
+            configuration: configuration, track: stockOval, deformation: RailDeformation(sampleCount: stockOval.samples.count)) == nil)
     }
 
     @Test("A rope does not reach through a rail")

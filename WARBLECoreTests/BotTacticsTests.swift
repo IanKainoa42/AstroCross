@@ -29,7 +29,7 @@ struct BotTacticsTests {
         CloseRacingFixtures.place(&engine, car: 1, arc: arc, speed: 0.5)
         let car = engine.state.cars[1], sample = engine.track.samples[car.sampleIndex]
         let anchor = engine.track.railPoint(.left, index: car.sampleIndex)
-        engine.state.cars[1].heading = atan2(sample.normal.y, sample.normal.x) + 0.3
+        engine.state.cars[1].heading = atan2(sample.normal.y, sample.normal.x) - 0.3  // ahead: a beam on a rail behind lets go at once
         var weapon = BotWeaponPlan()
         let route = BotRoute(maneuver: .wallSwing, normalizedOffset: 0, anchor: anchor, utility: 1)
         var taps = 0
