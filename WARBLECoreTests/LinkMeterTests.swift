@@ -33,4 +33,19 @@ struct LinkMeterTests {
         #expect(line.contains("SNAPS 1"))
         #expect(meter.latest == got)
     }
+
+    @Test("Time away from the app is not a slow frame")
+    func resumedAfterInactive() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        for frame in 0 ... 300 {
+            var now = Double(frame) / 60
+            if frame >= 100 { now += 2 }  // two seconds away, from frame 100
+            if frame == 100 { meter.resumed() }
+            if let closed = meter.frame(at: now, work: 0.004) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.slowFrames == 0)
+        #expect(got.longestFrameMilliseconds < 20)
+    }
 }

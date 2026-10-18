@@ -81,6 +81,14 @@ public struct LinkMeter: Sendable {
 
     public init() {}
 
+    /// The app was away (an edge swipe, Control Center) and the display
+    /// link with it: the next frame's interval is the time away, not a
+    /// hitch, so it is not measured. A host's 2 s "slow frame" on build 82
+    /// was Ian swiping out of the app.
+    public mutating func resumed() {
+        lastFrame = nil
+    }
+
     /// Once a frame, with the frame's timestamp and how long its own work
     /// took. Returns a report when a window has just closed.
     @discardableResult

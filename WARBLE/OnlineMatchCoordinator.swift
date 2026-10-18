@@ -317,6 +317,12 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     func meterSnapshot(at now: TimeInterval) { meter.snapshot(at: now) }
+    /// Back in the foreground after `seconds` away: said in the log, and
+    /// kept out of the frame figures.
+    func meterResumed(afterInactive seconds: TimeInterval) {
+        note("INACTIVE \(String(format: "%.1f", seconds)) S")
+        meter.resumed()
+    }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
 
     // MARK: - Log

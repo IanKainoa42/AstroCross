@@ -436,8 +436,13 @@ final class TrackSession {
         if !active {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()
+            if inactiveSince == nil { inactiveSince = CACurrentMediaTime() }
+        } else if let inactiveSince {
+            self.inactiveSince = nil
+            online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
         }
     }
+    private var inactiveSince: CFTimeInterval?
 
     private func frame(timestamp: CFTimeInterval) {
         guard let previousTimestamp else {
