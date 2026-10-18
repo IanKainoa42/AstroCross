@@ -64,6 +64,9 @@ struct TrackView: View {
                     TrackHUD(
                         session: session,
                         pause: { if !session.isPaused { session.togglePause() } },
+                        // A test drive restarts in one tap: same track,
+                        // fresh grid, rails straight again.
+                        reRace: backToBuilder != nil ? { session.apply(tuning.snapshot) } : nil,
                         leave: { showLeaveConfirmation = true }
                     )
                     .overlay(alignment: .top) {
@@ -449,6 +452,8 @@ private struct WarmupBanner: View {
 private struct TrackHUD: View {
     let session: TrackSession
     let pause: () -> Void
+    /// Set on a test drive.
+    let reRace: (() -> Void)?
     let leave: () -> Void
 
     var body: some View {
@@ -461,6 +466,14 @@ private struct TrackHUD: View {
                 id: "pause-race",
                 action: session.isOnline ? leave : pause
             )
+            if let reRace {
+                roundButton(
+                    "arrow.counterclockwise",
+                    label: "Re-race from the grid",
+                    id: "re-race",
+                    action: reRace
+                )
+            }
 
             if session.fieldSize > 1 {
                 stat(

@@ -482,6 +482,31 @@ public struct TrackEngine: Sendable {
     }
 
     /// Ships on a grid built from `configuration`: the pilot and the rivals.
+    /// Where a toss aims a ship: the landing pocket's rail, two hulls in.
+    /// Shared with the track builder's toss arrow, so the map shows the throw
+    /// the race makes.
+    public static func tossTarget(_ toss: TrackGeometry.Toss, on track: TrackGeometry, shipRadius: Double, deformation: RailDeformation? = nil) -> SIMD2<Double> {
+        let landing = track.samples[toss.landing]
+        let width = track.halfWidth(toss.landingSide, index: toss.landing, deformation: deformation)
+        return landing.point + landing.normal * (toss.landingSide.sign * max(0, width - 2 * shipRadius))
+    }
+
+    /// The unit heading a toss throws a ship travelling `travel` from
+    /// `position`: turned `strength` of the way at `target`. Nil when it does
+    /// not throw -- the landing lies more than ~78° off the road, or the ship
+    /// is going backwards.
+    public static func tossHeading(travel velocity: SIMD2<Double>, from position: SIMD2<Double>, tangent: SIMD2<Double>, at target: SIMD2<Double>, strength: Double) -> SIMD2<Double>? {
+        let aim = target - position
+        guard simd_length(aim) > 1e-6 else { return nil }
+        let desired = simd_normalize(aim)
+        guard simd_dot(desired, tangent) > 0.2, simd_dot(velocity, tangent) > 0 else { return nil }
+        let travel = atan2(velocity.y, velocity.x)
+        var turn = atan2(desired.y, desired.x) - travel
+        turn = atan2(sin(turn), cos(turn))
+        let thrown = travel + turn * strength
+        return SIMD2(cos(thrown), sin(thrown))
+    }
+
     public static func field(for configuration: TrackConfiguration) -> Int {
         1 + max(0, min(maximumRivals, configuration.rivalCount))
     }
@@ -1448,20 +1473,10 @@ public struct TrackEngine: Sendable {
                < configuration.shipRadius * 1.5,
            track.halfWidth(toss.side, at: placement, deformation: deformation) - toss.side.sign * placement.offset
                >= configuration.shipRadius * 1.5 {
-            let landing = track.samples[toss.landing]
-            let width = track.halfWidth(toss.landingSide, index: toss.landing, deformation: deformation)
-            let target = landing.point + landing.normal * (toss.landingSide.sign * max(0, width - 2 * configuration.shipRadius))
+            let target = Self.tossTarget(toss, on: track, shipRadius: configuration.shipRadius, deformation: deformation)
             let speed = car.speed
-            let aim = target - car.position
-            if speed > 1e-6, simd_length(aim) > 1e-6 {
-                let desired = simd_normalize(aim)
-                if simd_dot(desired, placement.tangent) > 0.2, simd_dot(car.velocity, placement.tangent) > 0 {
-                    let travel = atan2(car.velocity.y, car.velocity.x)
-                    var turn = atan2(desired.y, desired.x) - travel
-                    turn = atan2(sin(turn), cos(turn))
-                    let thrown = travel + turn * toss.strength
-                    car.velocity = SIMD2(cos(thrown), sin(thrown)) * speed
-                }
+            if speed > 1e-6, let heading = Self.tossHeading(travel: car.velocity, from: car.position, tangent: placement.tangent, at: target, strength: toss.strength) {
+                car.velocity = heading * speed
             }
         }
         car.sampleIndex = placement.sampleIndex

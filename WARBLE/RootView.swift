@@ -25,6 +25,8 @@ struct RootView: View {
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
     /// The solo race on screen came from the builder's Test Drive.
     @State private var testDriving = false
+    /// The custom track whose delete is waiting on a confirm.
+    @State private var trackToDelete: TrackGeometry?
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("haptics") private var haptics = true
@@ -480,7 +482,11 @@ struct RootView: View {
                     ScrollView(showsIndicators: false) {
                         LazyVGrid(columns: TrackCard.grid, spacing: 10) {
                             ForEach(TrackCatalog.all, id: \.id) { track in
-                                TrackCard(track: track, selected: track.id == tuning.trackID) {
+                                TrackCard(
+                                    track: track,
+                                    selected: track.id == tuning.trackID,
+                                    delete: TrackCatalog.isBuiltIn(id: track.id) ? nil : { trackToDelete = track }
+                                ) {
                                     tuning.trackID = track.id
                                 }
                                 .id(track.id)
@@ -540,12 +546,32 @@ struct RootView: View {
                 }
             }
         }
+        .alert(
+            "Delete \"\(trackToDelete?.name ?? "")\"?",
+            isPresented: Binding(get: { trackToDelete != nil }, set: { if !$0 { trackToDelete = nil } }),
+            presenting: trackToDelete
+        ) { track in
+            Button("Delete", role: .destructive) { deleteCustomTrack(track) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("This custom track is removed from this device. It can't be undone.")
+        }
         .fullScreenCover(isPresented: $showTrackBuilder) {
             TrackBuilderView(tuning: tuning) {
                 testDriving = true
                 racing = true
             }
         }
+    }
+}
+
+extension RootView {
+    /// Removes a custom track; a garage left pointing at it falls back to the default.
+    fileprivate func deleteCustomTrack(_ track: TrackGeometry) {
+        guard !TrackCatalog.isBuiltIn(id: track.id) else { return }
+        CustomTrackStore.shared.delete(id: track.id)
+        if tuning.trackID == track.id { tuning.trackID = TrackCatalog.defaultID }
+        trackToDelete = nil
     }
 }
 
@@ -557,6 +583,8 @@ struct TrackCard: View {
     let selected: Bool
     /// In an online lobby: one dot per pilot voting for it, in their ship's colour.
     var voters: [Color] = []
+    /// Set for a custom track: shows a delete button on the card.
+    var delete: (() -> Void)? = nil
     let select: () -> Void
 
     var body: some View {
@@ -607,6 +635,22 @@ struct TrackCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottomTrailing) {
+            if let delete {
+                Button(action: delete) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.red.opacity(0.9))
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.black.opacity(0.45)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(4)
+                .accessibilityLabel("Delete \(track.name)")
+                .accessibilityIdentifier("delete-track-\(track.id)")
+            }
+        }
         .accessibilityIdentifier("track-\(track.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

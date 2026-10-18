@@ -578,6 +578,75 @@ struct RailShapeEditor: View {
         return best?.mark
     }
 
+    /// Each toss as the race throws it: from where a ship riding the
+    /// pocket's rail comes off its berm, a dashed line to the next pocket's
+    /// landing and a mint arrow the way the ship leaves, longer and thicker
+    /// the harder the toss. Red "NO THROW" where the engine's gate skips it
+    /// (landing too far off the road). Same math as `TrackEngine`.
+    private func drawTosses(in context: inout GraphicsContext, view: MapView, bright: Bool) {
+        let count = track.samples.count
+        guard count > 0, track.toss.count == count else { return }
+        let shipRadius = TrackConfiguration().shipRadius
+        var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
+        for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
+        for (_, pockets) in pins {
+            for (from, to) in zip(pockets, pockets.dropFirst()) {
+                // The last sample of this pocket's throw, walking on from its pin.
+                var exit: Int?
+                var index = from.sampleIndex
+                for _ in 0 ..< count {
+                    if let toss = track.toss[index], toss.landing == to.sampleIndex, toss.side == from.side {
+                        exit = index
+                    } else if exit != nil {
+                        break
+                    }
+                    index = (index + 1) % count
+                }
+                guard let exit, let toss = track.toss[exit] else { continue }
+                let sample = track.samples[exit]
+                let start = sample.point + sample.normal * (from.side.sign * (track.halfWidth(from.side, index: exit) - 1.5 * shipRadius))
+                let target = TrackEngine.tossTarget(toss, on: track, shipRadius: shipRadius)
+                let from2 = view.screen(start)
+                let land = view.screen(target)
+                var aim = Path()
+                aim.move(to: from2)
+                aim.addLine(to: land)
+                let alpha = bright ? 1.0 : 0.5
+                guard let heading = TrackEngine.tossHeading(travel: sample.tangent, from: start, tangent: sample.tangent, at: target, strength: toss.strength) else {
+                    context.stroke(aim, with: .color(.red.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    if bright {
+                        context.draw(Text("NO THROW").font(.system(size: 9, weight: .heavy, design: .rounded)).foregroundStyle(.red), at: CGPoint(x: from2.x, y: from2.y - 14))
+                    }
+                    continue
+                }
+                context.stroke(aim, with: .color(.white.opacity(0.35 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                let reach = simd_length(target - start) * (0.3 + 0.5 * toss.strength)
+                let tip = view.screen(start + heading * reach)
+                let dx = tip.x - from2.x, dy = tip.y - from2.y
+                let angle = atan2(dy, dx)
+                let head: CGFloat = 7 + 5 * CGFloat(toss.strength)
+                var arrow = Path()
+                arrow.move(to: from2)
+                arrow.addLine(to: tip)
+                arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
+                arrow.addLine(to: tip)
+                arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
+                let width = 2 + 3 * CGFloat(toss.strength)
+                context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: width + 2, lineCap: .round, lineJoin: .round))
+                context.stroke(arrow, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                if bright {
+                    let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
+                    context.draw(
+                        Text("\(Int((toss.strength * 100).rounded()))%")
+                            .font(.system(size: 10, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Self.mint),
+                        at: label
+                    )
+                }
+            }
+        }
+    }
+
     /// The pin a rhythm pocket shows on its rail, nearest the point.
     private func nearestPin(to point: CGPoint, _ view: MapView) -> TrackGeometry.RhythmPocket? {
         var best: (pin: TrackGeometry.RhythmPocket, distance: CGFloat)?
@@ -1380,6 +1449,8 @@ struct RailShapeEditor: View {
                 )
             }
         }
+
+        drawTosses(in: &context, view: view, bright: jumping)
 
         // Where each painted stretch starts and ends.
         if tool == .berms {
