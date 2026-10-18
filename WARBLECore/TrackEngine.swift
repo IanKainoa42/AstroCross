@@ -481,32 +481,26 @@ public struct TrackEngine: Sendable {
         )
     }
 
-    /// Ships on a grid built from `configuration`: the pilot and the rivals.
-    /// Where a toss aims a ship: the landing pocket's rail, two hulls in.
-    /// Shared with the track builder's toss arrow, so the map shows the throw
-    /// the race makes.
-    public static func tossTarget(_ toss: TrackGeometry.Toss, on track: TrackGeometry, shipRadius: Double, deformation: RailDeformation? = nil) -> SIMD2<Double> {
-        let landing = track.samples[toss.landing]
-        let width = track.halfWidth(toss.landingSide, index: toss.landing, deformation: deformation)
-        return landing.point + landing.normal * (toss.landingSide.sign * max(0, width - 2 * shipRadius))
-    }
+    /// Speed a full toss adds as it throws a ship off the lip (10%),
+    /// scaled by the toss's strength.
+    public static let tossBoost = 0.1
 
-    /// The unit heading a toss throws a ship travelling `travel` from
-    /// `position`: turned `strength` of the way at `target`. Nil when it does
-    /// not throw -- the landing lies more than ~78° off the road, or the ship
-    /// is going backwards.
-    public static func tossHeading(travel velocity: SIMD2<Double>, from position: SIMD2<Double>, tangent: SIMD2<Double>, at target: SIMD2<Double>, strength: Double) -> SIMD2<Double>? {
-        let aim = target - position
-        guard simd_length(aim) > 1e-6 else { return nil }
-        let desired = simd_normalize(aim)
-        guard simd_dot(desired, tangent) > 0.2, simd_dot(velocity, tangent) > 0 else { return nil }
+    /// The unit heading a toss throws a ship travelling `travel` off its
+    /// lip: turned `strength` of the way to the lip's pitch off the road
+    /// (`tangent`, `normal` there). Nil for a ship going backwards. Shared
+    /// with the track builder's toss guideline, so the map shows the throw
+    /// the race makes.
+    public static func tossHeading(_ toss: TrackGeometry.Toss, travel velocity: SIMD2<Double>, tangent: SIMD2<Double>, normal: SIMD2<Double>) -> SIMD2<Double>? {
+        guard simd_dot(velocity, tangent) > 0 else { return nil }
+        let desired = tangent * cos(toss.pitch) - normal * (toss.side.sign * sin(toss.pitch))
         let travel = atan2(velocity.y, velocity.x)
         var turn = atan2(desired.y, desired.x) - travel
         turn = atan2(sin(turn), cos(turn))
-        let thrown = travel + turn * strength
+        let thrown = travel + turn * toss.strength
         return SIMD2(cos(thrown), sin(thrown))
     }
 
+    /// Ships on a grid built from `configuration`: the pilot and the rivals.
     public static func field(for configuration: TrackConfiguration) -> Int {
         1 + max(0, min(maximumRivals, configuration.rivalCount))
     }
@@ -1383,7 +1377,7 @@ public struct TrackEngine: Sendable {
         // A berm's drive stops at a fifth over terminal speed, but a berm
         // never brakes: a ship that came in faster than that keeps what it
         // brought. With little drag a full burn runs far past terminal speed.
-        let bermCap = max(configuration.terminalSpeed * (1 + configuration.bermSpeedCap), car.speed)
+        var bermCap = max(configuration.terminalSpeed * (1 + configuration.bermSpeedCap), car.speed)
         var placement = track.placement(of: car.position, near: car.sampleIndex)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
@@ -1461,8 +1455,9 @@ public struct TrackEngine: Sendable {
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         }
 
-        // Leaving a rhythm pocket's berm throws the ship at the next
-        // pocket's landing, as hard as the rhythm's toss asks. Nothing
+        // Leaving a rhythm pocket's berm throws the ship off its lip, at
+        // the lip's pitch, as hard as the rhythm's toss asks, and a little
+        // faster (`tossBoost`). Nothing
         // here reads the pilot, so bots and guests are thrown the same.
         // Leaving is the tick the ship comes half a hull off the rail it rode.
         // Only a ship moving off it counts: a rail that falls away into the
@@ -1473,10 +1468,11 @@ public struct TrackEngine: Sendable {
                < configuration.shipRadius * 1.5,
            track.halfWidth(toss.side, at: placement, deformation: deformation) - toss.side.sign * placement.offset
                >= configuration.shipRadius * 1.5 {
-            let target = Self.tossTarget(toss, on: track, shipRadius: configuration.shipRadius, deformation: deformation)
             let speed = car.speed
-            if speed > 1e-6, let heading = Self.tossHeading(travel: car.velocity, from: car.position, tangent: placement.tangent, at: target, strength: toss.strength) {
-                car.velocity = heading * speed
+            if speed > 1e-6, let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
+                car.velocity = heading * speed * (1 + Self.tossBoost * toss.strength)
+                // Still over the berm it left: its cap must not take the boost back.
+                bermCap = max(bermCap, car.speed)
             }
         }
         car.sampleIndex = placement.sampleIndex

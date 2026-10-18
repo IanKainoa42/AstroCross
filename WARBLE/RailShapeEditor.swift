@@ -579,10 +579,11 @@ struct RailShapeEditor: View {
     }
 
     /// Each toss as the race throws it: from where a ship riding the
-    /// pocket's rail comes off its berm, a dashed line to the next pocket's
-    /// landing and a mint arrow the way the ship leaves, longer and thicker
-    /// the harder the toss. Red "NO THROW" where the engine's gate skips it
-    /// (landing too far off the road). Same math as `TrackEngine`.
+    /// pocket's rail comes off its lip, a mint arrow the way the ship
+    /// leaves (longer and thicker the harder the toss) and a dashed
+    /// guideline straight on to where it meets the far rail -- a coasting
+    /// ship flies straight, so that is where thrown ships land. Same math
+    /// as `TrackEngine`.
     private func drawTosses(in context: inout GraphicsContext, view: MapView, bright: Bool) {
         let count = track.samples.count
         guard count > 0, track.toss.count == count else { return }
@@ -605,23 +606,32 @@ struct RailShapeEditor: View {
                 guard let exit, let toss = track.toss[exit] else { continue }
                 let sample = track.samples[exit]
                 let start = sample.point + sample.normal * (from.side.sign * (track.halfWidth(from.side, index: exit) - 1.5 * shipRadius))
-                let target = TrackEngine.tossTarget(toss, on: track, shipRadius: shipRadius)
-                let from2 = view.screen(start)
-                let land = view.screen(target)
-                var aim = Path()
-                aim.move(to: from2)
-                aim.addLine(to: land)
+                guard let heading = TrackEngine.tossHeading(toss, travel: sample.tangent, tangent: sample.tangent, normal: sample.normal) else { continue }
+                // Fly the guideline on until it reaches the far rail.
                 let alpha = bright ? 1.0 : 0.5
-                guard let heading = TrackEngine.tossHeading(travel: sample.tangent, from: start, tangent: sample.tangent, at: target, strength: toss.strength) else {
-                    context.stroke(aim, with: .color(.red.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                    if bright {
-                        context.draw(Text("NO THROW").font(.system(size: 9, weight: .heavy, design: .rounded)).foregroundStyle(.red), at: CGPoint(x: from2.x, y: from2.y - 14))
+                let from2 = view.screen(start)
+                var guide = Path()
+                guide.move(to: from2)
+                var point = start
+                var near = exit
+                var landed: SIMD2<Double>?
+                for _ in 0 ..< 400 {
+                    point += heading * 0.02
+                    let placement = track.placement(of: point, near: near)
+                    near = placement.sampleIndex
+                    let far: RailSide = placement.offset >= 0 ? .left : .right
+                    if far != from.side, abs(placement.offset) >= track.halfWidth(far, at: placement) - shipRadius {
+                        landed = point
+                        break
                     }
-                    continue
+                    guide.addLine(to: view.screen(point))
                 }
-                context.stroke(aim, with: .color(.white.opacity(0.35 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                let reach = simd_length(target - start) * (0.3 + 0.5 * toss.strength)
-                let tip = view.screen(start + heading * reach)
+                context.stroke(guide, with: .color(Self.mint.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                if let landed {
+                    let dot = view.screen(landed)
+                    context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
+                }
+                let tip = view.screen(start + heading * (0.25 + 0.35 * toss.strength))
                 let dx = tip.x - from2.x, dy = tip.y - from2.y
                 let angle = atan2(dy, dx)
                 let head: CGFloat = 7 + 5 * CGFloat(toss.strength)
@@ -637,7 +647,7 @@ struct RailShapeEditor: View {
                 if bright {
                     let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
                     context.draw(
-                        Text("\(Int((toss.strength * 100).rounded()))%")
+                        Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
                             .font(.system(size: 10, weight: .heavy, design: .rounded))
                             .foregroundStyle(Self.mint),
                         at: label

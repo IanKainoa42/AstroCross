@@ -879,13 +879,15 @@ public struct TrackGeometry: Equatable, Sendable {
         public var sampleIndex: Int
     }
 
-    /// A pocket's throw: riding `side`, leaving it aims the ship at the
-    /// other rail at `landing`, as hard as `strength`.
+    /// A pocket's throw: riding `side`, leaving it launches the ship off
+    /// the lip at `pitch` (radians off the road, away from `side`), turned
+    /// `strength` of the way there. `landing` is the next pocket's pin.
     public struct Toss: Equatable, Sendable {
         public var side: RailSide
         public var landing: Int
         public var landingSide: RailSide
         public var strength: Double
+        public var pitch: Double
     }
 
     /// A solid block: every point within `radius` of its spine, a line
@@ -1118,6 +1120,8 @@ public struct TrackGeometry: Equatable, Sendable {
     /// its line is the rail's, shaped by the handles -- so this is the only
     /// thing about it with an end to feel.
     public static let bermLead = 0.15
+    /// The steepest a lip throws, off the road (60°).
+    public static let maxTossPitch = Double.pi / 3
 
     /// A painted berm in laid units, merged with its neighbours.
     struct BermRun {
@@ -1628,18 +1632,31 @@ public struct TrackGeometry: Equatable, Sendable {
             return across * (across >= 0 ? left[index] : right[index])
         }
 
-        // Each pocket but the last throws at the next, from where its
-        // berm starts to just past where it ends.
+        // Each pocket but the last throws toward the next, from where its
+        // berm starts to just past where it ends -- off the lip, at the
+        // steepest pitch its rail climbs back out of the pocket, so a deeper
+        // or sharper pocket throws steeper, like the lip of a jump.
         var toss = [Toss?](repeating: nil, count: count)
         for (from, to) in zip(rhythm.pockets, rhythm.pockets.dropFirst()) where from.rhythm == to.rhythm {
             let strength = blueprint.rhythms[from.rhythm].toss
             guard strength > 0 else { continue }
-            let landing = sample(atLaid: to.at)
             let half = max(0.05, blueprint.rhythms[from.rhythm].width / 2)
+            let rail = from.side == .left ? left : right
+            var pitch = 0.0
+            var index = sample(atLaid: from.at)
+            let lip = sample(atLaid: from.at + half + Self.bermLead)
+            while index != lip {
+                let next = (index + 1) % count
+                var run = samples[next].arcLength - samples[index].arcLength
+                if run <= 0 { run += running }
+                pitch = max(pitch, atan2(rail[index] - rail[next], run))
+                index = next
+            }
+            let landing = sample(atLaid: to.at)
             for index in 0 ..< count {
                 let s = samples[index].arcLength / scale
                 for u in [s - laid.length, s, s + laid.length] where u >= from.at - half && u <= from.at + half + Self.bermLead {
-                    toss[index] = Toss(side: from.side, landing: landing, landingSide: to.side, strength: min(1, strength))
+                    toss[index] = Toss(side: from.side, landing: landing, landingSide: to.side, strength: min(1, strength), pitch: min(Self.maxTossPitch, pitch))
                 }
             }
         }

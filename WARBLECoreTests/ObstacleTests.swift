@@ -111,46 +111,57 @@ struct ObstacleTests {
         #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("slopes"))
     }
 
-    @Test("A full toss throws a ship leaving a pocket at the next one's landing; none leaves it to the pilot")
-    func tossAimsAtTheLanding() {
-        func leave(toss: Double) -> (aim: Double, landed: Double?, pocket: Double) {
+    @Test("A deeper pocket has a steeper lip and throws steeper; every toss has a pitch")
+    func deeperPocketsThrowSteeper() {
+        func pitch(depth: Double) -> Double {
+            let track = Self.track {
+                $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: depth, width: 1.2, toss: 1)]
+            }
+            let pitches = track.toss.compactMap { $0?.pitch }
+            #expect(!pitches.isEmpty)
+            #expect(pitches.allSatisfy { $0 > 0 && $0 <= TrackGeometry.maxTossPitch })
+            return pitches[0]
+        }
+        let shallow = pitch(depth: 0.1), deep = pitch(depth: 0.3)
+        #expect(deep > shallow, "deep \(deep), shallow \(shallow)")
+    }
+
+    @Test("A full toss throws a ship off a pocket's lip at the lip's pitch and a tenth faster; none leaves it to the pilot")
+    func tossLeavesAtTheLipPitch() {
+        func leave(toss: Double) -> (aim: Double, gain: Double) {
             let track = Self.track {
                 $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: toss)]
             }
             var race = RailFeelTests.riding(track, piece: Self.straight, along: 0.25, speed: 1.2, configuration: RailFeelTests.configuration())
-            let landing = track.rhythmPockets[1]
-            let pocket = track.samples[landing.sampleIndex].arcLength
-            let width = track.halfWidth(.left, index: landing.sampleIndex)
-            let target = track.samples[landing.sampleIndex].point
-                + track.samples[landing.sampleIndex].normal * (width - 2 * race.configuration.shipRadius)
+            // The full-toss track's lip says the way it throws; the no-toss
+            // one is measured against the same line.
+            let thrower = Self.track {
+                $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: 1)]
+            }
+            let lip = thrower.toss[thrower.rhythmPockets[0].sampleIndex]!
+            #expect(lip.pitch > 0.05)
             // Steer off the rail until it is half a hull clear.
-            var aim = -1.0
+            // The throw is the tick the ship comes clear.
+            var gain = 0.0
             for _ in 0 ..< 240 {
+                let before = race.state.player.speed
                 race.step(input: PlayerInput(tick: 0, torque: RailFeelTests.noseOff(race) < 0.5 ? 1 : 0, thrust: true))
+                gain = race.state.player.speed / before
                 if RailFeelTests.gap(race) >= 0.5 {
                     let car = race.state.player
-                    aim = simd_dot(simd_normalize(car.velocity), simd_normalize(target - car.position))
-                    break
+                    let sample = track.samples[car.sampleIndex]
+                    let way = sample.tangent * cos(lip.pitch) - sample.normal * (lip.side.sign * sin(lip.pitch))
+                    return (simd_dot(simd_normalize(car.velocity), way), gain)
                 }
             }
-            // Then coast across and see where it meets the left rail.
-            for _ in 0 ..< 600 {
-                race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
-                let car = race.state.player
-                if car.railContact, car.railOffset > 0 {
-                    return (aim, track.samples[car.sampleIndex].arcLength, pocket)
-                }
-            }
-            return (aim, nil, pocket)
+            return (-1, 0)
         }
         let thrown = leave(toss: 1)
         let flown = leave(toss: 0)
-        #expect(thrown.aim > 0.999)
+        #expect(thrown.aim > 0.995, "thrown \(thrown.aim)")
         #expect(flown.aim < thrown.aim)
-        #expect(thrown.landed.map { abs($0 - thrown.pocket) < 0.35 } == true, "landed at \(String(describing: thrown.landed)), pocket at \(thrown.pocket)")
-        if let thrownAt = thrown.landed, let flownAt = flown.landed {
-            #expect(abs(thrownAt - thrown.pocket) < abs(flownAt - flown.pocket))
-        }
+        // The throw adds a tenth on top of whatever the tick's burn did.
+        #expect(abs(thrown.gain / flown.gain - (1 + TrackEngine.tossBoost)) < 0.02, "thrown \(thrown.gain), flown \(flown.gain)")
     }
 
     @Test("A drawn line holds and drives a ship on it, wherever across the road it runs")
