@@ -104,11 +104,17 @@ final class TrackSession {
     private var acknowledger = InputAcknowledger()
     /// Once every pilot is in, the rest of the field races on at speed so
     /// a pilot wrecked in the lead is passed by whoever would have passed
-    /// them. This many extra ticks a frame (about 12x), and this many in
-    /// all before a stuck bot is left where it is.
-    private static let settleTicksPerFrame = 24
+    /// them. The fast-forward takes this much of each frame -- a fixed 24
+    /// ticks a frame dropped the host to 26 FPS and pushed its rut deltas
+    /// past 100 KB/s (build 79's meter) -- in slices of this many ticks,
+    /// and this many ticks in all before a stuck bot is left where it is.
+    private static let settleFrameSeconds: CFTimeInterval = 0.004
+    private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
     private var settleBudget = TrackSession.settleMaxTicks
+    /// Snapshots keep their racing cadence through the settle; one a frame
+    /// doubled the unreliable traffic for nothing.
+    private var settleSnapshotAt: CFTimeInterval = 0
     /// The pilot wrecked: their form waits for the settled place.
     private var formPending = false
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
@@ -563,10 +569,16 @@ final class TrackSession {
             if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
         }
         if fieldRacingOn {
-            let ticks = min(Self.settleTicksPerFrame, settleBudget)
-            events += engine.runToFinish(maxTicks: ticks)
-            settleBudget -= ticks
-            snapshotDue = true
+            let began = CACurrentMediaTime()
+            repeat {
+                let ticks = min(Self.settleSliceTicks, settleBudget)
+                events += engine.runToFinish(maxTicks: ticks)
+                settleBudget -= ticks
+            } while fieldRacingOn && CACurrentMediaTime() - began < Self.settleFrameSeconds
+            if timestamp - settleSnapshotAt >= Double(Self.snapshotEveryTicks) * step {
+                settleSnapshotAt = timestamp
+                snapshotDue = true
+            }
         }
         if formPending, raceSettled { settleForm() }
         // Published once a frame, not once a tick: the HUD redraws at the
@@ -586,6 +598,10 @@ final class TrackSession {
         guard let online else { return }
         if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
         if !events.isEmpty { online.sendEvents(events) }
+        // Once every pilot is in, nobody flies the dents and wear any more:
+        // the field's settle carves at 20x and its deltas were what drowned
+        // the link at the flag. The next race starts from a clean track.
+        guard !(state.phase == .finished && pilotsIn) else { return }
         if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval {
             let dented = RailSnapshot(state.deformation, since: sentRails, inputTicks: acknowledger.applied)
             sentRailRevision = state.deformation.revision
@@ -677,7 +693,7 @@ final class TrackSession {
             // A flooded engine burns nothing on the host; the pumps still go
             // out on the wire, but the predicted ship must not fly on them.
             if flooded { flown.thrust = false }
-            if let events = predictor?.advance(flown, phase: phase) {
+            if ownShipFlying, let events = predictor?.advance(flown, phase: phase) {
                 predicted += events
             }
         }
@@ -708,7 +724,7 @@ final class TrackSession {
         // Our own ship is ours to draw until the flag, on rails with the
         // dents it just made; after it the host's autopilot flies it, like
         // every other finished car.
-        if let predictor, shown.cars[0].finishSeconds == nil, !shown.cars[0].wrecked {
+        if let predictor, ownShipFlying {
             shown.cars[0] = predictor.displayed
             shown.deformation = predictor.deformation
             shown.ropes.removeAll { $0.owner == 0 }
@@ -718,6 +734,15 @@ final class TrackSession {
         refreshTags()
         refreshHulls()
         scene.snapshot = state
+    }
+
+    /// A guest's own ship is predicted until the flag or a wreck; after that
+    /// the host's autopilot flies it like every other finished car, and
+    /// reconciling against it only fought the autopilot (19 snaps in the
+    /// five seconds after a flag, build 79).
+    private var ownShipFlying: Bool {
+        guard let car = hostState?.cars.first else { return true }
+        return car.finishSeconds == nil && !car.wrecked
     }
 
     /// What a guest's own ship does that its prediction shows first.
@@ -741,6 +766,7 @@ final class TrackSession {
         online?.meterSnapshot(at: arrived)
         let snapsBefore = predictor?.snapCount ?? 0
         hostState = corrected
+        guard ownShipFlying else { return }
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
         predictor?.reconcile(
