@@ -104,6 +104,9 @@ final class TrackScene: SKScene {
     /// Chunks whose grooves have changed since they were drawn.
     private var rutDirty: Set<Int> = []
     private var rutDrawnAt: [Int: TimeInterval] = [:]
+    /// Chunks whose rails a dent has moved since they were drawn.
+    private var railDirty: Set<Int> = []
+    private var railDrawnAt: [Int: TimeInterval] = [:]
     /// Damage arcs and smoke are drawn from these, never from fresh nodes.
     private var arcPool: [SKShapeNode] = []
     private var smokePool: [SKShapeNode] = []
@@ -192,6 +195,10 @@ final class TrackScene: SKScene {
     /// How many chunks' grooves are redrawn in one frame at most.
     private static let rutRedrawsPerFrame = 4
     private static let rutRedrawInterval: TimeInterval = 0.25
+    /// The same for dented rails, kept short so a dent shows within a few
+    /// frames of the hit.
+    private static let railRedrawsPerFrame = 3
+    private static let railRedrawInterval: TimeInterval = 0.1
 
     /// A `side`-wide square at every grid line crossing, in premultiplied
     /// white at 6%: `u_cells` is the grid's size in cells, `u_half` half a
@@ -412,6 +419,8 @@ final class TrackScene: SKScene {
         drawnWear = []
         rutDirty = []
         rutDrawnAt = [:]
+        railDirty = []
+        railDrawnAt = [:]
         effectLayer.removeAllChildren()
         impactMeter.removeAllChildren()
         effectLayer.addChild(impactMeter)
@@ -511,6 +520,8 @@ final class TrackScene: SKScene {
         drawnWear = snapshot?.rutMap.wear ?? []
         rutDirty = []
         rutDrawnAt = [:]
+        railDirty = []
+        railDrawnAt = [:]
         buildPullArrow()
         addIslands()
         addStartLine()
@@ -790,6 +801,119 @@ final class TrackScene: SKScene {
     }
 
     private func draw(chunk index: Int, deformation: RailDeformation) {
+        drawRails(chunk: index, deformation: deformation)
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+
+        // Guide lines and motocross split-lane center dividers
+        let guidePath = CGMutablePath()
+        let dividerPath = CGMutablePath()
+
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+            let gL1 = point(s1.point + s1.normal * (track.leftWidth[i] * 0.50))
+            let gL2 = point(s2.point + s2.normal * (track.leftWidth[next] * 0.50))
+            guidePath.move(to: gL1)
+            guidePath.addLine(to: gL2)
+
+            let gR1 = point(s1.point - s1.normal * (track.rightWidth[i] * 0.50))
+            let gR2 = point(s2.point - s2.normal * (track.rightWidth[next] * 0.50))
+            guidePath.move(to: gR1)
+            guidePath.addLine(to: gR2)
+
+            // Motocross split-lane center divider on wide corners / hairpins
+            let totalWidth = track.leftWidth[i] + track.rightWidth[i]
+            if totalWidth > 0.72 || abs(track.curvature[i]) > 0.75 {
+                if (i / 3).isMultiple(of: 2) {
+                    dividerPath.move(to: point(s1.point))
+                    dividerPath.addLine(to: point(s2.point))
+                }
+            }
+        }
+        chunk.guideLines.path = guidePath
+        chunk.laneDividers.path = dividerPath
+
+        // Chevrons across the road in rows, every one pointing the exact
+        // way the slope pulls there -- across, onward, back, or on a slant
+        // -- and bigger the harder it pulls. Each takes its beat from how
+        // far along the pull it sits, so the march flows downhill.
+        let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
+        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
+            let index = wrap(i)
+            let pull = track.slopeVector(at: index)
+            let felt = simd_length(pull)
+            guard felt > 0.05 else { continue }
+            let direction = pull / felt
+            let leftRail = track.railPoint(.left, index: index)
+            let rightRail = track.railPoint(.right, index: index)
+            let road = simd_length(leftRail - rightRail)
+            let columns = max(1, Int(road / Self.slopeArrowSpacing))
+            let arrowSize = min(0.05 + 0.05 * min(1, felt), road * 0.22)
+            for column in 0 ..< columns {
+                let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
+                let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
+                let beat = (along % 3 + 3) % 3
+                chevron(into: slopeArrows[beat], at: centre, pointing: direction, size: arrowSize)
+            }
+        }
+        for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
+
+        // Motocross center berm ridges for inside lines
+        let centerGlowPath = CGMutablePath()
+        let centerLinePath = CGMutablePath()
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let cb = track.centerBerm(at: i)
+            guard cb > 0.05 else { continue }
+            let p1 = point(track.insideBermPoint(at: i))
+            let p2 = point(track.insideBermPoint(at: next))
+            centerGlowPath.move(to: p1)
+            centerGlowPath.addLine(to: p2)
+            centerLinePath.move(to: p1)
+            centerLinePath.addLine(to: p2)
+        }
+        // The inside berm's mound, as wide as the berm is tall, so it swells
+        // in the middle and thins to nothing at its ends.
+        let moundPath = CGMutablePath()
+        let ridged = (start ..< end).filter { track.centerBerm(at: wrap($0)) > 0.05 }
+        for stretch in Self.runs(of: ridged) {
+            func side(_ i: Int, _ sign: Double) -> CGPoint {
+                let index = wrap(i)
+                let along = track.insideBermDirection(at: index)
+                let across = SIMD2(-along.y, along.x)
+                return point(track.insideBermPoint(at: index) + across * (sign * 0.1 * track.centerBerm(at: index)))
+            }
+            moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
+            moundPath.closeSubpath()
+        }
+        chunk.centerBermMound.path = moundPath
+        chunk.centerBermGlow.path = centerGlowPath
+        chunk.centerBerm.path = centerLinePath
+
+        let dashes = CGMutablePath()
+        for i in start ..< end where (i / 6).isMultiple(of: 2) {
+            dashes.move(to: point(track.samples[i].point))
+            dashes.addLine(to: point(track.samples[wrap(i + 1)].point))
+        }
+        chunk.dashes.path = dashes
+
+        // Render dynamic gravity ruts into tarmac
+        let rutMap = snapshot?.rutMap ?? TrackRutMap(sampleCount: track.samples.count)
+        drawRuts(chunk: index, rutMap: rutMap)
+        chunk.paintings.forEach { $0.dirty = true }
+    }
+
+    /// Everything that follows the rails' dents: the tarmac's edge, the
+    /// rails, the berms and slopes laid against them, kerbs, kickers and
+    /// the hot dents. A dent redraws only this, not the guide lines,
+    /// chevrons, inside berms or ruts, and bakes the lines painting only
+    /// when the chunk has kerbs in it.
+    private func drawRails(chunk index: Int, deformation: RailDeformation) {
         let chunk = chunks[index]
         let count = track.samples.count
         let start = spans[index].lowerBound
@@ -846,36 +970,6 @@ final class TrackScene: SKScene {
             }
             chunk.lattice.path = lattice
         }
-
-        // Guide lines and motocross split-lane center dividers
-        let guidePath = CGMutablePath()
-        let dividerPath = CGMutablePath()
-
-        for i in start ..< end {
-            let next = wrap(i + 1)
-            let s1 = track.samples[i]
-            let s2 = track.samples[next]
-            let gL1 = point(s1.point + s1.normal * (track.leftWidth[i] * 0.50))
-            let gL2 = point(s2.point + s2.normal * (track.leftWidth[next] * 0.50))
-            guidePath.move(to: gL1)
-            guidePath.addLine(to: gL2)
-
-            let gR1 = point(s1.point - s1.normal * (track.rightWidth[i] * 0.50))
-            let gR2 = point(s2.point - s2.normal * (track.rightWidth[next] * 0.50))
-            guidePath.move(to: gR1)
-            guidePath.addLine(to: gR2)
-
-            // Motocross split-lane center divider on wide corners / hairpins
-            let totalWidth = track.leftWidth[i] + track.rightWidth[i]
-            if totalWidth > 0.72 || abs(track.curvature[i]) > 0.75 {
-                if (i / 3).isMultiple(of: 2) {
-                    dividerPath.move(to: point(s1.point))
-                    dividerPath.addLine(to: point(s2.point))
-                }
-            }
-        }
-        chunk.guideLines.path = guidePath
-        chunk.laneDividers.path = dividerPath
 
         // Gravity berms: a glow that deepens up to the rail, and chevrons
         // marching along it and into it -- the way a berm carries a ship.
@@ -950,70 +1044,6 @@ final class TrackScene: SKScene {
         }
         for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }
 
-        // Chevrons across the road in rows, every one pointing the exact
-        // way the slope pulls there -- across, onward, back, or on a slant
-        // -- and bigger the harder it pulls. Each takes its beat from how
-        // far along the pull it sits, so the march flows downhill.
-        let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
-        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
-            let index = wrap(i)
-            let pull = track.slopeVector(at: index)
-            let felt = simd_length(pull)
-            guard felt > 0.05 else { continue }
-            let direction = pull / felt
-            let leftRail = track.railPoint(.left, index: index)
-            let rightRail = track.railPoint(.right, index: index)
-            let road = simd_length(leftRail - rightRail)
-            let columns = max(1, Int(road / Self.slopeArrowSpacing))
-            let arrowSize = min(0.05 + 0.05 * min(1, felt), road * 0.22)
-            for column in 0 ..< columns {
-                let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
-                let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
-                let beat = (along % 3 + 3) % 3
-                chevron(into: slopeArrows[beat], at: centre, pointing: direction, size: arrowSize)
-            }
-        }
-        for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
-
-        // Motocross center berm ridges for inside lines
-        let centerGlowPath = CGMutablePath()
-        let centerLinePath = CGMutablePath()
-        for i in start ..< end {
-            let next = wrap(i + 1)
-            let cb = track.centerBerm(at: i)
-            guard cb > 0.05 else { continue }
-            let p1 = point(track.insideBermPoint(at: i))
-            let p2 = point(track.insideBermPoint(at: next))
-            centerGlowPath.move(to: p1)
-            centerGlowPath.addLine(to: p2)
-            centerLinePath.move(to: p1)
-            centerLinePath.addLine(to: p2)
-        }
-        // The inside berm's mound, as wide as the berm is tall, so it swells
-        // in the middle and thins to nothing at its ends.
-        let moundPath = CGMutablePath()
-        let ridged = (start ..< end).filter { track.centerBerm(at: wrap($0)) > 0.05 }
-        for stretch in Self.runs(of: ridged) {
-            func side(_ i: Int, _ sign: Double) -> CGPoint {
-                let index = wrap(i)
-                let along = track.insideBermDirection(at: index)
-                let across = SIMD2(-along.y, along.x)
-                return point(track.insideBermPoint(at: index) + across * (sign * 0.1 * track.centerBerm(at: index)))
-            }
-            moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
-            moundPath.closeSubpath()
-        }
-        chunk.centerBermMound.path = moundPath
-        chunk.centerBermGlow.path = centerGlowPath
-        chunk.centerBerm.path = centerLinePath
-
-        let dashes = CGMutablePath()
-        for i in start ..< end where (i / 6).isMultiple(of: 2) {
-            dashes.move(to: point(track.samples[i].point))
-            dashes.addLine(to: point(track.samples[wrap(i + 1)].point))
-        }
-        chunk.dashes.path = dashes
-
         // Kerbs on the inside of the tight stuff only.
         let red = CGMutablePath()
         let white = CGMutablePath()
@@ -1041,10 +1071,6 @@ final class TrackScene: SKScene {
         }
         chunk.kickers.path = kicks
 
-        // Render dynamic gravity ruts into tarmac
-        let rutMap = snapshot?.rutMap ?? TrackRutMap(sampleCount: track.samples.count)
-        drawRuts(chunk: index, rutMap: rutMap)
-
         // Bent rail glows hot, brighter the further it has gone.
         let dents = CGMutablePath()
         var deepest = 0.0
@@ -1060,7 +1086,9 @@ final class TrackScene: SKScene {
         chunk.dents.path = dents
         let heat = CGFloat(min(1, deepest / max(configuration.bendCap, 1e-6)))
         chunk.dents.strokeColor = Self.dentColor.withAlphaComponent(0.45 + 0.55 * heat)
-        chunk.paintings.forEach { $0.dirty = true }
+        chunk.ground.dirty = true
+        chunk.rails.dirty = true
+        if !red.isEmpty || !white.isEmpty { chunk.lines.dirty = true }
     }
 
     /// One shape node's path and paint, as a value a bake can carry off
@@ -1219,21 +1247,40 @@ final class TrackScene: SKScene {
         path.addLine(to: point(back - side * (size * 0.6)))
     }
 
-    /// Redraws only the chunks a new dent touched, and their neighbours.
+    /// Marks the chunks whose rails a new dent moved. A chunk draws its
+    /// samples and the one past its end, and its tarmac laps a sample
+    /// either side, so a sample on a seam marks the chunk across it too;
+    /// one in the middle marks only its own. With ten ships grinding the
+    /// rails, redrawing every dent's chunk and both neighbours in full on
+    /// every revision was a tenth of a Mac host's main thread.
     private func refreshRails(_ deformation: RailDeformation) {
         let count = track.samples.count
-        guard drawnLeft.count == count, deformation.left.count == count, !chunks.isEmpty else { return }
-        var dirty = Set<Int>()
+        drawnRevision = deformation.revision
+        guard drawnLeft.count == count, deformation.left.count == count, chunkOf.count == count, !chunks.isEmpty else { return }
         for i in 0 ..< count where deformation.left[i] != drawnLeft[i] || deformation.right[i] != drawnRight[i] {
-            let chunk = chunkOf[i]
-            dirty.insert((chunk - 1 + chunks.count) % chunks.count)
-            dirty.insert(chunk)
-            dirty.insert((chunk + 1) % chunks.count)
+            railDirty.insert(chunkOf[i])
+            railDirty.insert(chunkOf[(i - 1 + count) % count])
+            railDirty.insert(chunkOf[(i + 1) % count])
         }
-        for chunk in dirty { draw(chunk: chunk, deformation: deformation) }
         drawnLeft = deformation.left
         drawnRight = deformation.right
-        drawnRevision = deformation.revision
+    }
+
+    /// Redraws a few of the chunks waiting on dented rails, each at most
+    /// `railRedrawInterval` apart, from the latest deformation -- a dent
+    /// made since it was marked is drawn with it, and one made after
+    /// marks it again.
+    private func drainRailRedraws(_ deformation: RailDeformation) {
+        var budget = Self.railRedrawsPerFrame
+        let now = CACurrentMediaTime()
+        for index in railDirty.sorted() {
+            guard budget > 0 else { break }
+            if let last = railDrawnAt[index], now - last < Self.railRedrawInterval { continue }
+            railDirty.remove(index)
+            if chunks.indices.contains(index) { drawRails(chunk: index, deformation: deformation) }
+            railDrawnAt[index] = now
+            budget -= 1
+        }
     }
 
     /// Draws dynamic gravity ruts that get progressively darker and deeper from ship traffic.
@@ -1595,6 +1642,7 @@ final class TrackScene: SKScene {
         if snapshot.deformation.revision != drawnRevision {
             refreshRails(snapshot.deformation)
         }
+        if !railDirty.isEmpty { drainRailRedraws(snapshot.deformation) }
         // Ruts deepen slowly; a look every few frames is plenty, and only
         // the chunks that changed are redrawn, a few a frame.
         rutFrame &+= 1
