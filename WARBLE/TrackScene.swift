@@ -123,6 +123,24 @@ final class TrackScene: SKScene {
     var aimReady = false
     /// The pilot's beam pad is down: the preview lights up.
     var beamOn = false
+
+    // MARK: - LED shells
+
+    /// Berm (left, right), slope and inside-berm cells light where a ship
+    /// rides them and fade behind it, a comet trail. Per sample, 0...1.
+    private enum LED: Int, CaseIterable { case bermLeft, bermRight, slope, centre }
+    private var ledLevel: [[Float]] = []
+    /// [kind][bucket][raised]: one node each for the whole track, rebuilt
+    /// from the few cells alight, so it never grows with the race.
+    private var ledNodes: [[[SKShapeNode]]] = []
+    private var ledWasLit = false
+    private static let ledBuckets = 4
+    private static let ledColours: [SKColor] = [
+        SKColor(red: 1.0, green: 0.62, blue: 1.0, alpha: 1),
+        SKColor(red: 1.0, green: 0.62, blue: 1.0, alpha: 1),
+        SKColor(red: 0.55, green: 1.0, blue: 0.62, alpha: 1),
+        SKColor(red: 0.45, green: 1.0, blue: 1.0, alpha: 1),
+    ]
     private lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
         node.lineWidth = 1
@@ -170,7 +188,10 @@ final class TrackScene: SKScene {
     /// ships on the road below (actorLayer, 20-ish), under the effects.
     private static let deckLift: CGFloat = 30
     private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
-    private static let railColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
+    private static let railColor = SKColor(red: 0.46, green: 0.49, blue: 0.55, alpha: 1)
+    /// A dent: the gunmetal gone pale, only warmed as it gets deep.
+    private static let dentPale = SKColor(red: 0.80, green: 0.83, blue: 0.88, alpha: 1)
+    private static let dentWarm = SKColor(red: 0.95, green: 0.62, blue: 0.38, alpha: 1)
     private static let guideLineColor = SKColor(red: 0.35, green: 0.85, blue: 0.95, alpha: 0.22)
     private static let kickerColor = SKColor(red: 1.0, green: 0.92, blue: 0.10, alpha: 1)
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
@@ -500,11 +521,13 @@ final class TrackScene: SKScene {
                     .fadeAlpha(to: 0.45, duration: 1.1),
                 ])))
             }
-            march(chunk.bermBands)
-            march(chunk.slopeBands)
-            march(chunk.slopeArrows)
+            // Shells sit dark; only a ship riding them lights them (`ledGlow`).
+            chunk.bermBands.forEach { $0.alpha = 0.3 }
+            chunk.slopeBands.forEach { $0.alpha = 0.4 }
+            chunk.slopeArrows.forEach { $0.alpha = 0.3 }
             draw(chunk: index, deformation: deformation)
         }
+        buildLEDs()
         drawnLeft = deformation.left
         drawnRight = deformation.right
         drawnRevision = deformation.revision
@@ -517,21 +540,128 @@ final class TrackScene: SKScene {
         buildShips()
     }
 
-    /// Lights a pull's chevrons one beat after another, so they march the
-    /// way it pulls. Every chunk starts on the same frame, so the whole lap
-    /// keeps one step.
-    private func march(_ beats: [SKShapeNode]) {
-        let beat = Self.flowPeriod / Double(beats.count)
-        for (number, node) in beats.enumerated() {
-            node.alpha = 0.25
-            node.run(.sequence([
-                .wait(forDuration: beat * Double(number)),
-                .repeatForever(.sequence([
-                    .fadeAlpha(to: 1, duration: beat * 0.5),
-                    .fadeAlpha(to: 0.25, duration: beat * 1.5),
-                    .wait(forDuration: Self.flowPeriod - beat * 2),
-                ])),
-            ]))
+    private func buildLEDs() {
+        let count = track.samples.count
+        ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
+        ledNodes = LED.allCases.map { kind in
+            (0 ..< Self.ledBuckets).map { bucket in
+                (0 ..< 2).map { raised in
+                    let node = SKShapeNode()
+                    let colour = Self.ledColours[kind.rawValue]
+                    let level = CGFloat(bucket + 1) / CGFloat(Self.ledBuckets)
+                    node.fillColor = colour.withAlphaComponent(0.12 + 0.6 * level * level)
+                    node.strokeColor = colour.withAlphaComponent(0.2 + 0.7 * level)
+                    node.lineWidth = stroke(0.008, atLeast: 0.8)
+                    node.lineJoin = .round
+                    node.blendMode = .add
+                    let base: CGFloat = kind == .slope ? 0.75 : kind == .centre ? 1.6 : 4.3
+                    node.zPosition = base + CGFloat(bucket) * 0.001 + (raised == 1 ? Self.deckLift : 0)
+                    node.isHidden = true
+                    trackLayer.addChild(node)
+                    return node
+                }
+            }
+        }
+        ledWasLit = false
+    }
+
+    /// Lights what each ship is riding, fades the rest, and redraws the lit
+    /// cells. Intensity is the push the ship is getting: berm strength near
+    /// the rail, slope pull, inside-berm height, all scaled by speed.
+    private func updateLEDs(_ snapshot: TrackState, dt: Double) {
+        let count = track.samples.count
+        guard ledLevel.count == LED.allCases.count, ledLevel[0].count == count, !ledNodes.isEmpty else { return }
+        let fade = Float(dt * 1.7)
+        var lit = false
+        for k in 0 ..< ledLevel.count {
+            for i in 0 ..< count where ledLevel[k][i] > 0 {
+                ledLevel[k][i] = max(0, ledLevel[k][i] - fade)
+                lit = lit || ledLevel[k][i] > 0.04
+            }
+        }
+        let top = max(configuration.terminalSpeed, 1e-6)
+        let weights: [Float] = [1, 0.8, 0.55, 0.3]
+        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int) {
+            guard amount > 0.03 else { return }
+            for d in -3 ... 3 {
+                // Brighter ahead of the ship's nose: the wave leads it.
+                let w = weights[abs(d)] * (d * ahead > 0 ? 1 : 0.85)
+                let i = (centre + d + count) % count
+                ledLevel[kind.rawValue][i] = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
+            }
+        }
+        for car in snapshot.cars where !car.wrecked {
+            let i = min(max(0, car.sampleIndex), count - 1)
+            let s = track.samples[i]
+            let offset = simd_dot(car.position - s.point, s.normal)
+            let speed = min(1, car.speed / top)
+            let ahead = simd_dot(car.velocity, s.tangent) >= 0 ? 1 : -1
+            for side in RailSide.allCases {
+                let strength = track.berm(side, at: i)
+                guard strength > 0.05 else { continue }
+                let near = (offset * side.sign) / max(track.halfWidth(side, index: i), 1e-6)
+                let reach = max(0, min(1, (near - 0.45) / 0.5))
+                inject(side == .left ? .bermLeft : .bermRight, i, strength * reach * (0.35 + 0.65 * speed), ahead: ahead)
+            }
+            let pull = simd_length(track.slopeVector(at: i))
+            if pull > 0.05 { inject(.slope, i, min(1, pull) * (0.45 + 0.55 * speed), ahead: ahead) }
+            let ridge = track.centerBerm(at: i)
+            if ridge > 0.05 {
+                let gap = abs(offset - track.centerOffset(at: i))
+                let reach = max(0, 1 - gap / (0.1 * ridge + 0.06))
+                inject(.centre, i, ridge * reach * (0.35 + 0.65 * speed), ahead: ahead)
+            }
+        }
+        guard lit || ledWasLit else { return }
+        ledWasLit = lit
+        let deformation = snapshot.deformation
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+        func rail(_ side: RailSide, _ i: Int) -> CGPoint {
+            point(track.railPoint(side, index: wrap(i), deformation: deformation))
+        }
+        var paths = LED.allCases.map { _ in (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] } }
+        for kind in LED.allCases {
+            for i in 0 ..< count {
+                let level = max(ledLevel[kind.rawValue][i], ledLevel[kind.rawValue][wrap(i + 1)])
+                guard level > 0.04 else { continue }
+                let bucket = min(Self.ledBuckets - 1, Int(level * Float(Self.ledBuckets)))
+                let path = paths[kind.rawValue][bucket][track.isRaised(i) ? 1 : 0]
+                let j = wrap(i + 1)
+                switch kind {
+                case .bermLeft, .bermRight:
+                    let side: RailSide = kind == .bermLeft ? .left : .right
+                    guard track.berm(side, at: i) > 0.05, track.berm(side, at: j) > 0.05 else { continue }
+                    func edge(_ k: Int, _ share: Double) -> CGPoint {
+                        let inward = -track.samples[k].normal * side.sign
+                        let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
+                        return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
+                    }
+                    path.addLines(between: [edge(i, -0.25), edge(j, -0.25), edge(j, 1), edge(i, 1)])
+                    path.closeSubpath()
+                case .slope:
+                    guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
+                    path.addLines(between: [rail(.left, i), rail(.left, i + 1), rail(.right, i + 1), rail(.right, i)])
+                    path.closeSubpath()
+                case .centre:
+                    guard track.centerBerm(at: i) > 0.05, track.centerBerm(at: j) > 0.05 else { continue }
+                    func side(_ k: Int, _ sign: Double) -> CGPoint {
+                        let along = track.insideBermDirection(at: k)
+                        let across = SIMD2(-along.y, along.x)
+                        return point(track.insideBermPoint(at: k) + across * (sign * 0.1 * track.centerBerm(at: k)))
+                    }
+                    path.addLines(between: [side(i, 1), side(j, 1), side(j, -1), side(i, -1)])
+                    path.closeSubpath()
+                }
+            }
+        }
+        for k in 0 ..< paths.count {
+            for b in 0 ..< Self.ledBuckets {
+                for r in 0 ..< 2 {
+                    let node = ledNodes[k][b][r]
+                    node.path = paths[k][b][r]
+                    node.isHidden = paths[k][b][r].isEmpty
+                }
+            }
         }
     }
 
@@ -694,8 +824,8 @@ final class TrackScene: SKScene {
         chunk.laneDividers.zPosition = 1.1
 
         // Motocross center berm ridges for inside banking
-        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.3)
-        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.35)
+        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.10)
+        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.14)
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
@@ -746,18 +876,18 @@ final class TrackScene: SKScene {
             node.zPosition = 2.5 + CGFloat(band) * 0.01
         }
 
-        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.5)
-        chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.25)
+        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.16)
+        chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.12)
         chunk.bermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.bermMound.lineJoin = .round
 
-        chunk.bermCrest.strokeColor = Self.bermLipColor.withAlphaComponent(0.55)
+        chunk.bermCrest.strokeColor = Self.bermLipColor.withAlphaComponent(0.22)
         chunk.bermCrest.lineWidth = stroke(0.014, atLeast: 1.3)
         chunk.bermCrest.lineCap = .round
         chunk.bermCrest.lineJoin = .round
         chunk.bermCrest.zPosition = 4.1
 
-        chunk.bermLip.strokeColor = Self.bermLipColor
+        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.4)
         chunk.bermLip.lineWidth = stroke(0.024, atLeast: 2.2)
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
@@ -772,7 +902,7 @@ final class TrackScene: SKScene {
         chunk.kerbWhite.lineCap = .butt
         chunk.kerbWhite.zPosition = 2
 
-        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.14)
+        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.22)
         chunk.halo.lineWidth = stroke(0.036, atLeast: 1.5)
         chunk.halo.zPosition = 3
         chunk.core.strokeColor = Self.railColor.withAlphaComponent(0.95)
@@ -1059,7 +1189,7 @@ final class TrackScene: SKScene {
         }
         chunk.dents.path = dents
         let heat = CGFloat(min(1, deepest / max(configuration.bendCap, 1e-6)))
-        chunk.dents.strokeColor = Self.dentColor.withAlphaComponent(0.45 + 0.55 * heat)
+        chunk.dents.strokeColor = Self.blend(Self.dentPale, Self.dentWarm, heat * 0.55).withAlphaComponent(0.6 + 0.4 * heat)
         chunk.paintings.forEach { $0.dirty = true }
     }
 
@@ -1613,6 +1743,7 @@ final class TrackScene: SKScene {
         }
         lastRenderTime = now
 
+        updateLEDs(snapshot, dt: dt)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         // A worn field used to spawn arcs and smoke without limit: a few a
         // frame, on ships in view, keeps the effects from reading as lag.
