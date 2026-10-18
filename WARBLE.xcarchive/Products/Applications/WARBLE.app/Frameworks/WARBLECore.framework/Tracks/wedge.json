@@ -1,0 +1,353 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 9
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 2
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 2
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 4
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.286927869318607,
+        "piece" : 7
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.11382929212732494,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.19161042396120953,
+        "piece" : 8
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8249710688942749,
+        "piece" : 8
+      }
+    }
+  ],
+  "blurb" : "Three turns: a square corner, a sweeper and a hairpin.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.7406611065139932,
+        "piece" : 7
+      },
+      "offset" : 0.455,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5129032077517226,
+        "piece" : 8
+      },
+      "offset" : 0.615,
+      "reach" : 2.15,
+      "side" : 0
+    }
+  ],
+  "id" : "wedge",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.28125236683398275,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.718906977688951,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.2777696890961948,
+        "piece" : 9
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7222944091680806,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.8471390223660422,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.06104923838290283,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.946709184237636,
+        "piece" : 0
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.09901811694214782,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.2423894579809616,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.825672625384965,
+        "piece" : 5
+      }
+    }
+  ],
+  "islands" : [
+    {
+      "across" : 0.36,
+      "at" : {
+        "along" : 0.523418251109414,
+        "piece" : 8
+      },
+      "length" : 0.6,
+      "width" : 0.24
+    }
+  ],
+  "name" : "Wedge E",
+  "pieces" : [
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 50,
+          "radius" : 1.1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 1.15
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -70,
+          "radius" : 1.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 110,
+          "radius" : 1.1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 120,
+          "radius" : 0.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 150,
+          "radius" : 1.85
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "depth" : 0.15,
+      "pockets" : [
+        {
+          "along" : 0.11271858426651621,
+          "piece" : 8
+        },
+        {
+          "along" : 0.48810632753378896,
+          "piece" : 8
+        }
+      ],
+      "startSide" : 0,
+      "width" : 1.3
+    }
+  ],
+  "slopes" : [
+    {
+      "angle" : -90,
+      "depth" : 1.6,
+      "from" : {
+        "along" : 0.12277084472966303,
+        "piece" : 3
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.7685737581583363,
+        "piece" : 4
+      }
+    },
+    {
+      "angle" : 90,
+      "depth" : 2.05,
+      "from" : {
+        "along" : 0.08334695455110396,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.3168956660779471,
+        "piece" : 2
+      }
+    },
+    {
+      "angle" : 60,
+      "depth" : 1.7,
+      "from" : {
+        "along" : 0.07570628259572429,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.9316341263221889,
+        "piece" : 5
+      }
+    }
+  ]
+}

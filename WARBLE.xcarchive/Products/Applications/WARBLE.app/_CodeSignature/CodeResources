@@ -36,9 +36,9 @@
 		<data>
 		CTU1ieGuiuEP65OnGgfpACQpt+c=
 		</data>
-		<key>Frameworks/WARBLECore.framework/Tracks/ledtasso.json</key>
+		<key>Frameworks/WARBLECore.framework/Tracks/lasso.json</key>
 		<data>
-		z9ZQSJ+2zllWZ8jFXQSXf4Yccjg=
+		6hUBmlTwbky0DoOpc8944ROahZI=
 		</data>
 		<key>Frameworks/WARBLECore.framework/Tracks/oval.json</key>
 		<data>
@@ -64,21 +64,25 @@
 		<data>
 		/RE4fcaMHypN34ZdDcnV2TCjd4k=
 		</data>
+		<key>Frameworks/WARBLECore.framework/Tracks/wedge.json</key>
+		<data>
+		MG75NHiA+MTOHet+FcVacEKo+BI=
+		</data>
 		<key>Frameworks/WARBLECore.framework/Tracks/wetzel.json</key>
 		<data>
 		x6YsepOOacZBmZmjb5aKcT2Kjrg=
 		</data>
 		<key>Frameworks/WARBLECore.framework/WARBLECore</key>
 		<data>
-		P3ALaBKQwdmENzzVdHfHlBG7tb0=
+		IADFDsUTp1xx9SsnFznC/Q60+BA=
 		</data>
 		<key>Frameworks/WARBLECore.framework/_CodeSignature/CodeResources</key>
 		<data>
-		3pr1rtrBKmN3nO8vnqpdwCTyMwk=
+		WiFOBeEOpUXE7++vwMSLe2NNVmc=
 		</data>
 		<key>Info.plist</key>
 		<data>
-		ouDQzCP0yEmnED9Y34LwelJ+BrE=
+		NR1k226KljnJuhku8VT0zPzqJzU=
 		</data>
 		<key>PkgInfo</key>
 		<data>
@@ -175,11 +179,11 @@
 			bXyVs1cAdrTKx+a7S9L7NDi/XTRg1V4lduG3x88vKyY=
 			</data>
 		</dict>
-		<key>Frameworks/WARBLECore.framework/Tracks/ledtasso.json</key>
+		<key>Frameworks/WARBLECore.framework/Tracks/lasso.json</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Tdn0UvqE4EybmajxgfyNMNK93NOTwy7Z/vs1Puxr40M=
+			t9vmD9Cn9vfgR9tcDlrwnWVHIq8mX5yIBjErVi+nNz8=
 			</data>
 		</dict>
 		<key>Frameworks/WARBLECore.framework/Tracks/oval.json</key>
@@ -224,6 +228,13 @@
 			ktCwErRQZy/3kymUSnZgZnrZnbLyiBNHeIclOEkzM74=
 			</data>
 		</dict>
+		<key>Frameworks/WARBLECore.framework/Tracks/wedge.json</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			8k4nDlTLSqfYlwWh6NHkcTL5gHSOo3zLucxo1ystuV0=
+			</data>
+		</dict>
 		<key>Frameworks/WARBLECore.framework/Tracks/wetzel.json</key>
 		<dict>
 			<key>hash2</key>
@@ -235,14 +246,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			qnYnHMHcSQ1dAr+JRNMmscrFCBiNbA4ezzXIIvuulDo=
+			h8YVEl+NWsrfiZJD4DadPmp1l3VCzjjbWSCasrmpmLI=
 			</data>
 		</dict>
 		<key>Frameworks/WARBLECore.framework/_CodeSignature/CodeResources</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			JIrYS8CNgUtCEKSGPCzrNXqmHWtLPOWaEhkoWJAKocc=
+			9HC2cXrpEhLSL4pnhfDj0y6raVGsVhO8W4qbEio5CF4=
 			</data>
 		</dict>
 		<key>embedded.mobileprovision</key>

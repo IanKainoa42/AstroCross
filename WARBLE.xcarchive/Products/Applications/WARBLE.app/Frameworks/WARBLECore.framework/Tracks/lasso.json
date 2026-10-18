@@ -108,7 +108,7 @@
       "side" : 1
     }
   ],
-  "id" : "ledtasso",
+  "id" : "lasso",
   "insideBerms" : [
     {
       "depth" : 0.08,
@@ -290,7 +290,7 @@
       ]
     }
   ],
-  "name" : "Led Tasso",
+  "name" : "Lled tasso",
   "pieces" : [
     {
       "halfWidth" : 0.45,

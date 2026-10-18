@@ -24,9 +24,9 @@
 		<data>
 		CTU1ieGuiuEP65OnGgfpACQpt+c=
 		</data>
-		<key>Tracks/ledtasso.json</key>
+		<key>Tracks/lasso.json</key>
 		<data>
-		z9ZQSJ+2zllWZ8jFXQSXf4Yccjg=
+		6hUBmlTwbky0DoOpc8944ROahZI=
 		</data>
 		<key>Tracks/oval.json</key>
 		<data>
@@ -51,6 +51,10 @@
 		<key>Tracks/warble.json</key>
 		<data>
 		/RE4fcaMHypN34ZdDcnV2TCjd4k=
+		</data>
+		<key>Tracks/wedge.json</key>
+		<data>
+		MG75NHiA+MTOHet+FcVacEKo+BI=
 		</data>
 		<key>Tracks/wetzel.json</key>
 		<data>
@@ -87,11 +91,11 @@
 			bXyVs1cAdrTKx+a7S9L7NDi/XTRg1V4lduG3x88vKyY=
 			</data>
 		</dict>
-		<key>Tracks/ledtasso.json</key>
+		<key>Tracks/lasso.json</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			Tdn0UvqE4EybmajxgfyNMNK93NOTwy7Z/vs1Puxr40M=
+			t9vmD9Cn9vfgR9tcDlrwnWVHIq8mX5yIBjErVi+nNz8=
 			</data>
 		</dict>
 		<key>Tracks/oval.json</key>
@@ -134,6 +138,13 @@
 			<key>hash2</key>
 			<data>
 			ktCwErRQZy/3kymUSnZgZnrZnbLyiBNHeIclOEkzM74=
+			</data>
+		</dict>
+		<key>Tracks/wedge.json</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			8k4nDlTLSqfYlwWh6NHkcTL5gHSOo3zLucxo1ystuV0=
 			</data>
 		</dict>
 		<key>Tracks/wetzel.json</key>
