@@ -134,6 +134,8 @@ final class TrackScene: SKScene {
     /// from the few cells alight, so it never grows with the race.
     private var ledNodes: [[[SKShapeNode]]] = []
     private var ledWasLit = false
+    /// Where across the road a slope ship last lit each sample, so its trail follows it.
+    private var ledOffset: [Double] = []
     private static let ledBuckets = 4
     private static let ledColours: [SKColor] = [
         SKColor(red: 1.0, green: 0.62, blue: 1.0, alpha: 1),
@@ -543,6 +545,7 @@ final class TrackScene: SKScene {
     private func buildLEDs() {
         let count = track.samples.count
         ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
+        ledOffset = Array(repeating: 0, count: count)
         ledNodes = LED.allCases.map { kind in
             (0 ..< Self.ledBuckets).map { bucket in
                 (0 ..< 2).map { raised in
@@ -580,14 +583,14 @@ final class TrackScene: SKScene {
             }
         }
         let top = max(configuration.terminalSpeed, 1e-6)
-        let weights: [Float] = [1, 0.8, 0.55, 0.3]
-        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int) {
+        // Just the cells under the ship and the one behind it; the fade
+        // behind it does the trailing.
+        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int, offset: Double = 0) {
             guard amount > 0.03 else { return }
-            for d in -3 ... 3 {
-                // Brighter ahead of the ship's nose: the wave leads it.
-                let w = weights[abs(d)] * (d * ahead > 0 ? 1 : 0.85)
+            for (d, w) in [(0, Float(1)), (-ahead, Float(0.6))] {
                 let i = (centre + d + count) % count
                 ledLevel[kind.rawValue][i] = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
+                if kind == .slope { ledOffset[i] = offset }
             }
         }
         for car in snapshot.cars where !car.wrecked {
@@ -604,7 +607,7 @@ final class TrackScene: SKScene {
                 inject(side == .left ? .bermLeft : .bermRight, i, strength * reach * (0.35 + 0.65 * speed), ahead: ahead)
             }
             let pull = simd_length(track.slopeVector(at: i))
-            if pull > 0.05 { inject(.slope, i, min(1, pull) * (0.45 + 0.55 * speed), ahead: ahead) }
+            if pull > 0.05 { inject(.slope, i, min(1, pull) * (0.45 + 0.55 * speed), ahead: ahead, offset: offset) }
             let ridge = track.centerBerm(at: i)
             if ridge > 0.05 {
                 let gap = abs(offset - track.centerOffset(at: i))
@@ -636,11 +639,15 @@ final class TrackScene: SKScene {
                         let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
                         return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
                     }
-                    path.addLines(between: [edge(i, -0.25), edge(j, -0.25), edge(j, 1), edge(i, 1)])
+                    path.addLines(between: [edge(i, 0), edge(j, 0), edge(j, 1), edge(i, 1)])
                     path.closeSubpath()
                 case .slope:
                     guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
-                    path.addLines(between: [rail(.left, i), rail(.left, i + 1), rail(.right, i + 1), rail(.right, i)])
+                    let half = configuration.shipRadius * 1.1
+                    func lane(_ k: Int, _ sign: Double) -> CGPoint {
+                        point(track.samples[wrap(k)].point + track.samples[wrap(k)].normal * (ledOffset[i] + sign * half))
+                    }
+                    path.addLines(between: [lane(i, 1), lane(i + 1, 1), lane(i + 1, -1), lane(i, -1)])
                     path.closeSubpath()
                 case .centre:
                     guard track.centerBerm(at: i) > 0.05, track.centerBerm(at: j) > 0.05 else { continue }
