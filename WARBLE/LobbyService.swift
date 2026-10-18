@@ -71,7 +71,7 @@ final class LobbyService {
     /// has not round-tripped through CloudKit yet still clears that row. A
     /// newer ask shares the record name, so the stamp is what lets it show
     /// up again instead of looking already answered for the rest of the session.
-    private var answeredLocally: [String: Date] = []
+    private var answeredLocally: [String: Date] = [:]
 
     private var presenceRecord: CKRecord?
 
