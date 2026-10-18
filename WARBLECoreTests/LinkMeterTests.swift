@@ -1,0 +1,36 @@
+import Foundation
+import Testing
+@testable import WARBLECore
+
+@Suite("Link meter")
+struct LinkMeterTests {
+    @Test("A window closes after five seconds with the frames, bytes and fixes it saw")
+    func window() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        // 60 Hz for five seconds, one hitch, and some traffic along the way.
+        for frame in 0 ... 300 {
+            let now = Double(frame) / 60 + (frame == 100 ? 0.03 : 0)
+            if frame % 2 == 0 { meter.snapshot(at: now) }
+            if frame == 50 { meter.corrected(by: 0.05, snapped: false) }
+            if frame == 60 { meter.corrected(by: 0.5, snapped: true) }
+            meter.received(bytes: 100)
+            meter.sent(bytes: 10, reliable: frame % 10 == 0)
+            if let closed = meter.frame(at: now, work: frame == 100 ? 0.012 : 0.004) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.frames == 300)
+        #expect(got.slowFrames == 1)
+        #expect(got.longestFrameMilliseconds > 40 && got.longestFrameMilliseconds < 50)
+        #expect(abs(got.longestWorkMilliseconds - 12) < 0.01)
+        #expect(got.snapshots == 151)
+        #expect(got.corrections == 2)
+        #expect(got.snaps == 1)
+        #expect(abs(got.largestCorrection - 0.5) < 1e-9)
+        #expect(got.reliableBytesOut == 310)
+        let line = got.line(role: "GUEST")
+        #expect(line.hasPrefix("GUEST 60 FPS · 1 SLOW"))
+        #expect(line.contains("SNAPS 1"))
+        #expect(meter.latest == got)
+    }
+}

@@ -327,6 +327,15 @@ final class TrackSession {
         return parts.joined(separator: " · ")
     }
 
+    /// The last five seconds of the link in numbers: frames, bytes,
+    /// snapshots and corrections. Nil until the first window closes.
+    var meterLine: String? {
+        guard let online, let report = online.meter.latest else { return nil }
+        var line = report.line(role: online.isAuthoritative ? "HOST" : "GUEST")
+        if isGuest { line += String(format: " · DELAY %.0f MS", smoothing.delay * 1000) }
+        return line
+    }
+
     func start() {
         guard frameDriver == nil else { return }
         // Hooked here, never in init. SwiftUI builds a throwaway session every
@@ -431,11 +440,13 @@ final class TrackSession {
         self.previousTimestamp = timestamp
         guard !isPaused else { return }
 
+        let began = CACurrentMediaTime()
         if isGuest {
             guestFrame(timestamp: timestamp, elapsed: elapsed)
         } else {
             hostFrame(timestamp: timestamp, elapsed: elapsed)
         }
+        online?.meterFrame(at: timestamp, work: CACurrentMediaTime() - began)
 
         callTheStart(elapsed: elapsed)
 
@@ -725,7 +736,10 @@ final class TrackSession {
             return
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
-        smoothing.insert(corrected, arrivedAt: CACurrentMediaTime())
+        let arrived = CACurrentMediaTime()
+        smoothing.insert(corrected, arrivedAt: arrived)
+        online?.meterSnapshot(at: arrived)
+        let snapsBefore = predictor?.snapCount ?? 0
         hostState = corrected
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
@@ -739,6 +753,9 @@ final class TrackSession {
             rutsTick: rutsTick,
             field: corrected
         )
+        if let predictor {
+            online?.meterCorrected(by: predictor.lastCorrection, snapped: predictor.snapCount > snapsBefore)
+        }
         if let predicted = predictor?.tick, predicted > tick {
             // A stall here let the host get ahead of our count: pick up
             // from where it is, so the next pads carry a tick it can use.

@@ -1,0 +1,161 @@
+import Foundation
+
+/// What an online race costs, counted over a window and read out as one
+/// line: frames, bytes, snapshot cadence and how far the guest's own ship
+/// had to be corrected. Pure counters, so the HUD and the log can show the
+/// same figures and a test can pin the read-out.
+public struct LinkMeter: Sendable {
+    public struct Report: Equatable, Sendable {
+        public var seconds: Double
+        public var frames: Int
+        /// Frames whose interval ran past `slowFrameSeconds`.
+        public var slowFrames: Int
+        public var longestFrameMilliseconds: Double
+        /// The longest a frame's own work (stepping, drawing prep) took.
+        public var longestWorkMilliseconds: Double
+        public var bytesIn: Int
+        public var bytesOut: Int
+        public var packetsIn: Int
+        public var packetsOut: Int
+        public var reliableBytesOut: Int
+        public var snapshots: Int
+        /// The longest wait between two snapshots.
+        public var longestSnapshotGapMilliseconds: Double
+        public var corrections: Int
+        public var meanCorrection: Double
+        public var largestCorrection: Double
+        public var snaps: Int
+
+        /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0`
+        public func line(role: String) -> String {
+            guard seconds > 0 else { return role }
+            let fps = Double(frames) / seconds
+            var parts = [
+                "\(role) \(Int(fps.rounded())) FPS",
+                "\(slowFrames) SLOW \(Int(longestFrameMilliseconds.rounded())) MS",
+                "WORK \(Int(longestWorkMilliseconds.rounded())) MS",
+                "IN \(Self.kilobytes(bytesIn, per: seconds)) OUT \(Self.kilobytes(bytesOut, per: seconds))"
+                    + (reliableBytesOut > 0 ? " (\(Self.kilobytes(reliableBytesOut, per: seconds)) REL)" : ""),
+            ]
+            if snapshots > 0 {
+                parts.append("SNAP \(Int((Double(snapshots) / seconds).rounded()))/S GAP \(Int(longestSnapshotGapMilliseconds.rounded())) MS")
+            }
+            if corrections > 0 {
+                parts.append("FIX \(Self.short(meanCorrection)) MAX \(Self.short(largestCorrection)) SNAPS \(snaps)")
+            }
+            return parts.joined(separator: " · ")
+        }
+
+        private static func kilobytes(_ bytes: Int, per seconds: Double) -> String {
+            String(format: "%.1f KB/S", Double(bytes) / seconds / 1024)
+        }
+
+        private static func short(_ value: Double) -> String { String(format: "%.2f", value) }
+    }
+
+    /// A frame interval past this is a hitch the eye catches at 60 Hz.
+    public var slowFrameSeconds = 0.020
+    public var windowSeconds = 5.0
+
+    private var windowStart: TimeInterval?
+    private var lastFrame: TimeInterval?
+    private var lastSnapshot: TimeInterval?
+    private var frames = 0
+    private var slowFrames = 0
+    private var longestFrame = 0.0
+    private var longestWork = 0.0
+    private var bytesIn = 0
+    private var bytesOut = 0
+    private var packetsIn = 0
+    private var packetsOut = 0
+    private var reliableBytesOut = 0
+    private var snapshots = 0
+    private var longestSnapshotGap = 0.0
+    private var corrections = 0
+    private var correctionSum = 0.0
+    private var largestCorrection = 0.0
+    private var snaps = 0
+
+    /// The last whole window's figures, kept until the next window closes.
+    public private(set) var latest: Report?
+
+    public init() {}
+
+    /// Once a frame, with the frame's timestamp and how long its own work
+    /// took. Returns a report when a window has just closed.
+    @discardableResult
+    public mutating func frame(at now: TimeInterval, work: TimeInterval) -> Report? {
+        if windowStart == nil { windowStart = now }
+        if let lastFrame {
+            let interval = now - lastFrame
+            frames += 1
+            if interval > slowFrameSeconds { slowFrames += 1 }
+            longestFrame = max(longestFrame, interval)
+        }
+        lastFrame = now
+        longestWork = max(longestWork, work)
+        guard let windowStart, now - windowStart >= windowSeconds else { return nil }
+        let report = Report(
+            seconds: now - windowStart,
+            frames: frames,
+            slowFrames: slowFrames,
+            longestFrameMilliseconds: longestFrame * 1000,
+            longestWorkMilliseconds: longestWork * 1000,
+            bytesIn: bytesIn,
+            bytesOut: bytesOut,
+            packetsIn: packetsIn,
+            packetsOut: packetsOut,
+            reliableBytesOut: reliableBytesOut,
+            snapshots: snapshots,
+            longestSnapshotGapMilliseconds: longestSnapshotGap * 1000,
+            corrections: corrections,
+            meanCorrection: corrections > 0 ? correctionSum / Double(corrections) : 0,
+            largestCorrection: largestCorrection,
+            snaps: snaps
+        )
+        latest = report
+        self.windowStart = now
+        frames = 0
+        slowFrames = 0
+        longestFrame = 0
+        longestWork = 0
+        bytesIn = 0
+        bytesOut = 0
+        packetsIn = 0
+        packetsOut = 0
+        reliableBytesOut = 0
+        snapshots = 0
+        longestSnapshotGap = 0
+        corrections = 0
+        correctionSum = 0
+        largestCorrection = 0
+        snaps = 0
+        return report
+    }
+
+    public mutating func received(bytes: Int) {
+        bytesIn += bytes
+        packetsIn += 1
+    }
+
+    public mutating func sent(bytes: Int, reliable: Bool) {
+        bytesOut += bytes
+        packetsOut += 1
+        if reliable { reliableBytesOut += bytes }
+    }
+
+    public mutating func snapshot(at now: TimeInterval) {
+        snapshots += 1
+        if let lastSnapshot { longestSnapshotGap = max(longestSnapshotGap, now - lastSnapshot) }
+        lastSnapshot = now
+    }
+
+    /// A reconciliation of the guest's own ship: how far it moved, and
+    /// whether it was a snap rather than an easing.
+    public mutating func corrected(by distance: Double, snapped: Bool) {
+        corrections += 1
+        correctionSum += distance
+        largestCorrection = max(largestCorrection, distance)
+        if snapped { snaps += 1 }
+    }
+}

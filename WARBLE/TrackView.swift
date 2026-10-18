@@ -512,6 +512,9 @@ private struct TrackHUD: View {
             if let line = session.linkLine {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(line)
+                    if let meter = session.meterLine {
+                        Text(meter).foregroundStyle(.white.opacity(0.7))
+                    }
                     if let notice = session.online?.inviteNotice {
                         Text(notice.message).foregroundStyle(.orange)
                     }

@@ -90,6 +90,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// is outstanding.
     private(set) var doorSecondsRemaining: Int?
     private(set) var pingMilliseconds: Int?
+    /// Bytes on the wire this race, both ways, read by `TrackSession`'s
+    /// meter. Reset with each race.
+    private(set) var meter = LinkMeter()
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     private(set) var droppedCars: Set<Int> = []
     /// Every pilot's hull, by host car, as they said it. A pilot who has not
@@ -303,6 +306,18 @@ final class OnlineMatchCoordinator: NSObject,
         note("SOLO TRACK: \(requested.uppercased())")
         inviteNotice = .soloTrack(name: name, racing: racing.map { TrackCatalog.track(id: $0).name })
     }
+
+    /// Once a frame from the race: closes a window of the meter now and
+    /// then and puts its line in the log, so a pilot's sent log says what
+    /// the link was doing, not just that it broke.
+    func meterFrame(at now: TimeInterval, work: TimeInterval) {
+        if let report = meter.frame(at: now, work: work) {
+            note(report.line(role: isAuthoritative ? "HOST" : "GUEST"))
+        }
+    }
+
+    func meterSnapshot(at now: TimeInterval) { meter.snapshot(at: now) }
+    func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
 
     // MARK: - Log
 
@@ -1479,6 +1494,7 @@ final class OnlineMatchCoordinator: NSObject,
         onRails = nil
         onRuts = nil
         localVote = nil
+        meter = LinkMeter()
         stage = .racing
     }
 
@@ -1526,6 +1542,7 @@ final class OnlineMatchCoordinator: NSObject,
             sequence &+= 1
             let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
             try match.sendData(toAllPlayers: data, with: mode)
+            meter.sent(bytes: data.count, reliable: mode == .reliable)
         } catch {
             note("SEND FAILED: \(describe(error))")
             status = .failed(reason: .sendFailed(detail: describe(error)))
@@ -1549,6 +1566,7 @@ final class OnlineMatchCoordinator: NSObject,
                 guard !match.players.isEmpty else { return }
                 try match.sendData(toAllPlayers: data, with: transport)
             }
+            meter.sent(bytes: data.count, reliable: transport == .reliable)
         } catch {
             if !sendFailureNoted {
                 sendFailureNoted = true
@@ -1561,6 +1579,7 @@ final class OnlineMatchCoordinator: NSObject,
 
     private func receive(_ data: Data, from playerID: String) {
         liveness.heard(playerID, at: Self.now)
+        meter.received(bytes: data.count)
         if stalledPeers.remove(playerID) != nil { note("LINK BACK: \(nameOf(playerID))") }
         let envelope: WireEnvelope
         do {
