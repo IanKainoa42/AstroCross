@@ -515,6 +515,20 @@ import simd
         #expect(monitor.silentPeers == ["A", "B"])
     }
 
+    @Test func recentlyHeardCountsPacketsNotAReseededClock() {
+        var monitor = PeerLivenessMonitor(silenceSeconds: 5)
+        monitor.begin(peers: ["A", "B"], at: 0)
+        #expect(monitor.heard(within: 2, at: 1).isEmpty)
+        monitor.heard("A", at: 3)
+        #expect(monitor.heard(within: 2, at: 4) == ["A"])
+        // A local stall re-seeds the silence clock; that is not a packet.
+        monitor.begin(peers: ["A", "B"], at: 10)
+        #expect(monitor.heard(within: 2, at: 10.5).isEmpty)
+        #expect(monitor.check(peers: ["A", "B"], at: 12).isEmpty)
+        monitor.reset()
+        #expect(monitor.heard(within: 100, at: 12).isEmpty)
+    }
+
     @Test func lifecycleOnlyTakesRaceDataWhileRacing() {
         var lifecycle = OnlineMatchLifecycle()
         #expect(!lifecycle.acceptsNetworkMessages)

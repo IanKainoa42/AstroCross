@@ -89,7 +89,7 @@ final class SoundBank {
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
     func play(_ cue: Cue, positionX: Float = 0, volume: Float = 1) {
         guard enabled, let buffer = buffers[cue], !voices.isEmpty else { return }
-        SpatialAudioCenter.shared.ensureRunning()
+        guard SpatialAudioCenter.shared.ensureRunning() else { return }
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         voice.stop()
@@ -106,7 +106,10 @@ final class SoundBank {
             stopThrusters()
             return
         }
-        SpatialAudioCenter.shared.ensureRunning()
+        // A node told to play on a stopped engine is an Objective-C
+        // exception: the spool still moves, but nothing starts until the
+        // engine is back.
+        let running = SpatialAudioCenter.shared.ensureRunning()
         let step = Float(max(0, min(dt, 0.1)))
 
         // 1. Subtle background torch layer
@@ -122,7 +125,7 @@ final class SoundBank {
                 bg.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
                 // Subtle torch layer volume underneath everything
                 bg.volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
-                if !bg.isPlaying {
+                if !bg.isPlaying, running {
                     bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     bg.play()
                 }
@@ -149,7 +152,7 @@ final class SoundBank {
                 rev.volume = revVol
                 // Pitch rises slightly with spool up
                 revSpeed?.rate = 0.96 + 0.18 * revSpool
-                if !rev.isPlaying {
+                if !rev.isPlaying, running {
                     rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     rev.play()
                 }
@@ -161,8 +164,8 @@ final class SoundBank {
 
     /// Immediately fires the release throttle sound on gas cutoff.
     func triggerThrottleRelease(positionX: Float = 0) {
-        guard enabled, let buffer = buffers[.releaseThrottle] else { return }
-        SpatialAudioCenter.shared.ensureRunning()
+        guard enabled, let buffer = buffers[.releaseThrottle], !voices.isEmpty else { return }
+        guard SpatialAudioCenter.shared.ensureRunning() else { return }
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         voice.stop()

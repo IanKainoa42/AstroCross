@@ -226,6 +226,17 @@ final class OnlineMatchCoordinator: NSObject,
     /// it. The HUD only ever shows the tail.
     private static let logLines = 250
     private static let peerSilenceSeconds: TimeInterval = 5
+    /// A heartbeat that wakes this long after the last one means this board
+    /// was not running (suspended, or its main thread stalled behind a
+    /// notification), not that anyone else went quiet.
+    private static let localStallSeconds: TimeInterval = 2.5
+    /// How long a mid-race `.disconnected` from GameKit is given to take
+    /// itself back (a `.connected`, the pilot still listed, or packets still
+    /// arriving) before the pilot is called gone. A notification banner, a
+    /// radio hiccup or a Game Center blip reports a peer gone for a moment.
+    private static let disconnectGraceSeconds: TimeInterval = 4
+    /// Packets this recent mean a pilot is still on the link.
+    private static let recentlyHeardSeconds: TimeInterval = 2
     private static let handshakeTimeoutSeconds = OnlineTimeouts.handshakeSeconds
     private static let connectTimeoutSeconds = OnlineTimeouts.connectSeconds
 
@@ -237,6 +248,9 @@ final class OnlineMatchCoordinator: NSObject,
     /// Peers GameKit still lists but who have gone quiet, so the log says so
     /// once instead of every second.
     private var stalledPeers: Set<String> = []
+    /// Pilots GameKit called disconnected mid-race, each with the grace
+    /// timer that decides whether that was real.
+    private var pendingDisconnects: [String: Task<Void, Never>] = [:]
     private var snapshotGate = AuthoritativeSnapshotGate()
     private var eventGate = MonotonicSequenceGate()
     private var lifecycle = OnlineMatchLifecycle()
@@ -942,6 +956,8 @@ final class OnlineMatchCoordinator: NSObject,
         pendingRuts = []
         liveness.reset()
         stalledPeers = []
+        for pending in pendingDisconnects.values { pending.cancel() }
+        pendingDisconnects = [:]
         snapshotGate.reset()
         eventGate.reset()
         lobbyTask?.cancel()
@@ -1185,11 +1201,24 @@ final class OnlineMatchCoordinator: NSObject,
         let localID = GKLocalPlayer.local.gamePlayerID
         liveness.begin(peers: seating.keys.filter { $0 != localID }, at: Self.now)
         heartbeatTask = Task { @MainActor [weak self] in
+            var lastBeat = Self.now
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, self.match != nil else { return }
+                let beat = Self.now
+                let gap = beat - lastBeat
+                lastBeat = beat
                 self.sendPing()
-                self.checkPeerLiveness()
+                if gap > Self.localStallSeconds {
+                    // This board was the one not running: its own gap is not
+                    // the peers' silence, and their packets from that gap are
+                    // still queued behind this wake-up. Re-seed the clock
+                    // instead of calling them gone.
+                    self.note("LOCAL STALL \(String(format: "%.1f", gap))s · SILENCE CLOCK RESET")
+                    self.liveness.begin(peers: self.seating.keys.filter { $0 != GKLocalPlayer.local.gamePlayerID }, at: beat)
+                } else {
+                    self.checkPeerLiveness()
+                }
                 self.chaseLateSeats()
             }
         }
@@ -1613,20 +1642,13 @@ final class OnlineMatchCoordinator: NSObject,
         case let .input(seat, raceNumber, value):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
                   seat != 0, seating[playerID] == seat else { return }
-            if droppedCars.contains(seat) {
-                // Went quiet long enough to be handed to a bot, and is back.
-                guard match?.players.contains(where: { $0.gamePlayerID == playerID }) == true else { return }
-                droppedCars.remove(seat)
-                let name = nameOf(playerID)
-                note("\(name) BACK · CAR \(seat)")
-                inviteNotice = .pilotBack(name: name)
-                if case .failed = status { status = .connected }
-            }
+            guard reclaimIfBack(playerID, car: seat) else { return }
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
             if buffer.accept(value, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
-                  let car = seating[playerID], !droppedCars.contains(car), TrackCatalog.racesOnline(trackID) else { return }
+                  let car = seating[playerID], reclaimIfBack(playerID, car: car),
+                  TrackCatalog.racesOnline(trackID) else { return }
             lobby.votes[playerID] = trackID
             send(.lobby(lobby), mode: .reliable)
         case let .lobby(update):
@@ -1726,6 +1748,22 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
+    /// Host only. A pilot whose car went to a bot but who is still flying
+    /// it -- inputs for this race, a vote in this lobby, both of which only a
+    /// board seated at this table sends -- and whom GameKit lists again gets
+    /// the car back with no re-invite. False when the packet should be
+    /// dropped: the car is a bot and its pilot is not on the link.
+    private func reclaimIfBack(_ playerID: String, car: Int) -> Bool {
+        guard droppedCars.contains(car) else { return true }
+        guard match?.players.contains(where: { $0.gamePlayerID == playerID }) == true else { return false }
+        droppedCars.remove(car)
+        let name = nameOf(playerID)
+        note("\(name) BACK · CAR \(car)")
+        inviteNotice = .pilotBack(name: name)
+        if case .failed = status { status = .connected }
+        return true
+    }
+
     // MARK: - GameKit delegates
 
     func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) {
@@ -1778,6 +1816,10 @@ final class OnlineMatchCoordinator: NSObject,
             self.note("PEER \(displayName): \(word) · \(match.players.count) IN · EXPECTING \(match.expectedPlayerCount)")
             switch state {
             case .connected:
+                if let pending = self.pendingDisconnects.removeValue(forKey: playerID) {
+                    pending.cancel()
+                    self.note("\(displayName) BACK WITHIN GRACE · NOTHING DROPPED")
+                }
                 // On the link, not merely invited: a table that collapses
                 // before anyone arrives has raced nobody.
                 PilotDirectory.shared.recordRaced(id: playerID)
@@ -1810,11 +1852,42 @@ final class OnlineMatchCoordinator: NSObject,
                         }
                     }
                 } else {
-                    self.pilotLeft(playerID, name: displayName)
+                    self.disconnectedMidRace(playerID, name: displayName)
                 }
             default:
                 break
             }
+        }
+    }
+
+    /// GameKit's mid-race `.disconnected` is not proof the pilot left: a
+    /// notification on either phone can report a peer gone for a moment.
+    /// Acting on it at once tore a guest's race down ("HOST LEFT · RACE
+    /// OVER", transport gone, no way back) and handed a guest's car to a
+    /// bot. Give it a grace first, and only call the pilot gone if they are
+    /// off GameKit's list and silent when it runs out.
+    private func disconnectedMidRace(_ playerID: String, name: String) {
+        guard lifecycle.acceptsGameplayData, pendingDisconnects[playerID] == nil else { return }
+        let watched = playerID == hostID || (seating[playerID].map { !droppedCars.contains($0) } ?? false)
+        guard watched else {
+            pilotLeft(playerID, name: name)
+            return
+        }
+        note("GAMEKIT: \(name) DISCONNECTED · \(Int(Self.disconnectGraceSeconds))s GRACE")
+        let matchIdentifier = match.map(ObjectIdentifier.init)
+        pendingDisconnects[playerID] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(Self.disconnectGraceSeconds))
+            guard let self, !Task.isCancelled, self.pendingDisconnects[playerID] != nil,
+                  self.match.map(ObjectIdentifier.init) == matchIdentifier else { return }
+            self.pendingDisconnects[playerID] = nil
+            guard self.lifecycle.acceptsGameplayData else { return }
+            let stillListed = self.match?.players.contains { $0.gamePlayerID == playerID } ?? false
+            let heard = self.liveness.heard(within: Self.recentlyHeardSeconds, at: Self.now).contains(playerID)
+            if stillListed || heard {
+                self.note("\(name) STILL ON THE LINK · DISCONNECT IGNORED")
+                return
+            }
+            self.pilotLeft(playerID, name: name)
         }
     }
 
