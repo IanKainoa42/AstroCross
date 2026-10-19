@@ -1638,6 +1638,11 @@ public struct TrackGeometry: Equatable, Sendable {
         // without driving it (`TrackEngine.strike` drops the berm's drive there).
         for index in 0 ..< count where hairpinTurns[index] != 0 {
             if hairpinTurns[index] > 0 { bermRight[index] = 1 } else { bermLeft[index] = 1 }
+            // The bowl is a quarter pipe: a gravity well pulls in towards the
+            // turn's centre (so keeping the turn going is the easy line) and a
+            // little on round it, drawn as the usual pull chevrons.
+            slopeAcross[index] = Double(hairpinTurns[index]) * Self.hairpinWell
+            slopeAlong[index] = Self.hairpinPush
         }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
@@ -2219,6 +2224,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// How far past each end of a hairpin its inside rail is kept unpinched,
     /// so the dividing wall runs straight into the tip.
     static let hairpinMargin = 0.6
+    /// Pull towards the turn's centre / along the road inside a hairpin, in
+    /// `slopePull` units.
+    static let hairpinWell = 3.0
+    static let hairpinPush = 0.8
 
     /// Rounds a hairpin off: the inside rail keeps its full width round the
     /// tip, so it wraps the wall's end, and the outside rail stays a full lane
