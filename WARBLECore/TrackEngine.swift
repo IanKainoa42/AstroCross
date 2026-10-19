@@ -1691,7 +1691,7 @@ public struct TrackEngine: Sendable {
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
         restitution *= 1 - b * configuration.bermGrab
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
-            + b * configuration.bermDrive * (1 - headOn)
+            + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
 

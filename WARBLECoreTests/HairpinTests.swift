@@ -3,8 +3,8 @@ import Testing
 import simd
 @testable import WARBLECore
 
-/// The square U-turn: one thin wall between the way in and the way out,
-/// a flat end wall with square corners.
+/// The U-turn: one thin wall between the way in and the way out, a round
+/// bowl with the outside a wide berm.
 @Suite("Hairpin")
 struct HairpinTests {
     static let hw = 0.45
@@ -43,19 +43,15 @@ struct HairpinTests {
         #expect(abs(thickness - 2 * TrackGeometry.hairpinGap) < 0.01, "divider \(thickness)")
     }
 
-    @Test("The far end is a flat wall with square corners")
-    func squareEnd() {
+    @Test("The far end is a round bowl with one wide berm on the outside, no drive")
+    func roundEnd() {
         let track = Self.track()
         let turn = Self.indices(track, piece: Self.pin)
-        let r = Self.hw + TrackGeometry.hairpinGap
-        // The way in runs south, so the end wall is a line of constant y.
-        let middle = turn[turn.count * 3 / 8 ..< turn.count * 5 / 8]
-        let ys = middle.map { track.railPoint(.right, index: $0).y }
-        #expect((ys.max()! - ys.min()!) < 0.01, "end wall not flat: \(ys.min()!)...\(ys.max()!)")
-        let corner = turn.map { track.rightWidth[$0] }.max()!
-        let square = (r + Self.hw) * 2.0.squareRoot() - r
-        #expect(abs(corner - square) < 0.03, "corner \(corner), square \(square)")
-        // The inside rail wraps the wall's end, one gap off the tip.
+        // Every outside rail sample sits a full lane off the centreline: no box.
+        for index in turn { #expect(abs(track.rightWidth[index] - Self.hw) < 0.01, "outside \(track.rightWidth[index])") }
+        let mid = turn[turn.count / 2]
+        #expect(track.berm(.right, at: mid) > 0.99)
+        #expect(track.berm(.left, at: mid) == 0)
         let tip = turn[turn.count / 2]
         #expect(abs(track.leftWidth[tip] - Self.hw) < 0.01, "tip pinched: \(track.leftWidth[tip])")
     }

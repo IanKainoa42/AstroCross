@@ -388,8 +388,8 @@ public struct TrackBuilderView: View {
                     Button("Left Turn 45°") { addPiece(.left(1.2, 45, 0.45)) }
                     Button("Right Turn 45°") { addPiece(.right(1.2, 45, 0.45)) }
                     Divider()
-                    Button("Left Hairpin (Square U-Turn)") { addPiece(.hairpin(left: true, 0.45)) }
-                    Button("Right Hairpin (Square U-Turn)") { addPiece(.hairpin(left: false, 0.45)) }
+                    Button("Left Hairpin (Berm U-Turn)") { addPiece(.hairpin(left: true, 0.45)) }
+                    Button("Right Hairpin (Berm U-Turn)") { addPiece(.hairpin(left: false, 0.45)) }
                 } label: {
                     // New pieces go in after the selected one, so it says where.
                     Label(selectedIndex.map { "Add after #\($0 + 1)" } ?? "Add Piece", systemImage: "plus.circle.fill")
@@ -647,7 +647,7 @@ public struct TrackBuilderView: View {
                     }
                     .pickerStyle(.segmented)
                 }
-                Text("180° round one thin wall, flat end wall. Width sets both lanes.")
+                Text("180° round one thin wall, the outside is one wide berm that sweeps you round. Width sets both lanes.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }

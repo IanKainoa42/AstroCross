@@ -20,9 +20,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         case flex
         /// Positive degrees turn left.
         case arc(radius: Double, degrees: Double)
-        /// A square U-turn: the way in and the way out run side by side,
+        /// A U-turn: the way in and the way out run side by side,
         /// split by one thin wall (`TrackGeometry.hairpinGap` either side of
-        /// it), and the far end is a flat wall with square corners. The
+        /// it), and the far end is a round bowl whose outside wall is one wide berm. The
         /// centreline turns 180° round the tip of that wall at
         /// `halfWidth + hairpinGap`, so the lane stays as wide as it came in.
         case hairpin(left: Bool)
@@ -99,7 +99,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             Piece(shape: .arc(radius: radius, degrees: -degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
         }
 
-        /// A square U-turn round one thin wall. A hairpin never tapers.
+        /// A U-turn round one thin wall. A hairpin never tapers.
         public static func hairpin(left: Bool, _ halfWidth: Double) -> Piece {
             Piece(shape: .hairpin(left: left), halfWidth: halfWidth)
         }
@@ -848,7 +848,7 @@ public struct TrackGeometry: Equatable, Sendable {
     public let rightWidth: [Double]
     /// Signed bend of the centreline in radians per unit, positive left.
     public let curvature: [Double]
-    /// Samples inside a hairpin's square end, where a rail facing back
+    /// Samples inside a hairpin's bowl, where a rail facing back
     /// against the run is the end wall, not a tooth.
     public let inHairpin: [Bool]
     /// Where each blueprint piece starts and ends, in arc length.
@@ -1575,7 +1575,8 @@ public struct TrackGeometry: Equatable, Sendable {
         let unpinchedRight = right
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
         var inHairpin = Array(repeating: false, count: count)
-        Self.squareHairpins(laid.hairpins, left: &left, right: &right, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin)
+        var hairpinTurns = Array(repeating: 0, count: count)
+        Self.squareHairpins(laid.hairpins, left: &left, right: &right, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns)
 
         // Each run of raised pieces ramps up over its first stretch and back
         // down over its last, wrapping past the line.
@@ -1607,7 +1608,7 @@ public struct TrackGeometry: Equatable, Sendable {
             let unpinchedLeft = naturalLeft
             let unpinchedRight = naturalRight
             Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)
-            Self.squareHairpins(laid.hairpins, left: &naturalLeft, right: &naturalRight, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin)
+            Self.squareHairpins(laid.hairpins, left: &naturalLeft, right: &naturalRight, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns)
             Self.clearRails(
                 left: &left, right: &right,
                 naturalLeft: naturalLeft, naturalRight: naturalRight,
@@ -1633,6 +1634,11 @@ public struct TrackGeometry: Equatable, Sendable {
         self.curvature = curvature
         self.inHairpin = inHairpin
         self.height = height
+        // A hairpin's outside wall is one wide berm: it carries the ship round
+        // without driving it (`TrackEngine.strike` drops the berm's drive there).
+        for index in 0 ..< count where hairpinTurns[index] != 0 {
+            if hairpinTurns[index] > 0 { bermRight[index] = 1 } else { bermLeft[index] = 1 }
+        }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
         self.centerBerm = centerBerm
@@ -2214,9 +2220,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// so the dividing wall runs straight into the tip.
     static let hairpinMargin = 0.6
 
-    /// Squares a hairpin off: the inside rail keeps its full width round the
-    /// tip, so it wraps the wall's end, and the outside rail is wherever its
-    /// normal meets the box -- the two side walls and the flat end.
+    /// Rounds a hairpin off: the inside rail keeps its full width round the
+    /// tip, so it wraps the wall's end, and the outside rail stays a full lane
+    /// off the centreline, a smooth bowl the ship is swept round. `turns`
+    /// records which way each hairpin sample bends (the outside is the other rail).
     static func squareHairpins(
         _ hairpins: [Hairpin],
         left: inout [Double],
@@ -2226,7 +2233,8 @@ public struct TrackGeometry: Equatable, Sendable {
         samples: [Sample],
         running: Double,
         length: Double,
-        inHairpin: inout [Bool]
+        inHairpin: inout [Bool],
+        turns: inout [Int]
     ) {
         for pin in hairpins {
             for (index, sample) in samples.enumerated() {
@@ -2238,17 +2246,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 if pin.turn > 0 { left[index] = unpinchedLeft[index] } else { right[index] = unpinchedRight[index] }
                 guard abs(gap) <= half else { continue }
                 inHairpin[index] = true
-                let outward = sample.normal * -pin.turn
-                let from = sample.point - pin.tip
-                let u = simd_dot(from, pin.along), v = simd_dot(from, pin.out)
-                let du = simd_dot(outward, pin.along), dv = simd_dot(outward, pin.out)
-                var reach = Double.infinity
-                if du > 1e-9 { reach = min(reach, (pin.reach - u) / du) }
-                if dv > 1e-9 { reach = min(reach, (pin.reach - v) / dv) }
-                if dv < -1e-9 { reach = min(reach, (-pin.reach - v) / dv) }
-                guard reach.isFinite else { continue }
-                let width = max(pinchFloor, reach)
-                if pin.turn > 0 { right[index] = width } else { left[index] = width }
+                turns[index] = pin.turn > 0 ? 1 : -1
+                if pin.turn > 0 { right[index] = unpinchedRight[index] } else { left[index] = unpinchedLeft[index] }
             }
         }
     }
