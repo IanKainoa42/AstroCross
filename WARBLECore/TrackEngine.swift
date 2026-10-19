@@ -1406,7 +1406,7 @@ public struct TrackEngine: Sendable {
                 )
                 // A rail face turned back against the run is a tooth: the
                 // penalty for cutting in is a hard shove back off that wall.
-                if simd_dot(outward, placement.tangent) < -0.5 {
+                if !track.inHairpin[placement.sampleIndex], simd_dot(outward, placement.tangent) < -0.5 {
                     car.velocity -= placement.normal * (side.sign * configuration.toothShove * into * (1 - b))
                 }
             }

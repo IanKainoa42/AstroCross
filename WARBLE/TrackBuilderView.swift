@@ -387,6 +387,9 @@ public struct TrackBuilderView: View {
                     Button("Right Turn 90° (Inside Right Bunker)") { addPiece(.right(1.2, 90, 0.45, .teeth(side: .right, spacing: 0.35, depth: 0.06))) }
                     Button("Left Turn 45°") { addPiece(.left(1.2, 45, 0.45)) }
                     Button("Right Turn 45°") { addPiece(.right(1.2, 45, 0.45)) }
+                    Divider()
+                    Button("Left Hairpin (Square U-Turn)") { addPiece(.hairpin(left: true, 0.45)) }
+                    Button("Right Hairpin (Square U-Turn)") { addPiece(.hairpin(left: false, 0.45)) }
                 } label: {
                     // New pieces go in after the selected one, so it says where.
                     Label(selectedIndex.map { "Add after #\($0 + 1)" } ?? "Add Piece", systemImage: "plus.circle.fill")
@@ -630,6 +633,23 @@ public struct TrackBuilderView: View {
                             .frame(width: 40)
                     }
                 }
+            case let .hairpin(left):
+                HStack {
+                    Text("Turn:")
+                        .font(.system(size: 12))
+                        .frame(width: 70, alignment: .leading)
+                    Picker("Turn", selection: Binding(
+                        get: { left },
+                        set: { turn in update(piece.id) { $0.shape = .hairpin(left: turn) } }
+                    )) {
+                        Text("Left").tag(true)
+                        Text("Right").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text("180° round one thin wall, flat end wall. Width sets both lanes.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
             }
 
             // Width Slider
@@ -972,6 +992,7 @@ public struct TrackBuilderView: View {
         case .flex: return "arrow.up.and.line.horizontal.and.arrow.down"
         case let .arc(_, deg) where deg >= 0: return "arrow.turn.up.left"
         case .arc: return "arrow.turn.up.right"
+        case let .hairpin(left): return left ? "arrow.uturn.left" : "arrow.uturn.right"
         }
     }
 
@@ -985,6 +1006,7 @@ public struct TrackBuilderView: View {
         case let .straight(len): return "Straight \(String(format: "%.2f", len))"
         case .flex: return "Flex Straight"
         case let .arc(r, deg): return "\(deg >= 0 ? "Left" : "Right") \(Int(abs(deg)))° (r=\(String(format: "%.2f", r)))"
+        case let .hairpin(left): return "\(left ? "Left" : "Right") Hairpin"
         }
     }
 

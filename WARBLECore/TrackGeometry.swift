@@ -20,6 +20,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         case flex
         /// Positive degrees turn left.
         case arc(radius: Double, degrees: Double)
+        /// A square U-turn: the way in and the way out run side by side,
+        /// split by one thin wall (`TrackGeometry.hairpinGap` either side of
+        /// it), and the far end is a flat wall with square corners. The
+        /// centreline turns 180° round the tip of that wall at
+        /// `halfWidth + hairpinGap`, so the lane stays as wide as it came in.
+        case hairpin(left: Bool)
     }
 
     /// Kickers pressed into the rails. Depth is how far the rail comes in.
@@ -91,6 +97,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
 
         public static func right(_ radius: Double, _ degrees: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
             Piece(shape: .arc(radius: radius, degrees: -degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        /// A square U-turn round one thin wall. A hairpin never tapers.
+        public static func hairpin(left: Bool, _ halfWidth: Double) -> Piece {
+            Piece(shape: .hairpin(left: left), halfWidth: halfWidth)
         }
     }
 
@@ -837,6 +848,9 @@ public struct TrackGeometry: Equatable, Sendable {
     public let rightWidth: [Double]
     /// Signed bend of the centreline in radians per unit, positive left.
     public let curvature: [Double]
+    /// Samples inside a hairpin's square end, where a rail facing back
+    /// against the run is the end wall, not a tooth.
+    public let inHairpin: [Bool]
     /// Where each blueprint piece starts and ends, in arc length.
     public let pieceSpans: [ClosedRange<Double>]
     /// How far up a bridge each sample is: 0 on the ground, 1 on the deck.
@@ -1432,7 +1446,9 @@ public struct TrackGeometry: Equatable, Sendable {
             let bounds = laid.bounds[index]
             let ease = min(Self.widthEase / 2, (bounds.end - bounds.start) / 2)
             keys.append((bounds.start + ease, piece.halfWidth))
-            keys.append((bounds.end - ease, piece.endHalfWidth ?? piece.halfWidth))
+            let tapers: Bool
+            if case .hairpin = piece.shape { tapers = false } else { tapers = true }
+            keys.append((bounds.end - ease, tapers ? piece.endHalfWidth ?? piece.halfWidth : piece.halfWidth))
         }
         // Handles and painted berms, in laid units round the lap.
         func laidArc(_ spot: TrackBlueprint.Spot) -> Double? {
@@ -1555,7 +1571,11 @@ public struct TrackGeometry: Equatable, Sendable {
             let b = samples[ahead].tangent
             curvature[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(walked, 1e-9)
         }
+        let unpinchedLeft = left
+        let unpinchedRight = right
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
+        var inHairpin = Array(repeating: false, count: count)
+        Self.squareHairpins(laid.hairpins, left: &left, right: &right, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin)
 
         // Each run of raised pieces ramps up over its first stretch and back
         // down over its last, wrapping past the line.
@@ -1584,7 +1604,10 @@ public struct TrackGeometry: Equatable, Sendable {
         var heldLeft = Array(repeating: 0.0, count: count)
         var heldRight = heldLeft
         if !allHandles.isEmpty || !rhythm.chicanes.isEmpty {
+            let unpinchedLeft = naturalLeft
+            let unpinchedRight = naturalRight
             Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)
+            Self.squareHairpins(laid.hairpins, left: &naturalLeft, right: &naturalRight, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin)
             Self.clearRails(
                 left: &left, right: &right,
                 naturalLeft: naturalLeft, naturalRight: naturalRight,
@@ -1608,6 +1631,7 @@ public struct TrackGeometry: Equatable, Sendable {
         leftWidth = left
         rightWidth = right
         self.curvature = curvature
+        self.inHairpin = inHairpin
         self.height = height
         self.bermLeft = bermLeft
         self.bermRight = bermRight
@@ -2163,6 +2187,70 @@ public struct TrackGeometry: Equatable, Sendable {
         var length = 0.0
         /// Where each piece's points begin in `points`.
         var pieceStarts: [Int] = []
+        var hairpins: [Hairpin] = []
+    }
+
+    /// A hairpin as laid: the tip of its dividing wall, the way in, which
+    /// way it turns, and how far the box's walls stand from the tip.
+    struct Hairpin {
+        var start: Double
+        var end: Double
+        var tip: SIMD2<Double>
+        /// Along the way in.
+        var along: SIMD2<Double>
+        /// From the tip out to the way in's centreline.
+        var out: SIMD2<Double>
+        /// Positive left.
+        var turn: Double
+        /// Tip to each outside wall: the centreline radius plus the lane.
+        var reach: Double
+    }
+
+    /// Half the dividing wall's thickness: each lane's inside rail stands
+    /// this far off the middle of the wall. Room for both sides to dent
+    /// (`bendCap` each) without the wall going through itself.
+    public static let hairpinGap = 0.06
+    /// How far past each end of a hairpin its inside rail is kept unpinched,
+    /// so the dividing wall runs straight into the tip.
+    static let hairpinMargin = 0.6
+
+    /// Squares a hairpin off: the inside rail keeps its full width round the
+    /// tip, so it wraps the wall's end, and the outside rail is wherever its
+    /// normal meets the box -- the two side walls and the flat end.
+    static func squareHairpins(
+        _ hairpins: [Hairpin],
+        left: inout [Double],
+        right: inout [Double],
+        unpinchedLeft: [Double],
+        unpinchedRight: [Double],
+        samples: [Sample],
+        running: Double,
+        length: Double,
+        inHairpin: inout [Bool]
+    ) {
+        for pin in hairpins {
+            for (index, sample) in samples.enumerated() {
+                let s = sample.arcLength / running * length
+                var gap = s - (pin.start + pin.end) / 2
+                gap -= length * (gap / length).rounded()
+                let half = (pin.end - pin.start) / 2
+                guard abs(gap) <= half + hairpinMargin else { continue }
+                if pin.turn > 0 { left[index] = unpinchedLeft[index] } else { right[index] = unpinchedRight[index] }
+                guard abs(gap) <= half else { continue }
+                inHairpin[index] = true
+                let outward = sample.normal * -pin.turn
+                let from = sample.point - pin.tip
+                let u = simd_dot(from, pin.along), v = simd_dot(from, pin.out)
+                let du = simd_dot(outward, pin.along), dv = simd_dot(outward, pin.out)
+                var reach = Double.infinity
+                if du > 1e-9 { reach = min(reach, (pin.reach - u) / du) }
+                if dv > 1e-9 { reach = min(reach, (pin.reach - v) / dv) }
+                if dv < -1e-9 { reach = min(reach, (-pin.reach - v) / dv) }
+                guard reach.isFinite else { continue }
+                let width = max(pinchFloor, reach)
+                if pin.turn > 0 { right[index] = width } else { left[index] = width }
+            }
+        }
     }
 
     private static func lay(_ pieces: [TrackBlueprint.Piece], flex: [Double]) -> Laid {
@@ -2200,6 +2288,25 @@ public struct TrackGeometry: Equatable, Sendable {
                     let angle = heading + sweep * Double(cut) / Double(cuts)
                     laid.points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))
                 }
+                heading += sweep
+                position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
+                distance += length
+            case let .hairpin(left):
+                let radius = piece.halfWidth + hairpinGap
+                let turn: Double = left ? 1 : -1
+                let sweep = Double.pi * turn
+                let length = Double.pi * radius
+                let along = SIMD2(cos(heading), sin(heading))
+                let centre = position + SIMD2(-sin(heading), cos(heading)) * (radius * turn)
+                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+                for cut in 0 ..< cuts {
+                    let angle = heading + sweep * Double(cut) / Double(cuts)
+                    laid.points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))
+                }
+                laid.hairpins.append(Hairpin(
+                    start: start, end: start + length, tip: centre, along: along,
+                    out: (position - centre) / radius, turn: turn, reach: radius + piece.halfWidth
+                ))
                 heading += sweep
                 position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
                 distance += length
