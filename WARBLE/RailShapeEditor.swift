@@ -11,6 +11,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case jumps = "Jumps"
     case islands = "Islands"
     case slopes = "Slopes"
+    case pads = "Pads"
     case scenery = "Scenery"
 
     var id: Self { self }
@@ -23,6 +24,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .jumps: "Tap a rail: add a double · drag a pin anywhere · tap a pin: sliders · hold: remove pin"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
+        case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
         }
     }
@@ -72,6 +74,7 @@ struct RailShapeEditor: View {
     @State private var selectedIsland: Int?
     /// The gravity slope whose strength slider is up.
     @State private var selectedSlope: Int?
+    @State private var selectedPad: Int?
     /// The landmark whose sliders are up, and what a tap on empty sky hangs.
     @State private var selectedLandmark: Int?
     @State private var stamp: Scenery.Kind = .planet
@@ -83,6 +86,7 @@ struct RailShapeEditor: View {
         case bermEnd(Int, from: Bool)
         case pin(rhythm: Int, pocket: Int)
         case island(Int)
+        case pad(Int)
         case landmark(Int)
         case stroke
     }
@@ -150,6 +154,9 @@ struct RailShapeEditor: View {
                 } else if tool == .slopes, let index = selectedSlope, blueprint.slopes.indices.contains(index) {
                     slopePanel(index, view)
                         .padding(10)
+                } else if tool == .pads, let index = selectedPad, blueprint.pads.indices.contains(index) {
+                    padPanel(index, view)
+                        .padding(10)
                 } else if tool == .scenery, let index = selectedLandmark, scenery.landmarks.indices.contains(index) {
                     landmarkPanel(index)
                         .padding(10)
@@ -182,6 +189,7 @@ struct RailShapeEditor: View {
         .onChange(of: blueprint.rhythms.count) { old, new in if new < old { selectedRhythm = nil } }
         .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
         .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
+        .onChange(of: blueprint.pads.count) { old, new in if new < old { selectedPad = nil } }
         .onChange(of: scenery.landmarks.count) { old, new in if new < old { selectedLandmark = nil } }
     }
 
@@ -191,6 +199,7 @@ struct RailShapeEditor: View {
         case .jumps: selectedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
+        case .pads: selectedPad.map(blueprint.pads.indices.contains) ?? false
         case .scenery: selectedLandmark.map(scenery.landmarks.indices.contains) ?? false
         case .berms, .inside: false
         }
@@ -203,6 +212,7 @@ struct RailShapeEditor: View {
         selectedRhythm = nil
         selectedIsland = nil
         selectedSlope = nil
+        selectedPad = nil
         selectedLandmark = nil
         stroke = []
     }
@@ -355,6 +365,70 @@ struct RailShapeEditor: View {
             }
             slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
         }
+    }
+
+    /// A slope pad's patch: where it sits, how big, which way it pulls.
+    private func padPanel(_ index: Int, _ view: MapView?) -> some View {
+        func update(_ change: (inout TrackBlueprint.SlopePad) -> Void) {
+            guard blueprint.pads.indices.contains(index) else { return }
+            change(&blueprint.pads[index])
+        }
+        let pad = blueprint.pads[index]
+        return panel("Pad \(index + 1) · pulls \(Self.describe(pad.angle))", close: { selectedPad = nil }, accent: Self.slopeGreen) {
+            HStack(spacing: 10) {
+                SlopeDial(
+                    angle: Binding(get: { pad.angle }, set: { angle in update { $0.angle = angle } }),
+                    road: view.map { roadHeading(pad, $0) } ?? -.pi / 2
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Drag the dial.\nGrey tick: the way the road runs.")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button {
+                        blueprint.pads.remove(at: index)
+                        selectedPad = nil
+                    } label: {
+                        Label("Remove", systemImage: "trash")
+                            .font(.system(size: 11, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.red)
+                    .accessibilityLabel("Remove pad")
+                }
+            }
+            slider("Length", value: Binding(get: { pad.length }, set: { value in update { $0.length = (value * 20).rounded() / 20 } }), in: 0.2 ... 3, format: "%.2f")
+            slider("Width", value: Binding(get: { pad.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
+            slider("Across", value: Binding(get: { pad.across }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")
+            slider("Pull", value: Binding(get: { pad.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
+        }
+    }
+
+    private func roadHeading(_ pad: TrackBlueprint.SlopePad, _ view: MapView) -> Double {
+        guard let arc = track.arcLength(of: pad.at) else { return -.pi / 2 }
+        let sample = track.samples[track.sampleIndex(atArcLength: arc)]
+        let a = view.screen(sample.point), b = view.screen(sample.point + sample.tangent)
+        return atan2(Double(b.y - a.y), Double(b.x - a.x))
+    }
+
+    /// The pad under the point, if any.
+    private func padUnder(_ point: CGPoint, _ view: MapView) -> Int? {
+        let world = view.world(point)
+        for index in track.pads.indices.reversed() {
+            let outline = track.padOutline(index)
+            guard outline.count > 2 else { continue }
+            var inside = false
+            var j = outline.count - 1
+            for i in outline.indices {
+                let a = outline[i], b = outline[j]
+                if (a.y > world.y) != (b.y > world.y), world.x < (b.x - a.x) * (world.y - a.y) / (b.y - a.y) + a.x { inside.toggle() }
+                j = i
+            }
+            if inside { return index }
+        }
+        return nil
     }
 
     /// A pull angle in words: the four square ways by name, the rest in degrees.
@@ -965,6 +1039,22 @@ struct RailShapeEditor: View {
                 across: (across * 50).rounded() / 50
             ))
             selectedIsland = blueprint.islands.count - 1
+        case .pads:
+            if let pad = padUnder(point, view) {
+                selectedPad = selectedPad == pad ? nil : pad
+                return
+            }
+            guard let placement = roadPlacement(point, view) else {
+                if selectedPad == nil { notice = "Tap on the road to set a pad there" }
+                selectedPad = nil
+                return
+            }
+            let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+            blueprint.pads.append(.init(
+                at: track.spot(atArcLength: placement.progress * track.totalLength),
+                across: (across * 50).rounded() / 50
+            ))
+            selectedPad = blueprint.pads.count - 1
         case .scenery:
             if let landmark = nearestLandmark(to: point, view) {
                 selectedLandmark = selectedLandmark == landmark ? nil : landmark
@@ -1082,6 +1172,14 @@ struct RailShapeEditor: View {
             blueprint.islands.remove(at: island)
             selectedIsland = nil
             FeedbackCenter.shared.controlPressed()
+        case .pads:
+            guard let pad = padUnder(point, view) else {
+                notice = "No pad there to remove"
+                return
+            }
+            blueprint.pads.remove(at: pad)
+            selectedPad = nil
+            FeedbackCenter.shared.controlPressed()
         case .scenery:
             guard let landmark = nearestLandmark(to: point, view) else {
                 notice = "No landmark there to remove"
@@ -1136,6 +1234,11 @@ struct RailShapeEditor: View {
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
         case .slopes:
             return nil
+        case .pads:
+            guard let pad = padUnder(start, view) else { return nil }
+            selectedPad = pad
+            let centre = track.pads[pad].centre
+            return hold(.pad(pad), at: track.samples[centre].point + track.samples[centre].normal * track.offset(across: track.pads[pad].across, at: centre), near: centre)
         case .scenery:
             guard let landmark = nearestLandmark(to: start, view) else { return nil }
             selectedLandmark = landmark
@@ -1217,6 +1320,11 @@ struct RailShapeEditor: View {
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)
                 blueprint.islands[index].at = spot
                 blueprint.islands[index].across = (across * 50).rounded() / 50
+            case .pad(let index):
+                guard blueprint.pads.indices.contains(index) else { return }
+                let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+                blueprint.pads[index].at = spot
+                blueprint.pads[index].across = (across * 50).rounded() / 50
             case .landmark:
                 return
             case .stroke:
@@ -1431,6 +1539,33 @@ struct RailShapeEditor: View {
             let grabbed = drag == .island(block.island)
             context.stroke(spine, with: .color(chosen || grabbed ? .white : .black.opacity(0.85)), style: StrokeStyle(lineWidth: width + (chosen || grabbed ? 5 : 3), lineCap: .round, lineJoin: .round))
             context.stroke(spine, with: .color(Self.rock.opacity(tool == .islands ? 1 : 0.8)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
+
+        // Slope pads: a soft green patch with a chevron pointing the pull.
+        for index in track.pads.indices {
+            let outline = track.padOutline(index)
+            guard outline.count > 2 else { continue }
+            var patch = Path()
+            patch.addLines(outline.map { view.screen($0) })
+            patch.closeSubpath()
+            let chosen = tool == .pads && selectedPad == index
+            let grabbed = drag == .pad(index)
+            context.fill(patch, with: .color(Self.slopeGreen.opacity(tool == .pads ? 0.45 : 0.25)))
+            context.stroke(patch, with: .color(chosen || grabbed ? .white : Self.slopeGreen.opacity(0.9)), style: StrokeStyle(lineWidth: chosen || grabbed ? 2.5 : 1.2, lineJoin: .round))
+            let field = track.pads[index]
+            let sample = track.samples[field.centre]
+            let from = sample.point + sample.normal * track.offset(across: field.across, at: field.centre)
+            let heading = sample.tangent * cos(field.radians) + sample.normal * sin(field.radians)
+            let a = view.screen(from - heading * 0.12), b = view.screen(from + heading * 0.12)
+            var arrow = Path()
+            arrow.move(to: a)
+            arrow.addLine(to: b)
+            let angle = atan2(Double(b.y - a.y), Double(b.x - a.x))
+            for side in [-0.5, 0.5] {
+                arrow.move(to: b)
+                arrow.addLine(to: CGPoint(x: b.x - CGFloat(cos(angle + side)) * 7, y: b.y - CGFloat(sin(angle + side)) * 7))
+            }
+            context.stroke(arrow, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
 
         // Rhythm pins, each on its pocket's rail, numbered in the order flown.

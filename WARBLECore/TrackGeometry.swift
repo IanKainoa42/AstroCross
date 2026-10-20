@@ -286,6 +286,33 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
     }
 
+    /// A patch of gravity: a rounded pad set on the road that pulls a ship
+    /// one way while it crosses it, like a boost or a quarter pipe.
+    public struct SlopePad: Codable, Equatable, Sendable {
+        public var at: Spot
+        /// Across the road: -1 on the right rail, 0 the middle, 1 the left rail.
+        public var across: Double
+        /// Arc length it runs along the road, end to end.
+        public var length: Double
+        /// How much of the road it covers side to side, as a share of the
+        /// full width (2 is rail to rail).
+        public var width: Double
+        /// The way it pulls, in degrees from straight down the road: 90
+        /// toward the left rail, -90 the right, 0 onward, 180 back.
+        public var angle: Double
+        /// How hard, a share of `slopePull` up to `slopeMaxDepth`.
+        public var depth: Double
+
+        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0) {
+            self.at = at
+            self.across = across
+            self.length = length
+            self.width = width
+            self.angle = angle
+            self.depth = depth
+        }
+    }
+
     /// A Gravity Berm painted along one rail, from one spot to another in
     /// the direction of travel, wrapping past the line if `to` comes first.
     public struct BermStretch: Codable, Equatable, Sendable {
@@ -340,6 +367,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// alone on an old one), `depth` how hard, a share of
     /// `TrackConfiguration.slopePull` up to `slopeMaxDepth`.
     public var slopes: [BermStretch]
+    /// Patches of gravity set anywhere on the road.
+    public var pads: [SlopePad]
     /// The built-in this track was forked from, so an export can go back in
     /// under the built-in's own id.
     public var origin: String?
@@ -360,6 +389,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         insideLines: [InsideLine] = [],
         islands: [Island] = [],
         slopes: [BermStretch] = [],
+        pads: [SlopePad] = [],
         origin: String? = nil,
         scenery: Scenery? = nil
     ) {
@@ -374,12 +404,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.insideLines = insideLines
         self.islands = islands
         self.slopes = slopes
+        self.pads = pads
         self.origin = origin
         self.scenery = scenery
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, origin, scenery
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -397,6 +428,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         insideLines = try container.decodeIfPresent([InsideLine].self, forKey: .insideLines) ?? []
         islands = try container.decodeIfPresent([Island].self, forKey: .islands) ?? []
         slopes = try container.decodeIfPresent([BermStretch].self, forKey: .slopes) ?? []
+        pads = try container.decodeIfPresent([SlopePad].self, forKey: .pads) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
         scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
     }
@@ -414,6 +446,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !insideLines.isEmpty { try container.encode(insideLines, forKey: .insideLines) }
         if !islands.isEmpty { try container.encode(islands, forKey: .islands) }
         if !slopes.isEmpty { try container.encode(slopes, forKey: .slopes) }
+        if !pads.isEmpty { try container.encode(pads, forKey: .pads) }
         try container.encodeIfPresent(origin, forKey: .origin)
         try container.encodeIfPresent(scenery, forKey: .scenery)
     }
@@ -466,6 +499,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         berms = berms.flatMap(stretch)
         insideBerms = insideBerms.map { $0.flatMap(stretch) }
         slopes = slopes.flatMap(stretch)
+        pads = pads.compactMap { pad in
+            var copy = pad
+            guard let moved = spot(pad.at) else { return nil }
+            copy.at = moved
+            return copy
+        }
         // A rhythm or a line left with fewer than two points is gone.
         rhythms = rhythms.compactMap { rhythm in
             var copy = rhythm
@@ -498,6 +537,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             insideLines = []
             islands = []
             slopes = []
+            pads = []
             return
         }
         func shift(_ spot: Spot) -> Spot {
@@ -865,6 +905,67 @@ public struct TrackGeometry: Equatable, Sendable {
     public let slope: [Double]
     /// And down the road: positive onward, negative back.
     public let slopeAlong: [Double]
+    /// The blueprint's slope pads as laid on the road.
+    public let pads: [PadField]
+
+    /// One slope pad laid on the samples: how much of it each sample is under.
+    public struct PadField: Equatable, Sendable {
+        public var weights: [Double]
+        public var centre: Int
+        public var across: Double
+        public var half: Double
+        public var radians: Double
+        public var depth: Double
+    }
+
+    /// Where pad `pad` reaches across the road at sample `index`: its right
+    /// and left edges, or nil where the patch is not.
+    public func padEdges(_ pad: Int, at index: Int) -> (right: SIMD2<Double>, left: SIMD2<Double>)? {
+        guard pads.indices.contains(pad), samples.indices.contains(index), pads[pad].weights[index] > 0.5 else { return nil }
+        let field = pads[pad]
+        func at(_ across: Double) -> SIMD2<Double> {
+            samples[index].point + samples[index].normal * offset(across: max(-1, min(1, across)), at: index)
+        }
+        return (at(field.across - field.half), at(field.across + field.half))
+    }
+
+    /// The direction pad `pad` pulls at sample `index`, unit length, in world axes.
+    public func padDirection(_ pad: Int, at index: Int) -> SIMD2<Double> {
+        guard pads.indices.contains(pad), samples.indices.contains(index) else { return .zero }
+        let r = pads[pad].radians
+        return samples[index].tangent * cos(r) + samples[index].normal * sin(r)
+    }
+
+    /// A pad's patch on the map: the corners of its outline, in order.
+    public func padOutline(_ pad: Int) -> [SIMD2<Double>] {
+        guard pads.indices.contains(pad) else { return [] }
+        let field = pads[pad]
+        let count = samples.count
+        guard let gap = (0 ..< count).first(where: { field.weights[$0] <= 0.5 }) else { return [] }
+        let run = (1 ... count).map { (gap + $0) % count }.filter { field.weights[$0] > 0.5 }
+        func edge(_ across: Double) -> [SIMD2<Double>] {
+            run.map { samples[$0].point + samples[$0].normal * offset(across: max(-1, min(1, across)), at: $0) }
+        }
+        return edge(field.across - field.half) + edge(field.across + field.half).reversed()
+    }
+
+    /// The pull of every slope pad under a ship at `offset` from the
+    /// centreline of sample `index`, a share of `slopePull`, in world axes.
+    public func padPull(at index: Int, offset: Double) -> SIMD2<Double> {
+        var pull = SIMD2<Double>(0, 0)
+        guard !pads.isEmpty, samples.indices.contains(index) else { return pull }
+        let across = self.across(offset: offset, at: index)
+        let sample = samples[index]
+        for pad in pads {
+            let along = pad.weights[index]
+            guard along > 0 else { continue }
+            let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(across - pad.across))
+            guard side > 0 else { continue }
+            let felt = along * side * min(TrackBlueprint.slopeMaxDepth, pad.depth)
+            pull += (sample.normal * sin(pad.radians) + sample.tangent * cos(pad.radians)) * felt
+        }
+        return pull
+    }
     /// How far each rail's handles were held short of what they asked,
     /// measured from the rail the track has with no handles: positive where a push was cut back (it leaned too
     /// steep, would have met another stretch, or would fold a corner),
@@ -1638,11 +1739,6 @@ public struct TrackGeometry: Equatable, Sendable {
         // without driving it (`TrackEngine.strike` drops the berm's drive there).
         for index in 0 ..< count where hairpinTurns[index] != 0 {
             if hairpinTurns[index] > 0 { bermRight[index] = 1 } else { bermLeft[index] = 1 }
-            // The bowl is a quarter pipe: a gravity well pulls in towards the
-            // turn's centre (so keeping the turn going is the easy line) and a
-            // little on round it, drawn as the usual pull chevrons.
-            slopeAcross[index] = Double(hairpinTurns[index]) * Self.hairpinWell
-            slopeAlong[index] = Self.hairpinPush
         }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
@@ -1723,6 +1819,26 @@ public struct TrackGeometry: Equatable, Sendable {
             ))
         }
         self.blocks = blocks
+        var fields: [PadField] = []
+        for pad in blueprint.pads {
+            guard let at = laidArc(pad.at) else { continue }
+            let half = max(0.02, pad.length / 2)
+            let edge = min(half * 0.5, 0.12)
+            let weights = samples.map { sample -> Double in
+                var gap = abs(sample.arcLength / running * laid.length - at)
+                gap = min(gap, laid.length - gap)
+                return Self.smoothstep(0, edge, half - gap)
+            }
+            fields.append(PadField(
+                weights: weights,
+                centre: weights.indices.max { weights[$0] < weights[$1] } ?? 0,
+                across: max(-1, min(1, pad.across)),
+                half: max(0.05, min(1, pad.width / 2)),
+                radians: pad.angle * .pi / 180,
+                depth: pad.depth
+            ))
+        }
+        pads = fields
         autoScenery = Scenery.generated(for: self)
     }
 
@@ -2224,10 +2340,6 @@ public struct TrackGeometry: Equatable, Sendable {
     /// How far past each end of a hairpin its inside rail is kept unpinched,
     /// so the dividing wall runs straight into the tip.
     static let hairpinMargin = 0.6
-    /// Pull towards the turn's centre / along the road inside a hairpin, in
-    /// `slopePull` units.
-    static let hairpinWell = 3.0
-    static let hairpinPush = 0.8
 
     /// Rounds a hairpin off: the inside rail keeps its full width round the
     /// tip, so it wraps the wall's end, and the outside rail stays a full lane

@@ -1040,6 +1040,24 @@ final class TrackScene: SKScene {
                 chevron(into: slopeArrows[beat], at: centre, pointing: direction, size: arrowSize)
             }
         }
+        // Slope pads: chevrons marching the way the patch pulls, a touch
+        // bigger the harder it pulls, only on the patch.
+        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
+            let index = wrap(i)
+            for pad in track.pads.indices {
+                guard let edges = track.padEdges(pad, at: index) else { continue }
+                let direction = track.padDirection(pad, at: index)
+                let road = simd_length(edges.left - edges.right)
+                let columns = max(1, Int(road / Self.slopeArrowSpacing))
+                let felt = min(1, track.pads[pad].depth / TrackBlueprint.slopeMaxDepth)
+                let arrowSize = min(0.05 + 0.05 * felt, road * 0.3)
+                for column in 0 ..< columns {
+                    let centre = edges.right + (edges.left - edges.right) * ((Double(column) + 0.5) / Double(columns))
+                    let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
+                    chevron(into: slopeArrows[(along % 3 + 3) % 3], at: centre, pointing: direction, size: arrowSize)
+                }
+            }
+        }
         for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
 
         // Motocross center berm ridges for inside lines
@@ -1219,6 +1237,14 @@ final class TrackScene: SKScene {
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
+            }
+        }
+        // A pad is a faint patch under its chevrons.
+        for pad in track.pads.indices {
+            for i in start ..< end {
+                guard let a = track.padEdges(pad, at: wrap(i)), let b = track.padEdges(pad, at: wrap(i + 1)) else { continue }
+                slopeBands[0].addLines(between: [point(a.right), point(a.left), point(b.left), point(b.right)])
+                slopeBands[0].closeSubpath()
             }
         }
         for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }

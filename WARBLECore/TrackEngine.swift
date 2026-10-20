@@ -1517,8 +1517,9 @@ public struct TrackEngine: Sendable {
         // off the launch -- the run to the line is a clean holeshot for all.
         let slope = track.slope(at: placement.sampleIndex)
         let slopeAlong = track.slopeAlong(at: placement.sampleIndex)
-        if slope != 0 || slopeAlong != 0, car.lapProgress >= 0, phase == .racing || phase == .finished {
-            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong) * (configuration.slopePull * dt)
+        let padPull = track.padPull(at: placement.sampleIndex, offset: placement.offset)
+        if slope != 0 || slopeAlong != 0 || padPull != .zero, car.lapProgress >= 0, phase == .racing || phase == .finished {
+            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong + padPull) * (configuration.slopePull * dt)
         }
 
         // A rut is as wide as a hull whatever the road's width, so its
