@@ -144,12 +144,10 @@ final class TrackScene: SKScene {
     /// Which inside berm lit each sample's centre LEDs.
     private var ledLane: [Int] = []
     private static let ledBuckets = 4
-    private static let ledColours: [SKColor] = [
-        SKColor(red: 0.72, green: 0.25, blue: 1.0, alpha: 1),
-        SKColor(red: 0.72, green: 0.25, blue: 1.0, alpha: 1),
-        SKColor(red: 0.15, green: 1.0, blue: 0.30, alpha: 1),
-        SKColor(red: 0.05, green: 0.85, blue: 1.0, alpha: 1),
-    ]
+    private static var ledColours: [SKColor] {
+        let berm = FeatureInk.lifted(FeatureInk.berm, by: -0.1)
+        return [berm, berm, FeatureInk.lifted(FeatureInk.slope, by: -0.15), FeatureInk.lifted(FeatureInk.inside, by: -0.15)]
+    }
     private lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
         node.lineWidth = 1
@@ -196,35 +194,35 @@ final class TrackScene: SKScene {
     /// How far up the draw order a bridge deck and its ships sit: past the
     /// ships on the road below (actorLayer, 20-ish), under the effects.
     private static let deckLift: CGFloat = 30
-    private static let tarmac = SKColor(red: 0.085, green: 0.095, blue: 0.14, alpha: 1)
-    private static let railColor = SKColor(red: 0.46, green: 0.49, blue: 0.55, alpha: 1)
+    private static var tarmac: SKColor { FeatureInk.road }
+    private static var railColor: SKColor { FeatureInk.rails }
     /// A dent: the gunmetal gone pale, only warmed as it gets deep.
     private static let dentPale = SKColor(red: 0.80, green: 0.83, blue: 0.88, alpha: 1)
     private static let dentWarm = SKColor(red: 0.95, green: 0.62, blue: 0.38, alpha: 1)
     private static let guideLineColor = SKColor(red: 0.35, green: 0.85, blue: 0.95, alpha: 0.22)
     /// Bumps (alternating kickers, whoops) are yellow, bunker teeth red,
     /// and a rhythm section's jumps green.
-    private static let kickerColor = SKColor(red: 1.0, green: 0.92, blue: 0.10, alpha: 1)
-    private static let teethColor = SKColor(red: 1.0, green: 0.16, blue: 0.16, alpha: 1)
-    private static let jumpColor = SKColor(red: 0.30, green: 1.0, blue: 0.45, alpha: 1)
+    private static var kickerColor: SKColor { FeatureInk.kicker }
+    private static var teethColor: SKColor { FeatureInk.teeth }
+    private static var jumpColor: SKColor { FeatureInk.jumps }
     private static let dentColor = SKColor(red: 1.0, green: 0.42, blue: 0.14, alpha: 1)
     private static let kerbColor = SKColor(red: 1.0, green: 0.33, blue: 0.30, alpha: 1)
     private static let arcColor = SKColor(red: 0.72, green: 0.92, blue: 1.0, alpha: 1)
-    private static let bermLipColor = SKColor(red: 0.95, green: 0.50, blue: 1.0, alpha: 1.0)
+    private static var bermLipColor: SKColor { FeatureInk.lifted(FeatureInk.berm) }
     /// How far a berm's mound heaps up behind its rail at its middle.
     private static let bermMoundDepth = 0.12
-    private static let bermBankColor = SKColor(red: 0.85, green: 0.35, blue: 1.0, alpha: 1)
+    private static var bermBankColor: SKColor { FeatureInk.berm }
     /// A hairpin's outside berm: amber, not the violet of a plain berm.
-    private static let hairpinColor = SKColor(red: 1.0, green: 0.68, blue: 0.15, alpha: 1)
-    private static let slopeColor = SKColor(red: 0.40, green: 1.0, blue: 0.50, alpha: 1)
+    private static var hairpinColor: SKColor { FeatureInk.hairpin }
+    private static var slopeColor: SKColor { FeatureInk.slope }
     /// A bridge deck is a force field: see-through, lit from inside.
-    private static let deckColor = SKColor(red: 0.20, green: 0.62, blue: 1.0, alpha: 0.26)
-    private static let deckLatticeColor = SKColor(red: 0.55, green: 0.90, blue: 1.0, alpha: 1)
+    private static var deckColor: SKColor { FeatureInk.lifted(FeatureInk.bridge, by: -0.35).withAlphaComponent(0.26) }
+    private static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for a pull's chevrons to march one full step.
     private static let flowPeriod: TimeInterval = 0.9
     /// Arc length between rows of a slope's chevrons, and between the
     /// chevrons across a row.
-    private static let slopeArrowSpacing = 0.22
+    private static let slopeArrowSpacing = 0.11
     /// How many chunks' grooves are redrawn in one frame at most.
     private static let rutRedrawsPerFrame = 4
     private static let rutRedrawInterval: TimeInterval = 0.25
@@ -255,8 +253,8 @@ final class TrackScene: SKScene {
     }()
     private static let arcPoolSize = 6
     private static let smokePoolSize = 10
-    private static let centerBermColor = SKColor(red: 0.30, green: 0.95, blue: 1.0, alpha: 1.0)
-    private static let centerBermGlow = SKColor(red: 0.20, green: 0.85, blue: 1.0, alpha: 0.55)
+    private static var centerBermColor: SKColor { FeatureInk.inside }
+    private static var centerBermGlow: SKColor { FeatureInk.lifted(FeatureInk.inside, by: -0.1).withAlphaComponent(0.55) }
 
     /// The share of Ian's Maze visible at rest. Its resulting world scale is
     /// shared by every course; other maps deliberately do not normalize to it.
@@ -297,6 +295,9 @@ final class TrackScene: SKScene {
         /// A slope's chevrons, pointing the way it pulls: one node per beat
         /// of the march, so they flow that way too.
         let slopeArrows = (0 ..< 3).map { _ in SKShapeNode() }
+        /// The downhill half of each ring mark, filled: light, mid or deep
+        /// by how hard the slope pulls there.
+        let slopeShades = (0 ..< 3).map { _ in SKShapeNode() }
         let bermLip = SKShapeNode()
         /// A berm's mound of dirt, heaped up behind its rail.
         let bermMound = SKShapeNode()
@@ -321,7 +322,7 @@ final class TrackScene: SKScene {
 
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
-                + slopeBands + slopeArrows + bermBands
+                + slopeBands + slopeShades + slopeArrows + bermBands
                 + [bermMound, hairpinMound, bermCrest, bermLip, hairpinLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
 
@@ -358,7 +359,7 @@ final class TrackScene: SKScene {
         let lines: Painting
         let rails: Painting
         var paintings: [Painting] { [ground, lines, rails] }
-        var loose: [SKShapeNode] { [lattice] + slopeBands + slopeArrows + bermBands }
+        var loose: [SKShapeNode] { [lattice] + slopeBands + slopeShades + slopeArrows + bermBands }
 
         init() {
             ground = Painting(z: 0, [tarmac])
@@ -490,6 +491,62 @@ final class TrackScene: SKScene {
         return Double(max(-1, min(1, onGlass.x / max(1, size.width / 2))))
     }
 
+    /// Kicker flashes, from a fixed pool so a pack bouncing through a
+    /// rhythm section never grows the scene.
+    private var kickerFlashes: [SKShapeNode] = []
+    private var nextKickerFlash = 0
+
+    /// Lights up the kicker a ship was just thrown off, then fades it.
+    func flashKicker(at position: SIMD2<Double>) {
+        let count = track.samples.count
+        guard isBuilt, kickerMask.count == 2, kickerMask[0].count == count else { return }
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+        let index = track.placement(of: position).sampleIndex
+        let deformation = snapshot?.deformation
+        let side = RailSide.allCases.min {
+            simd_length(track.railPoint($0, index: index, deformation: deformation) - position)
+                < simd_length(track.railPoint($1, index: index, deformation: deformation) - position)
+        } ?? .left
+        let mask = kickerMask[side.rawValue]
+        // The bump it hit: the unbroken run of kicker either side of it.
+        guard let hit = (-3 ... 3).map({ wrap(index + $0) }).first(where: { mask[$0] }) else { return }
+        var low = hit, high = hit
+        while mask[wrap(low - 1)], hit - low < 30 { low -= 1 }
+        while mask[wrap(high + 1)], high - hit < 30 { high += 1 }
+        let path = CGMutablePath()
+        path.move(to: point(track.railPoint(side, index: wrap(low), deformation: deformation)))
+        for i in low ... high + 1 { path.addLine(to: point(track.railPoint(side, index: wrap(i), deformation: deformation))) }
+
+        if kickerFlashes.isEmpty {
+            kickerFlashes = (0 ..< 6).map { _ in
+                let node = SKShapeNode()
+                node.lineCap = .round
+                node.lineJoin = .round
+                node.isHidden = true
+                return node
+            }
+        }
+        let node = kickerFlashes[nextKickerFlash]
+        nextKickerFlash = (nextKickerFlash + 1) % kickerFlashes.count
+        node.removeAllActions()
+        if node.parent == nil { trackLayer.addChild(node) }
+        node.path = path
+        node.strokeColor = FeatureInk.lifted(Self.kickerColor, by: 0.3)
+        node.lineWidth = stroke(0.05 * Self.weight(.kicker), atLeast: 3)
+        node.glowWidth = stroke(0.03, atLeast: 2)
+        node.zPosition = 5.5 + (track.isRaised(hit) ? Self.deckLift : 0)
+        node.alpha = 1
+        node.isHidden = false
+        node.run(.sequence([.fadeOut(withDuration: 0.45), .hide()]))
+    }
+
+    /// Repaints every feature in the pilot's current look (`FeatureInk`).
+    func restyle() {
+        isBuilt = false
+        build()
+        render()
+    }
+
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
         isBuilt = false
@@ -541,7 +598,7 @@ final class TrackScene: SKScene {
                 chunk.shadow.zPosition = Self.deckLift - 1
                 trackLayer.addChild(chunk.shadow)
                 chunk.tarmac.fillColor = Self.deckColor
-                chunk.halo.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.40)
+                chunk.halo.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.40 * FeatureInk.glow)
                 chunk.halo.lineWidth = stroke(0.06, atLeast: 3)
                 chunk.lattice.run(.repeatForever(.sequence([
                     .fadeAlpha(to: 1, duration: 1.1),
@@ -738,7 +795,7 @@ final class TrackScene: SKScene {
             rim.lineJoin = .round
             rim.zPosition = 3.5 + lift
             let body = SKShapeNode(path: path)
-            body.strokeColor = SKColor(red: 0.20, green: 0.21, blue: 0.26, alpha: 1)
+            body.strokeColor = FeatureInk.island
             body.lineWidth = width
             body.lineCap = .round
             body.lineJoin = .round
@@ -872,6 +929,8 @@ final class TrackScene: SKScene {
         max(floor, units * pointsPerUnit)
     }
 
+    private static func weight(_ feature: FeatureLook.Feature) -> CGFloat { feature.weight }
+
     private func style(_ chunk: Chunk) {
         for node in chunk.all {
             node.fillColor = .clear
@@ -903,13 +962,13 @@ final class TrackScene: SKScene {
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
-        chunk.centerBermGlow.strokeColor = Self.centerBermGlow
-        chunk.centerBermGlow.lineWidth = stroke(0.055, atLeast: 4.5)
+        chunk.centerBermGlow.strokeColor = Self.centerBermGlow.withAlphaComponent(0.55 * FeatureInk.glow)
+        chunk.centerBermGlow.lineWidth = stroke(0.055 * Self.weight(.inside), atLeast: 4.5 * Self.weight(.inside))
         chunk.centerBermGlow.lineCap = .round
         chunk.centerBermGlow.zPosition = 1.5
 
         chunk.centerBerm.strokeColor = Self.centerBermColor
-        chunk.centerBerm.lineWidth = stroke(0.024, atLeast: 2.2)
+        chunk.centerBerm.lineWidth = stroke(0.024 * Self.weight(.inside), atLeast: 2.2 * Self.weight(.inside))
         chunk.centerBerm.lineCap = .round
         chunk.centerBerm.zPosition = 1.6
 
@@ -929,7 +988,7 @@ final class TrackScene: SKScene {
 
         // The force field's lattice, on a deck only.
         chunk.lattice.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.30)
-        chunk.lattice.lineWidth = stroke(0.008, atLeast: 0.7)
+        chunk.lattice.lineWidth = stroke(0.008 * Self.weight(.bridge), atLeast: 0.7 * Self.weight(.bridge))
         chunk.lattice.zPosition = 0.5
 
         // Gravity slopes under everything painted on the road; berms over
@@ -937,6 +996,10 @@ final class TrackScene: SKScene {
         for (band, node) in chunk.slopeBands.enumerated() {
             node.fillColor = Self.slopeColor.withAlphaComponent([0.15, 0.25, 0.35][band])
             node.zPosition = 0.6 + CGFloat(band) * 0.01
+        }
+        for (level, node) in chunk.slopeShades.enumerated() {
+            node.fillColor = Self.slopeColor.withAlphaComponent([0.25, 0.45, 0.7][level])
+            node.zPosition = 0.65
         }
         for node in chunk.slopeArrows {
             node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
@@ -956,18 +1019,18 @@ final class TrackScene: SKScene {
         chunk.bermMound.lineJoin = .round
 
         chunk.bermCrest.strokeColor = Self.bermLipColor.withAlphaComponent(0.22)
-        chunk.bermCrest.lineWidth = stroke(0.014, atLeast: 1.3)
+        chunk.bermCrest.lineWidth = stroke(0.014 * Self.weight(.berm), atLeast: 1.3 * Self.weight(.berm))
         chunk.bermCrest.lineCap = .round
         chunk.bermCrest.lineJoin = .round
         chunk.bermCrest.zPosition = 4.1
 
         chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.4)
-        chunk.bermLip.lineWidth = stroke(0.024, atLeast: 2.2)
+        chunk.bermLip.lineWidth = stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm))
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
 
         chunk.hairpinLip.strokeColor = Self.hairpinColor.withAlphaComponent(0.85)
-        chunk.hairpinLip.lineWidth = stroke(0.03, atLeast: 2.6)
+        chunk.hairpinLip.lineWidth = stroke(0.03 * Self.weight(.hairpin), atLeast: 2.6 * Self.weight(.hairpin))
         chunk.hairpinLip.lineCap = .round
         chunk.hairpinLip.zPosition = 4.3
         chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.22)
@@ -985,7 +1048,7 @@ final class TrackScene: SKScene {
         chunk.kerbWhite.lineCap = .butt
         chunk.kerbWhite.zPosition = 2
 
-        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.22)
+        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.22 * FeatureInk.glow)
         chunk.halo.lineWidth = stroke(0.036, atLeast: 1.5)
         chunk.halo.zPosition = 3
         chunk.core.strokeColor = Self.railColor.withAlphaComponent(0.95)
@@ -993,15 +1056,15 @@ final class TrackScene: SKScene {
         chunk.core.zPosition = 4
 
         chunk.kickers.strokeColor = Self.kickerColor
-        chunk.kickers.lineWidth = stroke(0.022, atLeast: 1.2)
+        chunk.kickers.lineWidth = stroke(0.022 * Self.weight(.kicker), atLeast: 1.2 * Self.weight(.kicker))
         chunk.kickers.lineCap = .round
         chunk.kickers.zPosition = 5
         chunk.teeth.strokeColor = Self.teethColor
-        chunk.teeth.lineWidth = stroke(0.022, atLeast: 1.2)
+        chunk.teeth.lineWidth = stroke(0.022 * Self.weight(.teeth), atLeast: 1.2 * Self.weight(.teeth))
         chunk.teeth.lineCap = .round
         chunk.teeth.zPosition = 5.05
         chunk.jumps.strokeColor = Self.jumpColor
-        chunk.jumps.lineWidth = stroke(0.026, atLeast: 1.4)
+        chunk.jumps.lineWidth = stroke(0.026 * Self.weight(.jumps), atLeast: 1.4 * Self.weight(.jumps))
         chunk.jumps.lineCap = .round
         chunk.jumps.zPosition = 5.1
 
@@ -1052,6 +1115,7 @@ final class TrackScene: SKScene {
         // slope pulls there -- across, onward, back, or on a slant -- and
         // bunched tighter the harder it pulls (`rings`).
         let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
+        let slopeShades = (0 ..< 3).map { _ in CGMutablePath() }
         for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
             let index = wrap(i)
             let pull = track.slopeVector(at: index)
@@ -1064,7 +1128,7 @@ final class TrackScene: SKScene {
             let columns = max(1, Int(road / Self.slopeArrowSpacing))
             for column in 0 ..< columns {
                 let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
-                rings(into: slopeArrows, at: centre, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
+                rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
             }
         }
         // Slope pads: the same ring marks, only on the patch.
@@ -1077,11 +1141,12 @@ final class TrackScene: SKScene {
                 let columns = max(1, Int(road / Self.slopeArrowSpacing))
                 for column in 0 ..< columns {
                     let centre = edges.right + (edges.left - edges.right) * ((Double(column) + 0.5) / Double(columns))
-                    rings(into: slopeArrows, at: centre, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
+                    rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
                 }
             }
         }
         for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
+        for (node, path) in zip(chunk.slopeShades, slopeShades) { node.path = path }
 
         // Motocross center berm ridges for inside lines
         let centerGlowPath = CGMutablePath()
@@ -1484,10 +1549,52 @@ final class TrackScene: SKScene {
     /// each smaller ring slid further downhill, so they bunch on the low
     /// side like the contour lines of a tilted bowl -- the harder the pull,
     /// the tighter they bunch. Ring k goes in `paths[k]`, so the cascade
-    /// (outer ring lit first, then inward) runs downhill.
-    private func rings(into paths: [CGMutablePath], at centre: SIMD2<Double>, pointing direction: SIMD2<Double>, felt: Double, size: Double) {
+    /// (outer ring lit first, then inward) runs downhill. The outer ring's
+    /// downhill half is filled into `shading[level]`, deeper the harder it
+    /// pulls, so a glance gives both the way and the strength.
+    private func rings(into paths: [CGMutablePath], shading: [CGMutablePath], at centre: SIMD2<Double>, pointing direction: SIMD2<Double>, felt: Double, size: Double) {
         let side = SIMD2(-direction.y, direction.x)
         let bunch = 0.35 + 0.45 * min(1, felt / 2)
+        switch FeatureInk.look.slopeMarks {
+        case .rings: break
+        case .chevrons:
+            // Three chevrons in a file, the downhill one lit last.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.75 - 0.25 * bunch)
+                chevron(into: paths[k], at: centre + direction * along, pointing: direction, size: size * 0.7)
+            }
+            return
+        case .dots:
+            // A row of dots downhill, each smaller than the last.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.8 - 0.3 * bunch)
+                let radius = size * [0.26, 0.19, 0.12][k]
+                let middle = point(centre + direction * along)
+                let r = CGFloat(radius) * pointsPerUnit
+                paths[k].addEllipse(in: CGRect(x: middle.x - r, y: middle.y - r, width: r * 2, height: r * 2))
+            }
+            return
+        case .stripes:
+            // Bars square to the pull, closing up downhill.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.7 - 0.3 * bunch)
+                let middle = centre + direction * along
+                let half = size * [0.9, 0.7, 0.5][k]
+                paths[k].move(to: point(middle + side * half))
+                paths[k].addLine(to: point(middle - side * half))
+            }
+            return
+        }
+        let level = felt < 0.7 ? 0 : felt < 1.4 ? 1 : 2
+        // Edge middle at 90°, the three downhill corners, edge middle at -90°.
+        let edge = cos(Double.pi / 6)
+        let corners: [(Double, Double)] = [(.pi / 2, edge), (.pi / 3, 1), (0, 1), (-.pi / 3, 1), (-.pi / 2, edge)]
+        let half: [CGPoint] = corners.map { angle, reach in
+            let along: SIMD2<Double> = direction * cos(angle) + side * sin(angle)
+            return point(centre + along * (size * reach))
+        }
+        shading[level].addLines(between: half)
+        shading[level].closeSubpath()
         for (k, share) in [1.0, 0.64, 0.3].enumerated() {
             let radius = size * share
             let middle = centre + direction * (size - radius) * bunch
@@ -1675,20 +1782,20 @@ final class TrackScene: SKScene {
             SKUniform(name: "u_cells", vectorFloat2: vector_float2(Float(cells.x), Float(cells.y))),
             SKUniform(name: "u_half", float: Float(side / (CGFloat(step) * pointsPerUnit) / 2)),
         ])
-        trackLayer.addChild(ground)
+        if FeatureInk.look.grid { trackLayer.addChild(ground) }
 
         // The track's sky: its colour, its glow, and its landmarks hung
         // behind the road, dim enough that every ship still reads.
         let scenery = track.scenery
         backgroundColor = SceneryArt.background(scenery.theme)
-        if let sky = SceneryArt.sky(scenery.theme, size: size) {
+        if let sky = SceneryArt.sky(scenery, size: size) {
             let wash = SKSpriteNode(texture: SKTexture(image: sky), size: size)
             wash.zPosition = -1
             starLayer.addChild(wash)
         }
         let scale = UIScreen.main.scale
         for landmark in scenery.landmarks {
-            let side = CGFloat(landmark.size) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
+            let side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
             guard side > 2 else { continue }
             let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: side * scale)
             let node = SKSpriteNode(texture: SKTexture(image: image), size: CGSize(width: side, height: side))
@@ -1706,7 +1813,7 @@ final class TrackScene: SKScene {
             return CGFloat(Double(seed >> 11) / Double(UInt64(1) << 53))
         }
         let stars = CGMutablePath()
-        for _ in 0 ..< SceneryArt.starCount(scenery.theme) {
+        for _ in 0 ..< SceneryArt.starCount(scenery) {
             let x = (random() - 0.5) * size.width
             let y = (random() - 0.5) * size.height
             let r = 0.4 + random() * 0.7

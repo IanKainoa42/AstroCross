@@ -11,12 +11,17 @@ enum SceneryArt {
 
     static func background(_ theme: Scenery.Theme) -> UIColor {
         switch theme {
-        case .deepSpace: UIColor(red: 0.015, green: 0.02, blue: 0.055, alpha: 1)
+        case .deepSpace: UIColor(red: 0.035, green: 0.008, blue: 0.09, alpha: 1)
         case .nebula: UIColor(red: 0.045, green: 0.015, blue: 0.075, alpha: 1)
         case .solar: UIColor(red: 0.065, green: 0.025, blue: 0.015, alpha: 1)
         case .frost: UIColor(red: 0.01, green: 0.04, blue: 0.065, alpha: 1)
         case .aurora: UIColor(red: 0.01, green: 0.045, blue: 0.035, alpha: 1)
         case .void: UIColor(red: 0.004, green: 0.004, blue: 0.008, alpha: 1)
+        case .synthwave: UIColor(red: 0.05, green: 0.01, blue: 0.07, alpha: 1)
+        case .toxic: UIColor(red: 0.02, green: 0.045, blue: 0.01, alpha: 1)
+        case .crimson: UIColor(red: 0.06, green: 0.008, blue: 0.015, alpha: 1)
+        case .abyss: UIColor(red: 0.003, green: 0.015, blue: 0.035, alpha: 1)
+        case .dusk: UIColor(red: 0.045, green: 0.025, blue: 0.05, alpha: 1)
         }
     }
 
@@ -29,17 +34,24 @@ enum SceneryArt {
     /// The sky's big soft glows: hue, strength.
     private static func washes(_ theme: Scenery.Theme) -> [(hue: CGFloat, alpha: CGFloat)] {
         switch theme {
-        case .deepSpace: [(0.62, 0.10)]
+        case .deepSpace: [(0.62, 0.115)]
         case .nebula: [(0.86, 0.20), (0.74, 0.16), (0.95, 0.10)]
         case .solar: [(0.06, 0.24), (0.11, 0.12)]
         case .frost: [(0.53, 0.18), (0.58, 0.12)]
         case .aurora: [(0.38, 0.20), (0.47, 0.14), (0.80, 0.07)]
         case .void: []
+        case .synthwave: [(0.88, 0.22), (0.55, 0.12), (0.78, 0.10)]
+        case .toxic: [(0.27, 0.20), (0.18, 0.10)]
+        case .crimson: [(0.99, 0.22), (0.93, 0.10)]
+        case .abyss: [(0.58, 0.08), (0.50, 0.05)]
+        case .dusk: [(0.04, 0.16), (0.80, 0.12), (0.62, 0.08)]
         }
     }
 
-    static func starCount(_ theme: Scenery.Theme) -> Int {
-        theme == .void ? 40 : theme == .deepSpace ? 110 : 140
+    static func starCount(_ scenery: Scenery) -> Int {
+        let theme = scenery.theme
+        let base = theme == .void ? 40 : theme == .abyss ? 60 : theme == .deepSpace ? 195 : 140
+        return Int((Double(base) * (scenery.stars ?? 1)).rounded())
     }
 
     static func starTint(_ theme: Scenery.Theme) -> UIColor {
@@ -47,15 +59,21 @@ enum SceneryArt {
         case .solar: UIColor(red: 1, green: 0.88, blue: 0.75, alpha: 0.32)
         case .frost: UIColor(red: 0.8, green: 0.95, blue: 1, alpha: 0.36)
         case .void: UIColor(white: 1, alpha: 0.18)
+        case .deepSpace: UIColor(red: 0.243, green: 0.008, blue: 0.89, alpha: 0.9)
         default: UIColor(white: 1, alpha: 0.32)
         }
     }
 
     /// The glass-fixed glow behind everything, one per sky and size.
-    static func sky(_ theme: Scenery.Theme, size: CGSize) -> UIImage? {
-        let glows = washes(theme)
-        guard !glows.isEmpty, size.width > 1, size.height > 1 else { return nil }
-        let key = "sky-\(theme.rawValue)-\(Int(size.width))x\(Int(size.height))"
+    static func sky(_ scenery: Scenery, size: CGSize) -> UIImage? {
+        let theme = scenery.theme
+        // Capped: a strong glow must still leave the ships the brightest
+        // thing on the glass.
+        let strength = CGFloat(min(2, max(0, scenery.glow ?? 1)))
+        let turn = CGFloat(scenery.tint ?? 0)
+        let glows = washes(theme).map { (hue: ($0.hue + turn + 1).truncatingRemainder(dividingBy: 1), alpha: min(0.3, $0.alpha * strength)) }
+        guard !glows.isEmpty, strength > 0, size.width > 1, size.height > 1 else { return nil }
+        let key = "sky-\(theme.rawValue)-\(strength)-\(turn)-\(Int(size.width))x\(Int(size.height))"
         if let cached = cache[key] { return cached }
         // Soft enough that a quarter-size image scaled up loses nothing.
         let small = CGSize(width: size.width / 4, height: size.height / 4)
@@ -85,7 +103,10 @@ enum SceneryArt {
         case .sun: 2.3
         case .blackHole: 2.1
         case .moon, .asteroids, .station: 1.12
-        case .nebula, .galaxy, .comet: 1
+        case .nebula, .galaxy, .comet, .cluster: 1
+        case .pulsar: 2.2
+        case .wormhole: 1.6
+        case .satellite: 1.3
         }
     }
 
@@ -93,8 +114,20 @@ enum SceneryArt {
     static func alpha(_ kind: Scenery.Kind) -> CGFloat {
         switch kind {
         case .nebula: 0.8
-        case .sun, .galaxy: 0.85
+        case .sun, .galaxy, .pulsar, .cluster: 0.85
+        case .moon: 0.32
+        case .ringed: 0.43
+        case .wormhole: 0.52
         default: 0.72
+        }
+    }
+
+    /// How big a landmark is drawn against its authored size (Look Lab).
+    static func scale(_ kind: Scenery.Kind) -> CGFloat {
+        switch kind {
+        case .moon: 1.1
+        case .ringed: 0.7
+        default: 1
         }
     }
 
@@ -294,6 +327,90 @@ enum SceneryArt {
                 UIColor(hue: h, saturation: 0.5, brightness: 1, alpha: 0.6),
                 UIColor(hue: h, saturation: 0.5, brightness: 1, alpha: 0),
             ], locations: [0, 0.3, 1])
+        case .pulsar:
+            // A hot point with two beams out of its poles and a soft halo.
+            radial(cg, centre: c, radius: r * 1.1, colors: [
+                UIColor(hue: h, saturation: 0.6, brightness: 1, alpha: 0.35),
+                UIColor(hue: h, saturation: 0.7, brightness: 1, alpha: 0),
+            ])
+            for sign in [CGFloat(1), -1] {
+                let beam = CGMutablePath()
+                beam.move(to: c)
+                beam.addLine(to: CGPoint(x: c.x + sign * r * 2.2, y: c.y - r * 0.22))
+                beam.addLine(to: CGPoint(x: c.x + sign * r * 2.2, y: c.y + r * 0.22))
+                beam.closeSubpath()
+                cg.saveGState()
+                cg.addPath(beam)
+                cg.clip()
+                let colors = [
+                    UIColor(hue: h, saturation: 0.3, brightness: 1, alpha: 0.7).cgColor,
+                    UIColor(hue: h, saturation: 0.7, brightness: 1, alpha: 0).cgColor,
+                ] as CFArray
+                if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: nil) {
+                    cg.drawLinearGradient(gradient, start: c, end: CGPoint(x: c.x + sign * r * 2.2, y: c.y), options: [])
+                }
+                cg.restoreGState()
+            }
+            radial(cg, centre: c, radius: r * 0.3, colors: [
+                UIColor(white: 1, alpha: 1),
+                UIColor(hue: h, saturation: 0.5, brightness: 1, alpha: 0.7),
+                UIColor(hue: h, saturation: 0.5, brightness: 1, alpha: 0),
+            ], locations: [0, 0.35, 1])
+        case .wormhole:
+            // Rings shrinking into a dark throat, each a little off centre.
+            for band in 0 ..< 9 {
+                let t = CGFloat(band) / 8
+                let reach = r * (1.5 - 1.25 * t)
+                let shift = r * 0.18 * t
+                let rect = CGRect(x: c.x - reach + shift, y: c.y - reach * 0.8, width: reach * 2, height: reach * 1.6)
+                cg.setStrokeColor(UIColor(hue: (h + t * 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.7, brightness: 1, alpha: 0.18 + 0.4 * t).cgColor)
+                cg.setLineWidth(max(1, r * (0.08 - 0.05 * t)))
+                cg.strokeEllipse(in: rect)
+            }
+            let throat = r * 0.22
+            cg.setFillColor(UIColor.black.cgColor)
+            cg.fillEllipse(in: CGRect(x: c.x - throat + r * 0.18, y: c.y - throat * 0.8, width: throat * 2, height: throat * 1.6))
+        case .satellite:
+            let metal = UIColor(hue: h, saturation: 0.1, brightness: 0.7, alpha: 1)
+            let panel = UIColor(hue: 0.6, saturation: 0.6, brightness: 0.45, alpha: 1)
+            cg.setStrokeColor(metal.cgColor)
+            cg.setLineWidth(max(1, r * 0.06))
+            cg.move(to: CGPoint(x: c.x - r * 1.2, y: c.y))
+            cg.addLine(to: CGPoint(x: c.x + r * 1.2, y: c.y))
+            cg.strokePath()
+            for sign in [CGFloat(1), -1] {
+                let wing = CGRect(x: sign > 0 ? c.x + r * 0.35 : c.x - r * 1.25, y: c.y - r * 0.3, width: r * 0.9, height: r * 0.6)
+                cg.setFillColor(panel.cgColor)
+                cg.fill(wing)
+                cg.setStrokeColor(UIColor(hue: 0.6, saturation: 0.3, brightness: 0.85, alpha: 0.7).cgColor)
+                cg.setLineWidth(max(1, r * 0.03))
+                cg.stroke(wing)
+                for line in 1 ..< 3 {
+                    let x = wing.minX + wing.width * CGFloat(line) / 3
+                    cg.move(to: CGPoint(x: x, y: wing.minY))
+                    cg.addLine(to: CGPoint(x: x, y: wing.maxY))
+                }
+                cg.strokePath()
+            }
+            cg.setFillColor(metal.cgColor)
+            cg.fill(CGRect(x: c.x - r * 0.3, y: c.y - r * 0.38, width: r * 0.6, height: r * 0.76))
+            let s = max(1, r * 0.08)
+            cg.setFillColor(UIColor(hue: h, saturation: 0.8, brightness: 1, alpha: 1).cgColor)
+            cg.fillEllipse(in: CGRect(x: c.x - s, y: c.y - r * 0.5 - s, width: 2 * s, height: 2 * s))
+        case .cluster:
+            radial(cg, centre: c, radius: r, colors: [
+                UIColor(hue: h, saturation: 0.3, brightness: 1, alpha: 0.22),
+                UIColor(hue: h, saturation: 0.6, brightness: 1, alpha: 0),
+            ])
+            for _ in 0 ..< 60 {
+                let a = random(&seed) * 2 * .pi
+                let d = pow(random(&seed), 1.8) * r * 0.95
+                let p = CGPoint(x: c.x + cos(a) * d, y: c.y + sin(a) * d)
+                let s = max(1, r * (0.012 + 0.03 * random(&seed)))
+                let tone = (h + (random(&seed) - 0.5) * 0.15 + 1).truncatingRemainder(dividingBy: 1)
+                cg.setFillColor(UIColor(hue: tone, saturation: 0.25 * random(&seed), brightness: 1, alpha: 0.5 + 0.5 * random(&seed)).cgColor)
+                cg.fillEllipse(in: CGRect(x: p.x - s, y: p.y - s, width: 2 * s, height: 2 * s))
+            }
         }
     }
 

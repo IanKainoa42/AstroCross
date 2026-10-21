@@ -12,6 +12,8 @@ struct WARBLEApp: App {
         // track and hid every track they had built.
         CustomTrackStore.shared.load()
         _tuning = State(initialValue: TrackTuningStore())
+        // Before the first scene builds: it paints from `FeatureInk`.
+        _ = FeatureLookStore.shared
     }
 
     var body: some Scene {

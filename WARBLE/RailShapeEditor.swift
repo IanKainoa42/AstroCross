@@ -78,6 +78,8 @@ struct RailShapeEditor: View {
     /// The landmark whose sliders are up, and what a tap on empty sky hangs.
     @State private var selectedLandmark: Int?
     @State private var stamp: Scenery.Kind = .planet
+    /// The sky's stars, glow and tint panel is up.
+    @State private var tuningSky = false
     @State private var notice: String?
 
     /// What a one-finger drag has hold of.
@@ -161,6 +163,9 @@ struct RailShapeEditor: View {
                 } else if tool == .scenery, let index = selectedLandmark, scenery.landmarks.indices.contains(index) {
                     landmarkPanel(index)
                         .padding(10)
+                } else if tool == .scenery, tuningSky {
+                    skyPanel
+                        .padding(10)
                 }
             }
             .overlay(alignment: .bottomLeading) {
@@ -192,6 +197,7 @@ struct RailShapeEditor: View {
         .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
         .onChange(of: blueprint.pads.count) { old, new in if new < old { selectedPad = nil } }
         .onChange(of: scenery.landmarks.count) { old, new in if new < old { selectedLandmark = nil } }
+        .onChange(of: selectedLandmark) { _, picked in if picked != nil { tuningSky = false } }
     }
 
     private var panelOpen: Bool {
@@ -201,7 +207,7 @@ struct RailShapeEditor: View {
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
         case .pads: selectedPad.map(blueprint.pads.indices.contains) ?? false
-        case .scenery: selectedLandmark.map(scenery.landmarks.indices.contains) ?? false
+        case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
         case .berms, .inside: false
         }
     }
@@ -215,6 +221,7 @@ struct RailShapeEditor: View {
         selectedSlope = nil
         selectedPad = nil
         selectedLandmark = nil
+        tuningSky = false
         stroke = []
     }
 
@@ -868,6 +875,13 @@ struct RailShapeEditor: View {
             } label: {
                 chip("Sky: \(scenery.theme.title)", systemImage: "sparkles")
             }
+            Button {
+                selectedLandmark = nil
+                tuningSky.toggle()
+            } label: {
+                chip("Tune Sky", systemImage: "slider.horizontal.3")
+            }
+            .buttonStyle(.plain)
             Menu {
                 Picker("Stamp", selection: $stamp) {
                     ForEach(Scenery.Kind.allCases) { Text($0.title).tag($0) }
@@ -897,6 +911,17 @@ struct RailShapeEditor: View {
             .background(Capsule().fill(Color.black.opacity(0.7)))
             .overlay(Capsule().stroke(Color.white.opacity(0.2), lineWidth: 1))
             .contentShape(Capsule())
+    }
+
+    /// The sky's knobs: how many stars, how strong its glow, and which way
+    /// round the wheel the glow is turned.
+    private var skyPanel: some View {
+        let sky = scenery
+        return panel("Sky", close: { tuningSky = false }, accent: Color(uiColor: SceneryArt.accent(sky.theme))) {
+            slider("Stars", value: Binding(get: { sky.stars ?? 1 }, set: { value in editScenery { $0.stars = (value * 10).rounded() / 10 } }), in: Scenery.starsRange, format: "%.1f×")
+            slider("Glow", value: Binding(get: { sky.glow ?? 1 }, set: { value in editScenery { $0.glow = (value * 10).rounded() / 10 } }), in: Scenery.glowRange, format: "%.1f×")
+            slider("Tint", value: Binding(get: { sky.tint ?? 0 }, set: { value in editScenery { $0.tint = (value * 100).rounded() / 100 } }), in: Scenery.tintRange, format: "%.0f°", scale: 360)
+        }
     }
 
     private func landmarkPanel(_ index: Int) -> some View {
@@ -932,9 +957,12 @@ struct RailShapeEditor: View {
     private func drawScenery(in context: inout GraphicsContext, view: MapView) {
         let sky = scenery
         context.fill(Path(CGRect(origin: .zero, size: view.fit.size)), with: .color(Color(uiColor: SceneryArt.background(sky.theme))))
+        if let glow = SceneryArt.sky(sky, size: view.fit.size) {
+            context.draw(Image(uiImage: glow), in: CGRect(origin: .zero, size: view.fit.size))
+        }
         for landmark in sky.landmarks {
             let centre = view.screen(landmark.position)
-            let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.extent(landmark.kind)
+            let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.scale(landmark.kind) * SceneryArt.extent(landmark.kind)
             guard half > 1 else { continue }
             let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: min(1024, half * 2 * 2))
             var layer = context

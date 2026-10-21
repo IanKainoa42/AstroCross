@@ -834,6 +834,10 @@ final class TrackSession {
 
     private func announce(_ events: [TrackEvent]) {
         for event in events {
+            // Only a kicker's throw reports no angle: light the kicker up.
+            if case let .railStrike(_, position, _, angle, _) = event, angle == 0 {
+                scene.flashKicker(at: position)
+            }
             switch event {
             case let .railStrike(car, position, severity, angle, _) where car == 0:
                 FeedbackCenter.shared.railHit(severity: severity, angle: angle, positionX: scene.pan(at: position))

@@ -23,6 +23,8 @@ struct RootView: View {
     @State private var showLog = false
     @State private var isShowingLinkLog = false
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
+    /// `-styleSampler` on launch opens the Style Sampler, for screenshot runs.
+    @State private var showStyleSampler = ProcessInfo.processInfo.arguments.contains("-styleSampler")
     /// The solo race on screen came from the builder's Test Drive.
     @State private var testDriving = false
     /// The custom track whose delete is waiting on a confirm.
@@ -463,6 +465,16 @@ struct RootView: View {
                     .tint(.purple)
                     .accessibilityIdentifier("open-track-builder")
                     Button {
+                        showStyleSampler = true
+                    } label: {
+                        Label("Style Sampler", systemImage: "paintpalette")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.pink)
+                    .accessibilityIdentifier("open-style-sampler")
+                    Button {
                         gameCenter.openLeaderboards()
                     } label: {
                         Label(gameCenter.isSignedIn ? "Leaderboards" : "Sign in to Game Center", systemImage: "trophy.fill")
@@ -561,6 +573,9 @@ struct RootView: View {
                 testDriving = true
                 racing = true
             }
+        }
+        .fullScreenCover(isPresented: $showStyleSampler) {
+            StyleSamplerView(tuning: tuning) { showStyleSampler = false }
         }
     }
 }

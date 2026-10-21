@@ -458,7 +458,8 @@ public struct TrackEngine: Sendable {
         countdownRemaining = configuration.stagingSeconds + configuration.countdownSeconds + max(0, startHold)
         let field = Self.field(for: configuration)
         let people = max(1, min(field, pilots))
-        humanSeats = people
+        // `pilots: 0` is a field of bots alone (the Style Sampler's loop).
+        humanSeats = max(0, min(field, pilots))
         botDrivers = (0..<field).map { BotDriver(seed: $0) }
         let order = grid.flatMap { StartingGrid.seats($0, field: field) ? $0 : nil }
             ?? StartingGrid.order(field: field, pilots: people)
