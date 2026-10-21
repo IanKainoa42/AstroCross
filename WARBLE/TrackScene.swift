@@ -212,6 +212,8 @@ final class TrackScene: SKScene {
     /// How far a berm's mound heaps up behind its rail at its middle.
     private static let bermMoundDepth = 0.12
     private static let bermBankColor = SKColor(red: 0.85, green: 0.35, blue: 1.0, alpha: 1)
+    /// A hairpin's outside berm: amber, not the violet of a plain berm.
+    private static let hairpinColor = SKColor(red: 1.0, green: 0.68, blue: 0.15, alpha: 1)
     private static let slopeColor = SKColor(red: 0.40, green: 1.0, blue: 0.50, alpha: 1)
     /// A bridge deck is a force field: see-through, lit from inside.
     private static let deckColor = SKColor(red: 0.20, green: 0.62, blue: 1.0, alpha: 0.26)
@@ -298,6 +300,10 @@ final class TrackScene: SKScene {
         let bermMound = SKShapeNode()
         /// The ridge along the top of a berm's mound.
         let bermCrest = SKShapeNode()
+        /// A hairpin's outside berm, in its own colour so the U-turn reads
+        /// before the pilot is in it.
+        let hairpinLip = SKShapeNode()
+        let hairpinMound = SKShapeNode()
         /// Only a deck's: the force field's lattice.
         let lattice = SKShapeNode()
         let kerbRed = SKShapeNode()
@@ -314,7 +320,7 @@ final class TrackScene: SKScene {
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + slopeArrows + bermBands
-                + [bermMound, bermCrest, bermLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
+                + [bermMound, hairpinMound, bermCrest, bermLip, hairpinLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
 
         /// Still paint, stroked once into a texture and drawn as a sprite
@@ -355,7 +361,7 @@ final class TrackScene: SKScene {
         init() {
             ground = Painting(z: 0, [tarmac])
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite])
-            rails = Painting(z: 3, [bermMound, halo, core, bermCrest, bermLip, kickers, teeth, jumps, dents])
+            rails = Painting(z: 3, [bermMound, hairpinMound, halo, core, bermCrest, bermLip, hairpinLip, kickers, teeth, jumps, dents])
         }
     }
 
@@ -543,7 +549,17 @@ final class TrackScene: SKScene {
             // Shells sit dark; only a ship riding them lights them (`ledGlow`).
             chunk.bermBands.forEach { $0.alpha = 0.3 }
             chunk.slopeBands.forEach { $0.alpha = 0.4 }
-            chunk.slopeArrows.forEach { $0.alpha = 0.3 }
+            // The rings cascade: outer, middle, inner, then rest, so the
+            // light runs downhill through every mark at once.
+            for (k, node) in chunk.slopeArrows.enumerated() {
+                node.alpha = 0.25
+                node.run(.repeatForever(.sequence([
+                    .wait(forDuration: 0.22 * Double(k)),
+                    .fadeAlpha(to: 0.95, duration: 0.18),
+                    .fadeAlpha(to: 0.25, duration: 0.5),
+                    .wait(forDuration: 0.22 * Double(2 - k) + 0.25),
+                ])))
+            }
             draw(chunk: index, deformation: deformation)
         }
         buildLEDs()
@@ -918,7 +934,7 @@ final class TrackScene: SKScene {
         }
         for node in chunk.slopeArrows {
             node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
-            node.lineWidth = stroke(0.014, atLeast: 1.4)
+            node.lineWidth = stroke(0.008, atLeast: 1.0)
             node.lineCap = .round
             node.lineJoin = .round
             node.zPosition = 0.7
@@ -943,6 +959,15 @@ final class TrackScene: SKScene {
         chunk.bermLip.lineWidth = stroke(0.024, atLeast: 2.2)
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
+
+        chunk.hairpinLip.strokeColor = Self.hairpinColor.withAlphaComponent(0.85)
+        chunk.hairpinLip.lineWidth = stroke(0.03, atLeast: 2.6)
+        chunk.hairpinLip.lineCap = .round
+        chunk.hairpinLip.zPosition = 4.3
+        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.22)
+        chunk.hairpinMound.strokeColor = Self.hairpinColor.withAlphaComponent(0.3)
+        chunk.hairpinMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.hairpinMound.lineJoin = .round
 
         let kerbWidth = 0.016 * pointsPerUnit
         chunk.kerbRed.strokeColor = Self.kerbColor.withAlphaComponent(0.85)
@@ -1017,10 +1042,9 @@ final class TrackScene: SKScene {
         chunk.guideLines.path = guidePath
         chunk.laneDividers.path = dividerPath
 
-        // Chevrons across the road in rows, every one pointing the exact
-        // way the slope pulls there -- across, onward, back, or on a slant
-        // -- and bigger the harder it pulls. Each takes its beat from how
-        // far along the pull it sits, so the march flows downhill.
+        // Ring marks across the road in rows, each tipped the exact way the
+        // slope pulls there -- across, onward, back, or on a slant -- and
+        // bunched tighter the harder it pulls (`rings`).
         let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
         for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
             let index = wrap(i)
@@ -1032,16 +1056,12 @@ final class TrackScene: SKScene {
             let rightRail = track.railPoint(.right, index: index)
             let road = simd_length(leftRail - rightRail)
             let columns = max(1, Int(road / Self.slopeArrowSpacing))
-            let arrowSize = min(0.05 + 0.05 * min(1, felt), road * 0.22)
             for column in 0 ..< columns {
                 let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
-                let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
-                let beat = (along % 3 + 3) % 3
-                chevron(into: slopeArrows[beat], at: centre, pointing: direction, size: arrowSize)
+                rings(into: slopeArrows, at: centre, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
             }
         }
-        // Slope pads: chevrons marching the way the patch pulls, a touch
-        // bigger the harder it pulls, only on the patch.
+        // Slope pads: the same ring marks, only on the patch.
         for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
             let index = wrap(i)
             for pad in track.pads.indices {
@@ -1049,12 +1069,9 @@ final class TrackScene: SKScene {
                 let direction = track.padDirection(pad, at: index)
                 let road = simd_length(edges.left - edges.right)
                 let columns = max(1, Int(road / Self.slopeArrowSpacing))
-                let felt = min(1, track.pads[pad].depth / TrackBlueprint.slopeMaxDepth)
-                let arrowSize = min(0.05 + 0.05 * felt, road * 0.3)
                 for column in 0 ..< columns {
                     let centre = edges.right + (edges.left - edges.right) * ((Double(column) + 0.5) / Double(columns))
-                    let along = Int((simd_dot(centre, direction) / Self.slopeArrowSpacing).rounded(.down))
-                    chevron(into: slopeArrows[(along % 3 + 3) % 3], at: centre, pointing: direction, size: arrowSize)
+                    rings(into: slopeArrows, at: centre, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
                 }
             }
         }
@@ -1173,20 +1190,24 @@ final class TrackScene: SKScene {
         let bermLipPath = CGMutablePath()
         let bermCrestPath = CGMutablePath()
         let bermMoundPath = CGMutablePath()
+        let hairpinLipPath = CGMutablePath()
+        let hairpinMoundPath = CGMutablePath()
         let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
+            func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] }
             for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) {
-                bermLipPath.move(to: rail(side, i))
-                bermLipPath.addLine(to: rail(side, i + 1))
+                let path = hairpin(i) ? hairpinLipPath : bermLipPath
+                path.move(to: rail(side, i))
+                path.addLine(to: rail(side, i + 1))
             }
             func inward(_ i: Int) -> SIMD2<Double> { -track.samples[wrap(i)].normal * side.sign }
             func bank(_ i: Int) -> Double { 0.4 * track.halfWidth(side, index: wrap(i)) * track.berm(side, at: wrap(i)) }
             // A mound of dirt heaped behind the rail, off the road: thin at
             // the ends of the whole painted run, swelling in its middle.
             // Drawn only -- the road and the hold are untouched.
-            for stretch in Self.runs(of: run) {
+            for stretch in Self.runs(of: run.filter(hairpin)) + Self.runs(of: run.filter { !hairpin($0) }) {
                 var first = stretch[0], last = stretch[stretch.count - 1]
                 while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
                 while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
@@ -1197,8 +1218,9 @@ final class TrackScene: SKScene {
                 func behind(_ i: Int, _ share: Double) -> CGPoint {
                     point(track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i) * (heap(i) * share))
                 }
-                bermMoundPath.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { behind($0, 1) })
-                bermMoundPath.closeSubpath()
+                let mound = stretch.allSatisfy(hairpin) ? hairpinMoundPath : bermMoundPath
+                mound.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { behind($0, 1) })
+                mound.closeSubpath()
                 bermCrestPath.addLines(between: stretch.map { behind($0, 0.5) })
                 for (band, path) in bermBands.enumerated() {
                     let share = Double(3 - band) / 3
@@ -1214,6 +1236,8 @@ final class TrackScene: SKScene {
         chunk.bermLip.path = bermLipPath
         chunk.bermCrest.path = bermCrestPath
         chunk.bermMound.path = bermMoundPath
+        chunk.hairpinLip.path = hairpinLipPath
+        chunk.hairpinMound.path = hairpinMoundPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
 
         // Gravity slopes: the pull is the same across the whole road, so the
@@ -1444,6 +1468,26 @@ final class TrackScene: SKScene {
             let here = Int(track.samples[(i % count + count) % count].arcLength / every)
             let before = Int(track.samples[((i - 1) % count + count) % count].arcLength / every)
             return here != before ? (i, here % 3) : nil
+        }
+    }
+
+    /// A slope's mark: three nested hexagons, one vertex pointing downhill,
+    /// each smaller ring slid further downhill, so they bunch on the low
+    /// side like the contour lines of a tilted bowl -- the harder the pull,
+    /// the tighter they bunch. Ring k goes in `paths[k]`, so the cascade
+    /// (outer ring lit first, then inward) runs downhill.
+    private func rings(into paths: [CGMutablePath], at centre: SIMD2<Double>, pointing direction: SIMD2<Double>, felt: Double, size: Double) {
+        let side = SIMD2(-direction.y, direction.x)
+        let bunch = 0.35 + 0.45 * min(1, felt / 2)
+        for (k, share) in [1.0, 0.64, 0.3].enumerated() {
+            let radius = size * share
+            let middle = centre + direction * (size - radius) * bunch
+            let corners = (0 ..< 6).map { n -> CGPoint in
+                let a = Double(n) * .pi / 3
+                return point(middle + (direction * cos(a) + side * sin(a)) * radius)
+            }
+            paths[k].addLines(between: corners)
+            paths[k].closeSubpath()
         }
     }
 

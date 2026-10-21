@@ -302,8 +302,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var angle: Double
         /// How hard, a share of `slopePull` up to `slopeMaxDepth`.
         public var depth: Double
+        /// Pull one fixed way over the whole pad, the way `angle` points at
+        /// its middle, instead of turning with the road.
+        public var fixed: Bool?
 
-        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0) {
+        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0, fixed: Bool? = nil) {
+            self.fixed = fixed
             self.at = at
             self.across = across
             self.length = length
@@ -327,13 +331,17 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// the left rail, -90 the right, 0 onward, 180 back. Nil on a slope
         /// saved before it could be turned: it pulls square toward `side`.
         public var angle: Double?
+        /// A slope only: pull one fixed way across the whole stretch, the
+        /// way `angle` points at its middle, instead of turning with the road.
+        public var fixed: Bool?
 
-        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth, angle: Double? = nil) {
+        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth, angle: Double? = nil, fixed: Bool? = nil) {
             self.side = side
             self.from = from
             self.to = to
             self.depth = depth
             self.angle = angle
+            self.fixed = fixed
         }
 
         /// The way a slope pulls, in degrees (see `angle`).
@@ -916,6 +924,8 @@ public struct TrackGeometry: Equatable, Sendable {
         public var half: Double
         public var radians: Double
         public var depth: Double
+        /// Set when the pad pulls one fixed way, in world axes.
+        public var world: SIMD2<Double>?
     }
 
     /// Where pad `pad` reaches across the road at sample `index`: its right
@@ -932,6 +942,7 @@ public struct TrackGeometry: Equatable, Sendable {
     /// The direction pad `pad` pulls at sample `index`, unit length, in world axes.
     public func padDirection(_ pad: Int, at index: Int) -> SIMD2<Double> {
         guard pads.indices.contains(pad), samples.indices.contains(index) else { return .zero }
+        if let world = pads[pad].world { return world }
         let r = pads[pad].radians
         return samples[index].tangent * cos(r) + samples[index].normal * sin(r)
     }
@@ -962,7 +973,7 @@ public struct TrackGeometry: Equatable, Sendable {
             let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(across - pad.across))
             guard side > 0 else { continue }
             let felt = along * side * min(TrackBlueprint.slopeMaxDepth, pad.depth)
-            pull += (sample.normal * sin(pad.radians) + sample.tangent * cos(pad.radians)) * felt
+            pull += (pad.world ?? sample.normal * sin(pad.radians) + sample.tangent * cos(pad.radians)) * felt
         }
         return pull
     }
@@ -1576,8 +1587,21 @@ public struct TrackGeometry: Equatable, Sendable {
         // `bermLead`; a track without any painted takes the drawn ones.
         // Slopes ease in like berms, each on its own: where two overlap,
         // the stronger pulls.
-        let slopeRuns = blueprint.slopes.map { stretch in
-            (runs: Self.bermRuns([stretch], arc: laidArc, length: laid.length), radians: stretch.pullAngle * .pi / 180)
+        func sample(atLaidArc s: Double) -> Int {
+            var target = s / laid.length * running
+            target = target.truncatingRemainder(dividingBy: running)
+            if target < 0 { target += running }
+            return samples.firstIndex { $0.arcLength >= target } ?? 0
+        }
+        let slopeRuns = blueprint.slopes.map { stretch -> (runs: [BermRun], radians: Double, world: SIMD2<Double>?) in
+            let radians = stretch.pullAngle * .pi / 180
+            var world: SIMD2<Double>?
+            if stretch.fixed == true, let from = laidArc(stretch.from), var to = laidArc(stretch.to) {
+                if to <= from { to += laid.length }
+                let middle = samples[sample(atLaidArc: from + (to - from) / 2)]
+                world = middle.normal * sin(radians) + middle.tangent * cos(radians)
+            }
+            return (runs: Self.bermRuns([stretch], arc: laidArc, length: laid.length), radians: radians, world: world)
         }
         let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1) }, arc: laidArc, length: laid.length) }
         // What each rail's handles ask for, and what they get to lean.
@@ -1646,8 +1670,13 @@ public struct TrackGeometry: Equatable, Sendable {
                     let felt = Self.bermRun(run, at: s, length: laid.length).strength * min(TrackBlueprint.slopeMaxDepth, run.depth)
                     guard felt > slopeFelt[index] else { continue }
                     slopeFelt[index] = felt
-                    slopeAcross[index] = felt * sin(slope.radians)
-                    slopeAlong[index] = felt * cos(slope.radians)
+                    if let world = slope.world {
+                        slopeAcross[index] = felt * simd_dot(world, samples[index].normal)
+                        slopeAlong[index] = felt * simd_dot(world, samples[index].tangent)
+                    } else {
+                        slopeAcross[index] = felt * sin(slope.radians)
+                        slopeAlong[index] = felt * cos(slope.radians)
+                    }
                 }
             }
             for run in insideRuns ?? [] {
@@ -1829,13 +1858,16 @@ public struct TrackGeometry: Equatable, Sendable {
                 gap = min(gap, laid.length - gap)
                 return Self.smoothstep(0, edge, half - gap)
             }
+            let centre = weights.indices.max { weights[$0] < weights[$1] } ?? 0
+            let radians = pad.angle * .pi / 180
             fields.append(PadField(
                 weights: weights,
-                centre: weights.indices.max { weights[$0] < weights[$1] } ?? 0,
+                centre: centre,
                 across: max(-1, min(1, pad.across)),
                 half: max(0.05, min(1, pad.width / 2)),
-                radians: pad.angle * .pi / 180,
-                depth: pad.depth
+                radians: radians,
+                depth: pad.depth,
+                world: pad.fixed == true ? samples[centre].normal * sin(radians) + samples[centre].tangent * cos(radians) : nil
             ))
         }
         pads = fields

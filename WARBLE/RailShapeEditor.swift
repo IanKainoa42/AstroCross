@@ -112,6 +112,7 @@ struct RailShapeEditor: View {
     static let mint = Color(red: 0.45, green: 1.0, blue: 0.75)
     static let rock = Color(red: 0.78, green: 0.74, blue: 0.68)
     /// The race's slope green, so a slope reads the same in both places.
+    static let hairpinAmber = Color(red: 1.0, green: 0.68, blue: 0.15)
     static let slopeGreen = Color(red: 0.40, green: 1.0, blue: 0.50)
     static let maximumZoom: CGFloat = 12
     /// How close, in points, a tap has to land to a rail or a handle.
@@ -364,6 +365,10 @@ struct RailShapeEditor: View {
                 }
             }
             slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
+            Toggle("One direction (ignores the turn)", isOn: Binding(get: { slope.fixed == true }, set: { on in update { $0.fixed = on ? true : nil } }))
+                .font(.system(size: 11, weight: .semibold))
+                .toggleStyle(.switch)
+                .tint(Self.slopeGreen)
         }
     }
 
@@ -403,6 +408,10 @@ struct RailShapeEditor: View {
             slider("Width", value: Binding(get: { pad.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
             slider("Across", value: Binding(get: { pad.across }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")
             slider("Pull", value: Binding(get: { pad.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
+            Toggle("One direction (ignores the turn)", isOn: Binding(get: { pad.fixed == true }, set: { on in update { $0.fixed = on ? true : nil } }))
+                .font(.system(size: 11, weight: .semibold))
+                .toggleStyle(.switch)
+                .tint(Self.slopeGreen)
         }
     }
 
@@ -1479,6 +1488,18 @@ struct RailShapeEditor: View {
                 let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
                 context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             }
+            // A hairpin's outside berm in amber, so the U-turn stands out.
+            var hairpin = Path()
+            for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.isRaised(index) == raised {
+                let next = indices[(slot + 1) % indices.count]
+                guard track.inHairpin[next] else { continue }
+                for side in RailSide.allCases where track.isBermed(side, at: index) {
+                    let rail = side == .left ? left : right
+                    hairpin.move(to: rail[slot])
+                    hairpin.addLine(to: rail[(slot + 1) % indices.count])
+                }
+            }
+            context.stroke(hairpin, with: .color(Self.hairpinAmber), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             // Inside berms where they hold: down the middle, or wherever
             // across the road a line was drawn.
             var inside = Path()
