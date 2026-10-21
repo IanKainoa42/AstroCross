@@ -958,6 +958,9 @@ public struct OnlineMatchLifecycle: Equatable, Sendable {
 public struct PeerLivenessMonitor: Equatable, Sendable {
     public let silenceSeconds: TimeInterval
     private var lastHeard: [String: TimeInterval] = [:]
+    /// When each peer's last packet actually arrived. Unlike `lastHeard`,
+    /// `begin` does not seed it: a re-seeded silence clock is not a packet.
+    private var lastPacket: [String: TimeInterval] = [:]
     private var silent: Set<String> = []
 
     public init(silenceSeconds: TimeInterval = 5) {
@@ -973,11 +976,18 @@ public struct PeerLivenessMonitor: Equatable, Sendable {
 
     public mutating func heard(_ peerID: String, at now: TimeInterval) {
         lastHeard[peerID] = now
+        lastPacket[peerID] = now
     }
 
     public mutating func reset() {
         lastHeard = [:]
+        lastPacket = [:]
         silent = []
+    }
+
+    /// Peers a packet actually arrived from in the last `seconds`.
+    public func heard(within seconds: TimeInterval, at now: TimeInterval) -> Set<String> {
+        Set(lastPacket.filter { now - $0.value < seconds }.keys)
     }
 
     /// Pilots who have just crossed the silence threshold, sorted. Each is
