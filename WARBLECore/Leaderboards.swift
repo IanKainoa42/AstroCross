@@ -125,3 +125,81 @@ public final class PersonalBestStore: @unchecked Sendable {
         defaults.removeObject(forKey: Self.keyPrefix + trackID)
     }
 }
+
+/// One lap Game Center has not accepted yet.
+public struct PendingLap: Equatable, Sendable {
+    public var leaderboardID: String
+    public var hundredths: Int
+}
+
+/// Laps that still have to reach Game Center. Written the moment a lap is
+/// scored — the same idea as the on-device win count — so force-quitting on
+/// the results card does not drop the time that card just announced.
+/// One fastest (lowest) hundredths per leaderboard. A failed submit leaves
+/// the entry here; only `didSubmit` removes it.
+public final class PendingLapOutbox: @unchecked Sendable {
+    public static let shared = PendingLapOutbox()
+
+    /// The results banner may open a board only once Game Center has accepted
+    /// this time or a faster one. A lap that is still queued, or whose submit
+    /// failed, must not offer the board.
+    public static func mayOfferBoard(announcedHundredths: Int, acceptedHundredths: Int?) -> Bool {
+        guard announcedHundredths > 0, let acceptedHundredths, acceptedHundredths > 0 else { return false }
+        return acceptedHundredths <= announcedHundredths
+    }
+
+    private static let storageKey = "astrocross.pending.laps"
+    private let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    /// Fastest unsent hundredths for one board, if a lap is still owed.
+    public func owedHundredths(leaderboardID: String) -> Int? {
+        load()[leaderboardID]
+    }
+
+    /// Every lap still owed, fastest per board.
+    public var pending: [PendingLap] {
+        load().map { PendingLap(leaderboardID: $0.key, hundredths: $0.value) }
+            .sorted { $0.leaderboardID < $1.leaderboardID }
+    }
+
+    /// Remembers a lap before any Game Center call. A slower time never
+    /// replaces a faster one that is still owed.
+    public func remember(leaderboardID: String, hundredths: Int) {
+        guard hundredths > 0, !leaderboardID.isEmpty else { return }
+        var laps = load()
+        if let owed = laps[leaderboardID], owed <= hundredths { return }
+        laps[leaderboardID] = hundredths
+        save(laps)
+    }
+
+    /// Drops a lap only after Game Center has accepted this hundredths or a
+    /// faster one. A worse acknowledgement leaves a faster owed lap in place.
+    public func didSubmit(leaderboardID: String, hundredths: Int) {
+        guard hundredths > 0 else { return }
+        var laps = load()
+        guard let owed = laps[leaderboardID], owed >= hundredths else { return }
+        laps.removeValue(forKey: leaderboardID)
+        save(laps)
+    }
+
+    private func load() -> [String: Int] {
+        guard let data = defaults.data(forKey: Self.storageKey),
+              let decoded = try? JSONDecoder().decode([String: Int].self, from: data) else {
+            return [:]
+        }
+        return decoded.filter { !$0.key.isEmpty && $0.value > 0 }
+    }
+
+    private func save(_ laps: [String: Int]) {
+        if laps.isEmpty {
+            defaults.removeObject(forKey: Self.storageKey)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(laps) else { return }
+        defaults.set(data, forKey: Self.storageKey)
+    }
+}

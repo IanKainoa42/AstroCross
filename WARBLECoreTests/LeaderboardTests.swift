@@ -118,4 +118,67 @@ import simd
         #expect(store.record(seconds: 0, forTrack: "test") == false)
         #expect(store.record(seconds: -1, forTrack: "test") == false)
     }
+
+    // MARK: - Pending laps
+
+    @Test func announcedLapStaysOwedUntilGameCenterAcceptsIt() {
+        let defaults = scratchDefaults()
+        let board = "astrocross.bestlap.oval.v2"
+        let outbox = PendingLapOutbox(defaults: defaults)
+
+        outbox.remember(leaderboardID: board, hundredths: 1000)
+        // A failed submit does not call `didSubmit`. The lap is still owed
+        // after a relaunch, which is the force-quit on the results card.
+        let reloaded = PendingLapOutbox(defaults: defaults)
+        #expect(reloaded.owedHundredths(leaderboardID: board) == 1000)
+        #expect(reloaded.pending == [PendingLap(leaderboardID: board, hundredths: 1000)])
+
+        reloaded.didSubmit(leaderboardID: board, hundredths: 1100)
+        #expect(reloaded.owedHundredths(leaderboardID: board) == 1000)
+
+        reloaded.didSubmit(leaderboardID: board, hundredths: 1000)
+        #expect(reloaded.owedHundredths(leaderboardID: board) == nil)
+        #expect(PendingLapOutbox(defaults: defaults).pending.isEmpty)
+    }
+
+    @Test func aFasterPendingLapReplacesASlowerOne() {
+        let defaults = scratchDefaults()
+        let oval = "astrocross.bestlap.oval.v2"
+        let wedge = "astrocross.bestlap.wedge.v2"
+        let outbox = PendingLapOutbox(defaults: defaults)
+
+        outbox.remember(leaderboardID: oval, hundredths: 1100)
+        outbox.remember(leaderboardID: oval, hundredths: 1200)
+        outbox.remember(leaderboardID: oval, hundredths: 0)
+        outbox.remember(leaderboardID: oval, hundredths: -5)
+        outbox.remember(leaderboardID: wedge, hundredths: 800)
+        #expect(outbox.owedHundredths(leaderboardID: oval) == 1100)
+
+        outbox.remember(leaderboardID: oval, hundredths: 900)
+        #expect(outbox.pending == [
+            PendingLap(leaderboardID: oval, hundredths: 900),
+            PendingLap(leaderboardID: wedge, hundredths: 800),
+        ])
+
+        // Landing the faster oval time clears that board and leaves wedge.
+        outbox.didSubmit(leaderboardID: oval, hundredths: 900)
+        #expect(outbox.pending == [PendingLap(leaderboardID: wedge, hundredths: 800)])
+        outbox.didSubmit(leaderboardID: wedge, hundredths: 700)
+        #expect(outbox.pending.isEmpty)
+    }
+
+    @Test func boardOpensOnlyAfterTheAnnouncedLapLands() {
+        #expect(!PendingLapOutbox.mayOfferBoard(announcedHundredths: 1000, acceptedHundredths: nil))
+        #expect(!PendingLapOutbox.mayOfferBoard(announcedHundredths: 1000, acceptedHundredths: 1100))
+        #expect(!PendingLapOutbox.mayOfferBoard(announcedHundredths: 0, acceptedHundredths: 0))
+        #expect(PendingLapOutbox.mayOfferBoard(announcedHundredths: 1000, acceptedHundredths: 1000))
+        #expect(PendingLapOutbox.mayOfferBoard(announcedHundredths: 1000, acceptedHundredths: 900))
+    }
+
+    private func scratchDefaults() -> UserDefaults {
+        let name = "PendingLapOutbox-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
 }
