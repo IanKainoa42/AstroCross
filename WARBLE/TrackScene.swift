@@ -141,6 +141,8 @@ final class TrackScene: SKScene {
     private var ledWasLit = false
     /// Where across the road a slope ship last lit each sample, so its trail follows it.
     private var ledOffset: [Double] = []
+    /// Which inside berm lit each sample's centre LEDs.
+    private var ledLane: [Int] = []
     private static let ledBuckets = 4
     private static let ledColours: [SKColor] = [
         SKColor(red: 0.72, green: 0.25, blue: 1.0, alpha: 1),
@@ -581,6 +583,7 @@ final class TrackScene: SKScene {
         let count = track.samples.count
         ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
         ledOffset = Array(repeating: 0, count: count)
+        ledLane = Array(repeating: 0, count: count)
         ledNodes = LED.allCases.map { kind in
             (0 ..< Self.ledBuckets).map { bucket in
                 (0 ..< 2).map { raised in
@@ -620,12 +623,13 @@ final class TrackScene: SKScene {
         let top = max(configuration.terminalSpeed, 1e-6)
         // Just the cells under the ship and the one behind it; the fade
         // behind it does the trailing.
-        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int, offset: Double = 0) {
+        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int, offset: Double = 0, lane: Int = 0) {
             guard amount > 0.03 else { return }
             for (d, w) in [(0, Float(1)), (-ahead, Float(0.6))] {
                 let i = (centre + d + count) % count
                 ledLevel[kind.rawValue][i] = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
                 if kind == .slope { ledOffset[i] = offset }
+                if kind == .centre { ledLane[i] = lane }
             }
         }
         for (carIndex, car) in snapshot.cars.enumerated() where !car.wrecked {
@@ -643,11 +647,11 @@ final class TrackScene: SKScene {
             }
             let pull = simd_length(track.slopeVector(at: i))
             if pull > 0.05 { inject(.slope, i, min(1, pull) * (0.45 + 0.55 * speed), ahead: ahead, offset: offset) }
-            let ridge = track.centerBerm(at: i)
-            if ridge > 0.05 {
-                let gap = abs(offset - track.centerOffset(at: i))
+            if let lane = track.insideLane(near: offset, at: i) {
+                let ridge = lane.strength
+                let gap = abs(offset - lane.offset)
                 let reach = max(0, 1 - gap / (0.1 * ridge + 0.06))
-                inject(.centre, i, ridge * reach * (0.35 + 0.65 * speed), ahead: ahead)
+                inject(.centre, i, ridge * reach * (0.35 + 0.65 * speed), ahead: ahead, lane: lane.lane)
                 if carIndex == 0, !spectating, reach > 0 {
                     FeedbackCenter.shared.ridgeBump(strength: ridge * reach * (0.4 + 0.6 * speed))
                 }
@@ -693,11 +697,13 @@ final class TrackScene: SKScene {
                     let middle = track.samples[i].point + track.samples[i].normal * ledOffset[i]
                     chevron(into: path, at: middle, pointing: pull / felt, size: configuration.shipRadius * (0.9 + 0.5 * min(1, felt)))
                 case .centre:
-                    guard track.centerBerm(at: i) > 0.05, track.centerBerm(at: j) > 0.05 else { continue }
+                    let lane = ledLane[i]
+                    let strength = track.insideLanes[lane].strength
+                    guard strength[i] > 0.05, strength[j] > 0.05 else { continue }
                     func side(_ k: Int, _ sign: Double) -> CGPoint {
-                        let along = track.insideBermDirection(at: k)
+                        let along = track.insideBermDirection(lane: lane, at: k)
                         let across = SIMD2(-along.y, along.x)
-                        return point(track.insideBermPoint(at: k) + across * (sign * 0.025 * track.centerBerm(at: k)))
+                        return point(track.insideBermPoint(lane: lane, at: k) + across * (sign * 0.025 * strength[k]))
                     }
                     path.addLines(between: [side(i, 1), side(j, 1), side(j, -1), side(i, -1)])
                     path.closeSubpath()
@@ -1080,30 +1086,33 @@ final class TrackScene: SKScene {
         // Motocross center berm ridges for inside lines
         let centerGlowPath = CGMutablePath()
         let centerLinePath = CGMutablePath()
-        for i in start ..< end {
-            let next = wrap(i + 1)
-            let cb = track.centerBerm(at: i)
-            guard cb > 0.05 else { continue }
-            let p1 = point(track.insideBermPoint(at: i))
-            let p2 = point(track.insideBermPoint(at: next))
-            centerGlowPath.move(to: p1)
-            centerGlowPath.addLine(to: p2)
-            centerLinePath.move(to: p1)
-            centerLinePath.addLine(to: p2)
-        }
         // The inside berm's mound, as wide as the berm is tall, so it swells
         // in the middle and thins to nothing at its ends.
         let moundPath = CGMutablePath()
-        let ridged = (start ..< end).filter { track.centerBerm(at: wrap($0)) > 0.05 }
-        for stretch in Self.runs(of: ridged) {
-            func side(_ i: Int, _ sign: Double) -> CGPoint {
-                let index = wrap(i)
-                let along = track.insideBermDirection(at: index)
-                let across = SIMD2(-along.y, along.x)
-                return point(track.insideBermPoint(at: index) + across * (sign * 0.1 * track.centerBerm(at: index)))
+        // Each lane on its own, so two side by side both draw.
+        for lane in track.insideLanes.indices {
+            let strength = track.insideLanes[lane].strength
+            for i in start ..< end {
+                let next = wrap(i + 1)
+                guard strength[i] > 0.05 else { continue }
+                let p1 = point(track.insideBermPoint(lane: lane, at: i))
+                let p2 = point(track.insideBermPoint(lane: lane, at: next))
+                centerGlowPath.move(to: p1)
+                centerGlowPath.addLine(to: p2)
+                centerLinePath.move(to: p1)
+                centerLinePath.addLine(to: p2)
             }
-            moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
-            moundPath.closeSubpath()
+            let ridged = (start ..< end).filter { strength[wrap($0)] > 0.05 }
+            for stretch in Self.runs(of: ridged) {
+                func side(_ i: Int, _ sign: Double) -> CGPoint {
+                    let index = wrap(i)
+                    let along = track.insideBermDirection(lane: lane, at: index)
+                    let across = SIMD2(-along.y, along.x)
+                    return point(track.insideBermPoint(lane: lane, at: index) + across * (sign * 0.1 * strength[index]))
+                }
+                moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
+                moundPath.closeSubpath()
+            }
         }
         chunk.centerBermMound.path = moundPath
         chunk.centerBermGlow.path = centerGlowPath

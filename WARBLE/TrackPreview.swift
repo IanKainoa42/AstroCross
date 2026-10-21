@@ -79,13 +79,15 @@ struct TrackOutlineView: View {
                     context.stroke(berm, with: .color(Color(red: 0.82, green: 0.35, blue: 1.0).opacity(0.95)), lineWidth: 2.5)
                 }
                 // Center berm ridges along inside lines.
-                for i in stride(from: 0, to: count, by: 4) where track.isRaised(i) == raised {
-                    let next = (i + 4) % count
-                    if track.centerBerm(at: i) > 0.05 {
-                        var centerPath = Path()
-                        centerPath.move(to: fit.map(track.insideBermPoint(at: i)))
-                        centerPath.addLine(to: fit.map(track.insideBermPoint(at: next)))
-                        context.stroke(centerPath, with: .color(Color(red: 0.35, green: 0.85, blue: 1.0).opacity(0.85)), lineWidth: 1.8)
+                for lane in track.insideLanes.indices {
+                    for i in stride(from: 0, to: count, by: 4) where track.isRaised(i) == raised {
+                        let next = (i + 4) % count
+                        if track.insideLanes[lane].strength[i] > 0.05 {
+                            var centerPath = Path()
+                            centerPath.move(to: fit.map(track.insideBermPoint(lane: lane, at: i)))
+                            centerPath.addLine(to: fit.map(track.insideBermPoint(lane: lane, at: next)))
+                            context.stroke(centerPath, with: .color(Color(red: 0.35, green: 0.85, blue: 1.0).opacity(0.85)), lineWidth: 1.8)
+                        }
                     }
                 }
             }

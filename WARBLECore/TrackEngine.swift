@@ -1572,8 +1572,10 @@ public struct TrackEngine: Sendable {
         // of a corner's inside line.
         // A drawn line runs wherever it was drawn across the road: the
         // window is measured from the line, and it holds along the line.
-        let cb = track.centerBerm(at: placement.sampleIndex)
-        let lineOffset = track.centerOffset(at: placement.sampleIndex)
+        // Two running side by side: the one nearest the ship holds it.
+        let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex)
+        let cb = lane?.strength ?? 0
+        let lineOffset = lane?.offset ?? 0
         let drawn = lineOffset != 0
         let lineU = drawn ? max(-1.0, min(1.0, (placement.offset - lineOffset) / halfWidth)) : normU
         if cb > 0.05, !car.railContact, abs(lineU) < 0.35 {
@@ -1589,7 +1591,7 @@ public struct TrackEngine: Sendable {
                         car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * 8.0 * dt))
                     }
                     let travel = atan2(car.velocity.y, car.velocity.x)
-                    let lineDirection = drawn ? track.insideBermDirection(at: placement.sampleIndex) : placement.tangent
+                    let lineDirection = drawn ? track.insideBermDirection(lane: lane?.lane ?? 0, at: placement.sampleIndex) : placement.tangent
                     let trackDir = atan2(lineDirection.y, lineDirection.x)
                     var error = trackDir - travel
                     error = atan2(sin(error), cos(error))

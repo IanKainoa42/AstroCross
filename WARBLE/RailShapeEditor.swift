@@ -758,13 +758,17 @@ struct RailShapeEditor: View {
         return sample.point + sample.normal * block.offset
     }
 
+    /// How far off an island's edge a tap still picks it, in points. Small,
+    /// so a tap just beside one sets a new island next to it.
+    static let islandTapSlop = 6.0
+
     /// The island under the point, or nearest it within reach.
-    private func nearestIsland(to point: CGPoint, _ view: MapView) -> Int? {
+    private func nearestIsland(to point: CGPoint, _ view: MapView, within slop: Double = Double(Self.reach) / 2) -> Int? {
         let world = view.world(point)
         var best: (island: Int, distance: Double)?
         for block in track.blocks {
             let edge = (simd_distance(block.closest(to: world), world) - block.radius) * view.perUnit
-            if edge < Double(Self.reach) / 2, edge < (best?.distance ?? .infinity) {
+            if edge < slop, edge < (best?.distance ?? .infinity) {
                 best = (block.island, edge)
             }
         }
@@ -1033,7 +1037,7 @@ struct RailShapeEditor: View {
             ))
             selectedRhythm = blueprint.rhythms.count - 1
         case .islands:
-            if let island = nearestIsland(to: point, view) {
+            if let island = nearestIsland(to: point, view, within: Self.islandTapSlop) {
                 selectedIsland = selectedIsland == island ? nil : island
                 return
             }
@@ -1503,11 +1507,14 @@ struct RailShapeEditor: View {
             // Inside berms where they hold: down the middle, or wherever
             // across the road a line was drawn.
             var inside = Path()
-            for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
-                let next = indices[(slot + 1) % indices.count]
-                guard track.centerBerm(at: index) > 0.05, track.centerBerm(at: next) > 0.05 else { continue }
-                inside.move(to: view.screen(track.insideBermPoint(at: index)))
-                inside.addLine(to: view.screen(track.insideBermPoint(at: next)))
+            for lane in track.insideLanes.indices {
+                let strength = track.insideLanes[lane].strength
+                for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+                    let next = indices[(slot + 1) % indices.count]
+                    guard strength[index] > 0.05, strength[next] > 0.05 else { continue }
+                    inside.move(to: view.screen(track.insideBermPoint(lane: lane, at: index)))
+                    inside.addLine(to: view.screen(track.insideBermPoint(lane: lane, at: next)))
+                }
             }
             context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: tool == .inside ? 3 : 2, lineCap: .round))
         }

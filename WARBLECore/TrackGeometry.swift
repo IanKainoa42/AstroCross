@@ -993,6 +993,17 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Where the cyan inside berm runs across the road at each sample,
     /// signed like `Placement.offset`: 0 down the middle.
     public let centerOffset: [Double]
+    /// Every inside berm on its own, so two can run side by side: the
+    /// painted one down the middle first, then each drawn line.
+    /// `centerBerm`/`centerOffset` are the strongest of them at a sample.
+    public let insideLanes: [InsideLane]
+
+    /// One inside berm laid on the samples: how strong it is at each, and
+    /// where it runs across the road.
+    public struct InsideLane: Equatable, Sendable {
+        public var strength: [Double]
+        public var offset: [Double]
+    }
     /// Where leaving a pocket's berm throws a ship, sample by sample.
     public let toss: [Toss?]
     /// The solid blocks on the road.
@@ -1100,14 +1111,42 @@ public struct TrackGeometry: Equatable, Sendable {
         samples[index].point + samples[index].normal * centerOffset(at: index)
     }
 
+    /// Where one lane's inside berm is drawn at a sample.
+    public func insideBermPoint(lane: Int, at index: Int) -> SIMD2<Double> {
+        samples[index].point + samples[index].normal * insideLanes[lane].offset[index]
+    }
+
     /// Which way the inside berm runs at a sample: down the road, leaning
     /// with the line where it crosses it.
     public func insideBermDirection(at index: Int) -> SIMD2<Double> {
         let next = (index + 1) % samples.count
-        let slope = (centerOffset(at: next) - centerOffset(at: index)) / max(segmentLength[index], 1e-9)
-        let direction = samples[index].tangent + samples[index].normal * slope
+        return insideDirection(index, lean: centerOffset(at: next) - centerOffset(at: index))
+    }
+
+    /// Which way one lane's inside berm runs at a sample.
+    public func insideBermDirection(lane: Int, at index: Int) -> SIMD2<Double> {
+        let next = (index + 1) % samples.count
+        let offset = insideLanes[lane].offset
+        return insideDirection(index, lean: offset[next] - offset[index])
+    }
+
+    private func insideDirection(_ index: Int, lean: Double) -> SIMD2<Double> {
+        let direction = samples[index].tangent + samples[index].normal * (lean / max(segmentLength[index], 1e-9))
         let length = simd_length(direction)
         return length > 1e-9 ? direction / length : samples[index].tangent
+    }
+
+    /// The inside berm nearest a place across the road at a sample, of
+    /// those holding there: which lane, how strong, and where it runs.
+    public func insideLane(near offset: Double, at index: Int) -> (lane: Int, strength: Double, offset: Double)? {
+        var best: (lane: Int, strength: Double, offset: Double)?
+        for (number, lane) in insideLanes.enumerated() where lane.strength.indices.contains(index) && lane.strength[index] > 0.05 {
+            let at = lane.offset[index]
+            if best.map({ abs(at - offset) < abs($0.offset - offset) }) ?? true {
+                best = (number, lane.strength[index], at)
+            }
+        }
+        return best
     }
 
     public func toss(at index: Int) -> Toss? {
@@ -1632,6 +1671,9 @@ public struct TrackGeometry: Equatable, Sendable {
         // Across the road, -1...1, for drawn lines; widths are known later.
         var centerAcross = bermLeft
         let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length) }
+        var paintedLane = bermLeft
+        var lineStrength = lines.map { _ in bermLeft }
+        var lineAcross = lineStrength
         left.reserveCapacity(count)
         right.reserveCapacity(count)
         for (index, sample) in samples.enumerated() {
@@ -1663,6 +1705,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
                 if insideRuns == nil {
                     centerBerm[index] = max(centerBerm[index], felt.center)
+                    paintedLane[index] = centerBerm[index]
                 }
             }
             for slope in slopeRuns {
@@ -1681,9 +1724,13 @@ public struct TrackGeometry: Equatable, Sendable {
             }
             for run in insideRuns ?? [] {
                 centerBerm[index] = max(centerBerm[index], Self.bermRun(run, at: s, length: laid.length).strength)
+                paintedLane[index] = centerBerm[index]
             }
-            for line in lines {
-                guard let felt = Self.lineHold(line, at: s, length: laid.length), felt.strength >= centerBerm[index] else { continue }
+            for (number, line) in lines.enumerated() {
+                guard let felt = Self.lineHold(line, at: s, length: laid.length) else { continue }
+                lineStrength[number][index] = felt.strength
+                lineAcross[number][index] = felt.across
+                guard felt.strength >= centerBerm[index] else { continue }
                 centerBerm[index] = felt.strength
                 centerAcross[index] = felt.across
             }
@@ -1787,10 +1834,12 @@ public struct TrackGeometry: Equatable, Sendable {
         rhythmPockets = rhythm.pockets.map {
             RhythmPocket(rhythm: $0.rhythm, pocket: $0.pocket, side: $0.side, sampleIndex: sample(atLaid: $0.at))
         }
-        centerOffset = (0 ..< count).map { index in
-            let across = centerAcross[index]
-            return across * (across >= 0 ? left[index] : right[index])
+        func offsets(_ across: [Double]) -> [Double] {
+            (0 ..< count).map { across[$0] * (across[$0] >= 0 ? left[$0] : right[$0]) }
         }
+        centerOffset = offsets(centerAcross)
+        insideLanes = [InsideLane(strength: paintedLane, offset: Array(repeating: 0, count: count))]
+            + zip(lineStrength, lineAcross).map { InsideLane(strength: $0, offset: offsets($1)) }
 
         // Each pocket but the last throws toward the next, from where its
         // berm starts to just past where it ends -- off the lip, at the

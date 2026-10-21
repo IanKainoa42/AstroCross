@@ -506,6 +506,28 @@ struct RhythmTests {
         #expect(!TrackGeometry(blueprint: Self.blueprint()).centerBerm.contains { $0 > 0 })
     }
 
+    @Test("Two inside lines side by side both hold, each nearest its own")
+    func sideBySideInsideLines() {
+        var blueprint = Self.blueprint()
+        blueprint.insideLines = [-0.4, 0.4].map { across in
+            .init(points: [
+                .init(at: .init(piece: Self.straight, along: 0.2), across: across),
+                .init(at: .init(piece: Self.straight, along: 0.8), across: across),
+            ])
+        }
+        let track = TrackGeometry(blueprint: blueprint)
+        let middle = Self.index(track, piece: Self.straight, along: 0.5)
+        let left = 0.4 * track.leftWidth[middle], right = -0.4 * track.rightWidth[middle]
+        let nearLeft = track.insideLane(near: left + 0.02, at: middle)
+        let nearRight = track.insideLane(near: right - 0.02, at: middle)
+        #expect(abs((nearLeft?.offset ?? 0) - left) < 0.01)
+        #expect(abs((nearRight?.offset ?? 0) - right) < 0.01)
+        #expect(nearLeft?.lane != nearRight?.lane)
+        #expect((nearLeft?.strength ?? 0) > 0.99 && (nearRight?.strength ?? 0) > 0.99)
+        // One line alone reads the same lane as before.
+        #expect(TrackGeometry(blueprint: Self.blueprint()).insideLane(near: 0, at: middle) == nil)
+    }
+
     @Test("A shakily drawn inside line still runs smooth")
     func drawnInsideLineIsSmooth() {
         var blueprint = Self.blueprint()
