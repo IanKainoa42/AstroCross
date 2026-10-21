@@ -1,0 +1,707 @@
+import Foundation
+import simd
+
+extension TrackGeometry {
+    /// One slope pad laid on the samples: how much of it each sample is under.
+    public struct PadField: Equatable, Sendable {
+        public var weights: [Double]
+        public var centre: Int
+        public var across: Double
+        public var half: Double
+        public var radians: Double
+        public var depth: Double
+        /// Set when the pad pulls one fixed way, in world axes.
+        public var world: SIMD2<Double>?
+    }
+
+    /// One inside berm laid on the samples: how strong it is at each, and
+    /// where it runs across the road.
+    public struct InsideLane: Equatable, Sendable {
+        public var strength: [Double]
+        public var offset: [Double]
+    }
+
+    public struct RhythmPocket: Equatable, Sendable {
+        public var rhythm: Int
+        public var pocket: Int
+        public var side: RailSide
+        public var sampleIndex: Int
+    }
+
+    /// A pocket's throw: riding `side`, leaving it launches the ship off
+    /// the lip at `pitch` (radians off the road, away from `side`), turned
+    /// `strength` of the way there. `landing` is the next pocket's pin.
+    public struct Toss: Equatable, Sendable {
+        public var side: RailSide
+        public var landing: Int
+        public var landingSide: RailSide
+        public var strength: Double
+        public var pitch: Double
+    }
+
+    /// A solid block: every point within `radius` of its spine, a line
+    /// down the road at the block's place across it.
+    public struct Block: Equatable, Sendable {
+        public var spine: [SIMD2<Double>]
+        public var radius: Double
+        /// The sample under its middle, and how far along the lap it
+        /// reaches each way from there.
+        public var sampleIndex: Int
+        public var reach: Double
+        /// Where its middle sits across the road, like `Placement.offset`.
+        public var offset: Double
+        public var raised: Bool
+        /// Which of the blueprint's islands it is.
+        public var island: Int
+
+        /// The nearest point on the spine to `position`.
+        public func closest(to position: SIMD2<Double>) -> SIMD2<Double> {
+            guard var best = spine.first else { return position }
+            var bestDistance = simd_length_squared(position - best)
+            for index in spine.indices.dropLast() {
+                let start = spine[index]
+                let edge = spine[index + 1] - start
+                let lengthSquared = simd_length_squared(edge)
+                let t = lengthSquared > 1e-12 ? min(1, max(0, simd_dot(position - start, edge) / lengthSquared)) : 0
+                let point = start + edge * t
+                let distance = simd_length_squared(position - point)
+                if distance < bestDistance {
+                    best = point
+                    bestDistance = distance
+                }
+            }
+            return best
+        }
+    }
+
+    // MARK: Feature Queries
+
+    /// Where pad `pad` reaches across the road at sample `index`: its right
+    /// and left edges, or nil where the patch is not.
+    public func padEdges(_ pad: Int, at index: Int) -> (right: SIMD2<Double>, left: SIMD2<Double>)? {
+        guard pads.indices.contains(pad), samples.indices.contains(index), pads[pad].weights[index] > 0.5 else { return nil }
+        let field = pads[pad]
+        func at(_ across: Double) -> SIMD2<Double> {
+            samples[index].point + samples[index].normal * offset(across: max(-1, min(1, across)), at: index)
+        }
+        return (at(field.across - field.half), at(field.across + field.half))
+    }
+
+    /// The direction pad `pad` pulls at sample `index`, unit length, in world axes.
+    public func padDirection(_ pad: Int, at index: Int) -> SIMD2<Double> {
+        guard pads.indices.contains(pad), samples.indices.contains(index) else { return .zero }
+        if let world = pads[pad].world { return world }
+        let r = pads[pad].radians
+        return samples[index].tangent * cos(r) + samples[index].normal * sin(r)
+    }
+
+    /// A pad's patch on the map: the corners of its outline, in order.
+    public func padOutline(_ pad: Int) -> [SIMD2<Double>] {
+        guard pads.indices.contains(pad) else { return [] }
+        let field = pads[pad]
+        let count = samples.count
+        guard let gap = (0 ..< count).first(where: { field.weights[$0] <= 0.5 }) else { return [] }
+        let run = (1 ... count).map { (gap + $0) % count }.filter { field.weights[$0] > 0.5 }
+        func edge(_ across: Double) -> [SIMD2<Double>] {
+            run.map { samples[$0].point + samples[$0].normal * offset(across: max(-1, min(1, across)), at: $0) }
+        }
+        return edge(field.across - field.half) + edge(field.across + field.half).reversed()
+    }
+
+    /// The pull of every slope pad under a ship at `offset` from the
+    /// centreline of sample `index`, a share of `slopePull`, in world axes.
+    public func padPull(at index: Int, offset: Double) -> SIMD2<Double> {
+        var pull = SIMD2<Double>(0, 0)
+        guard !pads.isEmpty, samples.indices.contains(index) else { return pull }
+        let across = self.across(offset: offset, at: index)
+        let sample = samples[index]
+        for pad in pads {
+            let along = pad.weights[index]
+            guard along > 0 else { continue }
+            let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(across - pad.across))
+            guard side > 0 else { continue }
+            let felt = along * side * min(TrackBlueprint.slopeMaxDepth, pad.depth)
+            pull += (pad.world ?? sample.normal * sin(pad.radians) + sample.tangent * cos(pad.radians)) * felt
+        }
+        return pull
+    }
+
+    public func berm(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermLeft : bermRight
+        return values.indices.contains(index) ? values[index] : 0
+    }
+
+    /// Inside a painted berm, merges and all -- where a berm is drawn. Its
+    /// hold eases on past the painted ends, and drawing that too ran the
+    /// line over whatever came next, the finish line included.
+    public func isBermed(_ side: RailSide, at index: Int) -> Bool {
+        berm(side, at: index) >= 0.99
+    }
+
+    public func slope(at index: Int) -> Double {
+        slope.indices.contains(index) ? slope[index] : 0
+    }
+
+    public func slopeAlong(at index: Int) -> Double {
+        slopeAlong.indices.contains(index) ? slopeAlong[index] : 0
+    }
+
+    /// A slope's pull here as a direction on the map, as long as its share
+    /// of `slopePull`. Zero off every slope.
+    public func slopeVector(at index: Int) -> SIMD2<Double> {
+        guard samples.indices.contains(index) else { return .zero }
+        return samples[index].normal * slope(at: index) + samples[index].tangent * slopeAlong(at: index)
+    }
+
+    public func centerBerm(at index: Int) -> Double {
+        centerBerm.indices.contains(index) ? centerBerm[index] : 0
+    }
+
+    public func centerOffset(at index: Int) -> Double {
+        centerOffset.indices.contains(index) ? centerOffset[index] : 0
+    }
+
+    /// Where the cyan inside berm is drawn at a sample.
+    public func insideBermPoint(at index: Int) -> SIMD2<Double> {
+        samples[index].point + samples[index].normal * centerOffset(at: index)
+    }
+
+    /// Where one lane's inside berm is drawn at a sample.
+    public func insideBermPoint(lane: Int, at index: Int) -> SIMD2<Double> {
+        samples[index].point + samples[index].normal * insideLanes[lane].offset[index]
+    }
+
+    /// Which way the inside berm runs at a sample: down the road, leaning
+    /// with the line where it crosses it.
+    public func insideBermDirection(at index: Int) -> SIMD2<Double> {
+        let next = (index + 1) % samples.count
+        return insideDirection(index, lean: centerOffset(at: next) - centerOffset(at: index))
+    }
+
+    /// Which way one lane's inside berm runs at a sample.
+    public func insideBermDirection(lane: Int, at index: Int) -> SIMD2<Double> {
+        let next = (index + 1) % samples.count
+        let offset = insideLanes[lane].offset
+        return insideDirection(index, lean: offset[next] - offset[index])
+    }
+
+    private func insideDirection(_ index: Int, lean: Double) -> SIMD2<Double> {
+        let direction = samples[index].tangent + samples[index].normal * (lean / max(segmentLength[index], 1e-9))
+        let length = simd_length(direction)
+        return length > 1e-9 ? direction / length : samples[index].tangent
+    }
+
+    /// The inside berm nearest a place across the road at a sample, of
+    /// those holding there: which lane, how strong, and where it runs.
+    public func insideLane(near offset: Double, at index: Int) -> (lane: Int, strength: Double, offset: Double)? {
+        var best: (lane: Int, strength: Double, offset: Double)?
+        for (number, lane) in insideLanes.enumerated() where lane.strength.indices.contains(index) && lane.strength[index] > 0.05 {
+            let at = lane.offset[index]
+            if best.map({ abs(at - offset) < abs($0.offset - offset) }) ?? true {
+                best = (number, lane.strength[index], at)
+            }
+        }
+        return best
+    }
+
+    public func toss(at index: Int) -> Toss? {
+        toss.indices.contains(index) ? toss[index] : nil
+    }
+
+    /// Where an inside berm is drawn, as arc-length runs round the lap,
+    /// wrapping past the line. Whether painted or drawn down a rail berm.
+    public func insideBermRuns() -> [(start: Double, end: Double)] {
+        let count = samples.count
+        guard count > 0 else { return [] }
+        func on(_ index: Int) -> Bool { centerBerm[index] >= 0.5 }
+        if !centerBerm.contains(where: { $0 < 0.5 }) { return [(0, totalLength)] }
+        guard let first = (0 ..< count).first(where: { on($0) && !on(($0 - 1 + count) % count) }) else { return [] }
+        var runs: [(start: Double, end: Double)] = []
+        var index = first
+        var seen = 0
+        while seen < count {
+            if on(index) {
+                let start = samples[index].arcLength
+                while on((index + 1) % count), seen < count {
+                    index = (index + 1) % count
+                    seen += 1
+                }
+                runs.append((start, samples[index].arcLength))
+            }
+            index = (index + 1) % count
+            seen += 1
+        }
+        return runs
+    }
+
+    // MARK: Kickers, Handles, and Painted Berms
+
+    /// Arc length a tooth's square face spans.
+    public static let toothFace = 0.05
+
+    /// How far a warble presses each rail in, `u` along a piece `span` long.
+    /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
+    public static func kick(_ warble: TrackBlueprint.Warble, at u: Double, along span: Double) -> (left: Double, right: Double) {
+        switch warble {
+        case .berm:
+            // A berm holds, it never presses: its line is the rail's.
+            return (0, 0)
+        case let .alternating(wavelength, depth):
+            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
+            let wave = sin(2 * .pi * u / wavelength)
+            return (depth * pow(max(0, wave), 2) * envelope, depth * pow(max(0, -wave), 2) * envelope)
+        case let .whoops(wavelength, depth):
+            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
+            let pinch = depth * pow(sin(.pi * u / wavelength), 2) * envelope
+            return (pinch, pinch)
+        case let .teeth(side, spacing, depth):
+            guard spacing > 0 else { return (0, 0) }
+            let phase = (u / spacing).truncatingRemainder(dividingBy: 1)
+            // The face takes `toothFace` along, steep enough to hit nose first
+            // but never a single-sample cliff a fast ship could tunnel past.
+            let face = min(0.5, toothFace / spacing)
+            let shape = phase < face ? phase / face : (1 - phase) / (1 - face)
+            // The last tooth fades so the piece never ends on a step.
+            let inset = depth * shape * smoothstep(0, spacing, span - u)
+            return side == .left ? (inset, 0) : (0, inset)
+        }
+    }
+
+    /// The cyan center berm is shorter than the outer rail berm, concentrated on the apex middle 60%
+    /// of the turn so pilots have room to dive in, transfer across ruts, or skip the corner.
+    private static func centerBermEnvelope(at u: Double, along span: Double) -> Double {
+        guard span > 0 else { return 0 }
+        let start = span * 0.20
+        let end = span * 0.80
+        guard u >= start && u <= end else { return 0 }
+        let trimmedSpan = end - start
+        let localU = u - start
+        return smoothstep(0, trimmedSpan * 0.25, localU) * smoothstep(0, trimmedSpan * 0.25, trimmedSpan - localU)
+    }
+
+    /// How far along the lap a small handle's pull reaches before the rail
+    /// is back to the piece's own width; a big pull reaches further. Two
+    /// handles closer than this on the same rail blend straight into each other.
+    public static let handleReach = 1.2
+    /// The steepest a handle leans its rail out of line, width per unit
+    /// along. Steeper is a step a ship gets snapped past rather than a
+    /// wall it hits, so a steeper pull is eased back to this.
+    public static let handleLean = 1.0
+    /// Least room a pushed-out rail leaves the rail of another stretch of
+    /// the lap, over and above the bend each may take.
+    public static let railClearance = 0.08
+    /// Road closer than this along the lap is one stretch: a corner's walls
+    /// are kept apart by `pinchInsideWalls`, not by `clearRails`.
+    static let sameStretch = 1.2
+
+    /// How far one handle's pull reaches: `handleReach`, or the reach the
+    /// handle asks for, or further for a pull big enough that its rail
+    /// would otherwise lean past `handleLean`.
+    static func handleReach(for offset: Double, asked: Double? = nil) -> Double {
+        max(asked ?? handleReach, abs(offset) * 1.6 / handleLean)
+    }
+    /// Two painted berms on the same rail with less than this between them
+    /// run as one, so the hold never lets go and grabs again between them.
+    public static let bermJoin = 0.6
+    /// Arc length the berm's hold eases in over before a painted stretch
+    /// starts and out over after it ends. A berm never moves the rail --
+    /// its line is the rail's, shaped by the handles -- so this is the only
+    /// thing about it with an end to feel.
+    public static let bermLead = 0.15
+    /// The steepest a lip throws, off the road (60°).
+    public static let maxTossPitch = Double.pi / 3
+
+    static let bermDepth = TrackBlueprint.bermDepth
+
+    /// A painted berm in laid units, merged with its neighbours.
+    struct BermRun {
+        var side: RailSide
+        var start: Double
+        var end: Double
+        var depth: Double
+        /// All the way round.
+        var ring = false
+    }
+
+    static func bermRuns(
+        _ stretches: [TrackBlueprint.BermStretch],
+        arc: (TrackBlueprint.Spot) -> Double?,
+        length: Double,
+        adding extra: [BermRun] = []
+    ) -> [BermRun] {
+        guard length > 0 else { return [] }
+        var runs: [BermRun] = []
+        for side in RailSide.allCases {
+            var spans: [BermRun] = stretches.filter { $0.side == side && $0.depth > 0 }.compactMap { stretch in
+                guard var start = arc(stretch.from), var end = arc(stretch.to), abs(end - start) > 1e-6 else { return nil }
+                if start >= length { start -= length }
+                if end >= length { end -= length }
+                if end <= start { end += length }
+                return BermRun(side: side, start: start, end: end, depth: stretch.depth)
+            }
+            // Runs already in laid units, from wherever on the lap they start.
+            spans += extra.filter { $0.side == side }.map { run in
+                var start = run.start.truncatingRemainder(dividingBy: length)
+                if start < 0 { start += length }
+                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth)
+            }
+            spans.sort { $0.start < $1.start }
+            var merged: [BermRun] = []
+            for span in spans {
+                if var last = merged.last, span.start <= last.end + bermJoin {
+                    last.end = max(last.end, span.end)
+                    last.depth = max(last.depth, span.depth)
+                    merged[merged.count - 1] = last
+                } else {
+                    merged.append(span)
+                }
+            }
+            // Across the line, the last run may reach round into the first.
+            if merged.count > 1, let first = merged.first, let last = merged.last, last.end + bermJoin >= first.start + length {
+                merged[merged.count - 1].end = max(last.end, first.end + length)
+                merged[merged.count - 1].depth = max(last.depth, first.depth)
+                merged.removeFirst()
+            }
+            for index in merged.indices where merged[index].end - merged[index].start >= length - bermJoin {
+                merged[index].ring = true
+            }
+            runs += merged
+        }
+        return runs
+    }
+
+    /// One berm run at `s`: how hard it holds a ship (`strength`, easing in
+    /// just past both ends), and the cyan center berm on the inside line.
+    static func bermRun(_ run: BermRun, at s: Double, length: Double) -> (strength: Double, center: Double) {
+        if run.ring {
+            let u = (s - run.start).truncatingRemainder(dividingBy: length)
+            return (1, centerBermEnvelope(at: u < 0 ? u + length : u, along: length))
+        }
+        let span = run.end - run.start
+        let lead = min(bermLead, span / 10)
+        var felt = (strength: 0.0, center: 0.0)
+        for u in [s - length, s, s + length] where u >= run.start - lead && u <= run.end + lead {
+            let strength = smoothstep(run.start - lead, run.start, u) * (1 - smoothstep(run.end, run.end + lead, u))
+            let center = u >= run.start && u <= run.end ? centerBermEnvelope(at: u - run.start, along: span) : 0
+            felt.strength = max(felt.strength, strength)
+            felt.center = max(felt.center, center)
+        }
+        return felt
+    }
+
+    /// How far a rail's handles move it at `s`: the handle behind and the
+    /// handle ahead, each easing out over its own reach or the gap between
+    /// them, whichever is shorter -- so close handles blend into one line
+    /// and far ones each leave a bump. `marks` is sorted, in laid units.
+    typealias Mark = (at: Double, offset: Double, reach: Double)
+
+    static func railShape(_ marks: [Mark], at s: Double, length: Double) -> Double {
+        guard let first = marks.first, let last = marks.last else { return 0 }
+        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.reach)
+        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.reach)
+        let gap = ahead.at - behind.at
+        guard gap > 1e-9 else { return ahead.offset }
+        return behind.offset * (1 - smoothstep(0, min(gap, behind.reach), s - behind.at))
+            + ahead.offset * (1 - smoothstep(0, min(gap, ahead.reach), ahead.at - s))
+    }
+
+    /// A rail's pull eased so the rail leans no steeper than `handleLean`,
+    /// only ever giving pull back: a push comes in, a pull lets out. Two
+    /// handles set close together with far-apart pulls meet part way.
+    static func leaningAtMost(_ pull: [Double], segments: [Double]) -> [Double] {
+        guard pull.contains(where: { $0 != 0 }) else { return pull }
+        var out = pull.map { max(0, $0) }
+        ease(&out, segments: segments, slope: handleLean)
+        // A pull eases out from where the push ends, not from zero, so the
+        // rail leans no steeper where one turns into the other.
+        var inward = zip(pull, out).map { $1 > 0 ? -$1 : max(0, -$0) }
+        ease(&inward, segments: segments, slope: handleLean)
+        return zip(out, inward).map { $0 - max(0, $1) }
+    }
+
+    // MARK: Rhythms and Inside Lines
+
+    /// A rhythm's pockets in the order flown, as indices into `pockets`,
+    /// with each one's arc length, unwrapped so they only climb.
+    public func lapOrder(of rhythm: TrackBlueprint.Rhythm) -> [(pocket: Int, at: Double)] {
+        var placed: [(pocket: Int, at: Double)] = rhythm.pockets.enumerated().compactMap { index, spot in
+            arcLength(of: spot).map { (index, $0) }
+        }
+        guard placed.count >= 2 else { return placed }
+        placed.sort { $0.at < $1.at }
+        var widest = (gap: placed[0].at + totalLength - placed[placed.count - 1].at, next: 0)
+        for index in 1 ..< placed.count where placed[index].at - placed[index - 1].at > widest.gap {
+            widest = (placed[index].at - placed[index - 1].at, index)
+        }
+        return Array(placed[widest.next...]) + placed[..<widest.next].map { ($0.pocket, $0.at + totalLength) }
+    }
+
+    /// The same rhythm with `count` pockets: new ones go after the last,
+    /// spaced as the rest are; dropped ones come off the end.
+    public func resizing(_ rhythm: TrackBlueprint.Rhythm, to count: Int) -> TrackBlueprint.Rhythm {
+        let count = min(4, max(2, count))
+        var copy = rhythm
+        var order = lapOrder(of: rhythm)
+        guard order.count >= 2 else { return copy }
+        while order.count > count {
+            copy.pockets.remove(at: order.removeLast().pocket)
+            order = lapOrder(of: copy)
+        }
+        let spacing = (order[order.count - 1].at - order[0].at) / Double(order.count - 1)
+        var last = order[order.count - 1].at
+        while copy.pockets.count < count {
+            last += max(0.2, spacing)
+            copy.pockets.append(spot(atArcLength: last))
+        }
+        return copy
+    }
+
+    /// A rhythm as laid: pocket handles and berms, and any chicane pulls,
+    /// in laid units. Each rhythm's pockets go in lap order, starting after
+    /// the widest gap between them, so one that straddles the line still
+    /// reads front to back and its sides alternate the way it is flown.
+    struct LaidRhythm {
+        struct Pocket {
+            var rhythm: Int
+            var pocket: Int
+            var side: RailSide
+            var at: Double
+        }
+        var handles: [TrackBlueprint.RailHandle] = []
+        var chicanes: [(side: RailSide, at: Double, offset: Double, reach: Double)] = []
+        var berms: [BermRun] = []
+        var pockets: [Pocket] = []
+    }
+
+    static func layRhythms(_ rhythms: [TrackBlueprint.Rhythm], arc: (TrackBlueprint.Spot) -> Double?, length: Double, width: (Double) -> Double) -> LaidRhythm {
+        var laid = LaidRhythm()
+        guard length > 0 else { return laid }
+        for (number, rhythm) in rhythms.enumerated() {
+            var placed: [(pocket: Int, at: Double)] = rhythm.pockets.enumerated().compactMap { index, spot in
+                arc(spot).map { (index, $0) }
+            }
+            guard placed.count >= 2 else { continue }
+            placed.sort { $0.at < $1.at }
+            // Start after the widest gap, round the line if need be.
+            var widest = (gap: placed[0].at + length - placed[placed.count - 1].at, next: 0)
+            for index in 1 ..< placed.count where placed[index].at - placed[index - 1].at > widest.gap {
+                widest = (placed[index].at - placed[index - 1].at, index)
+            }
+            let ordered = placed[widest.next...] + placed[..<widest.next].map { ($0.pocket, $0.at + length) }
+            let half = max(0.05, rhythm.width / 2)
+            for (order, pocket) in ordered.enumerated() {
+                let side = rhythm.side(ofPocket: order)
+                let other: RailSide = side == .left ? .right : .left
+                let spot = rhythm.pockets[pocket.pocket]
+                laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: rhythm.depth, reach: half))
+                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
+                if rhythm.bermed {
+                    laid.berms.append(BermRun(side: side, start: pocket.at - half, end: pocket.at + half, depth: bermDepth))
+                }
+                if rhythm.chicane > 0 {
+                    // A share of the way from the rail's own line to `chicaneFloor`.
+                    let at = pocket.at.truncatingRemainder(dividingBy: length)
+                    let pull = min(1, rhythm.chicane) * max(0, width(at) - chicaneFloor)
+                    laid.chicanes.append((other, at, -pull, handleReach(for: pull, asked: half)))
+                }
+            }
+        }
+        return laid
+    }
+
+    /// A drawn line in laid units: points in the order flown, each a
+    /// place along the lap and across the road. Points that double back
+    /// against the stroke are dropped, so the line runs one way.
+    struct LaidLine {
+        var points: [(at: Double, across: Double)]
+    }
+
+    static func layLine(_ line: TrackBlueprint.InsideLine, arc: (TrackBlueprint.Spot) -> Double?, length: Double) -> LaidLine? {
+        var points: [(at: Double, across: Double)] = line.points.compactMap { point in
+            arc(point.at).map { ($0, max(-1, min(1, point.across))) }
+        }
+        guard points.count >= 2, length > 0 else { return nil }
+        // Unwrap round the lap, each step the short way.
+        for index in 1 ..< points.count {
+            var step = (points[index].at - points[index - 1].at).truncatingRemainder(dividingBy: length)
+            if step > length / 2 { step -= length }
+            if step < -length / 2 { step += length }
+            points[index].at = points[index - 1].at + step
+        }
+        // Drawn against the run, it reads the other way round.
+        if points[points.count - 1].at < points[0].at { points.reverse() }
+        var kept = [points[0]]
+        for point in points.dropFirst() where point.at > kept[kept.count - 1].at + 1e-6 {
+            kept.append(point)
+        }
+        guard kept.count >= 2, kept[kept.count - 1].at - kept[0].at > 0.05 else { return nil }
+        return LaidLine(points: smoothed(kept))
+    }
+
+    /// Spacing a drawn line is resampled at before it is smoothed.
+    static let lineStep = 0.04
+    /// How far either way each smoothing pass averages a drawn line.
+    static let lineSmoothing = 0.3
+
+    /// A drawn line however shakily drawn, as a smooth one: resampled evenly
+    /// along the lap, then averaged three times over `lineSmoothing` either
+    /// way, the window shrinking to nothing at the ends so they stay where
+    /// they were drawn.
+    static func smoothed(_ points: [(at: Double, across: Double)]) -> [(at: Double, across: Double)] {
+        guard let first = points.first, let last = points.last else { return points }
+        let steps = max(2, Int(((last.at - first.at) / lineStep).rounded(.up)))
+        var next = 1
+        var across = (0 ... steps).map { step -> Double in
+            let at = first.at + (last.at - first.at) * Double(step) / Double(steps)
+            while next < points.count - 1, points[next].at < at { next += 1 }
+            let a = points[next - 1], b = points[next]
+            let t = max(0, min(1, (at - a.at) / max(b.at - a.at, 1e-9)))
+            return a.across + (b.across - a.across) * t
+        }
+        let reach = max(1, Int((lineSmoothing / ((last.at - first.at) / Double(steps))).rounded()))
+        for _ in 0 ..< 3 {
+            var sums = [0.0]
+            for value in across { sums.append(sums[sums.count - 1] + value) }
+            across = across.indices.map { index in
+                let r = min(reach, index, across.count - 1 - index)
+                return (sums[index + r + 1] - sums[index - r]) / Double(2 * r + 1)
+            }
+        }
+        return across.enumerated().map { step, value in
+            (first.at + (last.at - first.at) * Double(step) / Double(steps), value)
+        }
+    }
+
+    /// A drawn line at `s`: how hard it holds (easing in and out over
+    /// `bermLead` past its ends, like a berm) and where it runs across.
+    static func lineHold(_ line: LaidLine, at s: Double, length: Double) -> (strength: Double, across: Double)? {
+        guard let first = line.points.first, let last = line.points.last else { return nil }
+        let lead = min(bermLead, (last.at - first.at) / 10)
+        for u in [s - length, s, s + length] where u >= first.at - lead && u <= last.at + lead {
+            let strength = smoothstep(first.at - lead, first.at, u) * (1 - smoothstep(last.at, last.at + lead, u))
+            guard strength > 0 else { continue }
+            if u <= first.at { return (strength, first.across) }
+            if u >= last.at { return (strength, last.across) }
+            let next = line.points.firstIndex { $0.at >= u } ?? line.points.count - 1
+            let a = line.points[next - 1], b = line.points[next]
+            let t = (u - a.at) / max(b.at - a.at, 1e-9)
+            return (strength, a.across + (b.across - a.across) * t)
+        }
+        return nil
+    }
+
+    // MARK: Laying Tosses, Islands, and Slope Pads
+
+    /// Each pocket but the last throws toward the next, from where its
+    /// berm starts to just past where it ends -- off the lip, at the
+    /// steepest pitch its rail climbs back out of the pocket, so a deeper
+    /// or sharper pocket throws steeper, like the lip of a jump.
+    static func layTosses(
+        pockets: [LaidRhythm.Pocket],
+        rhythms: [TrackBlueprint.Rhythm],
+        samples: [Sample],
+        left: [Double],
+        right: [Double],
+        running: Double,
+        laidLength: Double,
+        sampleAtLaid: (Double) -> Int
+    ) -> [Toss?] {
+        let count = samples.count
+        let scale = running / laidLength
+        var toss = [Toss?](repeating: nil, count: count)
+        for (from, to) in zip(pockets, pockets.dropFirst()) where from.rhythm == to.rhythm {
+            let strength = rhythms[from.rhythm].toss
+            guard strength > 0 else { continue }
+            let half = max(0.05, rhythms[from.rhythm].width / 2)
+            let rail = from.side == .left ? left : right
+            var pitch = 0.0
+            var index = sampleAtLaid(from.at)
+            let lip = sampleAtLaid(from.at + half + bermLead)
+            while index != lip {
+                let next = (index + 1) % count
+                var run = samples[next].arcLength - samples[index].arcLength
+                if run <= 0 { run += running }
+                pitch = max(pitch, atan2(rail[index] - rail[next], run))
+                index = next
+            }
+            let landing = sampleAtLaid(to.at)
+            for index in 0 ..< count {
+                let s = samples[index].arcLength / scale
+                for u in [s - laidLength, s, s + laidLength] where u >= from.at - half && u <= from.at + half + bermLead {
+                    toss[index] = Toss(side: from.side, landing: landing, landingSide: to.side, strength: min(1, strength), pitch: min(maxTossPitch, pitch))
+                }
+            }
+        }
+        return toss
+    }
+
+    static func layBlocks(
+        _ islands: [TrackBlueprint.Island],
+        arc: (TrackBlueprint.Spot) -> Double?,
+        samples: [Sample],
+        left: [Double],
+        right: [Double],
+        height: [Double],
+        scale: Double,
+        sampleAtLaid: (Double) -> Int
+    ) -> [Block] {
+        var blocks: [Block] = []
+        for (number, island) in islands.enumerated() {
+            guard let at = arc(island.at) else { continue }
+            let radius = max(0.02, island.width / 2)
+            let spine = max(0, island.length / 2 - radius)
+            let middle = sampleAtLaid(at)
+            var points: [SIMD2<Double>] = []
+            let steps = max(1, Int((2 * spine * scale / 0.04).rounded(.up)))
+            for step in 0 ... (spine > 0 ? steps : 0) {
+                let u = spine > 0 ? at - spine + 2 * spine * Double(step) / Double(steps) : at
+                let index = sampleAtLaid(u)
+                let across = max(-1, min(1, island.across))
+                let width = across >= 0 ? left[index] : right[index]
+                points.append(samples[index].point + samples[index].normal * across * width)
+            }
+            blocks.append(Block(
+                spine: points,
+                radius: radius,
+                sampleIndex: middle,
+                reach: spine * scale + radius,
+                offset: max(-1, min(1, island.across)) * (island.across >= 0 ? left[middle] : right[middle]),
+                raised: height[middle] >= 0.5,
+                island: number
+            ))
+        }
+        return blocks
+    }
+
+    static func layPads(
+        _ pads: [TrackBlueprint.SlopePad],
+        arc: (TrackBlueprint.Spot) -> Double?,
+        samples: [Sample],
+        running: Double,
+        laidLength: Double
+    ) -> [PadField] {
+        var fields: [PadField] = []
+        for pad in pads {
+            guard let at = arc(pad.at) else { continue }
+            let half = max(0.02, pad.length / 2)
+            let edge = min(half * 0.5, 0.12)
+            let weights = samples.map { sample -> Double in
+                var gap = abs(sample.arcLength / running * laidLength - at)
+                gap = min(gap, laidLength - gap)
+                return smoothstep(0, edge, half - gap)
+            }
+            let centre = weights.indices.max { weights[$0] < weights[$1] } ?? 0
+            let radians = pad.angle * .pi / 180
+            fields.append(PadField(
+                weights: weights,
+                centre: centre,
+                across: max(-1, min(1, pad.across)),
+                half: max(0.05, min(1, pad.width / 2)),
+                radians: radians,
+                depth: pad.depth,
+                world: pad.fixed == true ? samples[centre].normal * sin(radians) + samples[centre].tangent * cos(radians) : nil
+            ))
+        }
+        return fields
+    }
+}

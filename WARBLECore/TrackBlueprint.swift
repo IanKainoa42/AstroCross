@@ -1,0 +1,662 @@
+import Foundation
+import simd
+
+/// Which rail. Left is the side the centreline's normal points to.
+public enum RailSide: Int, CaseIterable, Codable, Sendable {
+    case left = 0
+    case right = 1
+
+    public var sign: Double { self == .left ? 1 : -1 }
+}
+
+/// A track as it is authored: a turtle walk of straights and arcs, each with
+/// its own width. Two of the straights are left open and solved for, so a
+/// blueprint closes exactly however its corners add up.
+public struct TrackBlueprint: Codable, Equatable, Sendable {
+    public enum Shape: Codable, Equatable, Sendable {
+        case straight(Double)
+        /// A straight whose length is solved so the loop closes. Every
+        /// blueprint has exactly two, pointing different ways.
+        case flex
+        /// Positive degrees turn left.
+        case arc(radius: Double, degrees: Double)
+        /// A U-turn: the way in and the way out run side by side,
+        /// split by one thin wall (`TrackGeometry.hairpinGap` either side of
+        /// it), and the far end is a round bowl whose outside wall is one wide berm. The
+        /// centreline turns 180° round the tip of that wall at
+        /// `halfWidth + hairpinGap`, so the lane stays as wide as it came in.
+        case hairpin(left: Bool)
+    }
+
+    /// Kickers pressed into the rails. Depth is how far the rail comes in.
+    public enum Warble: Codable, Equatable, Sendable {
+        /// Left, then right, then left: the rhythm section. Riding one rail
+        /// into a kicker throws the ship across to the next.
+        case alternating(wavelength: Double, depth: Double)
+        /// Both rails pinch in together.
+        case whoops(wavelength: Double, depth: Double)
+        /// Right triangles on one rail: a square face towards oncoming ships,
+        /// then a ramp back out. Cut the corner onto them and the face is a
+        /// nose-first hit that throws the ship back off that wall.
+        case teeth(side: RailSide, spacing: Double, depth: Double)
+        /// A Gravity Berm carries a ship along one continuous inside bank.
+        case berm(side: RailSide, depth: Double)
+    }
+
+    public struct Piece: Codable, Equatable, Sendable, Identifiable {
+        public var id: UUID = UUID()
+        public var shape: Shape
+        /// Width where the piece starts.
+        public var halfWidth: Double
+        /// Width where the piece ends; the lane tapers smoothly between. Nil keeps it even.
+        public var endHalfWidth: Double?
+        public var warble: Warble?
+        /// Up on a bridge. A run of raised pieces ramps up at its start and
+        /// down at its end, and may cross over road on the ground.
+        public var raised: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case shape, halfWidth, endHalfWidth, warble, raised
+        }
+
+        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil, raised: Bool = false) {
+            self.id = UUID()
+            self.shape = shape
+            self.halfWidth = halfWidth
+            self.endHalfWidth = endHalfWidth
+            self.warble = warble
+            self.raised = raised
+        }
+
+        public static func == (lhs: Piece, rhs: Piece) -> Bool {
+            lhs.shape == rhs.shape &&
+            lhs.halfWidth == rhs.halfWidth &&
+            lhs.endHalfWidth == rhs.endHalfWidth &&
+            lhs.warble == rhs.warble &&
+            lhs.raised == rhs.raised
+        }
+
+        /// The same piece, up on a bridge.
+        public var bridge: Piece {
+            var piece = self
+            piece.raised = true
+            return piece
+        }
+
+        public static func straight(_ length: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .straight(length), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func flex(_ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .flex, halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func left(_ radius: Double, _ degrees: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .arc(radius: radius, degrees: degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        public static func right(_ radius: Double, _ degrees: Double, _ halfWidth: Double, to endHalfWidth: Double? = nil, _ warble: Warble? = nil) -> Piece {
+            Piece(shape: .arc(radius: radius, degrees: -degrees), halfWidth: halfWidth, endHalfWidth: endHalfWidth, warble: warble)
+        }
+
+        /// A U-turn round one thin wall. A hairpin never tapers.
+        public static func hairpin(left: Bool, _ halfWidth: Double) -> Piece {
+            Piece(shape: .hairpin(left: left), halfWidth: halfWidth)
+        }
+    }
+
+    /// A place on the lap, pinned to a piece rather than to a distance, so
+    /// reshaping one piece never slides the marks on another.
+    public struct Spot: Codable, Equatable, Sendable {
+        public var piece: Int
+        /// 0 where the piece starts, 1 where it ends.
+        public var along: Double
+
+        public init(piece: Int, along: Double) {
+            self.piece = piece
+            self.along = along
+        }
+    }
+
+    /// One rail pushed out (positive) or pulled in (negative), square to the
+    /// centreline. It never moves the centreline, so a shaped track closes
+    /// exactly as its pieces do. Handles on the same rail within
+    /// `TrackGeometry.handleReach` of each other blend into one shape;
+    /// further apart, each eases back to the piece's own width. Any offset
+    /// is taken: what the rail can't carry -- a lean past
+    /// `TrackGeometry.handleLean`, a push into another stretch, a pull past
+    /// the floor -- the geometry eases back, and says so in `heldLeft`/`heldRight`.
+    public struct RailHandle: Codable, Equatable, Sendable {
+        public var side: RailSide
+        public var at: Spot
+        public var offset: Double
+        /// How far along the rail, each way, the handle's shape eases back
+        /// to the piece's own width. Nil is `TrackGeometry.handleReach`; a
+        /// big push always reaches at least far enough not to lean past
+        /// `TrackGeometry.handleLean`. Longer reads as a long, smooth
+        /// bulge; shorter as a tight pocket.
+        public var reach: Double?
+
+        public init(side: RailSide, at: Spot, offset: Double, reach: Double? = nil) {
+            self.side = side
+            self.at = at
+            self.offset = offset
+            self.reach = reach
+        }
+
+        /// The same handle pinned to another spot.
+        public func moved(to spot: Spot) -> RailHandle {
+            RailHandle(side: side, at: spot, offset: offset, reach: reach)
+        }
+    }
+
+    /// A rhythm section: pockets bulged out of alternating rails, each a
+    /// berm, so a pilot carries one pocket's berm and hops across to the
+    /// next. Two is a double, three a triple, four a quad. Each pocket is a
+    /// pin on the lap, slid wherever the pilot wants it and free to cross
+    /// pieces; the sides alternate in lap order, whichever pin was dragged
+    /// past which. Laid as handles and painted berms when the track is
+    /// solved, so the pockets stay live to their sliders.
+    public struct Rhythm: Codable, Equatable, Sendable {
+        /// Where each pocket sits. At least two.
+        public var pockets: [Spot]
+        /// The rail the first pocket in lap order bulges out of.
+        public var startSide: RailSide
+        /// How far each pocket pushes its rail out.
+        public var depth: Double
+        /// Arc length each pocket runs, centre eased to centre eased.
+        public var width: Double
+        /// Whether each pocket is painted as a berm.
+        public var bermed: Bool
+        /// How much of the way the other rail pulls in opposite each pocket,
+        /// so the lane zig-zags: 0 is none, 1 leaves only a slot
+        /// (`TrackGeometry.chicaneFloor`) and no straight line runs through.
+        public var chicane: Double
+        /// How hard leaving a pocket's berm throws the ship at the next
+        /// pocket: 0 leaves it all to the pilot, 1 aims it square at the landing.
+        public var toss: Double
+
+        public var count: Int { pockets.count }
+
+        public init(pockets: [Spot], startSide: RailSide = .left, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+            self.pockets = pockets
+            self.startSide = startSide
+            self.depth = depth
+            self.width = width
+            self.bermed = bermed
+            self.chicane = chicane
+            self.toss = toss
+        }
+
+        /// `count` pockets spread evenly along one piece.
+        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+            self.init(
+                pockets: Self.centres(count: count).map { Spot(piece: piece, along: $0) },
+                startSide: startSide, depth: depth, width: width, bermed: bermed, chicane: chicane, toss: toss
+            )
+        }
+
+        /// Where along one piece `count` evenly spread pockets sit, 0...1.
+        public static func centres(count: Int) -> [Double] {
+            let count = max(2, count)
+            return (0 ..< count).map { (Double($0) + 0.5) / Double(count) }
+        }
+
+        public func side(ofPocket index: Int) -> RailSide {
+            index.isMultiple(of: 2) ? startSide : (startSide == .left ? .right : .left)
+        }
+
+        /// Whether any pocket sits on this piece.
+        public func touches(piece: Int) -> Bool {
+            pockets.contains { $0.piece == piece }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case pockets, piece, count, startSide, depth, width, bermed, chicane, toss
+        }
+
+        /// A rhythm saved before pockets were pins carries its piece and
+        /// count, and reads back spread evenly along that piece.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            if let pockets = try container.decodeIfPresent([Spot].self, forKey: .pockets) {
+                self.pockets = pockets
+            } else {
+                let piece = try container.decode(Int.self, forKey: .piece)
+                let count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 2
+                pockets = Self.centres(count: count).map { Spot(piece: piece, along: $0) }
+            }
+            startSide = try container.decodeIfPresent(RailSide.self, forKey: .startSide) ?? .left
+            depth = try container.decodeIfPresent(Double.self, forKey: .depth) ?? 0.2
+            width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 1.2
+            bermed = try container.decodeIfPresent(Bool.self, forKey: .bermed) ?? true
+            chicane = try container.decodeIfPresent(Double.self, forKey: .chicane) ?? 0
+            toss = try container.decodeIfPresent(Double.self, forKey: .toss) ?? 0
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(pockets, forKey: .pockets)
+            try container.encode(startSide, forKey: .startSide)
+            try container.encode(depth, forKey: .depth)
+            try container.encode(width, forKey: .width)
+            try container.encode(bermed, forKey: .bermed)
+            if chicane > 0 { try container.encode(chicane, forKey: .chicane) }
+            if toss > 0 { try container.encode(toss, forKey: .toss) }
+        }
+    }
+
+    /// A cyan inside berm drawn freehand: a line of points, each pinned to
+    /// the lap and set across the road, -1 on the right rail, 0 down the
+    /// middle, 1 on the left rail. Holds a ship along the line it draws.
+    public struct InsideLine: Codable, Equatable, Sendable {
+        public struct Point: Codable, Equatable, Sendable {
+            public var at: Spot
+            public var across: Double
+
+            public init(at: Spot, across: Double) {
+                self.at = at
+                self.across = across
+            }
+        }
+
+        public var points: [Point]
+
+        public init(points: [Point]) {
+            self.points = points
+        }
+    }
+
+    /// A solid block on the road, set anywhere on it: ships go round it or
+    /// bounce off it. Rounded at both ends, it runs along the road.
+    public struct Island: Codable, Equatable, Sendable {
+        public var at: Spot
+        /// Across the road: -1 on the right rail, 0 the middle, 1 the left rail.
+        public var across: Double
+        /// Arc length it runs along the road, end to end.
+        public var length: Double
+        /// How wide it stands, side to side.
+        public var width: Double
+
+        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.14) {
+            self.at = at
+            self.across = across
+            self.length = length
+            self.width = width
+        }
+    }
+
+    /// A patch of gravity: a rounded pad set on the road that pulls a ship
+    /// one way while it crosses it, like a boost or a quarter pipe.
+    public struct SlopePad: Codable, Equatable, Sendable {
+        public var at: Spot
+        /// Across the road: -1 on the right rail, 0 the middle, 1 the left rail.
+        public var across: Double
+        /// Arc length it runs along the road, end to end.
+        public var length: Double
+        /// How much of the road it covers side to side, as a share of the
+        /// full width (2 is rail to rail).
+        public var width: Double
+        /// The way it pulls, in degrees from straight down the road: 90
+        /// toward the left rail, -90 the right, 0 onward, 180 back.
+        public var angle: Double
+        /// How hard, a share of `slopePull` up to `slopeMaxDepth`.
+        public var depth: Double
+        /// Pull one fixed way over the whole pad, the way `angle` points at
+        /// its middle, instead of turning with the road.
+        public var fixed: Bool?
+
+        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0, fixed: Bool? = nil) {
+            self.fixed = fixed
+            self.at = at
+            self.across = across
+            self.length = length
+            self.width = width
+            self.angle = angle
+            self.depth = depth
+        }
+    }
+
+    /// A Gravity Berm painted along one rail, from one spot to another in
+    /// the direction of travel, wrapping past the line if `to` comes first.
+    public struct BermStretch: Codable, Equatable, Sendable {
+        public var side: RailSide
+        public var from: Spot
+        public var to: Spot
+        /// Only whether it is above zero matters now: a berm used to press
+        /// its rail in by this much, and no longer moves the rail at all.
+        /// Kept so saved tracks still read.
+        public var depth: Double
+        /// A slope's pull, in degrees from straight down the road: 90 toward
+        /// the left rail, -90 the right, 0 onward, 180 back. Nil on a slope
+        /// saved before it could be turned: it pulls square toward `side`.
+        public var angle: Double?
+        /// A slope only: pull one fixed way across the whole stretch, the
+        /// way `angle` points at its middle, instead of turning with the road.
+        public var fixed: Bool?
+
+        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth, angle: Double? = nil, fixed: Bool? = nil) {
+            self.side = side
+            self.from = from
+            self.to = to
+            self.depth = depth
+            self.angle = angle
+            self.fixed = fixed
+        }
+
+        /// The way a slope pulls, in degrees (see `angle`).
+        public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }
+    }
+
+    /// The strongest a slope can be painted, as a share of `slopePull`.
+    public static let slopeMaxDepth = 3.0
+
+    public static let bermDepth = 0.08
+
+    public var id: String
+    public var name: String
+    public var blurb: String
+    public var pieces: [Piece]
+    public var handles: [RailHandle]
+    public var berms: [BermStretch]
+    /// Inside berms -- the cyan line down the middle of the road -- painted
+    /// from spot to spot like a rail berm (`side` is unused). Nil on a track
+    /// saved before they could be painted: the geometry then draws one down
+    /// the middle stretch of every painted rail berm, as it always did.
+    public var insideBerms: [BermStretch]?
+    /// Rhythm sections: doubles, triples, quads.
+    public var rhythms: [Rhythm]
+    /// Cyan inside berms drawn freehand, anywhere across the road.
+    public var insideLines: [InsideLine]
+    /// Solid blocks set on the road.
+    public var islands: [Island]
+    /// Gravity slopes: stretches of road tipped toward one rail, painted
+    /// like a berm. `angle` is the way every ship on it is pulled (`side`
+    /// alone on an old one), `depth` how hard, a share of
+    /// `TrackConfiguration.slopePull` up to `slopeMaxDepth`.
+    public var slopes: [BermStretch]
+    /// Patches of gravity set anywhere on the road.
+    public var pads: [SlopePad]
+    /// The built-in this track was forked from, so an export can go back in
+    /// under the built-in's own id.
+    public var origin: String?
+    /// The sky and landmarks painted in the builder. Nil: never dressed, so
+    /// the track draws `Scenery.generated` -- an empty one is a bare sky on
+    /// purpose. Cosmetic only; the engine never reads it.
+    public var scenery: Scenery?
+
+    public init(
+        id: String,
+        name: String,
+        blurb: String,
+        pieces: [Piece],
+        handles: [RailHandle] = [],
+        berms: [BermStretch] = [],
+        insideBerms: [BermStretch]? = nil,
+        rhythms: [Rhythm] = [],
+        insideLines: [InsideLine] = [],
+        islands: [Island] = [],
+        slopes: [BermStretch] = [],
+        pads: [SlopePad] = [],
+        origin: String? = nil,
+        scenery: Scenery? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.blurb = blurb
+        self.pieces = pieces
+        self.handles = handles
+        self.berms = berms
+        self.insideBerms = insideBerms
+        self.rhythms = rhythms
+        self.insideLines = insideLines
+        self.islands = islands
+        self.slopes = slopes
+        self.pads = pads
+        self.origin = origin
+        self.scenery = scenery
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery
+    }
+
+    /// Tracks saved before handles and painted berms existed carry neither
+    /// key; they read back as a track with none.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        blurb = try container.decode(String.self, forKey: .blurb)
+        pieces = try container.decode([Piece].self, forKey: .pieces)
+        handles = try container.decodeIfPresent([RailHandle].self, forKey: .handles) ?? []
+        berms = try container.decodeIfPresent([BermStretch].self, forKey: .berms) ?? []
+        insideBerms = try container.decodeIfPresent([BermStretch].self, forKey: .insideBerms)
+        rhythms = try container.decodeIfPresent([Rhythm].self, forKey: .rhythms) ?? []
+        insideLines = try container.decodeIfPresent([InsideLine].self, forKey: .insideLines) ?? []
+        islands = try container.decodeIfPresent([Island].self, forKey: .islands) ?? []
+        slopes = try container.decodeIfPresent([BermStretch].self, forKey: .slopes) ?? []
+        pads = try container.decodeIfPresent([SlopePad].self, forKey: .pads) ?? []
+        origin = try container.decodeIfPresent(String.self, forKey: .origin)
+        scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(blurb, forKey: .blurb)
+        try container.encode(pieces, forKey: .pieces)
+        try container.encode(handles, forKey: .handles)
+        try container.encode(berms, forKey: .berms)
+        try container.encodeIfPresent(insideBerms, forKey: .insideBerms)
+        if !rhythms.isEmpty { try container.encode(rhythms, forKey: .rhythms) }
+        if !insideLines.isEmpty { try container.encode(insideLines, forKey: .insideLines) }
+        if !islands.isEmpty { try container.encode(islands, forKey: .islands) }
+        if !slopes.isEmpty { try container.encode(slopes, forKey: .slopes) }
+        if !pads.isEmpty { try container.encode(pads, forKey: .pads) }
+        try container.encodeIfPresent(origin, forKey: .origin)
+        try container.encodeIfPresent(scenery, forKey: .scenery)
+    }
+
+    /// The same track with every piece's berm lifted off the piece and
+    /// painted on as a stretch over it. The solved track is identical: the
+    /// geometry reads piece berms as stretches anyway.
+    public func migratingPieceBerms() -> TrackBlueprint {
+        var copy = self
+        for index in copy.pieces.indices {
+            guard case let .berm(side, depth) = copy.pieces[index].warble else { continue }
+            copy.pieces[index].warble = nil
+            guard depth > 0 else { continue }
+            copy.berms.append(BermStretch(
+                side: side,
+                from: Spot(piece: index, along: 0),
+                to: Spot(piece: index, along: 1),
+                depth: depth
+            ))
+        }
+        return copy
+    }
+
+    /// The first rhythm with a pocket on a piece, if any.
+    public func rhythm(onPiece index: Int) -> Rhythm? {
+        rhythms.first { $0.touches(piece: index) }
+    }
+
+    /// The same track with its inside berms painted on explicitly, where a
+    /// track saved before they could be painted had them drawn down the
+    /// middle of every rail berm. Reads them off the solved track, so the
+    /// painted lines land where the drawn ones were. A track that already
+    /// has them is returned as is.
+    public func paintingInsideBerms(from track: TrackGeometry) -> TrackBlueprint {
+        guard insideBerms == nil else { return self }
+        var copy = self
+        copy.insideBerms = track.insideBermRuns().map { run in
+            BermStretch(side: .left, from: track.spot(atArcLength: run.start), to: track.spot(atArcLength: run.end))
+        }
+        return copy
+    }
+
+    /// Every mark on the lap through one remap of its spots: handles keep
+    /// their reach, stretches their side and depth.
+    private mutating func remapMarks(
+        spot: (Spot) -> Spot?,
+        stretch: (BermStretch) -> [BermStretch]
+    ) {
+        handles = handles.compactMap { handle in spot(handle.at).map { handle.moved(to: $0) } }
+        berms = berms.flatMap(stretch)
+        insideBerms = insideBerms.map { $0.flatMap(stretch) }
+        slopes = slopes.flatMap(stretch)
+        pads = pads.compactMap { pad in
+            var copy = pad
+            guard let moved = spot(pad.at) else { return nil }
+            copy.at = moved
+            return copy
+        }
+        // A rhythm or a line left with fewer than two points is gone.
+        rhythms = rhythms.compactMap { rhythm in
+            var copy = rhythm
+            copy.pockets = rhythm.pockets.compactMap(spot)
+            return copy.pockets.count >= 2 ? copy : nil
+        }
+        insideLines = insideLines.compactMap { line in
+            var copy = line
+            copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
+            return copy.points.count >= 2 ? copy : nil
+        }
+        islands = islands.compactMap { island in
+            var copy = island
+            guard let moved = spot(island.at) else { return nil }
+            copy.at = moved
+            return copy
+        }
+    }
+
+    /// Takes a piece out, and the marks with it: handles on it go, and a
+    /// stretch that started or ended on it is cut back to its neighbours.
+    public mutating func removePiece(at index: Int) {
+        pieces.remove(at: index)
+        let count = pieces.count
+        guard count > 0 else {
+            handles = []
+            berms = []
+            insideBerms = insideBerms.map { _ in [] }
+            rhythms = []
+            insideLines = []
+            islands = []
+            slopes = []
+            pads = []
+            return
+        }
+        func shift(_ spot: Spot) -> Spot {
+            spot.piece > index ? Spot(piece: spot.piece - 1, along: spot.along) : spot
+        }
+        remapMarks(
+            spot: { $0.piece == index ? nil : shift($0) },
+            stretch: { stretch in
+                let fromGone = stretch.from.piece == index
+                let toGone = stretch.to.piece == index
+                if fromGone, toGone { return [] }
+                var from = shift(stretch.from)
+                var to = shift(stretch.to)
+                // The piece after the removed one now sits at `index`.
+                if fromGone { from = Spot(piece: index % count, along: 0) }
+                if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
+                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle)]
+            }
+        )
+    }
+
+    /// Puts a piece in at `index`, and moves every mark after it along so
+    /// each stays on the piece it was on. A stretch running across `index`
+    /// runs across the new piece too.
+    public mutating func insertPiece(_ piece: Piece, at index: Int) {
+        pieces.insert(piece, at: index)
+        func shift(_ spot: Spot) -> Spot {
+            spot.piece >= index ? Spot(piece: spot.piece + 1, along: spot.along) : spot
+        }
+        remapMarks(
+            spot: { shift($0) },
+            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle)] }
+        )
+    }
+
+    /// Moves a piece, the way `remove(at:)` then `insert(_:at:)` would, and
+    /// its marks with it. A painted stretch is cut at piece ends first, so
+    /// each piece takes its own share of the berm: moving only the ends
+    /// could leave `to` before `from`, and that reads as a berm all the way
+    /// round the lap.
+    public mutating func movePiece(from source: Int, to destination: Int) {
+        let piece = pieces.remove(at: source)
+        pieces.insert(piece, at: destination)
+        var order = Array(pieces.indices)
+        let moved = order.remove(at: source)
+        order.insert(moved, at: destination)
+        var newIndex = Array(repeating: 0, count: order.count)
+        for (position, old) in order.enumerated() { newIndex[old] = position }
+        func remap(_ spot: Spot) -> Spot {
+            newIndex.indices.contains(spot.piece) ? Spot(piece: newIndex[spot.piece], along: spot.along) : spot
+        }
+        let count = pieces.count
+        remapMarks(
+            spot: { remap($0) },
+            stretch: { stretch in
+                guard stretch.from != stretch.to,
+                      newIndex.indices.contains(stretch.from.piece),
+                      newIndex.indices.contains(stretch.to.piece)
+                else {
+                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle)]
+                }
+                let shares = Self.shares(of: stretch, count: count).map {
+                    Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
+                }
+                return Self.joined(shares, count: count).map {
+                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle)
+                }
+            }
+        )
+    }
+
+    private typealias Share = (piece: Int, from: Double, to: Double)
+
+    /// The part of a stretch on each piece it crosses, in lap order.
+    private static func shares(of stretch: BermStretch, count: Int) -> [Share] {
+        let start = stretch.from, end = stretch.to
+        if start.piece == end.piece, end.along > start.along {
+            return [(start.piece, start.along, end.along)]
+        }
+        var shares: [Share] = [(start.piece, start.along, 1)]
+        var piece = (start.piece + 1) % count
+        while piece != end.piece {
+            shares.append((piece, 0, 1))
+            piece = (piece + 1) % count
+        }
+        shares.append((end.piece, 0, end.along))
+        return shares.filter { $0.to - $0.from > 1e-9 }
+    }
+
+    /// Shares that still touch, back together as stretches, across the line too.
+    private static func joined(_ shares: [Share], count: Int) -> [(from: Spot, to: Spot)] {
+        func touches(_ end: Spot, _ share: Share) -> Bool {
+            end.piece == share.piece
+                ? end.along >= share.from - 1e-9
+                : end.piece + 1 == share.piece && end.along >= 1 - 1e-9 && share.from <= 1e-9
+        }
+        var runs: [(from: Spot, to: Spot)] = []
+        for share in shares.sorted(by: { ($0.piece, $0.from) < ($1.piece, $1.from) }) {
+            if let last = runs.last, touches(last.to, share) {
+                let along = last.to.piece == share.piece ? max(last.to.along, share.to) : share.to
+                runs[runs.count - 1].to = Spot(piece: share.piece, along: along)
+            } else {
+                runs.append((Spot(piece: share.piece, along: share.from), Spot(piece: share.piece, along: share.to)))
+            }
+        }
+        if runs.count > 1, let first = runs.first, let last = runs.last,
+           last.to.piece == count - 1, last.to.along >= 1 - 1e-9,
+           first.from.piece == 0, first.from.along <= 1e-9 {
+            runs[runs.count - 1].to = first.to
+            runs.removeFirst()
+        }
+        return runs
+    }
+}
