@@ -570,6 +570,15 @@ final class TrackScene: SKScene {
         render()
     }
 
+    /// Pixels per point of the display the scene is on. `UIScreen.main` is
+    /// retired and cannot know which of a foldable's two displays the window
+    /// is on, so this reads the view's traits; `didChangeSize` rebuilds the
+    /// chunks, so a fold re-bakes at the new display's scale on its own.
+    private var displayScale: CGFloat {
+        let scale = view?.traitCollection.displayScale ?? UITraitCollection.current.displayScale
+        return scale > 0 ? scale : 2
+    }
+
     // MARK: - Building
 
     private func layoutMoved() {
@@ -1457,7 +1466,7 @@ final class TrackScene: SKScene {
                 due.append((index, painting))
             }
         }
-        let scale = UIScreen.main.scale
+        let scale = displayScale
         for (index, painting) in due.prefix(Self.bakesPerFrame) {
             bake(painting, scale: scale)
             bakeCursor = (index + 1) % chunks.count
@@ -1810,7 +1819,7 @@ final class TrackScene: SKScene {
             wash.zPosition = -1
             starLayer.addChild(wash)
         }
-        let scale = UIScreen.main.scale
+        let scale = displayScale
         for landmark in scenery.landmarks {
             let side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
             guard side > 2 else { continue }

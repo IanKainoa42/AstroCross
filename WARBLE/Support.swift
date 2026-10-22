@@ -44,6 +44,25 @@ enum ArenaLayout {
         return CGRect(x: -width / 2, y: -height / 2, width: width, height: height)
     }
 
+    /// A window at least this tall (its short side, in landscape) is a slab
+    /// held in two hands -- an iPad, or an iPhone Duo opened out -- and gets
+    /// the corner stations; anything shorter (every phone, the Duo closed)
+    /// is gripped with the thumbs in the lower corners. iPad mini is 744,
+    /// the Duo's inner display 669, its outer 466, the largest phone 440.
+    static let stationHeight: CGFloat = 600
+
+    /// Which grip the circuit gets. Read off the window, never the idiom:
+    /// a Duo is one idiom with two grips and changes between them when it
+    /// folds, and Apple's foldable guidance retires idiom-driven layout.
+    /// A Mac window keeps the stations whatever its size, as it always has.
+    static func holdsLikeAPad(_ window: CGSize) -> Bool {
+        #if targetEnvironment(macCatalyst)
+        return true
+        #else
+        return min(window.width, window.height) >= stationHeight
+        #endif
+    }
+
     /// The arena box in global coordinates, for a `GeometryReader`.
     @MainActor
     static func arenaFrame(in geometry: GeometryProxy) -> CGRect {

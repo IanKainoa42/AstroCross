@@ -79,12 +79,16 @@ struct TouchControls: View {
     /// split (steer left, engine right) takes over, as on a portrait phone.
     private let minimumMargin: CGFloat = 60
 
-    /// The circuit needs two different grips. An iPhone is held in the hands
-    /// with thumbs close to the lower corners; on iPad, the wider chassis
-    /// lets the steering and engine clusters sit apart without covering the
-    /// racing line. Do not use size classes here: Split View can make an iPad
-    /// compact, but it is still held like an iPad.
-    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    /// The circuit needs two different grips. A phone is held in the hands
+    /// with thumbs close to the lower corners; a slab -- an iPad, or an
+    /// iPhone Duo opened out -- is wide enough for the steering and engine
+    /// clusters to sit apart without covering the racing line. The rule is
+    /// `ArenaLayout.holdsLikeAPad`, on the window's size: a Duo changes grip
+    /// when it folds, so the idiom cannot say. (The app requires full
+    /// screen, so Split View never shrinks an iPad's window.)
+    private func holdsLikeAPad(_ geometry: GeometryProxy) -> Bool {
+        ArenaLayout.holdsLikeAPad(Self.windowFrame(in: geometry).size)
+    }
 
     /// The window a `GeometryReader` sits in, insets added back on.
     static func windowFrame(in geometry: GeometryProxy) -> CGRect {
@@ -105,9 +109,19 @@ struct TouchControls: View {
             let rightMargin = max(0, local.maxX - arenaFrame.maxX)
             let steeringWidth = leftHanded ? rightMargin : leftMargin
             let engineWidth = leftHanded ? leftMargin : rightMargin
-            if isPad {
-                iPadLayout(local: local)
-            } else if steeringWidth >= minimumMargin, engineWidth >= minimumMargin {
+            // The margin pads run from the glass to the map's wall, so that
+            // is the column to measure, not the safe area's share of it: the
+            // Duo's outer screen keeps 84 pt clear on its island side, which
+            // left 52 pt beside the map and fell through to the full-bleed
+            // grid with the steering zone over half the lap.
+            let window = windowFrame.isEmpty ? local : windowFrame
+            let leftColumn = max(0, arenaFrame.minX - window.minX)
+            let rightColumn = max(0, window.maxX - arenaFrame.maxX)
+            let steeringColumn = leftHanded ? rightColumn : leftColumn
+            let engineColumn = leftHanded ? leftColumn : rightColumn
+            if holdsLikeAPad(geometry) {
+                stationLayout(local: local)
+            } else if steeringColumn >= minimumMargin, engineColumn >= minimumMargin {
                 marginLayout(
                     local: local,
                     steeringWidth: steeringWidth,
@@ -124,12 +138,12 @@ struct TouchControls: View {
         .onDisappear { clearInput() }
     }
 
-    // MARK: iPad layout
+    // MARK: Station layout (iPad, iPhone Duo open)
 
-    /// iPad gets two explicit lower-corner stations instead of scaled-up
+    /// A slab gets two explicit lower-corner stations instead of scaled-up
     /// phone pads. The open space between them keeps the whole lap legible,
     /// while both stations remain comfortably reachable from the bezel.
-    private func iPadLayout(local: CGRect) -> some View {
+    private func stationLayout(local: CGRect) -> some View {
         let window = windowFrame.isEmpty ? local : windowFrame
         let edge: CGFloat = 26
         let steeringSize = CGSize(
@@ -147,9 +161,11 @@ struct TouchControls: View {
         let innerX = engineX + (leftHanded ? 1 : -1) * (retroSize.width + 14)
 
         return ZStack(alignment: .topLeading) {
-            // Same pad ids as the phone's margin layout, so Arrange works here
-            // too; an iPad keeps its own drags, being only ever an iPad.
-            placeable("steering", scale: .zero) {
+            // Same pad ids as the phone's margin layout, so Arrange works
+            // here too, but the drags are saved under the station grip: a
+            // Duo folds from one grip to the other, and a drag clamped to
+            // the open window can put a pad off the closed one.
+            placeable("steering", scale: .zero, grip: .station) {
                 steeringPad(chrome: steeringSize)
                     .frame(width: steeringSize.width, height: steeringSize.height)
             }
@@ -157,7 +173,7 @@ struct TouchControls: View {
                 x: steeringX + steeringSize.width / 2,
                 y: window.maxY - local.minY - edge - steeringSize.height / 2
             )
-            placeable("thrust", scale: .zero) {
+            placeable("thrust", scale: .zero, grip: .station) {
                 ControlZone(
                     icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
                     active: thrustPressed, chrome: engineSize, bottomPadding: 0,
@@ -168,17 +184,17 @@ struct TouchControls: View {
             .position(x: engineX, y: engineY)
             if loadout == .racer {
                 // Each thruster pad on its own side: the left one to the left.
-                placeable("fire", scale: .zero) {
+                placeable("fire", scale: .zero, grip: .station) {
                     veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
                         .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 }
                 .position(x: engineX, y: retroY)
-                placeable("tractor", scale: .zero) {
+                placeable("tractor", scale: .zero, grip: .station) {
                     veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
                         .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 }
                 .position(x: innerX, y: retroY)
-                placeable("brake", scale: .zero) {
+                placeable("brake", scale: .zero, grip: .station) {
                     brakePad(chrome: retroSize)
                         .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 }
@@ -238,6 +254,9 @@ struct TouchControls: View {
             tractorOut = min(tractorOut, fireOut - fire.width - gap)
         }
         let sign: CGFloat = leftHanded ? -1 : 1
+        // The racer's two weapon pads, side by side on the floor; they shrink
+        // to a column too narrow for two of them (below).
+        var veer = fire
         var thrustX = wall + sign * thrustOut
         var tractorX = wall + sign * tractorOut
         var fireX = wall + sign * fireOut
@@ -262,17 +281,23 @@ struct TouchControls: View {
             // Thrust is the main button, low in the middle; the small veer pads
             // spread to the column's two bottom corners either side of it.
             let glassOut = engineWidth + (leftHanded ? local.minX - window.minX : window.maxX - local.maxX)
-            let outerOut = glassOut - 10 - fire.width / 2
-            let innerOut = 10 + fire.width / 2
+            // Two pads need their width twice over plus 10 pt either side
+            // and 4 between. A fifth of an iPhone is just enough; a fifth of
+            // the Duo's outer screen (136 pt) is not, and the two zones lay
+            // half over each other, so the pads shrink to the column instead.
+            let veerFit = min(1, (glassOut - 24) / (2 * fire.width))
+            veer = CGSize(width: fire.width * veerFit, height: fire.height * veerFit)
+            let outerOut = glassOut - 10 - veer.width / 2
+            let innerOut = 10 + veer.width / 2
             // "tractor" draws the left thruster, "fire" the right: the inner pad
             // is on the left for a right thumb, on the right for a left.
             tractorX = wall + sign * (leftHanded ? outerOut : innerOut)
             fireX = wall + sign * (leftHanded ? innerOut : outerOut)
             thrustX = wall + sign * (innerOut + outerOut) / 2
-            let veerY = window.maxY - local.minY - 10 - (fire.height + slop) / 2
+            let veerY = window.maxY - local.minY - 10 - (veer.height + slop) / 2
             tractorY = veerY
             fireY = veerY
-            thrustY = veerY - fire.height / 2 - 2 - thrust.height / 2
+            thrustY = veerY - veer.height / 2 - 2 - thrust.height / 2
             brakeY = thrustY - thrust.height / 2 - gap - (fire.height + slop) / 2
         }
 
@@ -297,18 +322,19 @@ struct TouchControls: View {
             placeable("tractor", scale: bakedScale) {
                 Group {
                     if loadout == .racer {
-                        veerPad(left: !leftHanded, chrome: fire, bottomPadding: 0)
+                        veerPad(left: !leftHanded, chrome: veer, bottomPadding: 0)
+                            .frame(width: veer.width + slop, height: veer.height + slop)
                     } else {
                         tractorPad(chrome: fire)
+                            .frame(width: fire.width + slop, height: fire.height + slop)
                     }
                 }
-                .frame(width: fire.width + slop, height: fire.height + slop)
             }
             .position(x: tractorX, y: tractorY)
             if loadout == .racer {
                 placeable("fire", scale: bakedScale) {
-                    veerPad(left: leftHanded, chrome: fire, bottomPadding: 0)
-                        .frame(width: fire.width + slop, height: fire.height + slop)
+                    veerPad(left: leftHanded, chrome: veer, bottomPadding: 0)
+                        .frame(width: veer.width + slop, height: veer.height + slop)
                 }
                 .position(x: fireX, y: fireY)
             } else {
@@ -385,14 +411,28 @@ struct TouchControls: View {
     /// The commit is clamped to the window, so a pad the pilot shoves at the
     /// edge stops at the edge instead of disappearing off it -- the layout is
     /// shipped to everyone, and a stranger who loses a pad has no way back.
-    private func placeable<Pad: View>(_ id: String, scale: CGSize, @ViewBuilder _ pad: () -> Pad) -> some View {
+    /// Which grip a saved drag belongs to. Phone drags keep the bare pad id
+    /// they always had; station drags are filed under `station.<id>`.
+    private enum Grip {
+        case phone, station
+
+        func key(_ id: String) -> String {
+            switch self {
+            case .phone: id
+            case .station: "station." + id
+            }
+        }
+    }
+
+    private func placeable<Pad: View>(_ id: String, scale: CGSize, grip: Grip = .phone, @ViewBuilder _ pad: () -> Pad) -> some View {
         // The racer's three pads are one triangle: they share a lift and take
         // no sideways bake, or the thrusters slide out from under thrust.
         // The racer's pads sit in the map's side column by the layout math
         // alone; the Mac bake belongs to the old floating cluster.
         let raw = loadout == .racer ? .zero : Self.bakedOffsets[id] ?? .zero
         let baked = CGSize(width: raw.width * scale.width, height: raw.height * scale.height)
-        let saved = padOffsets[id] ?? .zero
+        let key = grip.key(id)
+        let saved = padOffsets[key] ?? .zero
         let live = dragging[id] ?? .zero
         let applied = CGSize(
             width: baked.width + saved.width + live.width,
@@ -416,7 +456,7 @@ struct TouchControls: View {
                                         height: saved.height + value.translation.height
                                     )
                                     var offsets = padOffsets
-                                    offsets[id] = onGlass(proposed, id: id, baked: baked)
+                                    offsets[key] = onGlass(proposed, id: id, baked: baked)
                                     padOffsets = offsets
                                     dragging[id] = nil
                                 }

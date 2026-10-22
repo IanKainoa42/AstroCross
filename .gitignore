@@ -11,3 +11,6 @@ previews/resized/
 fastlane/AuthKey.json
 .swiftpm/
 AuthKey.json
+
+# App Store screenshot automation output (hand-picked sets stay tracked)
+AppStoreScreenshots/auto/

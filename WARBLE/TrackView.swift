@@ -104,9 +104,14 @@ struct TrackView: View {
                 .allowsHitTesting(false)
 
                 if session.tuning.hullDamage {
+                    // Hangs under the pause button, in the corner above the
+                    // steering pad. Centred down the side it sat on the
+                    // slider's knob, and inset by the safe area a second time
+                    // (the stack is already inside it) it straddled the pad's
+                    // inner edge on the Duo's outer screen.
                     ThinEdgeHullMeter(damage: session.state.player.damage)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                        .padding(.leading, max(geometry.safeAreaInsets.leading, 10))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .padding(.leading, 18)
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)
                 }
@@ -363,11 +368,12 @@ struct TrackView: View {
 
     /// The lap fills everything below the HUD and between the pad columns:
     /// on a phone the pads own a column down each side and the map shrinks
-    /// to stay out from under them. iPad pads float in the lower corners.
+    /// to stay out from under them. Station pads (iPad, a Duo opened out)
+    /// float in the lower corners. Same grip rule as `TouchControls`.
     private func playInsets(in geometry: GeometryProxy) -> UIEdgeInsets {
         let window = TouchControls.windowFrame(in: geometry)
         let arena = ArenaLayout.arenaFrame(in: geometry)
-        let phone = UIDevice.current.userInterfaceIdiom != .pad
+        let phone = !ArenaLayout.holdsLikeAPad(window.size)
         return UIEdgeInsets(
             top: hudBottom + 6,
             left: phone ? max(geometry.safeAreaInsets.leading, arena.minX - window.minX) : geometry.safeAreaInsets.leading,
