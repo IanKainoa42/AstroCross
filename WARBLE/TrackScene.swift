@@ -68,6 +68,7 @@ final class TrackScene: SKScene {
         didSet {
             guard playInsets != oldValue else { return }
             isBuilt = false
+            layoutMoved()
             render()
         }
     }
@@ -187,6 +188,13 @@ final class TrackScene: SKScene {
     private var viewScale: CGFloat = 1
     private var targetScale: CGFloat = 1
     private var isBuilt = false
+    /// The first build after a fresh grid waits for the layout to stop
+    /// moving. SwiftUI measures the HUD and the SKView resizes over the first
+    /// few hundred ms, and each used to rebuild and repaint the whole track:
+    /// the map showed, vanished and showed again before the lights.
+    private var builtSinceReset = false
+    private var layoutQuietAt: CFTimeInterval = CACurrentMediaTime() + layoutQuietSeconds
+    private static let layoutQuietSeconds: CFTimeInterval = 0.3
     private var lastRenderTime: CFTimeInterval?
     private var shake: CGFloat = 0
 
@@ -451,6 +459,8 @@ final class TrackScene: SKScene {
         fieldSize = state.cars.count
         self.shipScale = CGFloat(shipScale)
         isBuilt = false
+        builtSinceReset = false
+        layoutMoved()
         lastRenderTime = nil
         shake = 0
         spectating = false
@@ -550,6 +560,7 @@ final class TrackScene: SKScene {
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
         isBuilt = false
+        layoutMoved()
         build()
         render()
     }
@@ -561,9 +572,15 @@ final class TrackScene: SKScene {
 
     // MARK: - Building
 
+    private func layoutMoved() {
+        layoutQuietAt = CACurrentMediaTime() + Self.layoutQuietSeconds
+    }
+
     private func build() {
         guard !isBuilt, size.width > 1, size.height > 1 else { return }
+        if !builtSinceReset, CACurrentMediaTime() < layoutQuietAt { return }
         isBuilt = true
+        builtSinceReset = true
         frameTrack()
         starLayer.removeAllChildren()
         trackLayer.removeAllChildren()
@@ -1414,7 +1431,7 @@ final class TrackScene: SKScene {
 
     /// Every chunk's still paint is on the glass: nothing waiting to bake.
     var paintReady: Bool {
-        chunks.allSatisfy { $0.paintings.allSatisfy { !$0.dirty && !$0.baking } }
+        isBuilt && chunks.allSatisfy { $0.paintings.allSatisfy { !$0.dirty && !$0.baking } }
     }
     /// The chunk the next frame's scan starts from, so a long track's
     /// chunks take turns. The grid sits on the last chunk, and with ruts
