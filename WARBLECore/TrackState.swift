@@ -1,0 +1,387 @@
+import Foundation
+import simd
+
+public enum RacePhase: String, Codable, Equatable, Sendable {
+    case countdown
+    case racing
+    /// The pilot has taken the flag. The field keeps flying -- the pilot's
+    /// ship on autopilot -- so the results sit over a live track.
+    case finished
+}
+
+/// One ship. No gravity and no grip: a velocity vector turned by torque and
+/// pushed along the nose, with a soft ceiling on speed and nothing else
+/// slowing it down.
+public struct CarState: Equatable, Sendable {
+    public var position: SIMD2<Double>
+    public var heading: Double
+    public var velocity: SIMD2<Double>
+    public var thrusting = false
+    public var retroing = false
+    /// Radians per second a bump bolt left the hull turning at. Bleeds off
+    /// on its own; the pilot's torque flies on top of it.
+    public var spin = 0.0
+    /// Zero for a fresh hull, one for a wreck. Only ever goes up: a derby
+    /// hit stays with the ship until the flag.
+    public var damage = 0.0
+    /// The segment of centreline the ship was last over.
+    public var sampleIndex: Int
+    /// Signed distance off the centreline, positive left.
+    public var railOffset = 0.0
+    /// Laps flown as a real number, negative on the grid.
+    public var lapProgress: Double
+    public var lastProgress: Double
+    public var lapsCompleted = 0
+    public var lapClock = 0.0
+    public var bestLapSeconds: Double?
+    public var finishSeconds: Double?
+    /// Pressed against a rail this tick.
+    public var railContact = false
+    /// Ticks before a grind along the same rail can report another strike.
+    public var strikeCooldown = 0
+    /// In a gravity rut groove.
+    public var inRut = false
+    /// High-speed rut entry/exit instability: wobble, loss of grip, and snap.
+    public var rutWobbleTicks = 0
+    public var rutWobbleIntensity = 0.0
+    public var rutWobbleSign = 1.0
+    public var ropeCharge = 0.0
+    /// Blown up in a head-on crash (Crash Out). A wreck never moves, steers
+    /// or fires again; it is ranked by how far it got.
+    public var wrecked = false
+
+    public init(
+        position: SIMD2<Double>,
+        heading: Double,
+        velocity: SIMD2<Double> = .zero,
+        sampleIndex: Int,
+        lapProgress: Double = 0,
+        lastProgress: Double = 0
+    ) {
+        self.position = position
+        self.heading = heading
+        self.velocity = velocity
+        self.sampleIndex = sampleIndex
+        self.lapProgress = lapProgress
+        self.lastProgress = lastProgress
+    }
+
+    public var speed: Double { simd_length(velocity) }
+}
+
+public struct TrackState: Equatable, Sendable {
+    public var tick: UInt64 = 0
+    /// Index zero is the pilot.
+    public var cars: [CarState]
+    public var phase: RacePhase = .countdown
+    public var elapsed = 0.0
+    public var lapsToWin: Int
+    /// Every dent in every rail, kept for the whole race.
+    public var deformation: RailDeformation
+    /// Dynamic gravity ruts cut into the tarmac by ships across laps.
+    public var rutMap: TrackRutMap
+    /// Car indices in the order they took the flag.
+    public var finishOrder: [Int] = []
+    /// Bit per pair of ships, set while that pair is touching.
+    public var touchingPairs: UInt64 = 0
+    /// Bump bolts in flight.
+    public var bolts: [Bolt] = []
+    /// Gravity ropes holding.
+    public var ropes: [Rope] = []
+
+    public init(cars: [CarState], lapsToWin: Int, deformation: RailDeformation, rutMap: TrackRutMap? = nil) {
+        self.cars = cars
+        self.lapsToWin = lapsToWin
+        self.deformation = deformation
+        self.rutMap = rutMap ?? TrackRutMap(sampleCount: deformation.left.count)
+    }
+
+    public var player: CarState { cars[0] }
+
+    /// Car indices in race order: finishers first, then by distance flown.
+    public var standings: [Int] {
+        let running = cars.indices
+            .filter { !finishOrder.contains($0) }
+            .sorted { a, b in
+                cars[a].lapProgress != cars[b].lapProgress
+                    ? cars[a].lapProgress > cars[b].lapProgress
+                    : a < b
+            }
+        return finishOrder + running
+    }
+
+    /// One-based position.
+    public func place(of car: Int) -> Int {
+        (standings.firstIndex(of: car) ?? 0) + 1
+    }
+}
+
+/// A bump bolt in flight: a slug with mass, thrown off a ship's nose.
+public struct Bolt: Codable, Equatable, Sendable {
+    public var owner: Int
+    public var position: SIMD2<Double>
+    public var velocity: SIMD2<Double>
+    public var sampleIndex: Int
+    public var ticksLeft: Int
+
+    public init(owner: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, sampleIndex: Int, ticksLeft: Int) {
+        self.owner = owner
+        self.position = position
+        self.velocity = velocity
+        self.sampleIndex = sampleIndex
+        self.ticksLeft = ticksLeft
+    }
+}
+
+/// The target of a gravity rope, either another ship or a fixed point on the track wall.
+public enum RopeTarget: Codable, Equatable, Sendable {
+    case car(Int)
+    case wall(SIMD2<Double>)
+
+    var isCar: Bool {
+        if case .car = self { return true }
+        return false
+    }
+
+    func mapped(_ f: (Int) -> Int) -> RopeTarget {
+        switch self {
+        case .car(let c): return .car(f(c))
+        case .wall(let p): return .wall(p)
+        }
+    }
+}
+
+/// A gravity rope that caught: `owner` is hauling on `target`.
+public struct Rope: Codable, Equatable, Sendable {
+    public var owner: Int
+    public var target: RopeTarget
+    public var ticksLeft: Int
+
+    public init(owner: Int, target: RopeTarget, ticksLeft: Int) {
+        self.owner = owner
+        self.target = target
+        self.ticksLeft = ticksLeft
+    }
+}
+
+public enum TrackEvent: Codable, Equatable, Sendable {
+    /// `severity` is 0 for a kiss off a kicker and 1 for nose-first at speed.
+    /// `angle` is the sine of the incidence off the rail's tangent: 0 is a
+    /// ship running parallel, 1 is one driving square into it. It cannot be
+    /// recovered from `severity` -- the head-on term inside it saturates
+    /// around 58 degrees -- so it rides along.
+    case railStrike(car: Int, position: SIMD2<Double>, severity: Double, angle: Double, impactSpeed: Double)
+    case shipContact(first: Int, second: Int, position: SIMD2<Double>, severity: Double)
+    case lapCompleted(car: Int, lap: Int, seconds: Double)
+    case carFinished(car: Int, place: Int)
+    case boltFired(car: Int, position: SIMD2<Double>)
+    case boltHit(car: Int, target: Int, position: SIMD2<Double>)
+    /// A rope cast from `from` to `to`; `target` is nil for a miss.
+    case ropeCast(car: Int, target: RopeTarget?, from: SIMD2<Double>, to: SIMD2<Double>)
+    case ropeSnapped(car: Int, target: RopeTarget)
+    /// Crash Out: a hit too hard -- a rail or another ship -- blew this ship up.
+    case carWrecked(car: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, place: Int)
+    /// Crash Out: how close one hit came to blowing the ship up, as a share
+    /// of the limit. One and over is a wreck.
+    case impact(car: Int, share: Double)
+    /// The pilot took the flag.
+    case raceFinished(place: Int)
+    /// How a ship left the line when the lights went green, and its
+    /// reaction in seconds (0 for a jump start).
+    case launch(car: Int, grade: LaunchGrade, reaction: Double)
+    /// A jump-started engine caught again.
+    case relit(car: Int)
+}
+
+/// A ship's start. The lights hold on red for a random beat, so a launch
+/// is a reaction, never a count. The boost is paid by the millisecond
+/// (`TrackConfiguration.launchBoost(reaction:)`); the grade is only its
+/// name: inside `launchPerfectSeconds` perfect, inside `launchGoodSeconds`
+/// good, later than that late, and on the gas before the green a jump
+/// start that floods the engine.
+public enum LaunchGrade: String, Codable, Equatable, Sendable {
+    case perfect
+    case good
+    case late
+    case jumped
+}
+
+public struct TrackConfiguration: Equatable, Sendable {
+    public var stepDuration = 1.0 / 120.0
+    public var thrustAcceleration = 2.75
+    /// Radians per second at full lock.
+    public var torqueRate = 5.5
+    public var retroAcceleration = 1.8
+    /// A laser bolt's impact transfer as a share of a ship's velocity.
+    /// Its effect is deliberately stronger than the firing recoil: a bolt
+    /// should create a passing/elimination opportunity, not stop its owner.
+    /// 0.44, not 0.55: a bolt in the tail used to fling its target into
+    /// the lead (Ian, 2026-10-07, "about 20% too strong").
+    public var boltMass = 0.44
+    /// How fast a laser bolt leaves the nose, over the shooter's own speed.
+    public var boltSpeed = 7.5
+    /// A laser has no kick: firing must not cost the attacker their line.
+    public var boltRecoil = 0.0
+    public var boltRadius = 0.025
+    public var boltSeconds = 0.45
+    /// Radians per second a square-on bolt leaves its target spinning at.
+    /// It bleeds off at `spinDecay`, so the nose ends about
+    /// `boltSpin / spinDecay` radians off line.
+    public var boltSpin = 14.0
+    public var spinDecay = 6.0
+    /// Speed a ship gives up to switch the tractor beam on, catch or not.
+    public var ropeRecoil = 0.15
+    public var ropeRange = 2.2
+    /// How far off the nose line a hull's middle may be and still be
+    /// caught close in, as a share of its radius. Further out the beam's
+    /// cone (`beamHalfAngle`) takes over.
+    /// 1.2, down from the lasso's 2.4 (2026-10-17): the beam sweeps while
+    /// held, so it no longer has to be forgiving on a single tap.
+    public var ropeCatch = 1.2
+    /// Half-angle of the tractor beam's cone, in radians: 6 degrees,
+    /// narrower than AstroSpike's 23 (Ian, 2026-10-17: "super narrow").
+    public var beamHalfAngle = 6.0 * Double.pi / 180
+    /// Kept for existing tuning snapshots; tap casts now use full reach.
+    public var ropeChargeSeconds = 0.35
+    /// How long a bot holds its beam on. A pilot's holds as long as the pad.
+    public var ropeSeconds = 1.25
+    /// Acceleration along a holding rope: the target's loss is the owner's
+    /// gain, tick for tick.
+    public var ropePull = 1.6
+    /// A wall anchor gives the owner this many times `ropePull`: nothing on
+    /// the other end gives, so it whips a ship round a corner.
+    public var ropeWallPull = 2.0
+    /// Acceleration on a gravity slope painted at 100%, the way it tips.
+    /// About half a full burn: a pilot can fight it, but not for free.
+    /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
+    /// ships to a rail.
+    public var slopePull = 1.4
+    /// Seconds both weapon pads stay dead after a bolt or a cast. 0.65,
+    /// not 0.5 (Ian, 2026-10-07: "a little longer"); a solo slider.
+    public var refireSeconds = 0.65
+    /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
+    /// nothing slows a ship at all; above it drag grows with the excess.
+    public var terminalSpeed = 1.75
+    public var dragRate = 5.0
+    public var shipRadius = 0.048
+    /// The three red lights come on across this many seconds, one a
+    /// second; then they hold for the engine's random `startHold` and go
+    /// green.
+    public var countdownSeconds = 3.0
+    /// Dark lights on the grid before the first red: the track finishes
+    /// painting in and the field sits waiting (Ian, 2026-10-10: the race
+    /// went before the whole track had loaded).
+    public var stagingSeconds = 2.5
+    /// Seconds after the green before a bolt or rope can be thrown. The
+    /// back of the grid used to empty its bolts into the tails in front
+    /// of it before anyone had moved; this lets the field string out first.
+    public var weaponsColdSeconds = 3.0
+    /// On the gas this soon after the green: called a perfect launch.
+    public var launchPerfectSeconds = 0.15
+    /// On the gas this soon after the green: called a good launch.
+    public var launchGoodSeconds = 0.3
+    /// Speed handed along the nose to a reaction of zero. It falls away on
+    /// the square of the reaction and is gone at `launchWindowSeconds`, so
+    /// every millisecond off the green costs more than the one after it:
+    /// 0.1 s against 0.3 s comes out about 0.47 s apart a second and a half
+    /// in -- the 0.2 s reaction gap, amplified 2.3x.
+    public var launchBoostMax = 2.0
+    public var launchWindowSeconds = 0.6
+    /// A jump start floods the engine: no burn for at least this long...
+    public var jumpStartStallSeconds = 1.0
+    /// ...and then only once the pilot has pumped the gas this many times
+    /// (presses, not a hold), the pod-racer restart.
+    public var relightPumps = 3
+    /// A flooded engine catches on its own after this long regardless, so
+    /// a pilot who never pumps (or an auto-thrust pad) is never left dead.
+    public var relightAutoSeconds = 2.5
+    /// Bounce off a rail taken at a shallow angle. Low, so a glance settles
+    /// the ship onto the rail to ride it; a kicker's ramp throws it back off
+    /// on its own (`kickerBounce`).
+    public var glanceRestitution = 0.03
+    /// Bounce off a rail taken nose first. Lively: a square hit is thrown
+    public var headOnRestitution = 0.3
+    public var kickerBounce = 0.9
+    public var kickerLaunch = 0.25
+    public var kickerDrive = 0.08
+    public var bermGrab = 1.0
+    public var bermDrive = 0.12
+    public var bermHold = 1.5
+    public var railHold = 1.9
+    public var railScrape = 0.2
+    public var bermSpeedCap = 0.2
+    public var rutWearRate = 0.006
+    public var rutGrip = 0.45
+    public var rutDrive = 0.12
+    public var rutHalfWidth = 0.09
+    public var railAlignRate = 5.0
+    public var headOnSpeedKept = 0.7
+    /// Degrees off the rail that still count as a pure glance: the ship
+    /// settles on and keeps its speed. Head-on builds over the next 35
+    /// degrees. Was about 20 (sine 0.35) until build 45.
+    public var glanceAngle = 35.0
+
+    /// How head-on a hit is, 0 to 1, from the sine of its incidence.
+    func headOn(_ sine: Double) -> Double {
+        let start = sin(max(0, min(85, glanceAngle)) * .pi / 180)
+        let end = sin(min(89, max(0, glanceAngle) + 35) * .pi / 180)
+        return TrackGeometry.smoothstep(start, max(end, start + 0.01), sine)
+    }
+    public var toothShove = 0.9
+    public var bendPerHit = 0.03
+    /// Arc length a dent spreads over either side of the strike. 0.12 (two
+    /// and a half hulls) read as sharp little nicks; a dent is now a wider,
+    /// rounder bowl (Ian, 2026-10-17). Not wider still: a guest riding a
+    /// rail a bot dented a round trip ago corrects by the dent's width
+    /// (0.28 fails `thePredictedShipIsWhereTheHostPutsIt` at a 20-tick lag).
+    public var bendRadius = 0.24
+    public var bendCap = TrackGeometry.bendCap
+    public var damagePerHit = 0.25
+    public var powerAtWreck = 0.6
+    public var driftGrip = 0.40
+    public var driftRate = 10.0
+    public var tailSlip = 0.40
+    public var noseSlip = 0.05
+    public var shipRestitution = 0.6
+    public var paceTopSpeed = 1.6
+    // Past about 1.1 a pace ship is flat out everywhere on the catalogue;
+    // more pace cuts harder to the inside of the bends (`paceCommand`). At
+    // 1.35 a lone pace ship beats an always-gas ship steering down the middle
+    // by 10-17% on every track; in build 32 it lost to one by 17-27%,
+    // and it was a pilot holding the gas who never lost. A four-ship field
+    // at 1.35 takes omega's two laps in about 62s, not 94s, with no strikes.
+    var botCatchUpEnabled = true
+    public var rivalPace = 1.35
+    public var rivalCount = 3
+    /// Crash Out: any hit too hard blows the ship up.
+    public var crashOutEnabled = false
+    /// Closing speed along the line between two hulls that wrecks both,
+    /// whichever way they were going.
+    public var crashOutClosingSpeed = 1.5
+    /// Speed straight into a rail that wrecks a ship. Measured over a full
+    /// bot field, rail hits run about 0.7 typical, 1.3 at the 90th
+    /// percentile, 2.1 at worst: 1.5 is a real slam, not a corner clipped.
+    public var crashOutWallSpeed = 1.5
+    /// A hull worn to 100% blows up, Crash Out or not.
+    public var wreckAtFullDamage = false
+
+    public init() {}
+
+    /// Speed a launch this many seconds after the green is paid.
+    public func launchBoost(reaction: Double) -> Double {
+        let left = max(0, 1 - reaction / launchWindowSeconds)
+        return launchBoostMax * left * left
+    }
+
+    public var cruiseSpeed: Double {
+        if dragRate < 2.0 {
+            return max(0.2, terminalSpeed - 0.02 * dragRate)
+        } else {
+            return max(0.2, terminalSpeed - thrustAcceleration / dragRate)
+        }
+    }
+
+    public func power(damage: Double) -> Double {
+        1 - min(1, max(0, damage)) * (1 - powerAtWreck)
+    }
+}

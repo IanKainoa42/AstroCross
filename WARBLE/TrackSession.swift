@@ -15,68 +15,74 @@ import simd
 @Observable
 final class TrackSession {
     private(set) var state: TrackState
+    private(set) var phase: RacePhase = .countdown
+    private(set) var redLights = 0
+    private(set) var weaponsLocked = false
+    private(set) var weaponsColdSecondsRemaining = 0.0
+    private(set) var ropeAttached = false
+    private(set) var playerDamage = 0.0
     private(set) var isPaused = false
 
-    var torque = 0.0
-    var thrust = false
+    @ObservationIgnored var torque = 0.0
+    @ObservationIgnored var thrust = false
     /// Retro burn is a dedicated brake, available alongside weapons.
-    var brake = false
+    @ObservationIgnored var brake = false
     /// The bump bolt and gravity rope pads.
-    var fire = false
-    var rope = false
-    private var previousRope = false
-    private var previousFire = false
-    private var previewCooldownUntil: CFTimeInterval = 0
-    private var previousThrust = false
+    @ObservationIgnored var fire = false
+    @ObservationIgnored var rope = false
+    @ObservationIgnored private var previousRope = false
+    @ObservationIgnored private var previousFire = false
+    @ObservationIgnored private var previewCooldownUntil: CFTimeInterval = 0
+    @ObservationIgnored private var previousThrust = false
     /// The start light called last: the red lights lit (1, 2, 3) on the
     /// grid, 0 for the green. Worked out from the phase every frame, so a
     /// restart or the next round of a Grand Prix calls it again with
     /// nothing to reset.
-    private var startCall: Int?
+    @ObservationIgnored private var startCall: Int?
     /// The pilot's launch off the green, on screen for a beat, and its
     /// reaction in seconds.
     private(set) var launchCall: LaunchGrade?
     private(set) var launchReaction = 0.0
-    private var launchShown = 0.0
+    @ObservationIgnored private var launchShown = 0.0
     /// A jump start flooded the engine: pumps of the gas still owed before
     /// it catches. The engine decides when it relights (`.relit`); this
     /// count is only the HUD's, from this board's own pad.
     private(set) var flooded = false
     private(set) var pumpsLeft = 0
-    private var floodGas = true
+    @ObservationIgnored private var floodGas = true
     /// Seconds since the green on this board.
-    private var sinceGreen = 0.0
+    @ObservationIgnored private var sinceGreen = 0.0
     /// Auto-accelerate hands the burn over only once the pilot has launched
     /// (pressed and let go) or a beat after the green: holding the burn on
     /// through the lights would jump every start, and switching it on at
     /// the green would be a perfect launch every time.
-    private var autoLaunched = false
-    private var launchPressed = false
+    @ObservationIgnored private var autoLaunched = false
+    @ObservationIgnored private var launchPressed = false
     /// A guest's launch as it saw it: `sinceGreen` at the first press made
     /// after the green reached this screen. Gas held through the green
     /// reports nothing, and the host times it by its own clock.
-    private var guestLaunchReaction: Double?
-    private var guestGasWasOn = true
+    @ObservationIgnored private var guestLaunchReaction: Double?
+    @ObservationIgnored private var guestGasWasOn = true
     private static let autoLaunchSeconds = 0.8
     /// How long GO has stayed up after the lights.
-    private var goShown = 0.0
+    @ObservationIgnored private var goShown = 0.0
     /// GO on screen for a beat once the race is live.
     private(set) var showingGo = false
     /// FINAL LAP on screen for a beat as the pilot starts the last lap.
     private(set) var showingFinalLap = false
-    private var finalLapShown = 0.0
+    @ObservationIgnored private var finalLapShown = 0.0
 
     let scene: TrackScene
     /// What this grid was built from. Sliders only bite on a fresh grid.
     private(set) var tuning: TrackTuningSnapshot
     /// Nil for a race against bots on this phone alone.
     let online: OnlineMatchCoordinator?
-    private var engine: TrackEngine
-    private var frameDriver: FrameDriver?
-    private var previousTimestamp: CFTimeInterval?
-    private var accumulator = 0.0
-    private var tick: UInt64 = 0
-    private var scores = LeaderboardTracker()
+    @ObservationIgnored private var engine: TrackEngine
+    @ObservationIgnored private var frameDriver: FrameDriver?
+    @ObservationIgnored private var previousTimestamp: CFTimeInterval?
+    @ObservationIgnored private var accumulator = 0.0
+    @ObservationIgnored private var tick: UInt64 = 0
+    @ObservationIgnored private var scores = LeaderboardTracker()
     /// Solo: the Grand Prix this grid is a round of, cars as on this grid.
     /// Online the coordinator holds it, in host car indices.
     private(set) var soloSeries: GrandPrix
@@ -89,22 +95,22 @@ final class TrackSession {
     private(set) var newPersonalBestHundredths: Int?
 
     // Host.
-    private var sentRailRevision: UInt64 = 0
+    @ObservationIgnored private var sentRailRevision: UInt64 = 0
     /// The rails as the guests have them: each packet is the dents since.
-    private var sentRails: RailDeformation?
-    private var railsSentAt: CFTimeInterval = 0
+    @ObservationIgnored private var sentRails: RailDeformation?
+    @ObservationIgnored private var railsSentAt: CFTimeInterval = 0
     private static let snapshotEveryTicks: UInt64 = 4
     private static let railInterval: CFTimeInterval = 0.25
     /// Ruts go as deltas against the map as last sent, about once a second:
     /// a guest's own ship is channelled by them on the host, so its
     /// prediction should be too, and it gets to see them.
-    private var sentRutRevision: UInt64 = 0
-    private var rutsSentAt: CFTimeInterval = 0
-    private var sentRuts: TrackRutMap?
+    @ObservationIgnored private var sentRutRevision: UInt64 = 0
+    @ObservationIgnored private var rutsSentAt: CFTimeInterval = 0
+    @ObservationIgnored private var sentRuts: TrackRutMap?
     private static let rutInterval: CFTimeInterval = RutSnapshot.interval
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
-    private var acknowledger = InputAcknowledger()
+    @ObservationIgnored private var acknowledger = InputAcknowledger()
     /// Once every pilot is in, the rest of the field races on at speed so
     /// a pilot wrecked in the lead is passed by whoever would have passed
     /// them. The fast-forward takes this much of each frame -- a fixed 24
@@ -116,18 +122,18 @@ final class TrackSession {
     private static let settleFrameSeconds: CFTimeInterval = 0.003
     private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
-    private var settleBudget = TrackSession.settleMaxTicks
+    @ObservationIgnored private var settleBudget = TrackSession.settleMaxTicks
     /// Snapshots keep their racing cadence through the settle; one a frame
     /// doubled the unreliable traffic for nothing.
-    private var settleSnapshotAt: CFTimeInterval = 0
+    @ObservationIgnored private var settleSnapshotAt: CFTimeInterval = 0
     /// The pilot wrecked: their form waits for the settled place.
-    private var formPending = false
+    @ObservationIgnored private var formPending = false
     /// Shared lag, like Smash: a guest's pad reaches the race a round trip
     /// late, so the host's own pads wait the same, and nobody flies a
     /// snappier ship than anyone else. Its pads, newest last.
-    private var padHistory: [PlayerInput] = []
+    @ObservationIgnored private var padHistory: [PlayerInput] = []
     private(set) var sharedDelayTicks = 0
-    private var delayAdjustedAt: CFTimeInterval = 0
+    @ObservationIgnored private var delayAdjustedAt: CFTimeInterval = 0
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
@@ -139,25 +145,25 @@ final class TrackSession {
 
     // Guest.
     private let seat: Int
-    private var rails: RailDeformation
-    private var ruts: TrackRutMap
+    @ObservationIgnored private var rails: RailDeformation
+    @ObservationIgnored private var ruts: TrackRutMap
     /// Our acknowledged tick when the host sent each: which of our own
     /// dents and wear its copies already show.
-    private var railsTick: UInt64 = 0
-    private var rutsTick: UInt64 = 0
-    private var hostState: TrackState?
-    private var smoothing = RaceSmoothing()
-    private var lastInputTick: UInt64 = 0
+    @ObservationIgnored private var railsTick: UInt64 = 0
+    @ObservationIgnored private var rutsTick: UInt64 = 0
+    @ObservationIgnored private var hostState: TrackState?
+    @ObservationIgnored private var smoothing = RaceSmoothing()
+    @ObservationIgnored private var lastInputTick: UInt64 = 0
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
-    private var transit = 0.0
+    @ObservationIgnored private var transit = 0.0
     private static let transitSlewPerSecond = 0.02
     /// This guest's own ship, flown here the instant the pads move and
     /// reconciled against every snapshot. Nil when hosting or solo.
-    private var predictor: ShipPredictor?
+    @ObservationIgnored private var predictor: ShipPredictor?
     /// The pads as last put on the wire. A guest sends every other tick and
     /// the host flies what it last heard between packets, so the prediction
     /// flies the same held pads on the ticks in between.
-    private var heldPads = PlayerInput.idle(tick: 0)
+    @ObservationIgnored private var heldPads = PlayerInput.idle(tick: 0)
 
     init(tuning: TrackTuningSnapshot = .defaults, online: OnlineMatchCoordinator? = nil) {
         self.online = online
@@ -196,6 +202,7 @@ final class TrackSession {
         scene.colorSeat = seat
         scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
         scene.snapshot = state
+        syncViewState()
     }
 
     struct RosterEntry: Identifiable {
@@ -308,11 +315,23 @@ final class TrackSession {
 
     var player: CarState { state.player }
     var fieldSize: Int { state.cars.count }
-    /// Red lights lit, one to three, while the field sits on the grid.
-    var redLights: Int { TrackEngine.redLights(tick: state.tick, configuration: engine.configuration) }
-    /// Seconds before bolts and ropes are live off the line.
-    var weaponsColdSecondsRemaining: Double {
-        TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
+
+    /// Publishes outer-view properties only when their values actually change,
+    /// avoiding 120 Hz SwiftUI invalidation of `TrackView`, `TouchControls`,
+    /// `KeyboardControls`, and `SpriteView`.
+    private func syncViewState() {
+        if phase != state.phase { phase = state.phase }
+        let lights = TrackEngine.redLights(tick: state.tick, configuration: engine.configuration)
+        if redLights != lights { redLights = lights }
+        let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
+        let locked = state.phase != .finished && rawCold > 0
+        if weaponsLocked != locked { weaponsLocked = locked }
+        let quantizedCold = (rawCold * 10).rounded(.up) / 10
+        if weaponsColdSecondsRemaining != quantizedCold { weaponsColdSecondsRemaining = quantizedCold }
+        let attached = state.ropes.contains { $0.owner == 0 }
+        if ropeAttached != attached { ropeAttached = attached }
+        let quantizedDamage = (state.player.damage * 100).rounded() / 100
+        if playerDamage != quantizedDamage { playerDamage = quantizedDamage }
     }
 
     /// Who flies a car, as this board numbers them. Nil for a bot.
@@ -421,6 +440,7 @@ final class TrackSession {
         )
         scores = LeaderboardTracker()
         state = engine.state
+        syncViewState()
         scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
         accumulator = 0
         paintWait = 0
@@ -446,7 +466,7 @@ final class TrackSession {
             online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
         }
     }
-    private var inactiveSince: CFTimeInterval?
+    @ObservationIgnored private var inactiveSince: CFTimeInterval?
 
     private func frame(timestamp: CFTimeInterval) {
         guard let previousTimestamp else {
@@ -476,8 +496,9 @@ final class TrackSession {
         previousRope = rope
         previousFire = fire
         // A beam held on and sweeping shows its cone through the delay.
+        let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
         scene.aimReady = state.phase == .racing && !attached
-            && weaponsColdSecondsRemaining == 0 && (timestamp >= previewCooldownUntil || rope)
+            && rawCold == 0 && (timestamp >= previewCooldownUntil || rope)
         scene.beamOn = rope
 
         let isThrusting = thrust && state.phase == .racing
@@ -555,7 +576,7 @@ final class TrackSession {
 
     /// Most the grid holds at tick 0 for the track to finish baking.
     private static let paintWaitSeconds = 4.0
-    private var paintWait = 0.0
+    @ObservationIgnored private var paintWait = 0.0
 
     /// Solo, or hosting: step the engine, then tell the table.
     private func hostFrame(timestamp: CFTimeInterval, elapsed: Double) {
@@ -597,6 +618,7 @@ final class TrackSession {
         // Published once a frame, not once a tick: the HUD redraws at the
         // display's rate, not the physics'.
         state = engine.state
+        syncViewState()
         if !events.isEmpty {
             scene.present(events)
             announce(events)
@@ -750,6 +772,7 @@ final class TrackSession {
             if let rope = predictor.rope { shown.ropes.append(rope) }
         }
         state = shown
+        syncViewState()
         refreshTags()
         refreshHulls()
         scene.snapshot = state

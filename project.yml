@@ -31,6 +31,12 @@ targets:
         DEFINES_MODULE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.iankainoa.WARBLECore
         SUPPORTS_MACCATALYST: YES
+      configs:
+        Debug:
+          # Keep the 120 Hz physics and bot route planner whole-module inlined
+          # even in Debug builds so multi-file WARBLECore never stutters.
+          SWIFT_OPTIMIZATION_LEVEL: -O
+          SWIFT_COMPILATION_MODE: wholemodule
   WARBLE:
     type: application
     platform: iOS

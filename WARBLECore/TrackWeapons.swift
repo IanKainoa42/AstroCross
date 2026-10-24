@@ -1,0 +1,475 @@
+import Foundation
+import simd
+
+extension TrackEngine {
+    struct Trigger: Equatable, Sendable {
+        var fireHeld = false
+        var ropeHeld = false
+        /// The beam is on: switched on by a hold while live, off with the pad.
+        var beaming = false
+        /// This hold has had its wall whip: the rail is not grabbed again
+        /// until the pad comes up.
+        var wallSpent = false
+        var cooldown = 0
+    }
+
+    mutating func fireWeapons(controls: [PlayerInput], events: inout [TrackEvent]) {
+        if triggers.count != state.cars.count {
+            triggers = Array(repeating: Trigger(), count: state.cars.count)
+        }
+        for index in state.cars.indices {
+            let pull = Self.pullTrigger(
+                &state.cars[index],
+                trigger: &triggers[index],
+                control: controls[index],
+                roped: state.ropes.contains { $0.owner == index },
+                weaponsCold: weaponsColdTicks > 0,
+                configuration: configuration
+            )
+            switch pull {
+            case .none:
+                break
+            case .release:
+                guard let attached = state.ropes.first(where: { $0.owner == index }) else { break }
+                state.ropes.removeAll { $0.owner == index }
+                events.append(.ropeSnapped(car: index, target: attached.target))
+            case let .bolt(muzzle, velocity):
+                state.bolts.append(Bolt(
+                    owner: index,
+                    position: muzzle,
+                    velocity: velocity,
+                    sampleIndex: state.cars[index].sampleIndex,
+                    ticksLeft: Int((configuration.boltSeconds / configuration.stepDuration).rounded())
+                ))
+                events.append(.boltFired(car: index, position: muzzle))
+            case let .rope(muzzle, fresh, walls):
+                let cast = castRope(from: index, charge: 1)
+                let caught = Self.beamCatch(cast, walls: walls)
+                if let target = caught {
+                    state.ropes.append(Rope(owner: index, target: target, ticksLeft: Self.ropeTicks(configuration, target: target)))
+                    if case .wall = target { triggers[index].wallSpent = true }
+                }
+                if fresh || caught != nil {
+                    events.append(.ropeCast(car: index, target: caught, from: muzzle, to: cast.end))
+                }
+            }
+        }
+    }
+
+    /// What one ship's pads did with its weapons this tick.
+    enum TriggerPull: Equatable, Sendable {
+        case none
+        /// The beam pad came up with something held: let it go.
+        case release
+        /// A bolt left the muzzle at this velocity.
+        case bolt(muzzle: SIMD2<Double>, velocity: SIMD2<Double>)
+        /// The beam is on and holding nothing: sweep the cone from the
+        /// muzzle. `fresh` is the tick it switched on.
+        /// `walls` is false once this hold has had its wall whip.
+        case rope(muzzle: SIMD2<Double>, fresh: Bool, walls: Bool)
+    }
+
+    /// A beam on a ship holds as long as the pad does. On the rail it is a
+    /// whip, not a mooring: `ropeSeconds` at most, one per press -- the wall
+    /// pulls harder than the engine.
+    static func ropeTicks(_ configuration: TrackConfiguration, target: RopeTarget? = nil) -> Int {
+        if case .wall = target {
+            return Int((configuration.ropeSeconds / configuration.stepDuration).rounded())
+        }
+        return Int(Int32.max)
+    }
+
+    /// What a sweeping beam grabs: the cast, less the rail once this hold
+    /// has had it.
+    static func beamCatch(_ cast: (target: RopeTarget?, end: SIMD2<Double>), walls: Bool) -> RopeTarget? {
+        if case .wall = cast.target, !walls { return nil }
+        return cast.target
+    }
+
+    /// One ship's trigger for one tick: the refire delay, the cold start,
+    /// and the recoil a shot or a cast costs the shooter. The host runs it
+    /// for every car and a predicting guest for its own, so a guest's ship
+    /// kicks back the moment it fires instead of a round trip later.
+    static func pullTrigger(
+        _ car: inout CarState,
+        trigger: inout Trigger,
+        control: PlayerInput,
+        roped: Bool,
+        weaponsCold: Bool,
+        configuration: TrackConfiguration
+    ) -> TriggerPull {
+        defer {
+            trigger.fireHeld = control.fire
+            trigger.ropeHeld = control.rope
+        }
+        if !control.rope {
+            trigger.beaming = false
+            trigger.wallSpent = false
+        }
+        // Letting go of the pad lets go of the catch, even during the
+        // refire delay.
+        if roped, !control.rope {
+            if trigger.cooldown > 0 { trigger.cooldown -= 1 }
+            return .release
+        }
+        let cooling = trigger.cooldown > 0
+        if cooling { trigger.cooldown -= 1 }
+        // Off the line nothing fires.
+        if weaponsCold {
+            car.ropeCharge = 0
+            trigger.beaming = false
+            return .none
+        }
+        guard car.finishSeconds == nil, !car.wrecked else { return .none }
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
+        car.ropeCharge = 0
+        let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
+        if !cooling, control.fire, !trigger.fireHeld {
+            let velocity = car.velocity + nose * configuration.boltSpeed
+            car.velocity -= nose * configuration.boltRecoil
+            trigger.cooldown = refire
+            return .bolt(muzzle: muzzle, velocity: velocity)
+        } else if !cooling, control.rope, !trigger.beaming {
+            // A pad held through the refire delay switches on the moment
+            // it ends. Switching on is what costs speed; the sweep is free.
+            car.velocity -= nose * configuration.ropeRecoil
+            trigger.cooldown = refire
+            trigger.beaming = true
+            return roped ? .none : .rope(muzzle: muzzle, fresh: true, walls: !trigger.wallSpent)
+        } else if control.rope, trigger.beaming, !roped {
+            return .rope(muzzle: muzzle, fresh: false, walls: !trigger.wallSpent)
+        }
+        return .none
+    }
+
+    func castRope(from index: Int, charge: Double) -> (target: RopeTarget?, end: SIMD2<Double>) {
+        Self.castRope(from: index, charge: charge, state: state, track: track, configuration: configuration)
+    }
+
+    /// Where a rope cast dead ahead from `index` right now would land: a
+    /// ship in the catch tube, else the first rail within reach, else
+    /// nothing. Public so the board can draw the aim before the release.
+    public static func castRope(
+        from index: Int,
+        charge: Double,
+        state: TrackState,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> (target: RopeTarget?, end: SIMD2<Double>) {
+        castRope(from: index, charge: charge, cars: state.cars, deformation: state.deformation,
+                 track: track, configuration: configuration)
+    }
+
+    static func castRope(
+        from index: Int,
+        charge: Double,
+        cars: [CarState],
+        deformation: RailDeformation,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> (target: RopeTarget?, end: SIMD2<Double>) {
+        let car = cars[index]
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let maxReach = configuration.ropeRange * charge
+        let reach = clearRun(
+            from: car.position, along: nose, limit: maxReach, near: car.sampleIndex,
+            track: track, deformation: deformation, stride: configuration.shipRadius
+        )
+        let catchRadius = configuration.shipRadius * configuration.ropeCatch
+        let spread = tan(configuration.beamHalfAngle)
+        var caughtCar: (index: Int, along: Double)?
+        for other in cars.indices where other != index && !cars[other].wrecked {
+            guard track.sameLevel(car.sampleIndex, cars[other].sampleIndex) else { continue }
+            let gap = cars[other].position - car.position
+            let along = simd_dot(gap, nose)
+            guard along > 0, along <= maxReach, along < (caughtCar?.along ?? .infinity) else { continue }
+            // A thin tube off the nose, opening into the beam's cone.
+            let off = abs(gap.x * nose.y - gap.y * nose.x)
+            guard off <= max(catchRadius, along * spread) else { continue }
+            // Off the nose line the rail can stand between: the beam needs
+            // a clear line to the hull itself.
+            // Closer than a held beam lets go at, it would only snap again.
+            let length = simd_length(gap)
+            guard length > configuration.shipRadius * 2.5 else { continue }
+            guard clearRun(from: car.position, along: gap / length, limit: length, near: car.sampleIndex,
+                           track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
+            else { continue }
+            caughtCar = (other, along)
+        }
+        if let caught = caughtCar {
+            return (.car(caught.index), cars[caught.index].position)
+        } else if reach < maxReach - 0.01, reach > configuration.shipRadius * 1.2 {
+            let hit = car.position + nose * reach
+            return (.wall(hit), hit)
+        }
+        return (nil, car.position + nose * reach)
+    }
+
+    /// How far a straight line runs before it leaves the road.
+    private func clearRun(from origin: SIMD2<Double>, along direction: SIMD2<Double>, limit: Double, near hint: Int) -> Double {
+        Self.clearRun(
+            from: origin, along: direction, limit: limit, near: hint,
+            track: track, deformation: state.deformation, stride: configuration.shipRadius
+        )
+    }
+
+    /// Samples either side of the last placement a beam march searches. The
+    /// Mac host spent a tenth of its frame in `TrackGeometry.nearest` (build
+    /// 81's profile), nearly all of it bots casting the beam every tick.
+    static let clearRunWindow = 4
+
+    private static func clearRun(
+        from origin: SIMD2<Double>,
+        along direction: SIMD2<Double>,
+        limit: Double,
+        near hint: Int,
+        track: TrackGeometry,
+        deformation: RailDeformation,
+        stride: Double
+    ) -> Double {
+        var run = 0.0
+        var sample = hint
+        while run < limit {
+            let next = min(limit, run + stride)
+            // A stride of a hull radius moves the hint a sample or two, so a
+            // narrow window finds it; `placement` widens by itself if not.
+            let placement = track.placement(of: origin + direction * next, near: sample, window: Self.clearRunWindow)
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            if abs(placement.offset) > track.halfWidth(side, at: placement, deformation: deformation) { return run }
+            sample = placement.sampleIndex
+            run = next
+        }
+        return limit
+    }
+
+    /// A holding rope is a line in tension: it hauls its owner forward and
+    /// its target back by the same amount, so what one gains the other has
+    /// lost. It lets go when time runs out, the pair close up or pull too
+    /// far apart, a rail comes between them, or either takes the flag.
+    mutating func haulRopes(events: inout [TrackEvent]) {
+        state.ropes = state.ropes.compactMap { rope in
+            var rope = rope
+            let owner = state.cars[rope.owner]
+            rope.ticksLeft -= 1
+            let active = rope.ticksLeft > 0 && owner.finishSeconds == nil && !owner.wrecked
+            
+            var target: CarState?
+            if case let .car(targetIndex) = rope.target { target = state.cars[targetIndex] }
+            guard let pull = Self.ropeHaul(owner: owner, rope: rope, target: target, active: active,
+                track: track, configuration: configuration, deformation: state.deformation) else {
+                events.append(.ropeSnapped(car: rope.owner, target: rope.target))
+                return nil
+            }
+            state.cars[rope.owner].velocity += pull
+            if case let .car(targetIndex) = rope.target { state.cars[targetIndex].velocity -= pull }
+            return rope
+        }
+    }
+
+    /// One tick of a holding rope's pull on its owner, or nil if it lets go.
+    /// A ship on the end is pulled back by as much. `rope.ticksLeft` is
+    /// already this tick's.
+    static func ropeHaul(
+        owner: CarState,
+        rope: Rope,
+        target: CarState?,
+        active: Bool,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) -> SIMD2<Double>? {
+        switch rope.target {
+        case .car:
+            guard let target else { return nil }
+            let gap = target.position - owner.position
+            let length = simd_length(gap)
+            let holds = active
+                && length > configuration.shipRadius * 2.5
+                && length < configuration.ropeRange * 1.3
+                && target.finishSeconds == nil
+                && !target.wrecked
+                && track.sameLevel(owner.sampleIndex, target.sampleIndex)
+                && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                            track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
+            guard holds else { return nil }
+            return gap / length * (configuration.ropePull * configuration.stepDuration)
+        case .wall(let anchorPoint):
+            guard active else { return nil }
+            return wallRopeImpulse(owner: owner, anchor: anchorPoint, remainingTicks: rope.ticksLeft,
+                configuration: configuration, track: track, deformation: deformation)
+        }
+    }
+
+    /// Shared with bot forecasts: exact wall hold and force, after lifetime decrements.
+    static func wallRopeImpulse(owner: CarState, anchor: SIMD2<Double>, remainingTicks: Int,
+                                configuration: TrackConfiguration, track: TrackGeometry,
+                                deformation: RailDeformation) -> SIMD2<Double>? {
+        let gap = anchor - owner.position
+        let length = simd_length(gap)
+        // Once the anchor is well behind the ship's travel (over 120°) the
+        // whip is done: it would only haul the ship backwards. Square-on is
+        // still a turn, and the cast's own recoil leaves a slow ship there.
+        guard remainingTicks > 0, owner.finishSeconds == nil, !owner.wrecked,
+              simd_dot(gap, owner.velocity) >= -0.5 * length * simd_length(owner.velocity),
+              length > configuration.shipRadius * 1.2,
+              length < configuration.ropeRange * 1.5,
+              clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                       track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.1 else { return nil }
+        return gap / length * (configuration.ropePull * configuration.ropeWallPull * configuration.stepDuration)
+    }
+
+    /// Bolts fly straight, die on a rail, and hand whatever they hit their
+    /// momentum plus a spin: struck left of the target's middle it turns
+    /// one way, right of it the other, dead centre hardly at all.
+    mutating func flyBolts(events: inout [TrackEvent]) {
+        let dt = configuration.stepDuration
+        let reach = configuration.shipRadius + configuration.boltRadius
+        state.bolts = state.bolts.compactMap { bolt in
+            var bolt = bolt
+            bolt.ticksLeft -= 1
+            guard bolt.ticksLeft > 0 else { return nil }
+            bolt.position += bolt.velocity * dt
+            let placement = track.placement(of: bolt.position, near: bolt.sampleIndex)
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            guard abs(placement.offset) < track.halfWidth(side, at: placement, deformation: state.deformation) else { return nil }
+            bolt.sampleIndex = placement.sampleIndex
+            for index in state.cars.indices where index != bolt.owner && !state.cars[index].wrecked {
+                let car = state.cars[index]
+                let gap = bolt.position - car.position
+                guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
+                let relative = bolt.velocity - car.velocity
+                state.cars[index].velocity += relative * configuration.boltMass
+                let speed = simd_length(relative)
+                if speed > 1e-9 {
+                    // How far off the hull's middle the blow landed, -1 to 1.
+                    let lever = (gap.x * relative.y - gap.y * relative.x) / (speed * reach)
+                    let turn = abs(lever) < 0.15 ? (lever < 0 ? -0.15 : 0.15) : lever
+                    state.cars[index].spin += configuration.boltSpin * max(-1, min(1, turn))
+                }
+                events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))
+                return nil
+            }
+            return bolt
+        }
+    }
+}
+
+// MARK: - One ship alone
+
+public extension TrackEngine {
+    /// One tick for one ship flown by hand, on its own: the same flight and
+    /// rail step the host runs for that car -- steering, burn, drag, drift,
+    /// the clamp onto the rail and the reflection off it, kickers, berms --
+    /// with nothing shared touched. The dent and the wear the tick would
+    /// leave come back in the result for the caller to press into its own
+    /// copy of the track; no flag is taken, that is the host's to say. A
+    /// guest predicting its own ship (`ShipPredictor`) flies it through
+    /// here, so it obeys the host's rules to the last bit until the host's
+    /// word arrives.
+    ///
+    /// Other ships are not here: a knock from one of them reaches the guest
+    /// in the host's snapshot and is folded in by reconciliation.
+    internal static func stepShip(
+        _ ship: CarState,
+        control: PlayerInput,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        rutMap: TrackRutMap,
+        phase: RacePhase
+    ) -> SettledShip {
+        var arms = ShipArms()
+        return stepShip(ship, control: control, track: track, configuration: configuration,
+                        deformation: deformation, rutMap: rutMap, phase: phase,
+                        arms: &arms, weaponsCold: true, field: [])
+    }
+
+    /// One ship's own weapons, as the host keeps them for its car: the
+    /// trigger and the rope it has out.
+    struct ShipArms: Equatable, Sendable {
+        var trigger = Trigger()
+        var rope: Rope?
+    }
+
+    /// The same tick with the ship's own weapons in it, in the host's order:
+    /// flight, then the trigger (recoil, a cast), then the rope's haul, then
+    /// the rails. `field` is every ship as last heard, by car, with this one
+    /// as car zero; a cast catches one of them and a rope on one hauls
+    /// towards where it was. A bolt that leaves is the host's to fly; only
+    /// its kick on the shooter is here.
+    internal static func stepShip(
+        _ ship: CarState,
+        control: PlayerInput,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        rutMap: TrackRutMap,
+        phase: RacePhase,
+        arms: inout ShipArms,
+        weaponsCold: Bool,
+        field: [CarState]
+    ) -> SettledShip {
+        // On the grid nothing moves; the host's step does not integrate either.
+        guard phase != .countdown else { return SettledShip(car: ship) }
+        var flown = ship
+        if !ship.wrecked {
+            let grip = wallGrip(ship, track: track, configuration: configuration, deformation: deformation)
+            flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
+        }
+        var events: [TrackEvent] = []
+        let pull = pullTrigger(&flown, trigger: &arms.trigger, control: control, roped: arms.rope != nil,
+                               weaponsCold: weaponsCold, configuration: configuration)
+        switch pull {
+        case .none:
+            break
+        case .release:
+            if let rope = arms.rope { events.append(.ropeSnapped(car: 0, target: rope.target)) }
+            arms.rope = nil
+        case let .bolt(muzzle, _):
+            events.append(.boltFired(car: 0, position: muzzle))
+        case let .rope(muzzle, fresh, walls):
+            var cars = field.isEmpty ? [flown] : field
+            cars[0] = flown
+            let cast = castRope(from: 0, charge: 1, cars: cars, deformation: deformation,
+                                track: track, configuration: configuration)
+            let caught = beamCatch(cast, walls: walls)
+            if let target = caught {
+                arms.rope = Rope(owner: 0, target: target, ticksLeft: ropeTicks(configuration, target: target))
+                if case .wall = target { arms.trigger.wallSpent = true }
+            }
+            if fresh || caught != nil {
+                events.append(.ropeCast(car: 0, target: caught, from: muzzle, to: cast.end))
+            }
+        }
+        if var rope = arms.rope {
+            rope.ticksLeft -= 1
+            let active = rope.ticksLeft > 0 && flown.finishSeconds == nil && !flown.wrecked
+            var target: CarState?
+            if case let .car(index) = rope.target, index > 0, field.indices.contains(index) { target = field[index] }
+            if let haul = ropeHaul(owner: flown, rope: rope, target: target, active: active,
+                                   track: track, configuration: configuration, deformation: deformation) {
+                flown.velocity += haul
+                arms.rope = rope
+            } else {
+                events.append(.ropeSnapped(car: 0, target: rope.target))
+                arms.rope = nil
+            }
+        }
+        guard !ship.wrecked else { return SettledShip(car: flown, events: events) }
+        var settled = settle(
+            flown,
+            index: 0,
+            track: track,
+            configuration: configuration,
+            deformation: deformation,
+            rutMap: rutMap,
+            phase: phase,
+            // A guest never takes the flag on its own say-so.
+            lapsToWin: .max,
+            elapsed: 0
+        )
+        settled.events = events + settled.events
+        return settled
+    }
+}

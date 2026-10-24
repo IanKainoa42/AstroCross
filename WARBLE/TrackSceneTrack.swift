@@ -1,0 +1,1303 @@
+import WARBLECore
+import SpriteKit
+import UIKit
+import simd
+
+extension TrackScene {
+    // MARK: - Building
+
+    func layoutMoved() {
+        layoutQuietAt = CACurrentMediaTime() + Self.layoutQuietSeconds
+    }
+
+    func build() {
+        guard !isBuilt, size.width > 1, size.height > 1 else { return }
+        if !builtSinceReset, CACurrentMediaTime() < layoutQuietAt { return }
+        isBuilt = true
+        builtSinceReset = true
+        frameTrack()
+        starLayer.removeAllChildren()
+        trackLayer.removeAllChildren()
+        actorLayer.removeAllChildren()
+        chunks = []
+        ships = []
+
+        let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
+        (kickerMask, teethMask, jumpMask) = Self.kickers(on: track)
+        buildBackdrop()
+        let count = track.samples.count
+        spans = Self.spans(count: count, raised: track.isRaised)
+        chunkOf = Array(repeating: 0, count: count)
+        for (index, span) in spans.enumerated() {
+            for i in span { chunkOf[i] = index }
+        }
+        for (index, span) in spans.enumerated() {
+            let chunk = Chunk()
+            style(chunk)
+            chunk.paintings.forEach { trackLayer.addChild($0.sprite) }
+            chunk.loose.forEach { trackLayer.addChild($0) }
+            chunks.append(chunk)
+            // A chunk up on a bridge draws over the road and ships beneath
+            // it, and throws a shadow down onto them. No chunk is part deck
+            // and part ground: one that was drew ground over the deck.
+            if track.isRaised(span.lowerBound) {
+                chunk.paintings.forEach { $0.sprite.zPosition += Self.deckLift }
+                chunk.loose.forEach { $0.zPosition += Self.deckLift }
+                // A field throws light, not shade, down onto the road.
+                chunk.shadow.fillColor = Self.deckLatticeColor.withAlphaComponent(0.10)
+                chunk.shadow.strokeColor = .clear
+                chunk.shadow.zPosition = Self.deckLift - 1
+                trackLayer.addChild(chunk.shadow)
+                chunk.tarmac.fillColor = Self.deckColor
+                chunk.halo.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.40 * FeatureInk.glow)
+                chunk.halo.lineWidth = stroke(0.06, atLeast: 3)
+                chunk.lattice.run(.repeatForever(.sequence([
+                    .fadeAlpha(to: 1, duration: 1.1),
+                    .fadeAlpha(to: 0.45, duration: 1.1),
+                ])))
+            }
+            // Shells sit dark; only a ship riding them lights them (`ledGlow`).
+            chunk.bermBands.forEach { $0.alpha = 0.3 }
+            chunk.slopeBands.forEach { $0.alpha = 0.4 }
+            // The rings cascade: outer, middle, inner, then rest, so the
+            // light runs downhill through every mark at once.
+            for (k, node) in chunk.slopeArrows.enumerated() {
+                node.alpha = 0.25
+                node.run(.repeatForever(.sequence([
+                    .wait(forDuration: 0.22 * Double(k)),
+                    .fadeAlpha(to: 0.95, duration: 0.18),
+                    .fadeAlpha(to: 0.25, duration: 0.5),
+                    .wait(forDuration: 0.22 * Double(2 - k) + 0.25),
+                ])))
+            }
+            draw(chunk: index, deformation: deformation)
+        }
+        buildLEDs()
+        drawnLeft = deformation.left
+        drawnRight = deformation.right
+        drawnRevision = deformation.revision
+        drawnWear = snapshot?.rutMap.wear ?? []
+        rutDirty = []
+        rutDrawnAt = [:]
+        railDirty = []
+        railDrawnAt = [:]
+        buildPullArrow()
+        addIslands()
+        addStartLine()
+        buildShips()
+    }
+
+    func buildLEDs() {
+        let count = track.samples.count
+        ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
+        ledOffset = Array(repeating: 0, count: count)
+        ledLane = Array(repeating: 0, count: count)
+        ledNodes = LED.allCases.map { kind in
+            (0 ..< Self.ledBuckets).map { bucket in
+                (0 ..< 2).map { raised in
+                    let node = SKShapeNode()
+                    let colour = Self.ledColours[kind.rawValue]
+                    let level = CGFloat(bucket + 1) / CGFloat(Self.ledBuckets)
+                    // Plain alpha, not additive: stacked glow washed to white.
+                    node.fillColor = colour.withAlphaComponent(0.25 + 0.4 * level)
+                    node.strokeColor = colour.withAlphaComponent(0.35 + 0.65 * level)
+                    node.lineWidth = stroke(0.006 + 0.004 * Double(level), atLeast: 0.8 + level)
+                    node.lineJoin = .round
+                    let base: CGFloat = kind == .slope ? 0.75 : kind == .centre ? 1.6 : 4.3
+                    node.zPosition = base + CGFloat(bucket) * 0.001 + (raised == 1 ? Self.deckLift : 0)
+                    node.isHidden = true
+                    trackLayer.addChild(node)
+                    return node
+                }
+            }
+        }
+        ledWasLit = false
+    }
+
+    /// Lights what each ship is riding, fades the rest, and redraws the lit
+    /// cells. Intensity is the push the ship is getting: berm strength near
+    /// the rail, slope pull, inside-berm height, all scaled by speed.
+    func updateLEDs(_ snapshot: TrackState, dt: Double) {
+        let count = track.samples.count
+        guard ledLevel.count == LED.allCases.count, ledLevel[0].count == count, !ledNodes.isEmpty else { return }
+        let fade = Float(dt * 1.7)
+        var lit = false
+        for k in 0 ..< ledLevel.count {
+            for i in 0 ..< count where ledLevel[k][i] > 0 {
+                ledLevel[k][i] = max(0, ledLevel[k][i] - fade)
+                lit = lit || ledLevel[k][i] > 0.04
+            }
+        }
+        let top = max(configuration.terminalSpeed, 1e-6)
+        // Just the cells under the ship and the one behind it; the fade
+        // behind it does the trailing.
+        func inject(_ kind: LED, _ centre: Int, _ amount: Double, ahead: Int, offset: Double = 0, lane: Int = 0) {
+            guard amount > 0.03 else { return }
+            for (d, w) in [(0, Float(1)), (-ahead, Float(0.6))] {
+                let i = (centre + d + count) % count
+                ledLevel[kind.rawValue][i] = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
+                if kind == .slope { ledOffset[i] = offset }
+                if kind == .centre { ledLane[i] = lane }
+            }
+        }
+        for (carIndex, car) in snapshot.cars.enumerated() where !car.wrecked {
+            let i = min(max(0, car.sampleIndex), count - 1)
+            let s = track.samples[i]
+            let offset = simd_dot(car.position - s.point, s.normal)
+            let speed = min(1, car.speed / top)
+            let ahead = simd_dot(car.velocity, s.tangent) >= 0 ? 1 : -1
+            for side in RailSide.allCases {
+                let strength = track.berm(side, at: i)
+                guard strength > 0.05 else { continue }
+                let near = (offset * side.sign) / max(track.halfWidth(side, index: i), 1e-6)
+                let reach = max(0, min(1, (near - 0.45) / 0.5))
+                inject(side == .left ? .bermLeft : .bermRight, i, strength * reach * (0.35 + 0.65 * speed), ahead: ahead)
+            }
+            let pull = simd_length(track.slopeVector(at: i))
+            if pull > 0.05 { inject(.slope, i, min(1, pull) * (0.45 + 0.55 * speed), ahead: ahead, offset: offset) }
+            if let lane = track.insideLane(near: offset, at: i) {
+                let ridge = lane.strength
+                let gap = abs(offset - lane.offset)
+                let reach = max(0, 1 - gap / (0.1 * ridge + 0.06))
+                inject(.centre, i, ridge * reach * (0.35 + 0.65 * speed), ahead: ahead, lane: lane.lane)
+                if carIndex == 0, !spectating, reach > 0 {
+                    FeedbackCenter.shared.ridgeBump(strength: ridge * reach * (0.4 + 0.6 * speed))
+                }
+            }
+        }
+        guard lit || ledWasLit else { return }
+        ledWasLit = lit
+        let deformation = snapshot.deformation
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+        func rail(_ side: RailSide, _ i: Int) -> CGPoint {
+            point(track.railPoint(side, index: wrap(i), deformation: deformation))
+        }
+        var paths = LED.allCases.map { _ in (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] } }
+        for kind in LED.allCases {
+            for i in 0 ..< count {
+                let level = max(ledLevel[kind.rawValue][i], ledLevel[kind.rawValue][wrap(i + 1)])
+                guard level > 0.04 else { continue }
+                let bucket = min(Self.ledBuckets - 1, Int(level * Float(Self.ledBuckets)))
+                let path = paths[kind.rawValue][bucket][track.isRaised(i) ? 1 : 0]
+                let j = wrap(i + 1)
+                switch kind {
+                case .bermLeft, .bermRight:
+                    let side: RailSide = kind == .bermLeft ? .left : .right
+                    guard track.berm(side, at: i) > 0.05, track.berm(side, at: j) > 0.05 else { continue }
+                    func edge(_ k: Int, _ share: Double) -> CGPoint {
+                        let inward = -track.samples[k].normal * side.sign
+                        let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
+                        return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
+                    }
+                    path.addLines(between: [edge(i, 0), edge(j, 0), edge(j, 0.3), edge(i, 0.3)])
+                    path.closeSubpath()
+                case .slope:
+                    guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
+                    let half = configuration.shipRadius * 0.18
+                    func lane(_ k: Int, _ sign: Double) -> CGPoint {
+                        point(track.samples[wrap(k)].point + track.samples[wrap(k)].normal * (ledOffset[i] + sign * half))
+                    }
+                    path.addLines(between: [lane(i, 1), lane(i + 1, 1), lane(i + 1, -1), lane(i, -1)])
+                    path.closeSubpath()
+                    // The pull itself, pointing the way it pushes the hull.
+                    let pull = track.slopeVector(at: i)
+                    let felt = simd_length(pull)
+                    let middle = track.samples[i].point + track.samples[i].normal * ledOffset[i]
+                    chevron(into: path, at: middle, pointing: pull / felt, size: configuration.shipRadius * (0.9 + 0.5 * min(1, felt)))
+                case .centre:
+                    let lane = ledLane[i]
+                    let strength = track.insideLanes[lane].strength
+                    guard strength[i] > 0.05, strength[j] > 0.05 else { continue }
+                    func side(_ k: Int, _ sign: Double) -> CGPoint {
+                        let along = track.insideBermDirection(lane: lane, at: k)
+                        let across = SIMD2(-along.y, along.x)
+                        return point(track.insideBermPoint(lane: lane, at: k) + across * (sign * 0.025 * strength[k]))
+                    }
+                    path.addLines(between: [side(i, 1), side(j, 1), side(j, -1), side(i, -1)])
+                    path.closeSubpath()
+                }
+            }
+        }
+        for k in 0 ..< paths.count {
+            for b in 0 ..< Self.ledBuckets {
+                for r in 0 ..< 2 {
+                    let node = ledNodes[k][b][r]
+                    node.path = paths[k][b][r]
+                    node.isHidden = paths[k][b][r].isEmpty
+                }
+            }
+        }
+    }
+
+    /// Islands: solid blocks on the road, rimmed like the rails so they
+    /// read as something to go round.
+    func addIslands() {
+        for block in track.blocks where !block.spine.isEmpty {
+            let path = CGMutablePath()
+            path.move(to: point(block.spine[0]))
+            for spot in block.spine.dropFirst() { path.addLine(to: point(spot)) }
+            if block.spine.count == 1 { path.addLine(to: point(block.spine[0])) }
+            let width = CGFloat(block.radius * 2) * pointsPerUnit
+            let lift: CGFloat = block.raised ? Self.deckLift : 0
+            let rim = SKShapeNode(path: path)
+            rim.strokeColor = Self.railColor.withAlphaComponent(0.95)
+            rim.lineWidth = width + stroke(0.02, atLeast: 2)
+            rim.lineCap = .round
+            rim.lineJoin = .round
+            rim.zPosition = 3.5 + lift
+            let body = SKShapeNode(path: path)
+            body.strokeColor = FeatureInk.island
+            body.lineWidth = width
+            body.lineCap = .round
+            body.lineJoin = .round
+            body.zPosition = 3.6 + lift
+            trackLayer.addChild(rim)
+            trackLayer.addChild(body)
+        }
+    }
+
+    /// Scales and turns the lap to fill the play area. The bounds take in a
+    /// fully bent rail on both sides, so a dent never pushes the track off
+    /// the glass mid-race.
+    func frameTrack() {
+        let bounds = railBounds(for: track)
+        let low = bounds.low
+        let high = bounds.high
+        let area = CGRect(
+            x: -size.width / 2 + playInsets.left,
+            y: -size.height / 2 + playInsets.bottom,
+            width: max(1, size.width - playInsets.left - playInsets.right),
+            height: max(1, size.height - playInsets.top - playInsets.bottom)
+        )
+        let extent = high - low
+        let upright = min(area.width / CGFloat(extent.x), area.height / CGFloat(extent.y))
+        let turned = min(area.width / CGFloat(extent.y), area.height / CGFloat(extent.x))
+        let quarterTurn = turned > upright
+        // This is the current track's fit scale, used only to determine how
+        // much of it needs follow-pan once we apply the shared reference zoom.
+        naturalPoints = max(1, max(upright, turned) * 0.985)
+        let reference = railBounds(for: TrackCatalog.track(id: "iansmaze"))
+        let referenceExtent = reference.high - reference.low
+        let referenceUpright = min(area.width / CGFloat(referenceExtent.x), area.height / CGFloat(referenceExtent.y))
+        let referenceTurned = min(area.width / CGFloat(referenceExtent.y), area.height / CGFloat(referenceExtent.x))
+        // Ian's Maze fills 80% at rest. That exact points-per-unit value—not
+        // each map's own bounds—is the camera scale for every course.
+        appliedIanMazeCoverage = ianMazeCoverage
+        pointsPerUnit = max(1, max(referenceUpright, referenceTurned) * 0.985 / appliedIanMazeCoverage)
+        
+        let centre = point((low + high) / 2)
+        let placed = quarterTurn ? CGPoint(x: -centre.y, y: centre.x) : centre
+        worldLayer.zRotation = quarterTurn ? .pi / 2 : 0
+        worldLayer.position = CGPoint(x: area.midX - placed.x, y: area.midY - placed.y)
+        
+        if pointsPerUnit > naturalPoints {
+            // The coverage rule is zoomed in, so calculate the pan leeway.
+            let scaledExtentX = CGFloat(extent.x) * pointsPerUnit
+            let scaledExtentY = CGFloat(extent.y) * pointsPerUnit
+            let widthSlack = max(0, (quarterTurn ? scaledExtentY : scaledExtentX) - area.width) / 2
+            let heightSlack = max(0, (quarterTurn ? scaledExtentX : scaledExtentY) - area.height) / 2
+            boundsMaxPan = CGPoint(x: widthSlack, y: heightSlack)
+        } else {
+            boundsMaxPan = .zero
+        }
+        panOffset = .zero
+        let corners = [low, SIMD2(low.x, high.y), high, SIMD2(high.x, low.y)].map { worldLayer.convert(point($0), to: self) }
+        let xs = corners.map(\.x), ys = corners.map(\.y)
+        sceneTrackBounds = CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+    }
+
+    /// The fully bendable rail envelope, shared by live and reference tracks.
+    func railBounds(for geometry: TrackGeometry) -> (low: SIMD2<Double>, high: SIMD2<Double>) {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for index in geometry.samples.indices {
+            let sample = geometry.samples[index]
+            for side in RailSide.allCases {
+                let reach = geometry.halfWidth(side, index: index) + configuration.bendCap
+                let rail = sample.point + sample.normal * (side.sign * reach)
+                low = simd_min(low, rail)
+                high = simd_max(high, rail)
+            }
+        }
+        return (low, high)
+    }
+
+    /// Chunks of at most `chunkSize` samples, cut again wherever the track
+    /// goes up onto a deck or comes down off one.
+    static func spans(count: Int, raised: (Int) -> Bool) -> [Range<Int>] {
+        guard count > 0 else { return [] }
+        var spans: [Range<Int>] = []
+        var start = 0
+        for i in 1 ... count where i == count || i - start == chunkSize || raised(i) != raised(i - 1) {
+            spans.append(start ..< i)
+            start = i
+        }
+        return spans
+    }
+
+    /// Where each rail is pressed in: bumps (kickers), bunker teeth, and the
+    /// pockets of a rhythm section's jumps -- each marked in its own colour.
+    static func kickers(on track: TrackGeometry) -> (bumps: [[Bool]], teeth: [[Bool]], jumps: [[Bool]]) {
+        let count = track.samples.count
+        let empty = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
+        var bumps = empty, teeth = empty, jumps = empty
+        // Read the pieces off the track being drawn. Looking the blueprint
+        // back up by id used to hand back a stock track's pieces — or nothing
+        // at all — so a custom track's teeth and kickers went unmarked.
+        for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) {
+            guard let warble = piece.warble else { continue }
+            if case .berm = warble { continue }
+            var isTeeth = false
+            if case .teeth = warble { isTeeth = true }
+            let length = span.upperBound - span.lowerBound
+            for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
+                let kick = TrackGeometry.kick(warble, at: track.samples[index].arcLength - span.lowerBound, along: length)
+                if kick.left > 0.006 {
+                    if isTeeth { teeth[RailSide.left.rawValue][index] = true } else { bumps[RailSide.left.rawValue][index] = true }
+                }
+                if kick.right > 0.006 {
+                    if isTeeth { teeth[RailSide.right.rawValue][index] = true } else { bumps[RailSide.right.rawValue][index] = true }
+                }
+            }
+        }
+        // A jump is a rhythm pocket: the run of its rail the pocket bulges.
+        let lap = track.totalLength
+        for pocket in track.rhythmPockets where track.blueprint.rhythms.indices.contains(pocket.rhythm) {
+            let half = max(0.05, track.blueprint.rhythms[pocket.rhythm].width / 2)
+            let at = track.samples[pocket.sampleIndex].arcLength
+            for index in 0 ..< count {
+                var gap = abs(track.samples[index].arcLength - at)
+                gap = min(gap, lap - gap)
+                if gap <= half { jumps[pocket.side.rawValue][index] = true }
+            }
+        }
+        return (bumps, teeth, jumps)
+    }
+
+    /// A line that keeps its share of the road at any scale, never thinner
+    /// than `floor` points.
+    func stroke(_ units: CGFloat, atLeast floor: CGFloat) -> CGFloat {
+        max(floor, units * pointsPerUnit)
+    }
+
+    static func weight(_ feature: FeatureLook.Feature) -> CGFloat { feature.weight }
+
+    func style(_ chunk: Chunk) {
+        for node in chunk.all {
+            node.fillColor = .clear
+            node.strokeColor = .clear
+            node.lineJoin = .round
+        }
+        chunk.tarmac.fillColor = Self.tarmac
+        chunk.tarmac.zPosition = 0
+
+        // Guide lines along lane boundaries
+        chunk.guideLines.strokeColor = Self.guideLineColor
+        chunk.guideLines.lineWidth = stroke(0.008, atLeast: 0.6)
+        chunk.guideLines.zPosition = 1
+
+        // Centerline dashes - distinct, high-visibility track dashes
+        chunk.dashes.strokeColor = SKColor(white: 1, alpha: 0.35)
+        chunk.dashes.lineWidth = stroke(0.012, atLeast: 1.0)
+        chunk.dashes.zPosition = 1.2
+
+        // Motocross split-lane center dividers
+        chunk.laneDividers.strokeColor = SKColor(white: 1.0, alpha: 0.35)
+        chunk.laneDividers.lineWidth = stroke(0.012, atLeast: 1.1)
+        chunk.laneDividers.lineCap = .round
+        chunk.laneDividers.zPosition = 1.1
+
+        // Motocross center berm ridges for inside banking
+        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.10)
+        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.14)
+        chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.centerBermMound.zPosition = 1.45
+
+        chunk.centerBermGlow.strokeColor = Self.centerBermGlow.withAlphaComponent(0.55 * FeatureInk.glow)
+        chunk.centerBermGlow.lineWidth = stroke(0.055 * Self.weight(.inside), atLeast: 4.5 * Self.weight(.inside))
+        chunk.centerBermGlow.lineCap = .round
+        chunk.centerBermGlow.zPosition = 1.5
+
+        chunk.centerBerm.strokeColor = Self.centerBermColor
+        chunk.centerBerm.lineWidth = stroke(0.024 * Self.weight(.inside), atLeast: 2.2 * Self.weight(.inside))
+        chunk.centerBerm.lineCap = .round
+        chunk.centerBerm.zPosition = 1.6
+
+        // Dynamic Gravity Ruts: dark charcoal tarmac grooves that get darker and darker
+        chunk.ruts.strokeColor = SKColor(red: 0.012, green: 0.016, blue: 0.028, alpha: 0.85)
+        chunk.ruts.lineWidth = stroke(0.022, atLeast: 2.0)
+        chunk.ruts.lineCap = .round
+        chunk.ruts.lineJoin = .round
+        chunk.ruts.zPosition = 1.4
+
+        // 3D rut trench lip highlights
+        chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: 0.22)
+        chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
+        chunk.rutLips.lineCap = .round
+        chunk.rutLips.lineJoin = .round
+        chunk.rutLips.zPosition = 1.3
+
+        // The force field's lattice, on a deck only.
+        chunk.lattice.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.30)
+        chunk.lattice.lineWidth = stroke(0.008 * Self.weight(.bridge), atLeast: 0.7 * Self.weight(.bridge))
+        chunk.lattice.zPosition = 0.5
+
+        // Gravity slopes under everything painted on the road; berms over
+        // them, since a berm's rail is where a slope may pull a ship to.
+        for (band, node) in chunk.slopeBands.enumerated() {
+            node.fillColor = Self.slopeColor.withAlphaComponent([0.15, 0.25, 0.35][band])
+            node.zPosition = 0.6 + CGFloat(band) * 0.01
+        }
+        for (level, node) in chunk.slopeShades.enumerated() {
+            node.fillColor = Self.slopeColor.withAlphaComponent([0.25, 0.45, 0.7][level])
+            node.zPosition = 0.65
+        }
+        for node in chunk.slopeArrows {
+            node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
+            node.lineWidth = stroke(0.008, atLeast: 1.0)
+            node.lineCap = .round
+            node.lineJoin = .round
+            node.zPosition = 0.7
+        }
+        for (band, node) in chunk.bermBands.enumerated() {
+            node.fillColor = Self.bermBankColor.withAlphaComponent([0.15, 0.25, 0.35][band])
+            node.zPosition = 2.5 + CGFloat(band) * 0.01
+        }
+
+        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.16)
+        chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.12)
+        chunk.bermMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.bermMound.lineJoin = .round
+
+        chunk.bermCrest.strokeColor = Self.bermLipColor.withAlphaComponent(0.22)
+        chunk.bermCrest.lineWidth = stroke(0.014 * Self.weight(.berm), atLeast: 1.3 * Self.weight(.berm))
+        chunk.bermCrest.lineCap = .round
+        chunk.bermCrest.lineJoin = .round
+        chunk.bermCrest.zPosition = 4.1
+
+        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.4)
+        chunk.bermLip.lineWidth = stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm))
+        chunk.bermLip.lineCap = .round
+        chunk.bermLip.zPosition = 4.2
+
+        chunk.hairpinLip.strokeColor = Self.hairpinColor.withAlphaComponent(0.85)
+        chunk.hairpinLip.lineWidth = stroke(0.03 * Self.weight(.hairpin), atLeast: 2.6 * Self.weight(.hairpin))
+        chunk.hairpinLip.lineCap = .round
+        chunk.hairpinLip.zPosition = 4.3
+        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.22)
+        chunk.hairpinMound.strokeColor = Self.hairpinColor.withAlphaComponent(0.3)
+        chunk.hairpinMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.hairpinMound.lineJoin = .round
+
+        let kerbWidth = 0.016 * pointsPerUnit
+        chunk.kerbRed.strokeColor = Self.kerbColor.withAlphaComponent(0.85)
+        chunk.kerbRed.lineWidth = kerbWidth
+        chunk.kerbRed.lineCap = .butt
+        chunk.kerbRed.zPosition = 2
+        chunk.kerbWhite.strokeColor = SKColor(white: 1, alpha: 0.8)
+        chunk.kerbWhite.lineWidth = kerbWidth
+        chunk.kerbWhite.lineCap = .butt
+        chunk.kerbWhite.zPosition = 2
+
+        chunk.halo.strokeColor = Self.railColor.withAlphaComponent(0.22 * FeatureInk.glow)
+        chunk.halo.lineWidth = stroke(0.036, atLeast: 1.5)
+        chunk.halo.zPosition = 3
+        chunk.core.strokeColor = Self.railColor.withAlphaComponent(0.95)
+        chunk.core.lineWidth = stroke(0.013, atLeast: 0.8)
+        chunk.core.zPosition = 4
+
+        chunk.kickers.strokeColor = Self.kickerColor
+        chunk.kickers.lineWidth = stroke(0.022 * Self.weight(.kicker), atLeast: 1.2 * Self.weight(.kicker))
+        chunk.kickers.lineCap = .round
+        chunk.kickers.zPosition = 5
+        chunk.teeth.strokeColor = Self.teethColor
+        chunk.teeth.lineWidth = stroke(0.022 * Self.weight(.teeth), atLeast: 1.2 * Self.weight(.teeth))
+        chunk.teeth.lineCap = .round
+        chunk.teeth.zPosition = 5.05
+        chunk.jumps.strokeColor = Self.jumpColor
+        chunk.jumps.lineWidth = stroke(0.026 * Self.weight(.jumps), atLeast: 1.4 * Self.weight(.jumps))
+        chunk.jumps.lineCap = .round
+        chunk.jumps.zPosition = 5.1
+
+        chunk.dents.lineWidth = stroke(0.026, atLeast: 1.4)
+        chunk.dents.lineCap = .round
+        chunk.dents.zPosition = 6
+    }
+
+    func draw(chunk index: Int, deformation: RailDeformation) {
+        drawRails(chunk: index, deformation: deformation)
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+
+        // Guide lines and motocross split-lane center dividers
+        let guidePath = CGMutablePath()
+        let dividerPath = CGMutablePath()
+
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+            let gL1 = point(s1.point + s1.normal * (track.leftWidth[i] * 0.50))
+            let gL2 = point(s2.point + s2.normal * (track.leftWidth[next] * 0.50))
+            guidePath.move(to: gL1)
+            guidePath.addLine(to: gL2)
+
+            let gR1 = point(s1.point - s1.normal * (track.rightWidth[i] * 0.50))
+            let gR2 = point(s2.point - s2.normal * (track.rightWidth[next] * 0.50))
+            guidePath.move(to: gR1)
+            guidePath.addLine(to: gR2)
+
+            // Motocross split-lane center divider on wide corners / hairpins
+            let totalWidth = track.leftWidth[i] + track.rightWidth[i]
+            if totalWidth > 0.72 || abs(track.curvature[i]) > 0.75 {
+                if (i / 3).isMultiple(of: 2) {
+                    dividerPath.move(to: point(s1.point))
+                    dividerPath.addLine(to: point(s2.point))
+                }
+            }
+        }
+        chunk.guideLines.path = guidePath
+        chunk.laneDividers.path = dividerPath
+
+        // Ring marks across the road in rows, each tipped the exact way the
+        // slope pulls there -- across, onward, back, or on a slant -- and
+        // bunched tighter the harder it pulls (`rings`).
+        let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
+        let slopeShades = (0 ..< 3).map { _ in CGMutablePath() }
+        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
+            let index = wrap(i)
+            let pull = track.slopeVector(at: index)
+            let felt = simd_length(pull)
+            guard felt > 0.05 else { continue }
+            let direction = pull / felt
+            let leftRail = track.railPoint(.left, index: index)
+            let rightRail = track.railPoint(.right, index: index)
+            let road = simd_length(leftRail - rightRail)
+            let columns = max(1, Int(road / Self.slopeArrowSpacing))
+            for column in 0 ..< columns {
+                let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
+                rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
+            }
+        }
+        // Slope pads: the same ring marks, only on the patch.
+        for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
+            let index = wrap(i)
+            for pad in track.pads.indices {
+                guard let edges = track.padEdges(pad, at: index) else { continue }
+                let direction = track.padDirection(pad, at: index)
+                let road = simd_length(edges.left - edges.right)
+                let columns = max(1, Int(road / Self.slopeArrowSpacing))
+                for column in 0 ..< columns {
+                    let centre = edges.right + (edges.left - edges.right) * ((Double(column) + 0.5) / Double(columns))
+                    rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
+                }
+            }
+        }
+        for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
+        for (node, path) in zip(chunk.slopeShades, slopeShades) { node.path = path }
+
+        // Motocross center berm ridges for inside lines
+        let centerGlowPath = CGMutablePath()
+        let centerLinePath = CGMutablePath()
+        // The inside berm's mound, as wide as the berm is tall, so it swells
+        // in the middle and thins to nothing at its ends.
+        let moundPath = CGMutablePath()
+        // Each lane on its own, so two side by side both draw.
+        for lane in track.insideLanes.indices {
+            let strength = track.insideLanes[lane].strength
+            for i in start ..< end {
+                let next = wrap(i + 1)
+                guard strength[i] > 0.05 else { continue }
+                let p1 = point(track.insideBermPoint(lane: lane, at: i))
+                let p2 = point(track.insideBermPoint(lane: lane, at: next))
+                centerGlowPath.move(to: p1)
+                centerGlowPath.addLine(to: p2)
+                centerLinePath.move(to: p1)
+                centerLinePath.addLine(to: p2)
+            }
+            let ridged = (start ..< end).filter { strength[wrap($0)] > 0.05 }
+            for stretch in Self.runs(of: ridged) {
+                func side(_ i: Int, _ sign: Double) -> CGPoint {
+                    let index = wrap(i)
+                    let along = track.insideBermDirection(lane: lane, at: index)
+                    let across = SIMD2(-along.y, along.x)
+                    return point(track.insideBermPoint(lane: lane, at: index) + across * (sign * 0.1 * strength[index]))
+                }
+                moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
+                moundPath.closeSubpath()
+            }
+        }
+        chunk.centerBermMound.path = moundPath
+        chunk.centerBermGlow.path = centerGlowPath
+        chunk.centerBerm.path = centerLinePath
+
+        let dashes = CGMutablePath()
+        for i in start ..< end where (i / 6).isMultiple(of: 2) {
+            dashes.move(to: point(track.samples[i].point))
+            dashes.addLine(to: point(track.samples[wrap(i + 1)].point))
+        }
+        chunk.dashes.path = dashes
+
+        // Render dynamic gravity ruts into tarmac
+        let rutMap = snapshot?.rutMap ?? TrackRutMap(sampleCount: track.samples.count)
+        drawRuts(chunk: index, rutMap: rutMap)
+        chunk.paintings.forEach { $0.dirty = true }
+    }
+
+    /// Everything that follows the rails' dents: the tarmac's edge, the
+    /// rails, the berms and slopes laid against them, kerbs, kickers and
+    /// the hot dents. A dent redraws only this, not the guide lines,
+    /// chevrons, inside berms or ruts, and bakes the lines painting only
+    /// when the chunk has kerbs in it.
+    func drawRails(chunk index: Int, deformation: RailDeformation) {
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+        func rail(_ side: RailSide, _ i: Int) -> CGPoint {
+            point(track.railPoint(side, index: wrap(i), deformation: deformation))
+        }
+
+        // The tarmac overlaps its neighbours by a sample so no seam shows --
+        // the ground's slips under a deck, but a deck stops at its own edge,
+        // or it would lap over the road past it.
+        let raised = track.isRaised(start)
+        let before = !raised || track.isRaised(wrap(start - 1)) ? 1 : 0
+        let after = !raised || track.isRaised(wrap(end)) ? 1 : 0
+        let tarmac = CGMutablePath()
+        let span = Array((start - before) ... (end + after))
+        tarmac.addLines(between: span.map { rail(.left, $0) } + span.reversed().map { rail(.right, $0) })
+        tarmac.closeSubpath()
+        chunk.tarmac.path = tarmac
+
+        if raised {
+            // The deck's shadow falls off to the side, never along the road:
+            // shifted down the road too, it laid a dark bar across the ground
+            // where the deck ends.
+            let light = SIMD2<Double>(0.03, -0.04)
+            func shaded(_ side: RailSide, _ i: Int) -> CGPoint {
+                let normal = track.samples[wrap(i)].normal
+                return point(track.railPoint(side, index: wrap(i), deformation: deformation) + normal * simd_dot(light, normal))
+            }
+            let shadow = CGMutablePath()
+            let own = Array(start ... end)
+            shadow.addLines(between: own.map { shaded(.left, $0) } + own.reversed().map { shaded(.right, $0) })
+            shadow.closeSubpath()
+            chunk.shadow.path = shadow
+        }
+
+        let rails = CGMutablePath()
+        rails.addLines(between: (start ... end).map { rail(.left, $0) })
+        rails.addLines(between: (start ... end).map { rail(.right, $0) })
+        chunk.halo.path = rails
+        chunk.core.path = rails
+
+        if raised {
+            // Diamonds rail to rail, the field's weave.
+            let lattice = CGMutablePath()
+            let road = track.leftWidth[start] + track.rightWidth[start]
+            let knots = marks(start ..< end, every: road * 0.7).map(\.index) + [end]
+            for (i, j) in zip(knots, knots.dropFirst()) {
+                lattice.move(to: rail(.left, i))
+                lattice.addLine(to: rail(.right, j))
+                lattice.move(to: rail(.right, i))
+                lattice.addLine(to: rail(.left, j))
+            }
+            chunk.lattice.path = lattice
+        }
+
+        // Gravity berms: a glow that deepens up to the rail, and chevrons
+        // marching along it and into it -- the way a berm carries a ship.
+        let bermLipPath = CGMutablePath()
+        let bermCrestPath = CGMutablePath()
+        let bermMoundPath = CGMutablePath()
+        let hairpinLipPath = CGMutablePath()
+        let hairpinMoundPath = CGMutablePath()
+        let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
+        for side in RailSide.allCases {
+            // Only where it is painted: the hold eases on past the ends.
+            let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
+            func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] }
+            for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) {
+                let path = hairpin(i) ? hairpinLipPath : bermLipPath
+                path.move(to: rail(side, i))
+                path.addLine(to: rail(side, i + 1))
+            }
+            func inward(_ i: Int) -> SIMD2<Double> { -track.samples[wrap(i)].normal * side.sign }
+            func bank(_ i: Int) -> Double { 0.4 * track.halfWidth(side, index: wrap(i)) * track.berm(side, at: wrap(i)) }
+            // A mound of dirt heaped behind the rail, off the road: thin at
+            // the ends of the whole painted run, swelling in its middle.
+            // Drawn only -- the road and the hold are untouched.
+            for stretch in Self.runs(of: run.filter(hairpin)) + Self.runs(of: run.filter { !hairpin($0) }) {
+                var first = stretch[0], last = stretch[stretch.count - 1]
+                while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
+                while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
+                let span = Double(max(1, last - first))
+                func heap(_ i: Int) -> Double {
+                    Self.bermMoundDepth * (0.25 + 0.75 * pow(sin(Double.pi * Double(i - first) / span), 0.7))
+                }
+                func behind(_ i: Int, _ share: Double) -> CGPoint {
+                    point(track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i) * (heap(i) * share))
+                }
+                let mound = stretch.allSatisfy(hairpin) ? hairpinMoundPath : bermMoundPath
+                mound.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { behind($0, 1) })
+                mound.closeSubpath()
+                bermCrestPath.addLines(between: stretch.map { behind($0, 0.5) })
+                for (band, path) in bermBands.enumerated() {
+                    let share = Double(3 - band) / 3
+                    let outer = stretch.map { rail(side, $0) }
+                    let inner = stretch.reversed().map { i in
+                        point(track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank(i) * share))
+                    }
+                    path.addLines(between: outer + inner)
+                    path.closeSubpath()
+                }
+            }
+        }
+        chunk.bermLip.path = bermLipPath
+        chunk.bermCrest.path = bermCrestPath
+        chunk.bermMound.path = bermMoundPath
+        chunk.hairpinLip.path = hairpinLipPath
+        chunk.hairpinMound.path = hairpinMoundPath
+        for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
+
+        // Gravity slopes: the pull is the same across the whole road, so the
+        // glow always covers it edge to edge. Strength shows as intensity:
+        // each band is laid only where the pull clears its threshold, so a
+        // weak slope is one faint layer and a hard one stacks all three.
+        // One pulling down the road, or back up it, tips to neither rail
+        // and gets no glow -- the chevrons below say which way it pulls.
+        let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
+        func tilt(_ i: Int) -> Double { abs(track.slope(at: wrap(i))) }
+        let bandFloor = [0.02, 0.5, 1.0]
+        for low in RailSide.allCases {
+            let high: RailSide = low == .left ? .right : .left
+            for (band, path) in slopeBands.enumerated() {
+                let run = (start ... end).filter { tilt($0) >= bandFloor[band] && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
+                for stretch in Self.runs(of: run) {
+                    let outer = stretch.map { rail(low, $0) }
+                    let inner = stretch.reversed().map { i in
+                        point(track.railPoint(high, index: wrap(i), deformation: deformation))
+                    }
+                    path.addLines(between: outer + inner)
+                    path.closeSubpath()
+                }
+            }
+        }
+        // A pad is a faint patch under its chevrons.
+        for pad in track.pads.indices {
+            for i in start ..< end {
+                guard let a = track.padEdges(pad, at: wrap(i)), let b = track.padEdges(pad, at: wrap(i + 1)) else { continue }
+                slopeBands[0].addLines(between: [point(a.right), point(a.left), point(b.left), point(b.right)])
+                slopeBands[0].closeSubpath()
+            }
+        }
+        for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }
+
+        // Kerbs on the inside of the tight stuff only.
+        let red = CGMutablePath()
+        let white = CGMutablePath()
+        for side in RailSide.allCases {
+            for i in start ..< end where track.curvature[i] * side.sign > 1.3 {
+                let next = wrap(i + 1)
+                let inset = side.sign * 0.012
+                let a = track.railPoint(side, index: i, deformation: deformation) - track.samples[i].normal * inset
+                let b = track.railPoint(side, index: next, deformation: deformation) - track.samples[next].normal * inset
+                let stripe = (i / 4).isMultiple(of: 2) ? red : white
+                stripe.move(to: point(a))
+                stripe.addLine(to: point(b))
+            }
+        }
+        chunk.kerbRed.path = red
+        chunk.kerbWhite.path = white
+
+        func marked(_ masks: [[Bool]]) -> CGMutablePath {
+            let path = CGMutablePath()
+            for side in RailSide.allCases {
+                let mask = masks[side.rawValue]
+                for i in start ..< end where mask[i] && mask[wrap(i + 1)] {
+                    path.move(to: rail(side, i))
+                    path.addLine(to: rail(side, i + 1))
+                }
+            }
+            return path
+        }
+        chunk.kickers.path = marked(kickerMask)
+        chunk.teeth.path = marked(teethMask)
+        chunk.jumps.path = marked(jumpMask)
+
+        // Bent rail glows hot, brighter the further it has gone.
+        let dents = CGMutablePath()
+        var deepest = 0.0
+        for side in RailSide.allCases {
+            for i in start ..< end {
+                let depth = max(deformation.amount(side, at: i), deformation.amount(side, at: wrap(i + 1)))
+                guard depth > 0.002 else { continue }
+                deepest = max(deepest, depth)
+                dents.move(to: rail(side, i))
+                dents.addLine(to: rail(side, i + 1))
+            }
+        }
+        chunk.dents.path = dents
+        let heat = CGFloat(min(1, deepest / max(configuration.bendCap, 1e-6)))
+        chunk.dents.strokeColor = Self.blend(Self.dentPale, Self.dentWarm, heat * 0.55).withAlphaComponent(0.6 + 0.4 * heat)
+        chunk.ground.dirty = true
+        chunk.rails.dirty = true
+        if !red.isEmpty || !white.isEmpty { chunk.lines.dirty = true }
+    }
+
+    /// One shape node's path and paint, as a value a bake can carry off
+    /// the main thread while the scene moves on.
+    struct Brush: @unchecked Sendable {
+        let path: CGPath
+        let fill: CGColor?
+        let stroke: CGColor?
+        let lineWidth: CGFloat
+        let lineCap: CGLineCap
+        let lineJoin: CGLineJoin
+    }
+
+    static let bakesPerFrame = 3
+
+    /// Every chunk's still paint is on the glass: nothing waiting to bake.
+    var paintReady: Bool {
+        isBuilt && chunks.allSatisfy { $0.paintings.allSatisfy { !$0.dirty && !$0.baking } }
+    }
+
+    /// Sends every painting whose paths changed since it was last drawn
+    /// off to be stroked, a few a frame, and hangs each one on its sprite
+    /// as it comes back. Paintings never yet baked go first, the rest in
+    /// turn from `bakeCursor`.
+    func bakePaintings() {
+        guard !chunks.isEmpty else { return }
+        var due: [(chunk: Int, painting: Chunk.Painting)] = []
+        for (index, chunk) in chunks.enumerated() {
+            for painting in chunk.paintings where painting.dirty && !painting.baking && painting.sprite.texture == nil {
+                due.append((index, painting))
+            }
+        }
+        for step in chunks.indices {
+            let index = (bakeCursor + step) % chunks.count
+            for painting in chunks[index].paintings where painting.dirty && !painting.baking && painting.sprite.texture != nil {
+                due.append((index, painting))
+            }
+        }
+        let scale = displayScale
+        for (index, painting) in due.prefix(Self.bakesPerFrame) {
+            bake(painting, scale: scale)
+            bakeCursor = (index + 1) % chunks.count
+        }
+    }
+
+    /// The frame is the paths' bounds plus their line width, so round caps
+    /// and joins fit; the bitmap is at the glass's pixel density and the
+    /// sprite is sized in points, so the paint sits exactly where the
+    /// shapes were.
+    func bake(_ painting: Chunk.Painting, scale: CGFloat) {
+        painting.dirty = false
+        let sprite = painting.sprite
+        var frame = CGRect.null
+        let brushes: [Brush] = painting.nodes.compactMap { node in
+            guard let path = node.path, !path.isEmpty else { return nil }
+            let fill = node.fillColor.cgColor
+            let stroke = node.strokeColor.cgColor
+            let brush = Brush(
+                path: path,
+                fill: fill.alpha > 0 ? fill : nil,
+                stroke: stroke.alpha > 0 && node.lineWidth > 0 ? stroke : nil,
+                lineWidth: node.lineWidth, lineCap: node.lineCap, lineJoin: node.lineJoin
+            )
+            guard brush.fill != nil || brush.stroke != nil else { return nil }
+            frame = frame.union(path.boundingBoxOfPath.insetBy(dx: -node.lineWidth, dy: -node.lineWidth))
+            return brush
+        }
+        guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width < 8192, frame.height < 8192 else {
+            sprite.texture = nil
+            sprite.size = .zero
+            return
+        }
+        frame = frame.insetBy(dx: -2, dy: -2).integral
+        painting.baking = true
+        Task.detached(priority: .userInitiated) {
+            let image = Self.paint(brushes, in: frame, scale: scale)
+            await MainActor.run {
+                painting.baking = false
+                guard let image else { return }
+                sprite.texture = SKTexture(cgImage: image)
+                sprite.size = frame.size
+                sprite.position = CGPoint(x: frame.midX, y: frame.midY)
+            }
+        }
+    }
+
+    /// Strokes and fills `brushes` in order into a bitmap covering `frame`,
+    /// `scale` pixels to the point. Core Graphics and SpriteKit both put y
+    /// up, so the image lands on the sprite the way it was drawn.
+    nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat) -> CGImage? {
+        let width = Int((frame.width * scale).rounded(.up))
+        let height = Int((frame.height * scale).rounded(.up))
+        guard width > 0, height > 0,
+              let context = CGContext(
+                  data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        context.scaleBy(x: scale, y: scale)
+        context.translateBy(x: -frame.minX, y: -frame.minY)
+        context.setAllowsAntialiasing(true)
+        context.setShouldAntialias(true)
+        for brush in brushes {
+            if let fill = brush.fill {
+                context.setFillColor(fill)
+                context.addPath(brush.path)
+                context.fillPath()
+            }
+            if let stroke = brush.stroke {
+                context.setStrokeColor(stroke)
+                context.setLineWidth(brush.lineWidth)
+                context.setLineCap(brush.lineCap)
+                context.setLineJoin(brush.lineJoin)
+                context.addPath(brush.path)
+                context.strokePath()
+            }
+        }
+        return context.makeImage()
+    }
+
+    /// Consecutive indices split into unbroken runs, each at least two long.
+    static func runs(of indices: [Int]) -> [[Int]] {
+        var runs: [[Int]] = []
+        for i in indices {
+            if let last = runs.last?.last, last + 1 == i { runs[runs.count - 1].append(i) } else { runs.append([i]) }
+        }
+        return runs.filter { $0.count >= 2 }
+    }
+
+    /// The samples in `range` where the lap crosses a multiple of `every`
+    /// arc length, each with its beat in a three-beat march. Measured on
+    /// the lap, not per chunk, so marks run on evenly across chunk seams.
+    func marks(_ range: Range<Int>, every: Double) -> [(index: Int, beat: Int)] {
+        guard every > 1e-6 else { return [] }
+        let count = track.samples.count
+        return range.compactMap { i in
+            let here = Int(track.samples[(i % count + count) % count].arcLength / every)
+            let before = Int(track.samples[((i - 1) % count + count) % count].arcLength / every)
+            return here != before ? (i, here % 3) : nil
+        }
+    }
+
+    /// A slope's mark: three nested hexagons, one vertex pointing downhill,
+    /// each smaller ring slid further downhill, so they bunch on the low
+    /// side like the contour lines of a tilted bowl -- the harder the pull,
+    /// the tighter they bunch. Ring k goes in `paths[k]`, so the cascade
+    /// (outer ring lit first, then inward) runs downhill. The outer ring's
+    /// downhill half is filled into `shading[level]`, deeper the harder it
+    /// pulls, so a glance gives both the way and the strength.
+    func rings(into paths: [CGMutablePath], shading: [CGMutablePath], at centre: SIMD2<Double>, pointing direction: SIMD2<Double>, felt: Double, size: Double) {
+        let side = SIMD2(-direction.y, direction.x)
+        let bunch = 0.35 + 0.45 * min(1, felt / 2)
+        switch FeatureInk.look.slopeMarks {
+        case .rings: break
+        case .chevrons:
+            // Three chevrons in a file, the downhill one lit last.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.75 - 0.25 * bunch)
+                chevron(into: paths[k], at: centre + direction * along, pointing: direction, size: size * 0.7)
+            }
+            return
+        case .dots:
+            // A row of dots downhill, each smaller than the last.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.8 - 0.3 * bunch)
+                let radius = size * [0.26, 0.19, 0.12][k]
+                let middle = point(centre + direction * along)
+                let r = CGFloat(radius) * pointsPerUnit
+                paths[k].addEllipse(in: CGRect(x: middle.x - r, y: middle.y - r, width: r * 2, height: r * 2))
+            }
+            return
+        case .stripes:
+            // Bars square to the pull, closing up downhill.
+            for k in 0 ..< 3 {
+                let along = (Double(k) - 1) * size * (0.7 - 0.3 * bunch)
+                let middle = centre + direction * along
+                let half = size * [0.9, 0.7, 0.5][k]
+                paths[k].move(to: point(middle + side * half))
+                paths[k].addLine(to: point(middle - side * half))
+            }
+            return
+        }
+        let level = felt < 0.7 ? 0 : felt < 1.4 ? 1 : 2
+        // Edge middle at 90°, the three downhill corners, edge middle at -90°.
+        let edge = cos(Double.pi / 6)
+        let corners: [(Double, Double)] = [(.pi / 2, edge), (.pi / 3, 1), (0, 1), (-.pi / 3, 1), (-.pi / 2, edge)]
+        let half: [CGPoint] = corners.map { angle, reach in
+            let along: SIMD2<Double> = direction * cos(angle) + side * sin(angle)
+            return point(centre + along * (size * reach))
+        }
+        shading[level].addLines(between: half)
+        shading[level].closeSubpath()
+        for (k, share) in [1.0, 0.64, 0.3].enumerated() {
+            let radius = size * share
+            let middle = centre + direction * (size - radius) * bunch
+            let corners = (0 ..< 6).map { n -> CGPoint in
+                let a = Double(n) * .pi / 3
+                return point(middle + (direction * cos(a) + side * sin(a)) * radius)
+            }
+            paths[k].addLines(between: corners)
+            paths[k].closeSubpath()
+        }
+    }
+
+    /// A chevron, point first, `size` units long, added to `path`.
+    func chevron(into path: CGMutablePath, at centre: SIMD2<Double>, pointing direction: SIMD2<Double>, size: Double) {
+        let side = SIMD2(-direction.y, direction.x)
+        let tip = centre + direction * (size * 0.5)
+        let back = centre - direction * (size * 0.5)
+        path.move(to: point(back + side * (size * 0.6)))
+        path.addLine(to: point(tip))
+        path.addLine(to: point(back - side * (size * 0.6)))
+    }
+
+    /// Marks the chunks whose rails a new dent moved. A chunk draws its
+    /// samples and the one past its end, and its tarmac laps a sample
+    /// either side, so a sample on a seam marks the chunk across it too;
+    /// one in the middle marks only its own. With ten ships grinding the
+    /// rails, redrawing every dent's chunk and both neighbours in full on
+    /// every revision was a tenth of a Mac host's main thread.
+    func refreshRails(_ deformation: RailDeformation) {
+        let count = track.samples.count
+        drawnRevision = deformation.revision
+        guard drawnLeft.count == count, deformation.left.count == count, chunkOf.count == count, !chunks.isEmpty else { return }
+        for i in 0 ..< count where deformation.left[i] != drawnLeft[i] || deformation.right[i] != drawnRight[i] {
+            railDirty.insert(chunkOf[i])
+            railDirty.insert(chunkOf[(i - 1 + count) % count])
+            railDirty.insert(chunkOf[(i + 1) % count])
+        }
+        drawnLeft = deformation.left
+        drawnRight = deformation.right
+    }
+
+    /// Redraws a few of the chunks waiting on dented rails, each at most
+    /// `railRedrawInterval` apart, from the latest deformation -- a dent
+    /// made since it was marked is drawn with it, and one made after
+    /// marks it again.
+    func drainRailRedraws(_ deformation: RailDeformation) {
+        var budget = Self.railRedrawsPerFrame
+        let now = CACurrentMediaTime()
+        for index in railDirty.sorted() {
+            guard budget > 0 else { break }
+            if let last = railDrawnAt[index], now - last < Self.railRedrawInterval { continue }
+            railDirty.remove(index)
+            if chunks.indices.contains(index) { drawRails(chunk: index, deformation: deformation) }
+            railDrawnAt[index] = now
+            budget -= 1
+        }
+    }
+
+    /// Draws dynamic gravity ruts that get progressively darker and deeper from ship traffic.
+    func drawRuts(chunk index: Int, rutMap: TrackRutMap) {
+        let chunk = chunks[index]
+        let count = track.samples.count
+        let start = spans[index].lowerBound
+        let end = spans[index].upperBound
+        func wrap(_ i: Int) -> Int { (i % count + count) % count }
+
+        let rutPath = CGMutablePath()
+        let lipPath = CGMutablePath()
+        var maxWearInChunk = 0.0
+
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let s1 = track.samples[i]
+            let s2 = track.samples[next]
+            for bin in 0 ..< TrackRutMap.binCount {
+                let wear = (rutMap.wear(at: i, bin: bin) + rutMap.wear(at: next, bin: bin)) * 0.5
+                guard wear > 0.025 else { continue }
+                maxWearInChunk = max(maxWearInChunk, wear)
+                let offset = TrackRutMap.normalizedOffset(forBin: bin)
+                let width1 = offset >= 0 ? track.leftWidth[i] : track.rightWidth[i]
+                let width2 = offset >= 0 ? track.leftWidth[next] : track.rightWidth[next]
+                let p1 = point(s1.point + s1.normal * (offset * width1))
+                let p2 = point(s2.point + s2.normal * (offset * width2))
+                rutPath.move(to: p1)
+                rutPath.addLine(to: p2)
+                if wear > 0.12 {
+                    let lip1 = CGPoint(x: p1.x + CGFloat(s1.normal.x) * 1.6, y: p1.y + CGFloat(s1.normal.y) * 1.6)
+                    let lip2 = CGPoint(x: p2.x + CGFloat(s2.normal.x) * 1.6, y: p2.y + CGFloat(s2.normal.y) * 1.6)
+                    lipPath.move(to: lip1)
+                    lipPath.addLine(to: lip2)
+                }
+            }
+        }
+
+        chunk.ruts.path = rutPath
+        chunk.rutLips.path = lipPath
+
+        // Fine track-bin grooves preserve the old readable racing lines. They
+        // are slightly wider than before, but never smear into a hull-wide band.
+        let wearFactor = CGFloat(min(1.0, maxWearInChunk))
+        chunk.ruts.lineWidth = stroke(0.020 + 0.024 * wearFactor, atLeast: 2.0)
+        let alpha = min(0.88, 0.22 + 0.58 * wearFactor)
+        chunk.ruts.strokeColor = SKColor(red: 0.010, green: 0.014, blue: 0.024, alpha: alpha)
+        chunk.rutLips.lineWidth = stroke(0.008, atLeast: 0.8)
+        chunk.rutLips.strokeColor = SKColor(white: 0.45, alpha: min(0.35, 0.10 + 0.25 * wearFactor))
+        chunk.lines.dirty = true
+    }
+
+    /// Marks the chunks whose grooves changed since they were drawn. The
+    /// map's revision moves on every tick a ship is rolling, and redrawing
+    /// every chunk on each one rebuilt the whole lap's grooves ten times a
+    /// second, at a cost that grew with every lap carved -- the race got
+    /// laggier the longer it ran. The rails diff per sample the same way.
+    func refreshRuts(_ rutMap: TrackRutMap) {
+        drawnRutRevision = rutMap.revision
+        let count = track.samples.count
+        let bins = TrackRutMap.binCount
+        guard !chunks.isEmpty, chunkOf.count == count, rutMap.sampleCount == count, rutMap.wear.count == count * bins else { return }
+        let wear = rutMap.wear
+        guard drawnWear.count == wear.count else {
+            rutDirty.formUnion(chunks.indices)
+            drawnWear = wear
+            return
+        }
+        for i in 0 ..< count {
+            let base = i * bins
+            var changed = false
+            for b in base ..< base + bins where wear[b] != drawnWear[b] {
+                changed = true
+                break
+            }
+            guard changed else { continue }
+            // A chunk's grooves run on to the sample past its end, so a
+            // change there redraws the chunk before it as well.
+            rutDirty.insert(chunkOf[i])
+            rutDirty.insert(chunkOf[(i - 1 + count) % count])
+        }
+        drawnWear = wear
+    }
+
+    /// Redraws a few of the chunks waiting on new grooves. A chunk drawn
+    /// late draws the latest map, and anything carved since the last look
+    /// marks it again, so nothing is lost by spreading the work out.
+    /// A chunk is redrawn at most `rutRedrawInterval` apart: every carve
+    /// under every ship marks its chunk, and redrawing (and re-baking) a
+    /// chunk per carve cost ~110 bakes a second late in a race.
+    func drainRutRedraws(_ rutMap: TrackRutMap) {
+        var budget = Self.rutRedrawsPerFrame
+        let now = CACurrentMediaTime()
+        for index in rutDirty.sorted() {
+            guard budget > 0 else { break }
+            if let last = rutDrawnAt[index], now - last < Self.rutRedrawInterval { continue }
+            rutDirty.remove(index)
+            if chunks.indices.contains(index) { drawRuts(chunk: index, rutMap: rutMap) }
+            rutDrawnAt[index] = now
+            budget -= 1
+        }
+    }
+
+    func buildBackdrop() {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for sample in track.samples {
+            low = simd_min(low, sample.point)
+            high = simd_max(high, sample.point)
+        }
+
+        // A faint dot grid fixed to the ground, out past the glass's edges.
+        // One sprite with a fragment shader: as a shape node of thousands of
+        // squares, the renderer copied every square's vertices again on
+        // every frame, a tenth of a Mac's frame budget.
+        let pad = 3.0
+        let step = 0.25
+        let side = max(1, 0.009 * pointsPerUnit)
+        let x0 = ((low.x - pad) / step).rounded(.down) * step
+        let y0 = ((low.y - pad) / step).rounded(.down) * step
+        let cells = SIMD2(((high.x + pad - x0) / step).rounded(.up), ((high.y + pad - y0) / step).rounded(.up))
+        let origin = point(SIMD2(x0, y0))
+        let far = point(SIMD2(x0 + cells.x * step, y0 + cells.y * step))
+        let ground = SKSpriteNode(texture: Self.blankTexture, size: CGSize(width: far.x - origin.x, height: far.y - origin.y))
+        ground.anchorPoint = .zero
+        ground.position = origin
+        ground.zPosition = -5
+        ground.shader = SKShader(source: Self.dotShaderSource, uniforms: [
+            SKUniform(name: "u_cells", vectorFloat2: vector_float2(Float(cells.x), Float(cells.y))),
+            SKUniform(name: "u_half", float: Float(side / (CGFloat(step) * pointsPerUnit) / 2)),
+        ])
+        if FeatureInk.look.grid { trackLayer.addChild(ground) }
+
+        // The track's sky: its colour, its glow, and its landmarks hung
+        // behind the road, dim enough that every ship still reads.
+        let scenery = track.scenery
+        backgroundColor = SceneryArt.background(scenery.theme)
+        if let sky = SceneryArt.sky(scenery, size: size) {
+            let wash = SKSpriteNode(texture: SKTexture(image: sky), size: size)
+            wash.zPosition = -1
+            starLayer.addChild(wash)
+        }
+        let scale = displayScale
+        for landmark in scenery.landmarks {
+            let side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
+            guard side > 2 else { continue }
+            let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: side * scale)
+            let node = SKSpriteNode(texture: SKTexture(image: image), size: CGSize(width: side, height: side))
+            node.position = point(landmark.position)
+            node.zRotation = CGFloat(landmark.turn)
+            node.alpha = SceneryArt.alpha(landmark.kind)
+            node.zPosition = -8
+            trackLayer.addChild(node)
+        }
+
+        // Stars across the glass itself; the view never moves, so neither do they.
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        func random() -> CGFloat {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return CGFloat(Double(seed >> 11) / Double(UInt64(1) << 53))
+        }
+        let stars = CGMutablePath()
+        for _ in 0 ..< SceneryArt.starCount(scenery) {
+            let x = (random() - 0.5) * size.width
+            let y = (random() - 0.5) * size.height
+            let r = 0.4 + random() * 0.7
+            stars.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+        }
+        let field = SKShapeNode(path: stars)
+        field.fillColor = SceneryArt.starTint(scenery.theme)
+        field.strokeColor = .clear
+        starLayer.addChild(field)
+    }
+
+    func addStartLine() {
+        let sample = track.samples[0]
+        let left = track.halfWidth(.left, index: 0)
+        let right = track.halfWidth(.right, index: 0)
+        let square = 0.022
+        let checks = CGMutablePath()
+        var lateral = -right
+        var column = 0
+        while lateral < left - 1e-9 {
+            let next = min(left, lateral + square)
+            for row in 0 ..< 2 where (column + row).isMultiple(of: 2) {
+                let back = Double(row) * square - square
+                let corners = [(lateral, back), (next, back), (next, back + square), (lateral, back + square)]
+                checks.addLines(between: corners.map {
+                    point(sample.point + sample.normal * $0.0 + sample.tangent * $0.1)
+                })
+                checks.closeSubpath()
+            }
+            lateral = next
+            column += 1
+        }
+        let line = SKShapeNode(path: checks)
+        line.fillColor = SKColor(white: 1, alpha: 0.9)
+        line.strokeColor = .clear
+        // Over the rails, berms and kickers, so nothing painted up to the
+        // line runs across it; and up on the deck if the line is on one.
+        line.zPosition = 6.5 + (track.isRaised(0) ? Self.deckLift : 0)
+        trackLayer.addChild(line)
+    }
+}

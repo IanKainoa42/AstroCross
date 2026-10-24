@@ -1,0 +1,352 @@
+import WARBLECore
+import SwiftUI
+
+/// The invite's state over a warm-up race: who was asked, what each of them
+/// said, and how long their seat is held. This is the screen Ian is actually
+/// looking at while an invite is out, so it says everything the garage would.
+struct WarmupBanner: View {
+    let online: OnlineMatchCoordinator
+    @State private var now = ProcessInfo.processInfo.systemUptime
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(bannerTitle)
+                .foregroundStyle(isFailed ? .orange : .yellow)
+            if let summary = online.inviteRoster.waitingSummary(at: now) {
+                Text(summary).foregroundStyle(.white.opacity(0.85))
+            }
+            ForEach(answered) { ticket in
+                Text(ticket.line(at: now)).foregroundStyle(.white.opacity(0.6))
+            }
+            if let door = online.doorSecondsRemaining {
+                Text("SEAT HELD · \(door / 60):\(String(format: "%02d", door % 60)) LEFT")
+                    .foregroundStyle(.yellow.opacity(0.9))
+            }
+            if let notice = online.inviteNotice, online.inviteRoster.isEmpty {
+                Text(notice.message).foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.top, 8)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("warmup-banner")
+        .task {
+            while !Task.isCancelled {
+                now = ProcessInfo.processInfo.systemUptime
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    /// Pilots who have said something final, so the banner is not silent
+    /// about a decline just because someone else is still thinking.
+    private var answered: [InviteTicket] {
+        online.inviteRoster.tickets.filter { !$0.state.isWaiting }
+    }
+
+    private var isFailed: Bool {
+        if case .failed = online.status { return true }
+        return false
+    }
+
+    private var bannerTitle: String {
+        switch online.status {
+        case .matching: "WARM-UP · WAITING FOR PILOT"
+        case .connected: "WARM-UP · PILOT JOINED"
+        case let .failed(reason): "WARM-UP · \(reason.userMessage.uppercased())"
+        case .idle: "WARM-UP"
+        }
+    }
+}
+
+struct TrackHUD: View {
+    let session: TrackSession
+    let pause: () -> Void
+    /// Set on a test drive.
+    let reRace: (() -> Void)?
+    let leave: () -> Void
+
+    var body: some View {
+        let state = session.state
+        let car = state.player
+        HStack(alignment: .top, spacing: 16) {
+            roundButton(
+                "pause.fill",
+                label: session.isOnline ? "Leave match" : "Pause and open race settings",
+                id: "pause-race",
+                action: session.isOnline ? leave : pause
+            )
+            if let reRace {
+                roundButton(
+                    "arrow.counterclockwise",
+                    label: "Re-race from the grid",
+                    id: "re-race",
+                    action: reRace
+                )
+            }
+
+            if session.fieldSize > 1 {
+                stat(
+                    "P\(state.place(of: 0))",
+                    suffix: "/\(session.fieldSize)",
+                    caption: "POSITION",
+                    tint: session.color(ofCar: 0)
+                )
+                .accessibilityIdentifier("hud-position")
+            }
+            stat(
+                "\(min(state.lapsToWin, car.lapsCompleted + 1))",
+                suffix: "/\(state.lapsToWin)",
+                caption: "LAP",
+                tint: .white
+            )
+            .accessibilityIdentifier("hud-lap")
+
+            let speedUnit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
+            let displaySpeed = speedUnit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
+            let terminal = session.tuning.terminalSpeed
+            let speedRatio = car.speed / max(terminal, 0.1)
+            let speedTint: Color = speedRatio >= 1.0
+                ? Color(red: 1.0, green: 0.35, blue: 0.1)
+                : speedRatio >= 0.75
+                ? .yellow
+                : .cyan
+            stat(
+                "\(displaySpeed)",
+                suffix: speedUnit,
+                caption: "SPEED",
+                tint: speedTint
+            )
+            .accessibilityIdentifier("hud-speed")
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    Text(String(format: "%.2f", car.lapClock))
+                        .font(.system(size: 18, weight: .black, design: .monospaced))
+                    Text("s")
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+                Text(Self.clock(car.bestLapSeconds))
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(car.bestLapSeconds != nil ? Color.cyan : .white.opacity(0.6))
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            if let line = session.linkLine {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(line)
+                    if let meter = session.meterLine {
+                        Text(meter).foregroundStyle(.white.opacity(0.7))
+                    }
+                    if let notice = session.online?.inviteNotice {
+                        Text(notice.message).foregroundStyle(.orange)
+                    }
+                    // Who is who: each pilot in their ship's colour, in race order.
+                    HStack(spacing: 8) {
+                        ForEach(session.roster) { entry in
+                            HStack(spacing: 3) {
+                                Circle().fill(session.color(ofCar: entry.car)).frame(width: 8, height: 8)
+                                Text("P\(entry.place) \(entry.name.prefix(10))")
+                                    .foregroundStyle(session.color(ofCar: entry.car))
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("hud-roster")
+                }
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("hud-link")
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.6), radius: 3)
+    }
+
+    private func roundButton(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .frame(width: 38, height: 38)
+                .background(.black.opacity(0.45), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(0.25)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    private func stat(_ value: String, suffix: String, caption: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(value).font(.system(size: 24, weight: .black, design: .rounded))
+                Text(suffix).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+            }
+            .monospacedDigit()
+            Text(caption)
+                .font(.system(size: 9, weight: .heavy, design: .rounded)).tracking(1.2)
+                .foregroundStyle(tint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A finishing time the way a board shows it: 1:23.45.
+    static func raceClock(_ seconds: Double) -> String {
+        let hundredths = Int((seconds * 100).rounded())
+        return String(format: "%d:%02d.%02d", hundredths / 6000, hundredths / 100 % 60, hundredths % 100)
+    }
+
+    static func clock(_ seconds: Double?) -> String {
+        guard let seconds else { return "BEST LAP --.--s" }
+        return String(format: "BEST LAP %.2fs", seconds)
+    }
+}
+
+/// Thin vertical edge meter: keeps top center clear while tracking hull damage.
+struct ThinEdgeHullMeter: View {
+    let damage: Double
+
+    var body: some View {
+        let integrity = max(0, min(1, 1 - damage))
+        let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
+        VStack(spacing: 5) {
+            Text("HULL")
+                .font(.system(size: 8, weight: .black, design: .rounded)).tracking(1)
+                .foregroundStyle(tint)
+            Text("\(Int((integrity * 100).rounded()))%")
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(.white.opacity(0.15))
+                    .frame(width: 4, height: 110)
+                Capsule()
+                    .fill(tint)
+                    .frame(width: 4, height: 110 * integrity)
+                    .shadow(color: tint.opacity(0.7), radius: 3)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 5)
+        .background(.black.opacity(0.4), in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.8))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Hull \(Int((integrity * 100).rounded())) percent")
+        .accessibilityIdentifier("hud-hull")
+    }
+}
+
+/// Three reds coming on a second apart, then -- after a hold nobody can
+/// count -- all green. Replaces the old 3-2-1: the start is a reaction.
+struct StartLightsView: View {
+    /// Reds lit: none while staging, then one to three.
+    let lit: Int
+    let green: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                ForEach(0 ..< 3, id: \.self) { index in
+                    light(on: green || index < lit)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(.black.opacity(0.7), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.2)))
+            Text(green ? "GO" : lit == 0 ? "STAGING" : lit < 3 ? "GET READY" : "WAIT FOR GREEN")
+                .font(.system(size: green ? 40 : 14, weight: .black, design: .rounded))
+                .tracking(green ? 4 : 2)
+                .foregroundStyle(green ? Color.green : .white.opacity(0.75))
+            if !green {
+                Text("GAS ON THE GREEN FOR A LAUNCH · TOO EARLY STALLS")
+                    .font(.caption2.monospaced().weight(.bold))
+                    .tracking(1)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+        .animation(.easeOut(duration: 0.08), value: lit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(green ? "Go" : "\(lit) red lights")
+        .accessibilityIdentifier("countdown")
+    }
+
+    private func light(on: Bool) -> some View {
+        let color: Color = green ? .green : .red
+        return Circle()
+            .fill(on ? color : Color.white.opacity(0.08))
+            .frame(width: 34, height: 34)
+            .overlay(Circle().stroke(.white.opacity(on ? 0.5 : 0.15), lineWidth: 1.5))
+            .shadow(color: on ? color.opacity(0.9) : .clear, radius: 12)
+    }
+}
+
+/// The pilot's start, called under the HUD, and how long the weapons stay
+/// cold after it.
+struct LaunchCallout: View {
+    let grade: LaunchGrade?
+    let reaction: Double
+    /// A flooded engine: pumps of the gas still owed, nil once it runs.
+    let pumpsLeft: Int?
+    let weaponsCold: Double
+
+    var body: some View {
+        VStack(spacing: 4) {
+            if let grade {
+                Text(title(grade))
+                    .font(.system(size: 26, weight: .black, design: .rounded))
+                    .tracking(2.5)
+                    .foregroundStyle(tint(grade))
+                    .shadow(color: tint(grade).opacity(0.6), radius: 8)
+                    .transition(.scale(scale: 1.3).combined(with: .opacity))
+                    .accessibilityIdentifier("launch-call")
+                if grade != .jumped {
+                    Text("\(Int((min(max(reaction.isFinite ? reaction : 0, 0), 10) * 1000).rounded())) ms")
+                        .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(tint(grade))
+                        .accessibilityIdentifier("launch-reaction")
+                }
+            }
+            if let pumpsLeft {
+                Text(pumpsLeft > 0 ? "PUMP THE GAS  " + String(repeating: "●", count: pumpsLeft) : "ENGINE CATCHING…")
+                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("relight-pumps")
+            }
+            if weaponsCold > 0 {
+                Label("WEAPONS ARM IN \(Int(weaponsCold.rounded(.up)))", systemImage: "lock.fill")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .accessibilityIdentifier("weapons-cold")
+            }
+        }
+        .shadow(color: .black.opacity(0.6), radius: 4)
+    }
+
+    private func title(_ grade: LaunchGrade) -> String {
+        switch grade {
+        case .perfect: "PERFECT LAUNCH"
+        case .good: "GOOD LAUNCH"
+        case .late: "LATE LAUNCH"
+        case .jumped: "ENGINE FLOODED"
+        }
+    }
+
+    private func tint(_ grade: LaunchGrade) -> Color {
+        switch grade {
+        case .perfect: .green
+        case .good: .cyan
+        case .late: .yellow
+        case .jumped: .red
+        }
+    }
+}

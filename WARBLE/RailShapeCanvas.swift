@@ -1,0 +1,901 @@
+import SwiftUI
+import UIKit
+import WARBLECore
+import simd
+
+extension RailShapeEditor {
+    // MARK: - Gestures
+
+    func tapped(_ point: CGPoint, _ view: MapView) {
+        notice = nil
+        switch tool {
+        case .rails:
+            if let index = nearestHandle(to: point, view) {
+                selected = selected == index ? nil : index
+                return
+            }
+            guard let mark = nearestRail(to: point, view) else {
+                if selected == nil { notice = "Tap on a rail to put a handle there" }
+                selected = nil
+                return
+            }
+            blueprint.handles.append(.init(side: mark.side, at: track.spot(atArcLength: mark.arc), offset: 0))
+            selected = blueprint.handles.count - 1
+        case .berms:
+            guard let mark = nearestRail(to: point, view) else {
+                notice = bermStart == nil ? "Tap on a rail to start a berm" : "Berm cancelled"
+                bermStart = nil
+                return
+            }
+            guard let start = bermStart, start.side == mark.side else {
+                bermStart = mark
+                return
+            }
+            guard let run = stretch(from: start.arc, to: mark.arc) else {
+                notice = "Tap further along the rail to end the berm"
+                return
+            }
+            blueprint.berms.append(.init(
+                side: mark.side,
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to)
+            ))
+            bermStart = nil
+        case .inside:
+            guard let arc = nearestCentre(to: point, view) else {
+                notice = insideStart == nil ? "Draw along the road, or tap its middle twice" : "Inside berm cancelled"
+                insideStart = nil
+                return
+            }
+            guard let start = insideStart else {
+                insideStart = arc
+                return
+            }
+            guard let run = stretch(from: start, to: arc) else {
+                notice = "Tap further along the road to end the inside berm"
+                return
+            }
+            // A track still drawing its inside berms off the rail berms
+            // takes them on as painted first, so this one adds to them.
+            if blueprint.insideBerms == nil {
+                blueprint = blueprint.paintingInsideBerms(from: track)
+            }
+            blueprint.insideBerms?.append(.init(
+                side: .left,
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to)
+            ))
+            insideStart = nil
+        case .jumps:
+            if let pin = nearestPin(to: point, view) {
+                selectedRhythm = selectedRhythm == pin.rhythm ? nil : pin.rhythm
+                return
+            }
+            guard let mark = nearestRail(to: point, view) else {
+                if selectedRhythm == nil { notice = "Tap on a rail to add a double there" }
+                selectedRhythm = nil
+                return
+            }
+            // A double centred on the tap, its first pocket on the tapped rail.
+            blueprint.rhythms.append(.init(
+                pockets: [track.spot(atArcLength: mark.arc - 0.6), track.spot(atArcLength: mark.arc + 0.6)],
+                startSide: mark.side
+            ))
+            selectedRhythm = blueprint.rhythms.count - 1
+        case .islands:
+            if let island = nearestIsland(to: point, view, within: Self.islandTapSlop) {
+                selectedIsland = selectedIsland == island ? nil : island
+                return
+            }
+            guard let placement = roadPlacement(point, view) else {
+                if selectedIsland == nil { notice = "Tap on the road to set an island there" }
+                selectedIsland = nil
+                return
+            }
+            let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+            blueprint.islands.append(.init(
+                at: track.spot(atArcLength: placement.progress * track.totalLength),
+                across: (across * 50).rounded() / 50
+            ))
+            selectedIsland = blueprint.islands.count - 1
+        case .pads:
+            if let pad = padUnder(point, view) {
+                selectedPad = selectedPad == pad ? nil : pad
+                return
+            }
+            guard let placement = roadPlacement(point, view) else {
+                if selectedPad == nil { notice = "Tap on the road to set a pad there" }
+                selectedPad = nil
+                return
+            }
+            let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+            blueprint.pads.append(.init(
+                at: track.spot(atArcLength: placement.progress * track.totalLength),
+                across: (across * 50).rounded() / 50
+            ))
+            selectedPad = blueprint.pads.count - 1
+        case .scenery:
+            if let landmark = nearestLandmark(to: point, view) {
+                selectedLandmark = selectedLandmark == landmark ? nil : landmark
+                return
+            }
+            if selectedLandmark != nil {
+                selectedLandmark = nil
+                return
+            }
+            guard scenery.landmarks.count < Scenery.maximumLandmarks else {
+                notice = "The sky is full: \(Scenery.maximumLandmarks) landmarks at most"
+                return
+            }
+            let at = view.world(point)
+            editScenery { $0.landmarks.append(.init(kind: stamp, x: at.x, y: at.y, hue: .random(in: 0 ... 1), turn: .random(in: 0 ... 2 * .pi))) }
+            selectedLandmark = scenery.landmarks.count - 1
+        case .slopes:
+            // A tap on the road over a slope picks it, before the rail
+            // gets a look: zoomed out, every spot on the road is within
+            // reach of a rail. Start a slope inside another from off the road.
+            if bermStart == nil, let slope = slopeUnder(point, view) {
+                selectedSlope = selectedSlope == slope ? nil : slope
+                return
+            }
+            guard let mark = nearestRail(to: point, view) else {
+                notice = bermStart == nil ? "Tap on the rail gravity should pull toward" : "Slope cancelled"
+                bermStart = nil
+                selectedSlope = nil
+                return
+            }
+            guard let start = bermStart, start.side == mark.side else {
+                bermStart = mark
+                selectedSlope = nil
+                return
+            }
+            guard let run = stretch(from: start.arc, to: mark.arc) else {
+                notice = "Tap further along the rail to end the slope"
+                return
+            }
+            blueprint.slopes.append(.init(
+                side: mark.side,
+                from: track.spot(atArcLength: run.from),
+                to: track.spot(atArcLength: run.to),
+                depth: 0.6
+            ))
+            bermStart = nil
+            selectedSlope = blueprint.slopes.count - 1
+        }
+    }
+
+    func held(_ point: CGPoint, _ view: MapView) {
+        notice = nil
+        switch tool {
+        case .rails:
+            guard let index = nearestHandle(to: point, view) else {
+                notice = "No handle there to remove"
+                return
+            }
+            blueprint.handles.remove(at: index)
+            selected = nil
+            FeedbackCenter.shared.controlPressed()
+        case .berms:
+            guard let mark = nearestRail(to: point, view) else {
+                notice = "No berm there to remove"
+                return
+            }
+            let before = blueprint.berms.count
+            blueprint.berms.removeAll { $0.side == mark.side && covers($0, mark.arc) }
+            if blueprint.berms.count == before {
+                notice = "No berm painted there"
+            } else {
+                bermStart = nil
+                FeedbackCenter.shared.controlPressed()
+            }
+        case .inside:
+            if let line = nearestLine(to: point, view) {
+                blueprint.insideLines.remove(at: line)
+                insideStart = nil
+                FeedbackCenter.shared.controlPressed()
+                return
+            }
+            guard let arc = nearestCentre(to: point, view) else {
+                notice = "No inside berm there to remove"
+                return
+            }
+            if blueprint.insideBerms == nil {
+                blueprint = blueprint.paintingInsideBerms(from: track)
+            }
+            let before = blueprint.insideBerms?.count ?? 0
+            blueprint.insideBerms?.removeAll { covers($0, arc) }
+            if (blueprint.insideBerms?.count ?? 0) == before {
+                notice = "No inside berm painted there"
+            } else {
+                insideStart = nil
+                FeedbackCenter.shared.controlPressed()
+            }
+        case .jumps:
+            guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm) else {
+                notice = "No pin there to remove"
+                return
+            }
+            // A pin off a triple or quad; a double's pin takes the double with it.
+            if blueprint.rhythms[pin.rhythm].count > 2 {
+                blueprint.rhythms[pin.rhythm].pockets.remove(at: pin.pocket)
+            } else {
+                blueprint.rhythms.remove(at: pin.rhythm)
+                selectedRhythm = nil
+            }
+            FeedbackCenter.shared.controlPressed()
+        case .islands:
+            guard let island = nearestIsland(to: point, view) else {
+                notice = "No island there to remove"
+                return
+            }
+            blueprint.islands.remove(at: island)
+            selectedIsland = nil
+            FeedbackCenter.shared.controlPressed()
+        case .pads:
+            guard let pad = padUnder(point, view) else {
+                notice = "No pad there to remove"
+                return
+            }
+            blueprint.pads.remove(at: pad)
+            selectedPad = nil
+            FeedbackCenter.shared.controlPressed()
+        case .scenery:
+            guard let landmark = nearestLandmark(to: point, view) else {
+                notice = "No landmark there to remove"
+                return
+            }
+            editScenery { $0.landmarks.remove(at: landmark) }
+            selectedLandmark = nil
+            FeedbackCenter.shared.controlPressed()
+        case .slopes:
+            let arc = nearestRail(to: point, view)?.arc
+                ?? roadPlacement(point, view).map { $0.progress * track.totalLength }
+            guard let arc else {
+                notice = "No slope there to remove"
+                return
+            }
+            let before = blueprint.slopes.count
+            blueprint.slopes.removeAll { covers($0, arc) }
+            if blueprint.slopes.count == before {
+                notice = "No slope painted there"
+            } else {
+                bermStart = nil
+                selectedSlope = nil
+                FeedbackCenter.shared.controlPressed()
+            }
+        }
+    }
+
+    func covers(_ stretch: TrackBlueprint.BermStretch, _ arc: Double) -> Bool {
+        guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to) else { return false }
+        if to <= from { to += track.totalLength }
+        let at = arc < from ? arc + track.totalLength : arc
+        return at <= to
+    }
+
+    /// Takes hold of whatever the drag started on, or pans the map.
+    private func grab(_ start: CGPoint, _ view: MapView) -> Drag? {
+        switch tool {
+        case .rails:
+            guard let index = nearestHandle(to: start, view), let spot = handlePoint(blueprint.handles[index]) else { return nil }
+            selected = index
+            dragFrom = blueprint.handles[index].offset
+            return hold(.handle(index), at: spot.knob, near: spot.index)
+        case .berms:
+            guard let end = nearestBermEnd(to: start, view) else { return nil }
+            bermStart = nil
+            return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
+        case .jumps:
+            guard let pin = nearestPin(to: start, view) else { return nil }
+            return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
+        case .islands:
+            guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
+            return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
+        case .slopes:
+            return nil
+        case .pads:
+            guard let pad = padUnder(start, view) else { return nil }
+            selectedPad = pad
+            let centre = track.pads[pad].centre
+            return hold(.pad(pad), at: track.samples[centre].point + track.samples[centre].normal * track.offset(across: track.pads[pad].across, at: centre), near: centre)
+        case .scenery:
+            guard let landmark = nearestLandmark(to: start, view) else { return nil }
+            selectedLandmark = landmark
+            return hold(.landmark(landmark), at: scenery.landmarks[landmark].position, near: nil)
+        case .inside:
+            guard let placement = roadPlacement(start, view) else { return nil }
+            insideStart = nil
+            stroke = [StrokePoint(
+                arc: placement.progress * track.totalLength,
+                across: track.across(offset: placement.offset, at: placement.sampleIndex),
+                sampleIndex: placement.sampleIndex
+            )]
+            return hold(.stroke, at: view.world(start), near: placement.sampleIndex)
+        }
+    }
+
+    private func hold(_ drag: Drag, at point: SIMD2<Double>, near hint: Int?) -> Drag {
+        let placement = track.placement(of: point, near: hint)
+        dragGrab = point
+        dragStart = placement
+        dragHint = placement.sampleIndex
+        return drag
+    }
+
+    func panned(_ phase: UIGestureRecognizer.State, _ start: CGPoint, _ move: CGSize, _ view: MapView) {
+        switch phase {
+        case .began:
+            notice = nil
+            if let grabbed = grab(start, view) {
+                drag = grabbed
+                dragFit = view.fit
+            } else {
+                panStart = pan
+            }
+        case .changed:
+            guard let drag, let dragStart else {
+                pan = CGSize(width: panStart.width + move.width, height: panStart.height + move.height)
+                return
+            }
+            // A landmark hangs in the sky, not on the road: it goes
+            // wherever the finger does.
+            if case .landmark(let index) = drag {
+                guard scenery.landmarks.indices.contains(index) else { return }
+                let at = dragGrab + view.world(move)
+                editScenery {
+                    $0.landmarks[index].x = (at.x * 100).rounded() / 100
+                    $0.landmarks[index].y = (at.y * 100).rounded() / 100
+                }
+                return
+            }
+            // Where the grabbed thing is now: along the lap and across the
+            // road, measured on the road under it, so it follows a corner.
+            let placement = track.placement(of: dragGrab + view.world(move), near: dragHint)
+            dragHint = placement.sampleIndex
+            let arc = placement.progress * track.totalLength
+            let spot = track.spot(atArcLength: arc)
+            switch drag {
+            case .handle(let index):
+                guard blueprint.handles.indices.contains(index) else { return }
+                let side = blueprint.handles[index].side
+                // No limit on the push: whatever the rail can't take, the
+                // geometry eases back and the knob shows as asked → got.
+                let offset = dragFrom + side.sign * (placement.offset - dragStart.offset)
+                blueprint.handles[index].at = spot
+                blueprint.handles[index].offset = (offset * 200).rounded() / 200
+            case .bermEnd(let index, let from):
+                guard blueprint.berms.indices.contains(index),
+                      let other = track.arcLength(of: from ? blueprint.berms[index].to : blueprint.berms[index].from) else { return }
+                // Forward from its start to its end, never flipped round the lap.
+                var run = (from ? other - arc : arc - other).truncatingRemainder(dividingBy: track.totalLength)
+                if run < 0 { run += track.totalLength }
+                guard run >= 0.1, run <= track.totalLength / 2 else { return }
+                if from { blueprint.berms[index].from = spot } else { blueprint.berms[index].to = spot }
+            case .pin(let rhythm, let pocket):
+                guard blueprint.rhythms.indices.contains(rhythm), blueprint.rhythms[rhythm].pockets.indices.contains(pocket) else { return }
+                blueprint.rhythms[rhythm].pockets[pocket] = spot
+            case .island(let index):
+                guard blueprint.islands.indices.contains(index) else { return }
+                let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+                blueprint.islands[index].at = spot
+                blueprint.islands[index].across = (across * 50).rounded() / 50
+            case .pad(let index):
+                guard blueprint.pads.indices.contains(index) else { return }
+                let across = track.across(offset: placement.offset, at: placement.sampleIndex)
+                blueprint.pads[index].at = spot
+                blueprint.pads[index].across = (across * 50).rounded() / 50
+            case .landmark:
+                return
+            case .stroke:
+                guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
+                stroke.append(StrokePoint(
+                    arc: arc,
+                    across: track.across(offset: placement.offset, at: placement.sampleIndex),
+                    sampleIndex: placement.sampleIndex
+                ))
+            }
+        default:
+            if drag == .stroke { finishStroke() }
+            drag = nil
+            dragStart = nil
+            dragFit = nil
+        }
+    }
+
+    /// Arc length between the points of a drawn line.
+    static let strokeStep = 0.08
+
+    private func finishStroke() {
+        defer { stroke = [] }
+        guard stroke.count >= 2 else {
+            notice = "Draw further along the road for an inside line"
+            return
+        }
+        blueprint.insideLines.append(.init(points: stroke.map {
+            .init(at: track.spot(atArcLength: $0.arc), across: ($0.across * 100).rounded() / 100)
+        }))
+    }
+
+    func pinched(_ phase: UIGestureRecognizer.State, _ scale: CGFloat, _ anchor: CGPoint, _ view: MapView) {
+        switch phase {
+        case .began:
+            pinchStart = (zoom, pan, anchor)
+        case .changed:
+            guard let start = pinchStart else { return }
+            let next = min(Self.maximumZoom, max(1, start.zoom * scale))
+            let middle = CGPoint(x: view.fit.size.width / 2, y: view.fit.size.height / 2)
+            // Whatever was under the fingers when the pinch began stays under them.
+            let ratio = next / start.zoom
+            zoom = next
+            pan = CGSize(
+                width: anchor.x - middle.x - (start.anchor.x - middle.x - start.pan.width) * ratio,
+                height: anchor.y - middle.y - (start.anchor.y - middle.y - start.pan.height) * ratio
+            )
+        default:
+            pinchStart = nil
+        }
+    }
+
+    func scrolled(_ phase: UIGestureRecognizer.State, _ move: CGSize) {
+        switch phase {
+        case .began:
+            panStart = pan
+        case .changed:
+            pan = CGSize(width: panStart.width + move.width, height: panStart.height + move.height)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Drawing
+
+    /// The sky's colour and its landmarks, under everything else.
+    func drawScenery(in context: inout GraphicsContext, view: MapView) {
+        let sky = scenery
+        context.fill(Path(CGRect(origin: .zero, size: view.fit.size)), with: .color(Color(uiColor: SceneryArt.background(sky.theme))))
+        if let glow = SceneryArt.sky(sky, size: view.fit.size) {
+            context.draw(Image(uiImage: glow), in: CGRect(origin: .zero, size: view.fit.size))
+        }
+        for landmark in sky.landmarks {
+            let centre = view.screen(landmark.position)
+            let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.scale(landmark.kind) * SceneryArt.extent(landmark.kind)
+            guard half > 1 else { continue }
+            let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: min(1024, half * 2 * 2))
+            var layer = context
+            layer.opacity = SceneryArt.alpha(landmark.kind)
+            layer.translateBy(x: centre.x, y: centre.y)
+            // SpriteKit turns counter-clockwise with y up; the map's y runs down.
+            layer.rotate(by: .radians(-landmark.turn))
+            layer.draw(Image(uiImage: image), in: CGRect(x: -half, y: -half, width: half * 2, height: half * 2))
+        }
+    }
+
+    /// Rings over each landmark while the scenery tool is up, so a faint
+    /// nebula can still be found and grabbed.
+    func drawLandmarkMarks(in context: inout GraphicsContext, view: MapView) {
+        for (index, landmark) in scenery.landmarks.enumerated() {
+            let centre = view.screen(landmark.position)
+            let radius = max(10, CGFloat(landmark.size * view.perUnit))
+            let ring = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            let chosen = index == selectedLandmark
+            context.stroke(ring, with: .color(.white.opacity(chosen ? 0.9 : 0.35)), style: StrokeStyle(lineWidth: chosen ? 2 : 1, dash: chosen ? [] : [4, 4]))
+        }
+    }
+
+    /// Gravity slopes on one level: green deepening toward the low rail,
+    /// as far across as the pull is strong, and arrows pointing downhill.
+    private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], raised: Bool) {
+        let alpha = tool == .slopes ? 1.0 : 0.6
+        for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+            let next = indices[(slot + 1) % indices.count]
+            let slope = simd_length(track.slopeVector(at: index)), onward = simd_length(track.slopeVector(at: next))
+            let low: RailSide = track.slope(at: index) >= 0 ? .left : .right
+            guard slope > 0.02, onward > 0.02, (track.slope(at: next) >= 0 ? RailSide.left : .right) == low, track.isRaised(next) == raised else { continue }
+            // The pull is the same across the whole road, so the shade covers
+            // it edge to edge; strength shows as how deep the green is.
+            let high: RailSide = low == .left ? .right : .left
+            var quad = Path()
+            quad.addLines([
+                view.screen(track.railPoint(low, index: index)),
+                view.screen(track.railPoint(low, index: next)),
+                view.screen(track.railPoint(high, index: next)),
+                view.screen(track.railPoint(high, index: index)),
+            ])
+            quad.closeSubpath()
+            let strength = min(1, (slope + onward) / 2 / 2)
+            context.fill(quad, with: .color(Self.slopeGreen.opacity((0.08 + 0.30 * strength) * alpha)))
+        }
+
+        // Arrows every so often down the middle of the road.
+        var arrows = Path()
+        var last = -Double.infinity
+        for index in indices where track.isRaised(index) == raised {
+            let pull = track.slopeVector(at: index)
+            let slope = simd_length(pull)
+            let arc = track.samples[index].arcLength
+            guard slope > 0.05 else { continue }
+            // Spaced on screen, so the arrows never pile into a zigzag zoomed out.
+            guard arc - last > max(0.5, 30 / view.perUnit) || arc < last else { continue }
+            last = arc
+            let sample = track.samples[index]
+            let centre = view.screen(sample.point)
+            let downhill = view.screen(sample.point + pull / slope)
+            var direction = CGVector(dx: downhill.x - centre.x, dy: downhill.y - centre.y)
+            let length = max(0.001, hypot(direction.dx, direction.dy))
+            direction = CGVector(dx: direction.dx / length, dy: direction.dy / length)
+            let road = CGFloat((track.halfWidth(.left, index: index) + track.halfWidth(.right, index: index)) * view.perUnit)
+            let size = min(4 + 5 * CGFloat(min(1, slope)), max(3, road * 0.3))
+            let tip = CGPoint(x: centre.x + direction.dx * size, y: centre.y + direction.dy * size)
+            let back = CGPoint(x: centre.x - direction.dx * size * 0.4, y: centre.y - direction.dy * size * 0.4)
+            arrows.move(to: CGPoint(x: back.x - direction.dy * size * 0.8, y: back.y + direction.dx * size * 0.8))
+            arrows.addLine(to: tip)
+            arrows.addLine(to: CGPoint(x: back.x + direction.dy * size * 0.8, y: back.y - direction.dx * size * 0.8))
+        }
+        context.stroke(arrows, with: .color(Self.slopeGreen.opacity(0.95 * alpha)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+    }
+
+    func draw(in context: inout GraphicsContext, view: MapView) {
+        let count = track.samples.count
+        let step = zoom > 3 ? 1 : 2
+        let indices = Array(stride(from: 0, to: count, by: step))
+        let left = indices.map { view.screen(track.railPoint(.left, index: $0)) }
+        let right = indices.map { view.screen(track.railPoint(.right, index: $0)) }
+
+        // The ground and everything on it first, then the decks, so a
+        // bridge covers the road it crosses -- berms and all.
+        let runs = track.levelRuns(indices, length: 8)
+        for raised in [false, true] {
+            // One fill per level: runs filled one by one each half-cleared
+            // the seam they share, leaving a hairline of the berm beneath.
+            var tarmac = Path()
+            for run in runs where run.raised == raised {
+                tarmac.addLines(run.slots.map { left[$0] } + run.slots.reversed().map { right[$0] })
+                tarmac.closeSubpath()
+            }
+            if raised {
+                context.blendMode = .clear
+                context.fill(tarmac, with: .color(.black))
+                context.blendMode = .normal
+            }
+            context.fill(tarmac, with: .color(.white.opacity(0.12)))
+            drawSlopes(in: &context, view: view, indices: indices, raised: raised)
+            for run in runs where run.raised == raised {
+                var rails = Path()
+                rails.addLines(run.slots.map { left[$0] })
+                rails.move(to: right[run.slots[0]])
+                rails.addLines(run.slots.map { right[$0] })
+                context.stroke(rails, with: .color(tint.opacity(0.85)), lineWidth: 1.2)
+            }
+            // Berms as the rail actually carries them, merges and all.
+            for side in RailSide.allCases {
+                let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
+                context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            }
+            // A hairpin's outside berm in amber, so the U-turn stands out.
+            var hairpin = Path()
+            for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.isRaised(index) == raised {
+                let next = indices[(slot + 1) % indices.count]
+                guard track.inHairpin[next] else { continue }
+                for side in RailSide.allCases where track.isBermed(side, at: index) {
+                    let rail = side == .left ? left : right
+                    hairpin.move(to: rail[slot])
+                    hairpin.addLine(to: rail[(slot + 1) % indices.count])
+                }
+            }
+            context.stroke(hairpin, with: .color(Self.hairpinAmber), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+            // Inside berms where they hold: down the middle, or wherever
+            // across the road a line was drawn.
+            var inside = Path()
+            for lane in track.insideLanes.indices {
+                let strength = track.insideLanes[lane].strength
+                for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+                    let next = indices[(slot + 1) % indices.count]
+                    guard strength[index] > 0.05, strength[next] > 0.05 else { continue }
+                    inside.move(to: view.screen(track.insideBermPoint(lane: lane, at: index)))
+                    inside.addLine(to: view.screen(track.insideBermPoint(lane: lane, at: next)))
+                }
+            }
+            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: tool == .inside ? 3 : 2, lineCap: .round))
+        }
+
+        // Where each painted inside berm starts and ends.
+        if tool == .inside {
+            for stretch in blueprint.insideBerms ?? [] {
+                for spot in [stretch.from, stretch.to] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let point = view.screen(track.samples[track.sampleIndex(atArcLength: arc)].point)
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(.white))
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.insideBlue), lineWidth: 2)
+                }
+            }
+            // Each drawn line's ends.
+            for line in blueprint.insideLines {
+                for spot in [line.points.first, line.points.last].compactMap({ $0 }) {
+                    guard let arc = track.arcLength(of: spot.at) else { continue }
+                    let index = track.sampleIndex(atArcLength: arc)
+                    let point = view.screen(track.samples[index].point + track.samples[index].normal * track.offset(across: spot.across, at: index))
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(.white))
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.insideBlue), lineWidth: 2)
+                }
+            }
+            // The line being drawn.
+            if stroke.count >= 1 {
+                var path = Path()
+                for (number, point) in stroke.enumerated() {
+                    let sample = track.samples[point.sampleIndex]
+                    let at = view.screen(sample.point + sample.normal * track.offset(across: point.across, at: point.sampleIndex))
+                    if number == 0 { path.move(to: at) } else { path.addLine(to: at) }
+                }
+                context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+            }
+            if let start = insideStart {
+                let point = view.screen(track.samples[track.sampleIndex(atArcLength: start)].point)
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(Self.insideBlue))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        // Islands: solid, rounded at both ends, as wide as they stand.
+        for block in track.blocks where block.spine.count >= 1 {
+            var spine = Path()
+            spine.addLines(block.spine.map { view.screen($0) })
+            if block.spine.count == 1, let only = block.spine.first { spine.addLine(to: view.screen(only)) }
+            let width = CGFloat(block.radius * 2 * view.perUnit)
+            let chosen = tool == .islands && selectedIsland == block.island
+            let grabbed = drag == .island(block.island)
+            context.stroke(spine, with: .color(chosen || grabbed ? .white : .black.opacity(0.85)), style: StrokeStyle(lineWidth: width + (chosen || grabbed ? 5 : 3), lineCap: .round, lineJoin: .round))
+            context.stroke(spine, with: .color(Self.rock.opacity(tool == .islands ? 1 : 0.8)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
+
+        // Slope pads: a soft green patch with a chevron pointing the pull.
+        for index in track.pads.indices {
+            let outline = track.padOutline(index)
+            guard outline.count > 2 else { continue }
+            var patch = Path()
+            patch.addLines(outline.map { view.screen($0) })
+            patch.closeSubpath()
+            let chosen = tool == .pads && selectedPad == index
+            let grabbed = drag == .pad(index)
+            context.fill(patch, with: .color(Self.slopeGreen.opacity(tool == .pads ? 0.45 : 0.25)))
+            context.stroke(patch, with: .color(chosen || grabbed ? .white : Self.slopeGreen.opacity(0.9)), style: StrokeStyle(lineWidth: chosen || grabbed ? 2.5 : 1.2, lineJoin: .round))
+            let field = track.pads[index]
+            let sample = track.samples[field.centre]
+            let from = sample.point + sample.normal * track.offset(across: field.across, at: field.centre)
+            let heading = sample.tangent * cos(field.radians) + sample.normal * sin(field.radians)
+            let a = view.screen(from - heading * 0.12), b = view.screen(from + heading * 0.12)
+            var arrow = Path()
+            arrow.move(to: a)
+            arrow.addLine(to: b)
+            let angle = atan2(Double(b.y - a.y), Double(b.x - a.x))
+            for side in [-0.5, 0.5] {
+                arrow.move(to: b)
+                arrow.addLine(to: CGPoint(x: b.x - CGFloat(cos(angle + side)) * 7, y: b.y - CGFloat(sin(angle + side)) * 7))
+            }
+            context.stroke(arrow, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+
+        // Rhythm pins, each on its pocket's rail, numbered in the order flown.
+        let jumping = tool == .jumps
+        var pinOrder: [Int: Int] = [:]
+        for pin in track.rhythmPockets {
+            let order = pinOrder[pin.rhythm, default: 0]
+            pinOrder[pin.rhythm] = order + 1
+            let at = view.screen(track.railPoint(pin.side, index: pin.sampleIndex))
+            let chosen = jumping && selectedRhythm == pin.rhythm
+            let grabbed = drag == .pin(rhythm: pin.rhythm, pocket: pin.pocket)
+            let radius: CGFloat = grabbed ? 11 : jumping ? 8 : 5
+            let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
+            context.fill(dot, with: .color(Self.mint.opacity(jumping ? 1 : 0.6)))
+            context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
+            if chosen {
+                let ring = Path(ellipseIn: CGRect(x: at.x - radius - 4, y: at.y - radius - 4, width: (radius + 4) * 2, height: (radius + 4) * 2))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+            if jumping {
+                context.draw(
+                    Text("\(order + 1)")
+                        .font(.system(size: 9, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.black),
+                    at: at
+                )
+            }
+        }
+
+        drawTosses(in: &context, view: view, bright: jumping)
+
+        // Where each painted stretch starts and ends.
+        if tool == .berms {
+            for stretch in blueprint.berms {
+                for spot in [stretch.from, stretch.to] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let point = view.screen(track.railPoint(stretch.side, index: track.sampleIndex(atArcLength: arc)))
+                    context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(.white))
+                    context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.violet), lineWidth: 2)
+                }
+            }
+            if case .bermEnd(let berm, let from) = drag, blueprint.berms.indices.contains(berm),
+               let arc = track.arcLength(of: from ? blueprint.berms[berm].from : blueprint.berms[berm].to) {
+                let point = view.screen(track.railPoint(blueprint.berms[berm].side, index: track.sampleIndex(atArcLength: arc)))
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+            if let start = bermStart {
+                let point = view.screen(track.railPoint(start.side, index: track.sampleIndex(atArcLength: start.arc)))
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(Self.violet))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        if tool == .slopes {
+            for (number, stretch) in blueprint.slopes.enumerated() {
+                let chosen = selectedSlope == number
+                for spot in [stretch.from, stretch.to] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let point = view.screen(track.railPoint(stretch.side, index: track.sampleIndex(atArcLength: arc)))
+                    let radius: CGFloat = chosen ? 6 : 4
+                    let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                    context.fill(dot, with: .color(.white))
+                    context.stroke(dot, with: .color(Self.slopeGreen), lineWidth: 2)
+                }
+            }
+            if let start = bermStart {
+                let point = view.screen(track.railPoint(start.side, index: track.sampleIndex(atArcLength: start.arc)))
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(Self.slopeGreen))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        // Handles: a stalk from where the rail would be to the knob, where
+        // the handle asks it to be. Held short, a ring marks where the rail
+        // actually landed and the label reads asked → got.
+        for (index, handle) in blueprint.handles.enumerated() {
+            guard let spot = handlePoint(handle) else { continue }
+            let knob = view.screen(spot.knob)
+            let outward = track.samples[spot.index].normal * handle.side.sign
+            let rest = view.screen(spot.knob - outward * handle.offset)
+            let colour: Color = handle.offset > 0.004 ? .cyan : handle.offset < -0.004 ? .orange : .white
+            let active = tool == .rails
+            let heldBack = abs(spot.held) > 0.01
+            var stalk = Path()
+            stalk.move(to: rest)
+            stalk.addLine(to: knob)
+            context.stroke(stalk, with: .color(colour.opacity(active ? 0.8 : 0.35)), style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
+            if heldBack {
+                let landed = view.screen(spot.rail)
+                let ring = Path(ellipseIn: CGRect(x: landed.x - 5, y: landed.y - 5, width: 10, height: 10))
+                context.stroke(ring, with: .color(.yellow.opacity(active ? 1 : 0.4)), lineWidth: 2)
+            }
+            let radius: CGFloat = draggingHandle == index ? 11 : active ? 8 : 5
+            let dot = Path(ellipseIn: CGRect(x: knob.x - radius, y: knob.y - radius, width: radius * 2, height: radius * 2))
+            context.fill(dot, with: .color(colour.opacity(active ? 1 : 0.4)))
+            context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
+            if active, selected == index {
+                let ring = Path(ellipseIn: CGRect(x: knob.x - radius - 4, y: knob.y - radius - 4, width: (radius + 4) * 2, height: (radius + 4) * 2))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+            if active, draggingHandle == index || heldBack {
+                let label = heldBack
+                    ? String(format: "%+.2f → %+.2f", handle.offset, handle.offset - spot.held)
+                    : String(format: "%+.2f", handle.offset)
+                context.draw(
+                    Text(label)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(heldBack ? .yellow : colour),
+                    at: CGPoint(x: knob.x, y: knob.y - 22)
+                )
+            }
+        }
+
+        let line = track.startLine
+        var start = Path()
+        start.move(to: view.screen(line.0))
+        start.addLine(to: view.screen(line.1))
+        context.stroke(start, with: .color(.white), lineWidth: 3)
+    }
+}
+
+extension CGPoint {
+    func distance(to other: CGPoint) -> CGFloat {
+        hypot(x - other.x, y - other.y)
+    }
+}
+
+/// Taps, holds, one-finger drags, pinches and trackpad scrolls on the map,
+/// with where they happened. UIKit, because SwiftUI's long press doesn't
+/// say where it landed.
+struct MapGestureSurface: UIViewRepresentable {
+    let onTap: (CGPoint) -> Void
+    let onHold: (CGPoint) -> Void
+    /// Phase, where the drag started, and how far it has gone.
+    let onPan: (UIGestureRecognizer.State, CGPoint, CGSize) -> Void
+    let onPinch: (UIGestureRecognizer.State, CGFloat, CGPoint) -> Void
+    let onScroll: (UIGestureRecognizer.State, CGSize) -> Void
+
+    func makeUIView(context: Context) -> MapGestureView {
+        let view = MapGestureView()
+        update(view)
+        return view
+    }
+
+    func updateUIView(_ view: MapGestureView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: MapGestureView) {
+        view.onTap = onTap
+        view.onHold = onHold
+        view.onPan = onPan
+        view.onPinch = onPinch
+        view.onScroll = onScroll
+    }
+}
+
+final class MapGestureView: UIView, UIGestureRecognizerDelegate {
+    var onTap: ((CGPoint) -> Void)?
+    var onHold: ((CGPoint) -> Void)?
+    var onPan: ((UIGestureRecognizer.State, CGPoint, CGSize) -> Void)?
+    var onPinch: ((UIGestureRecognizer.State, CGFloat, CGPoint) -> Void)?
+    var onScroll: ((UIGestureRecognizer.State, CGSize) -> Void)?
+
+    private var panOrigin: CGPoint = .zero
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isMultipleTouchEnabled = true
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+        hold.minimumPressDuration = 0.45
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
+        pan.maximumNumberOfTouches = 1
+        pan.allowedScrollTypesMask = []
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
+        for recognizer in [tap, hold, pan, scroll, pinch] as [UIGestureRecognizer] {
+            recognizer.delegate = self
+            addGestureRecognizer(recognizer)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        onTap?(recognizer.location(in: self))
+    }
+
+    @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began else { return }
+        onHold?(recognizer.location(in: self))
+    }
+
+    @objc private func panned(_ recognizer: UIPanGestureRecognizer) {
+        let move = recognizer.translation(in: self)
+        if recognizer.state == .began {
+            let here = recognizer.location(in: self)
+            panOrigin = CGPoint(x: here.x - move.x, y: here.y - move.y)
+        }
+        onPan?(recognizer.state, panOrigin, CGSize(width: move.x, height: move.y))
+    }
+
+    @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+        onPinch?(recognizer.state, recognizer.scale, recognizer.location(in: self))
+    }
+
+    @objc private func scrolled(_ recognizer: UIPanGestureRecognizer) {
+        let move = recognizer.translation(in: self)
+        onScroll?(recognizer.state, CGSize(width: move.x, height: move.y))
+    }
+
+    /// A trackpad scroll can pan the map mid-pinch; nothing else overlaps.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        let pair = [recognizer, other]
+        return pair.contains { $0 is UIPinchGestureRecognizer } && pair.contains { $0.allowedTouchTypes.isEmpty }
+    }
+}

@@ -1,0 +1,566 @@
+import WARBLECore
+import SwiftUI
+
+/// Paused mid-race: the sliders, a way back in, and a way out.
+struct RacePauseOverlay: View {
+    @Bindable var tuning: TrackTuningStore
+    let resume: () -> Void
+    let restart: () -> Void
+    /// Hides this card and lets the pads be dragged over the paused race.
+    let arrangePads: () -> Void
+    /// Set on a test drive.
+    let builder: (() -> Void)?
+    let leave: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.65).ignoresSafeArea()
+            NavigationStack {
+                RaceTuningView(tuning: tuning, restart: restart)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Resume", action: resume)
+                                .accessibilityIdentifier("resume-race")
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Arrange Pads", action: arrangePads)
+                                .accessibilityIdentifier("arrange-pads-paused")
+                        }
+                        if let builder {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("Back to Builder", action: builder)
+                                    .accessibilityIdentifier("back-to-builder-paused")
+                            }
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Leave", role: .destructive, action: leave)
+                                .accessibilityIdentifier("leave-race-paused")
+                        }
+                    }
+            }
+            .frame(maxWidth: 620, maxHeight: 460)
+            .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+            .clipShape(RoundedRectangle(cornerRadius: 22))
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+            .padding(20)
+        }
+        .accessibilityIdentifier("race-pause")
+    }
+}
+
+/// After the flag: this round's results first, then -- in a Grand Prix --
+/// the table re-sorted on the points just won, like Mario Kart. On a
+/// series' last round the table flips over by itself and is the only way
+/// on to a new series, so nobody misses who took the cup.
+struct RaceResultsOverlay: View {
+    let session: TrackSession
+    /// Nil online: the grid belongs to the whole table.
+    let again: (() -> Void)?
+    /// Set on a test drive.
+    let builder: (() -> Void)?
+    let exit: () -> Void
+
+    @State private var showingStandings = false
+    /// Seconds the final round's own results stay up before the table.
+    private static let finalRoundSeconds = 5.0
+
+    var body: some View {
+        let series = session.seriesAfterThisRace
+        let inSeries = !series.isSingleRace
+        let seriesOver = inSeries && series.isComplete
+        VStack(spacing: 12) {
+            if inSeries, showingStandings {
+                standings(series)
+                    .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
+            } else {
+                roundResults(series)
+                    .transition(.asymmetric(insertion: .move(edge: .leading), removal: .move(edge: .leading)).combined(with: .opacity))
+            }
+            if session.fieldRacingOn {
+                Text("THE FIELD RACES ON · PLACES SETTLE WHEN THEY ARE IN")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.orange.opacity(0.85))
+            } else if session.online != nil {
+                Text(seriesOver ? "EVERY PILOT IS IN · FINAL TABLE · THEN THE LOBBY" : "EVERY PILOT IS IN · SAME TABLE · BACK TO THE VOTE")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.65))
+            }
+            buttons(series)
+        }
+        .padding(20)
+        .frame(maxWidth: 560)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+        .padding(.vertical, 8)
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("race-results")
+        .task {
+            guard seriesOver else { return }
+            try? await Task.sleep(for: .seconds(Self.finalRoundSeconds))
+            guard !Task.isCancelled, !showingStandings else { return }
+            withAnimation(.spring(duration: 0.45)) { showingStandings = true }
+        }
+    }
+
+    // MARK: The round
+
+    private func roundResults(_ series: GrandPrix) -> some View {
+        let state = session.state
+        let place = state.place(of: 0)
+        let solo = session.fieldSize == 1
+        let inSeries = !series.isSingleRace
+        let seriesPlace = (series.standings.firstIndex(of: 0) ?? 0) + 1
+        let round = series.isComplete ? "FINAL ROUND" : "ROUND \(series.roundsDone) OF \(series.rounds)"
+        return VStack(spacing: 10) {
+            if session.isNewPersonalBest, let pbTime = session.newPersonalBestSeconds, let hundredths = session.newPersonalBestHundredths {
+                PersonalBestBanner(time: pbTime, hundredths: hundredths, trackID: session.tuning.trackID)
+            }
+            VStack(spacing: 2) {
+                Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                    .font(.system(size: 28, weight: .black, design: .rounded)).tracking(2)
+                    .foregroundStyle(place == 1 ? Color.cyan : .orange)
+                if inSeries {
+                    Text("GRAND PRIX · \(round)" + (solo ? "" : " · YOU ARE P\(seriesPlace) ON \(series.points(of: 0)) PTS"))
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            VStack(spacing: 4) {
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    Text("RACE").frame(width: 70, alignment: .trailing)
+                    Text("BEST LAP").frame(width: 70, alignment: .trailing)
+                    if inSeries {
+                        Text("+PTS").frame(width: 42, alignment: .trailing)
+                        Text("TOTAL").frame(width: 48, alignment: .trailing)
+                    }
+                    if session.tuning.hullDamage {
+                        Text("HULL").frame(width: 42, alignment: .trailing)
+                    }
+                }
+                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.5))
+                fitted(VStack(spacing: 4) {
+                    ForEach(Array(state.standings.enumerated()), id: \.element) { position, car in
+                        raceRow(place: position + 1, car: car, state: state, series: inSeries ? series : nil)
+                    }
+                })
+            }
+            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+        }
+    }
+
+    private func raceRow(place: Int, car index: Int, state: TrackState, series: GrandPrix?) -> some View {
+        let car = state.cars[index]
+        let result = car.finishSeconds.map(TrackHUD.raceClock)
+            ?? (car.wrecked ? "WRECKED" : "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))")
+        return HStack(spacing: 10) {
+            Text("P\(place)").frame(width: 34, alignment: .leading)
+            Circle().fill(session.color(ofCar: index)).frame(width: 10, height: 10)
+            name(of: index)
+            Spacer(minLength: 8)
+            Text(result).frame(width: 70, alignment: .trailing)
+            Text(Self.lapTime(car.bestLapSeconds)).frame(width: 70, alignment: .trailing)
+                .foregroundStyle(.white.opacity(0.7))
+            if let series {
+                Text("+\(GrandPrix.points(forPlace: place))").frame(width: 42, alignment: .trailing)
+                    .foregroundStyle(.white.opacity(0.7))
+                Text("\(series.points(of: index))").frame(width: 48, alignment: .trailing)
+                    .fontWeight(.black)
+            }
+            if session.tuning.hullDamage {
+                Text("\(Int((max(0, 1 - car.damage) * 100).rounded()))%").frame(width: 42, alignment: .trailing)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: The table
+
+    private func standings(_ series: GrandPrix) -> some View {
+        let solo = session.fieldSize == 1
+        let seriesPlace = (series.standings.firstIndex(of: 0) ?? 0) + 1
+        let over = series.isComplete
+        return VStack(spacing: 10) {
+            VStack(spacing: 2) {
+                if over {
+                    Text(solo ? "GRAND PRIX OVER" : seriesPlace == 1 ? "CHAMPION" : "GRAND PRIX P\(seriesPlace)")
+                        .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                        .foregroundStyle(seriesPlace == 1 ? Color.yellow : .orange)
+                    Text("FINAL STANDINGS · \(series.rounds) ROUNDS")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.7))
+                } else {
+                    Text("GRAND PRIX STANDINGS")
+                        .font(.system(size: 24, weight: .black, design: .rounded)).tracking(2)
+                        .foregroundStyle(.cyan)
+                    Text("AFTER ROUND \(series.roundsDone) OF \(series.rounds) · NEXT GRID IN THIS ORDER")
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    ForEach(0 ..< series.rounds, id: \.self) { round in
+                        Text("R\(round + 1)").frame(width: 26, alignment: .trailing)
+                    }
+                    Text("PTS").frame(width: 44, alignment: .trailing)
+                }
+                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.5))
+                fitted(VStack(spacing: 4) {
+                    ForEach(Array(series.standings.enumerated()), id: \.element) { position, car in
+                        standingsRow(place: position + 1, car: car, series: series)
+                    }
+                })
+            }
+            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+        }
+    }
+
+    private func standingsRow(place: Int, car index: Int, series: GrandPrix) -> some View {
+        let medal: Color? = series.isComplete
+            ? [Color.yellow, Color(white: 0.8), Color(red: 0.85, green: 0.55, blue: 0.3)].dropFirst(place - 1).first
+            : nil
+        return HStack(spacing: 6) {
+            Text("P\(place)").frame(width: 34, alignment: .leading)
+                .foregroundStyle(medal ?? .white)
+                .fontWeight(medal == nil ? .semibold : .black)
+            Circle().fill(session.color(ofCar: index)).frame(width: 10, height: 10)
+            name(of: index)
+            Spacer(minLength: 8)
+            ForEach(0 ..< series.rounds, id: \.self) { round in
+                let finish = round < series.results.count ? series.results[round].firstIndex(of: index).map { "\($0 + 1)" } : nil
+                Text(finish ?? "·").frame(width: 26, alignment: .trailing)
+                    .foregroundStyle(finish == "1" ? Color.yellow : .white.opacity(0.7))
+            }
+            Text("\(series.points(of: index))").frame(width: 44, alignment: .trailing)
+                .fontWeight(.black)
+                .foregroundStyle(medal ?? .white)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Shared
+
+    @ViewBuilder
+    private func buttons(_ series: GrandPrix) -> some View {
+        let inSeries = !series.isSingleRace
+        let over = inSeries && series.isComplete
+        HStack(spacing: 12) {
+            if inSeries {
+                Button {
+                    withAnimation(.spring(duration: 0.4)) { showingStandings.toggle() }
+                } label: {
+                    Text(showingStandings ? "RACE RESULTS" : over ? "FINAL STANDINGS" : "STANDINGS")
+                        .frame(minWidth: 110, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.yellow)
+                .accessibilityIdentifier("results-standings")
+            }
+            if let online = session.online, online.isAuthoritative {
+                Button { online.openLobby(recording: session.hostFinishingOrder) } label: {
+                    Text("VOTE NEXT TRACK").frame(minWidth: 150, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .accessibilityIdentifier("results-next-vote")
+            }
+            // A finished series starts over only from its final table.
+            if let again, !over || showingStandings {
+                Button(action: again) {
+                    Text(!inSeries ? "RACE AGAIN" : over ? "NEW GRAND PRIX" : "NEXT RACE")
+                        .frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .disabled(session.fieldRacingOn)
+                .accessibilityIdentifier("race-again")
+            }
+            if let builder {
+                Button(action: builder) {
+                    Text("BACK TO BUILDER").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .tint(.cyan)
+                .accessibilityIdentifier("results-builder")
+            }
+            Button(action: exit) {
+                Text(again == nil ? "LEAVE MATCH" : "LEAVE").frame(minWidth: 90, minHeight: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            .accessibilityIdentifier("results-leave")
+        }
+        .font(.system(size: 14, weight: .bold, design: .rounded))
+    }
+
+    private func name(of index: Int) -> some View {
+        Text(index == 0 ? "YOU" : session.racerName(ofCar: index))
+            .lineLimit(1)
+            .fontWeight(index == 0 ? .black : .semibold)
+    }
+
+    /// A full field does not fit a landscape phone with the banner and the
+    /// buttons; then, and only then, the rows scroll.
+    private func fitted<Rows: View>(_ rows: Rows) -> some View {
+        ViewThatFits(in: .vertical) {
+            rows
+            ScrollView(.vertical, showsIndicators: true) { rows }
+        }
+    }
+
+    /// The column is headed BEST LAP, so the cell is just the time.
+    static func lapTime(_ seconds: Double?) -> String {
+        seconds.map { String(format: "%.2fs", $0) } ?? "--.--"
+    }
+}
+
+/// Mario Kart's finish: the race runs on behind a narrow board, and each
+/// pilot's time drops into it as they cross. The full results card, and the
+/// vote after it, wait for the last pilot at the table.
+struct LiveFinishBoard: View {
+    let session: TrackSession
+
+    var body: some View {
+        let state = session.state
+        let place = state.place(of: 0)
+        let waiting = session.pilotsStillRacing
+        VStack(alignment: .leading, spacing: 8) {
+            Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
+                .font(.system(size: 20, weight: .black, design: .rounded)).tracking(1.5)
+                .foregroundStyle(place == 1 ? Color.cyan : .orange)
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(state.standings.enumerated()), id: \.element) { position, index in
+                    row(place: position + 1, car: index, state: state)
+                }
+            }
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .animation(.spring(duration: 0.35), value: state.finishOrder)
+            Text(waiting == 1 ? "WAITING ON 1 PILOT" : "WAITING ON \(waiting) PILOTS")
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .padding(14)
+        .frame(width: 250, alignment: .leading)
+        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.white.opacity(0.2)))
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("live-finish-board")
+    }
+
+    private func row(place: Int, car index: Int, state: TrackState) -> some View {
+        let car = state.cars[index]
+        let finished = car.finishSeconds != nil
+        let status = car.finishSeconds.map(TrackHUD.raceClock)
+            ?? (car.wrecked ? "WRECKED" : "LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
+        return HStack(spacing: 6) {
+            Text("P\(place)").frame(width: 26, alignment: .leading)
+            Circle().fill(session.color(ofCar: index)).frame(width: 8, height: 8)
+            Text(index == 0 ? "YOU" : session.racerName(ofCar: index))
+                .lineLimit(1)
+                .fontWeight(index == 0 ? .black : .semibold)
+            Spacer(minLength: 6)
+            Text(status)
+                .foregroundStyle(finished ? .white : car.wrecked ? .orange : .white.opacity(0.5))
+        }
+        .transition(.move(edge: .trailing).combined(with: .opacity))
+    }
+}
+
+/// Out of the race while the table still flies: whose ship the camera is
+/// on, arrows to the next, a way back onto it after a drag, and the whole
+/// lap at a tap.
+struct SpectatorBar: View {
+    let session: TrackSession
+    let watched: Int
+    let lookingFree: Bool
+    let overview: Bool
+    let step: (Int) -> Void
+    let follow: () -> Void
+    let overviewToggle: () -> Void
+
+    var body: some View {
+        let state = session.state
+        let car = state.cars.indices.contains(watched) ? state.cars[watched] : nil
+        VStack(spacing: 6) {
+            HStack(spacing: 8) {
+                arrow("chevron.left", label: "Previous ship") { step(-1) }
+                    .accessibilityIdentifier("spectate-previous")
+                Button(action: follow) {
+                    HStack(spacing: 8) {
+                        if watched != 0 {
+                            Circle().fill(session.color(ofCar: watched)).frame(width: 12, height: 12)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(lookingFree ? "FREE LOOK" : "WATCHING")
+                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.6))
+                            Text(watched == 0 ? "NOBODY LEFT FLYING" : session.racerName(ofCar: watched))
+                                .font(.system(size: 15, weight: .black, design: .rounded))
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if lookingFree {
+                            Label("FOLLOW", systemImage: "scope")
+                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(.cyan.opacity(0.3), in: Capsule())
+                        } else if let car {
+                            Text(car.finishSeconds != nil ? "FINISHED" : "P\(state.place(of: watched)) · LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
+                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.8))
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(width: 250, height: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("spectate-follow")
+                arrow("chevron.right", label: "Next ship") { step(1) }
+                    .accessibilityIdentifier("spectate-next")
+                arrow(overview ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", label: overview ? "Close up" : "Whole lap", action: overviewToggle)
+                    .accessibilityIdentifier("spectate-overview")
+            }
+            .padding(6)
+            .background(.black.opacity(0.75), in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.2)))
+            Text("DRAG TO LOOK · PINCH TO ZOOM")
+                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.55))
+                .shadow(color: .black, radius: 3)
+                .allowsHitTesting(false)
+        }
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("spectator-bar")
+    }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .heavy))
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(0.1), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// The host has gone: say so, and offer the only way on.
+struct LinkLostOverlay: View {
+    let message: String
+    let leave: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("LINK LOST")
+                .font(.system(size: 28, weight: .black, design: .rounded)).tracking(2)
+                .foregroundStyle(.orange)
+            Text(message.uppercased())
+                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .multilineTextAlignment(.center)
+            Button(action: leave) {
+                Text("LEAVE MATCH").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.orange)
+            .accessibilityIdentifier("link-lost-leave")
+        }
+        .padding(24)
+        .frame(maxWidth: 460)
+        .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+        .foregroundStyle(.white)
+        .accessibilityIdentifier("link-lost")
+    }
+}
+
+/// Personal best toast shown after a race when a new PB lap is set.
+/// The leaderboard stays closed until Game Center has accepted the time
+/// this card announced. Until then the row is not a button.
+struct PersonalBestBanner: View {
+    let time: Double
+    let hundredths: Int
+    let trackID: String
+
+    private enum Offer: Equatable {
+        case sending
+        case ready
+        case held
+    }
+
+    @State private var offer: Offer = .sending
+
+    var body: some View {
+        Group {
+            if offer == .ready {
+                Button {
+                    GameCenter.shared.openLeaderboard(forTrack: trackID)
+                } label: {
+                    row
+                }
+                .buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
+        .foregroundStyle(.yellow)
+        .accessibilityIdentifier("personal-best-banner")
+        .task {
+            let accepted = await GameCenter.shared.submitAnnouncedLap(trackID: trackID, hundredths: hundredths)
+            offer = PendingLapOutbox.mayOfferBoard(announcedHundredths: hundredths, acceptedHundredths: accepted) ? .ready : .held
+        }
+    }
+
+    private var subtitle: String {
+        switch offer {
+        case .sending:
+            String(format: "%.2fs · SENDING TO LEADERBOARD", time)
+        case .ready:
+            String(format: "%.2fs · TAP TO VIEW LEADERBOARD", time)
+        case .held:
+            String(format: "%.2fs · SAVED ON THIS PHONE", time)
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "star.fill")
+                .font(.system(size: 18))
+                .foregroundStyle(.yellow)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("NEW PERSONAL BEST")
+                    .font(.system(size: 12, weight: .black, design: .rounded))
+                    .tracking(1)
+                Text(subtitle)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Spacer(minLength: 8)
+            if offer == .ready {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(
+            LinearGradient(
+                colors: [Color.yellow.opacity(0.3), Color.orange.opacity(0.3)],
+                startPoint: .leading,
+                endPoint: .trailing
+            ),
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.5), lineWidth: 1.5))
+    }
+}
