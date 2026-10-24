@@ -504,6 +504,116 @@ public struct TrackEngine: Sendable {
         return SIMD2(cos(thrown), sin(thrown))
     }
 
+    /// One toss as the engine flies it: where the ship is thrown, the unit
+    /// heading it leaves on, and the coasting path from there to the far rail.
+    public struct TossFlight: Sendable {
+        public var toss: TrackGeometry.Toss
+        public var launch: SIMD2<Double>
+        public var heading: SIMD2<Double>
+        public var path: [SIMD2<Double>]
+        /// Where the path meets the far rail; nil if it never did.
+        public var landing: SIMD2<Double>?
+    }
+
+    /// Flies the throw off `pin`'s lip toward `next` through a real
+    /// `TrackEngine`, so the track builder's guideline can only show what
+    /// the race does: a ship rides `pin.side`'s rail into the pocket
+    /// at cruise speed with its nose on the road, hits the exit ramp, is
+    /// thrown by `settle` itself, then coasts (zero drag off the gas) until
+    /// it meets the far rail. Nil if the ramp never throws it.
+    public static func tossFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        configuration base: TrackConfiguration = TrackConfiguration()
+    ) -> TossFlight? {
+        let count = track.samples.count
+        guard count > 0, track.toss.count == count, track.totalLength > 0 else { return nil }
+        func inRun(_ index: Int) -> Bool {
+            guard let toss = track.toss[index] else { return false }
+            return toss.landing == next.sampleIndex && toss.side == pin.side
+        }
+        var entry = pin.sampleIndex
+        var walked = 0
+        while !inRun(entry), walked < count { entry = (entry + 1) % count; walked += 1 }
+        guard inRun(entry) else { return nil }
+        var exit = entry
+        for _ in 0 ..< count {
+            let before = (entry + count - 1) % count
+            guard inRun(before) else { break }
+            entry = before
+        }
+        for _ in 0 ..< count {
+            let after = (exit + 1) % count
+            guard inRun(after) else { break }
+            exit = after
+        }
+        guard let toss = track.toss[exit] else { return nil }
+
+        var configuration = base
+        configuration.rivalCount = 0
+        let radius = configuration.shipRadius
+        let start = track.sampleIndex(atArcLength: track.samples[entry].arcLength - 0.3)
+        let sample = track.samples[start]
+        let position = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: start) - radius))
+        let placement = track.placement(of: position, near: start)
+        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+        race.state.cars[0].position = position
+        race.state.cars[0].velocity = sample.tangent * configuration.cruiseSpeed
+        race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x)
+        race.state.cars[0].sampleIndex = placement.sampleIndex
+        race.state.cars[0].lastProgress = placement.progress
+        race.state.cars[0].lapProgress = placement.progress
+        race.state.cars[0].railOffset = placement.offset
+        race.state.phase = .racing
+
+        func gap(_ car: CarState) -> (gap: Double, placement: TrackGeometry.Placement) {
+            let at = track.placement(of: car.position, near: car.sampleIndex)
+            return (track.halfWidth(pin.side, at: at, deformation: race.state.deformation) - pin.side.sign * at.offset, at)
+        }
+
+        var launch: SIMD2<Double>?
+        var heading = SIMD2<Double>.zero
+        var path: [SIMD2<Double>] = []
+        var landing: SIMD2<Double>?
+        for tick in 0 ..< 1800 {
+            let car = race.state.cars[0]
+            var torque = 0.0
+            if launch == nil {
+                // Nose on the road, as a pilot riding the pocket holds it.
+                let at = track.placement(of: car.position, near: car.sampleIndex)
+                var off = car.heading - atan2(at.tangent.y, at.tangent.x)
+                off = atan2(sin(off), cos(off))
+                torque = off < -0.02 ? 1 : off > 0.02 ? -1 : 0
+            }
+            let before = gap(car).gap
+            race.step(input: PlayerInput(tick: 0, torque: torque, thrust: false))
+            let thrown = race.state.cars[0]
+            let now = gap(thrown)
+            if launch == nil {
+                // The engine's own leaving test (`settle`).
+                if before < radius * 1.5, now.gap >= radius * 1.5, track.toss(at: now.placement.sampleIndex) != nil,
+                   pin.side.sign * now.placement.offset > 0,
+                   -pin.side.sign * simd_dot(thrown.velocity, now.placement.normal) > 0.05 * thrown.speed,
+                   thrown.speed > 1e-6 {
+                    launch = thrown.position
+                    heading = thrown.velocity / thrown.speed
+                    path.append(thrown.position)
+                }
+                if tick > 900 { break }
+                continue
+            }
+            path.append(thrown.position)
+            let far: RailSide = now.placement.offset >= 0 ? .left : .right
+            if far != pin.side, abs(now.placement.offset) >= track.halfWidth(far, at: now.placement, deformation: race.state.deformation) - radius - 1e-3 {
+                landing = thrown.position
+                break
+            }
+        }
+        guard let launch else { return nil }
+        return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
     /// Ships on a grid built from `configuration`: the pilot and the rivals.
     public static func field(for configuration: TrackConfiguration) -> Int {
         1 + max(0, min(maximumRivals, configuration.rivalCount))

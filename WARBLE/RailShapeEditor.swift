@@ -42,6 +42,13 @@ struct ShapePanelOpen: PreferenceKey {
 /// pull it in, hold it to take it off. In berm mode two taps on one rail
 /// paint a berm between them, the short way round, and holding a berm
 /// scrapes it off.
+/// The flown tosses for one blueprint, so the map's canvas does not re-fly
+/// them every frame.
+final class TossFlightCache {
+    var blueprint: TrackBlueprint?
+    var flights: [TrackEngine.TossFlight] = []
+}
+
 struct RailShapeEditor: View {
     @Binding var blueprint: TrackBlueprint
     let track: TrackGeometry
@@ -81,6 +88,7 @@ struct RailShapeEditor: View {
     /// The sky's stars, glow and tint panel is up.
     @State private var tuningSky = false
     @State private var notice: String?
+    @State private var tossCache = TossFlightCache()
 
     /// What a one-finger drag has hold of.
     enum Drag: Equatable {
@@ -668,83 +676,66 @@ struct RailShapeEditor: View {
         return best?.mark
     }
 
-    /// Each toss as the race throws it: from where a ship riding the
-    /// pocket's rail comes off its lip, a mint arrow the way the ship
-    /// leaves (longer and thicker the harder the toss) and a dashed
-    /// guideline straight on to where it meets the far rail -- a coasting
-    /// ship flies straight, so that is where thrown ships land. Same math
-    /// as `TrackEngine`.
+    /// Each toss as the race throws it: flown through the real
+    /// `TrackEngine` (`tossFlight`), so the mint arrow is the heading a ship
+    /// leaves the lip on and the dashed guideline its coasting path to
+    /// where it meets the far rail. Nothing here re-derives the throw.
     private func drawTosses(in context: inout GraphicsContext, view: MapView, bright: Bool) {
         let count = track.samples.count
         guard count > 0, track.toss.count == count else { return }
-        let shipRadius = TrackConfiguration().shipRadius
-        var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
-        for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
-        for (_, pockets) in pins {
-            for (from, to) in zip(pockets, pockets.dropFirst()) {
-                // The last sample of this pocket's throw, walking on from its pin.
-                var exit: Int?
-                var index = from.sampleIndex
-                for _ in 0 ..< count {
-                    if let toss = track.toss[index], toss.landing == to.sampleIndex, toss.side == from.side {
-                        exit = index
-                    } else if exit != nil {
-                        break
-                    }
-                    index = (index + 1) % count
-                }
-                guard let exit, let toss = track.toss[exit] else { continue }
-                let sample = track.samples[exit]
-                let start = sample.point + sample.normal * (from.side.sign * (track.halfWidth(from.side, index: exit) - 1.5 * shipRadius))
-                guard let heading = TrackEngine.tossHeading(toss, travel: sample.tangent, tangent: sample.tangent, normal: sample.normal) else { continue }
-                // Fly the guideline on until it reaches the far rail.
-                let alpha = bright ? 1.0 : 0.5
-                let from2 = view.screen(start)
-                var guide = Path()
-                guide.move(to: from2)
-                var point = start
-                var near = exit
-                var landed: SIMD2<Double>?
-                for _ in 0 ..< 400 {
-                    point += heading * 0.02
-                    let placement = track.placement(of: point, near: near)
-                    near = placement.sampleIndex
-                    let far: RailSide = placement.offset >= 0 ? .left : .right
-                    if far != from.side, abs(placement.offset) >= track.halfWidth(far, at: placement) - shipRadius {
-                        landed = point
-                        break
-                    }
-                    guide.addLine(to: view.screen(point))
-                }
-                context.stroke(guide, with: .color(Self.mint.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                if let landed {
-                    let dot = view.screen(landed)
-                    context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
-                }
-                let tip = view.screen(start + heading * (0.25 + 0.35 * toss.strength))
-                let dx = tip.x - from2.x, dy = tip.y - from2.y
-                let angle = atan2(dy, dx)
-                let head: CGFloat = 7 + 5 * CGFloat(toss.strength)
-                var arrow = Path()
-                arrow.move(to: from2)
-                arrow.addLine(to: tip)
-                arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
-                arrow.addLine(to: tip)
-                arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
-                let width = 2 + 3 * CGFloat(toss.strength)
-                context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: width + 2, lineCap: .round, lineJoin: .round))
-                context.stroke(arrow, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-                if bright {
-                    let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
-                    context.draw(
-                        Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
-                            .font(.system(size: 10, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Self.mint),
-                        at: label
-                    )
-                }
+        let alpha = bright ? 1.0 : 0.5
+        for flight in tossFlights() {
+            let toss = flight.toss
+            let from2 = view.screen(flight.launch)
+            var guide = Path()
+            guide.move(to: from2)
+            for point in flight.path.dropFirst() { guide.addLine(to: view.screen(point)) }
+            context.stroke(guide, with: .color(Self.mint.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            if let landed = flight.landing {
+                let dot = view.screen(landed)
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
+            }
+            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
+            let dx = tip.x - from2.x, dy = tip.y - from2.y
+            let angle = atan2(dy, dx)
+            let head: CGFloat = 7 + 5 * CGFloat(toss.strength)
+            var arrow = Path()
+            arrow.move(to: from2)
+            arrow.addLine(to: tip)
+            arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
+            arrow.addLine(to: tip)
+            arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
+            let width = 2 + 3 * CGFloat(toss.strength)
+            context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: width + 2, lineCap: .round, lineJoin: .round))
+            context.stroke(arrow, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            if bright {
+                let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
+                context.draw(
+                    Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Self.mint),
+                    at: label
+                )
             }
         }
+    }
+
+    /// Every pocket's flown toss. A flight is a short engine run, so it is
+    /// kept until the blueprint changes rather than flown on every redraw.
+    private func tossFlights() -> [TrackEngine.TossFlight] {
+        if tossCache.blueprint == track.blueprint { return tossCache.flights }
+        var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
+        for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
+        var flights: [TrackEngine.TossFlight] = []
+        for rhythm in pins.keys.sorted() {
+            let pockets = pins[rhythm] ?? []
+            for (from, to) in zip(pockets, pockets.dropFirst()) {
+                if let flight = TrackEngine.tossFlight(on: track, from: from, to: to) { flights.append(flight) }
+            }
+        }
+        tossCache.blueprint = track.blueprint
+        tossCache.flights = flights
+        return flights
     }
 
     /// The pin a rhythm pocket shows on its rail, nearest the point.

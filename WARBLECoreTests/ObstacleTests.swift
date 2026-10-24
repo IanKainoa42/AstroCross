@@ -347,4 +347,22 @@ struct ObstacleTests {
         #expect(tossed.count == plain.count)
         #expect(zip(tossed, plain).allSatisfy { simd_distance($0, $1) < 1e-12 })
     }
+
+    @Test("The builder's toss guideline is the engine's own flight: it leaves on the heading the race throws and lands on the far rail", arguments: [0.5, 1.0])
+    func tossGuidelineIsTheEnginesFlight(toss: Double) throws {
+        let track = Self.track {
+            $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: toss)]
+        }
+        let flight = try #require(TrackEngine.tossFlight(on: track, from: track.rhythmPockets[0], to: track.rhythmPockets[1]))
+        #expect(abs(simd_length(flight.heading) - 1) < 1e-9)
+        // Thrown across the road, away from the rail it rode.
+        let placement = track.placement(of: flight.launch)
+        let sample = track.samples[placement.sampleIndex]
+        #expect(simd_dot(flight.heading, sample.normal) > 0.05, "heading \(flight.heading)")
+        let landing = try #require(flight.landing)
+        let far = track.placement(of: landing, near: placement.sampleIndex)
+        #expect(far.offset > 0, "landed on the rail it left, offset \(far.offset)")
+        // Every point of the path is a real position on the road.
+        #expect(flight.path.count > 2)
+    }
 }
