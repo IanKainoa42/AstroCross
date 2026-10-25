@@ -469,6 +469,14 @@ public extension TrackEngine {
             lapsToWin: .max,
             elapsed: 0
         )
+        // The host's wreck rules, so the ship stops at the rail it blew up
+        // on here, not a round trip on. Only the state: the host's
+        // `.carWrecked` still ends the race and plays the blast.
+        let hits = railHits(of: settled.car, index: 0, in: settled.events, configuration: configuration, phase: phase)
+        if hits.wreckAt != nil || wornOut(settled.car, configuration: configuration) {
+            settled.car = wrecked(settled.car)
+            arms.rope = nil
+        }
         settled.events = events + settled.events
         return settled
     }

@@ -25,6 +25,11 @@ export PATH=/usr/bin:$PATH
 rm -rf "$ARCHIVE" "$EXPORT_DIR"
 mkdir -p "$BUILD_DIR"
 
+# Online guards: a guest on this build must fly the host's ship, and any change
+# two boards must agree on must come with a WireEnvelope.currentVersion bump.
+echo "=== Online guards (guest parity, wire fingerprint) ==="
+xcrun swift test --filter 'GuestParityTests|WireFingerprintTests'
+
 echo "=== Regenerating Xcode project ==="
 xcodegen generate
 

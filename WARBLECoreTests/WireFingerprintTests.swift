@@ -1,0 +1,258 @@
+import CryptoKit
+import Foundation
+import Testing
+import simd
+@testable import WARBLECore
+
+/// Safeguard: anything two boards must agree on goes through one
+/// fingerprint, pinned to `WireEnvelope.currentVersion`. Change any of it and
+/// this fails until the version is bumped, so a guest on an older build is
+/// turned away at the door with a reason instead of racing on mismatched
+/// rules (build 9: an unbumped `PlayerInput` change left a guest's ship on
+/// autopilot with no error).
+///
+/// Three parts, reported separately when the fingerprint moves:
+/// - wire: every payload case, encoded from fixed values. A new field, a
+///   renamed key, a new case or a new associated value all move it.
+/// - physics: the online race configuration. The guest predicts its own
+///   ship on its own build's numbers, so a feel change the host has and the
+///   guest does not shows up as corrections on every rail strike.
+/// - flight: two pilots flown by script round every online track, weapons
+///   and all. Catches a physics change made in code rather than in a
+///   constant (a new track piece, a damage rule). Bots stay off the grid:
+///   they fly only on the host, so their changes need no bump.
+/// - tracks: every online track's blueprint. A guest on old geometry draws
+///   the host's ships off the rails.
+@Suite("Wire fingerprint") struct WireFingerprintTests {
+    /// One entry per wire version, oldest first. When the fingerprint moves:
+    /// bump `WireEnvelope.currentVersion` and ADD the new version's line.
+    /// Never edit an existing line -- that is the very bump this guards.
+    static let pinned: [UInt16: String] = [
+        40: "946fc2f3f5851fc4",
+    ]
+
+    @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
+        let parts = try Self.parts()
+        let fingerprint = Self.hash(parts.map(\.hash).joined())
+        let version = WireEnvelope.currentVersion
+        let breakdown = parts.map { "  \($0.name): \($0.hash)" }.joined(separator: "\n")
+        if Self.pinned[version] == nil {
+            Issue.record("""
+                Wire v\(version) has no pinned fingerprint. Add \
+                `\(version): "\(fingerprint)",` to WireFingerprintTests.pinned.
+                \(breakdown)
+                """)
+        } else {
+            #expect(Self.pinned[version] == fingerprint, """
+                Wire, physics or track data two boards must agree on has changed \
+                under wire v\(version). Bump WireEnvelope.currentVersion to \
+                v\(version + 1) and add `\(version + 1): "\(fingerprint)",` to \
+                WireFingerprintTests.pinned (never edit an existing line).
+                \(breakdown)
+                """)
+        }
+        #expect(Self.pinned.keys.max() == version, "pinned has a version newer than WireEnvelope.currentVersion")
+        #expect(Set(Self.pinned.values).count == Self.pinned.count, "two wire versions pinned to one fingerprint")
+    }
+
+    /// The fixtures must reach every case: a case left out is a shape the
+    /// fingerprint cannot see.
+    @Test func theFixturesCoverEveryCase() {
+        #expect(Set(Self.payloads().map(Self.payloadCase)).count == Self.payloadCases)
+        #expect(Set(Self.events().map(Self.eventCase)).count == Self.eventCases)
+    }
+
+    // MARK: Parts
+
+    static func parts() throws -> [(name: String, hash: String)] {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let envelopes = payloads().enumerated().map { WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element) }
+        let wire = try encoder.encode(envelopes)
+        let physics = Data(String(describing: OnlineSeating.raceTuning(.defaults, pilots: 2).configuration).utf8)
+        let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
+        let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
+        return [
+            ("wire", hash(wire)),
+            ("physics", hash(physics)),
+            ("tracks", hash(tracks)),
+            ("flight", hash(flight())),
+        ]
+    }
+
+    /// Every online track, two pilots round a full lap on scripted pads,
+    /// written out to the last bit. The pilot is this test's own, never the
+    /// bot autopilot: bot changes run on the host only and must not demand a
+    /// bump. Wrecks are off so both ships reach every feature on the lap;
+    /// the wreck limits are already in the physics part.
+    static func flight() -> String {
+        TrackCatalog.onlineTracks.map { track in
+            var tuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
+            tuning.trackID = track.id
+            tuning.rivalCount = 1
+            tuning.hullDamage = false
+            tuning.crashOutMode = false
+            let configuration = tuning.configuration
+            var engine = TrackEngine(track: track, configuration: configuration, laps: 3, pilots: 2)
+            engine.state.phase = .racing
+            engine.state.elapsed = 10
+            var tick = 0
+            while tick < 120 * flightSeconds, engine.state.cars.contains(where: { $0.lapsCompleted < 1 }) {
+                var inputs: [Int: PlayerInput] = [:]
+                for car in 0 ..< 2 {
+                    var input = scriptedPilot(track: track, car: engine.state.cars[car], tick: tick)
+                    input.fire = (tick + 60 * car) % 240 < 4
+                    input.rope = (tick + 90 * car) % 360 >= 120 && (tick + 90 * car) % 360 < 200
+                    inputs[car] = input
+                }
+                engine.step(inputs: inputs)
+                tick += 1
+            }
+            let state = engine.state
+            return "\(track.id) \(tick) \(state.cars) \(state.bolts) \(state.ropes) \(state.deformation.revision) \(state.finishOrder)"
+        }.joined(separator: "\n")
+    }
+
+    static let flightSeconds = 150
+
+    /// Aim at the centreline a little way ahead; gas under a fixed speed.
+    static func scriptedPilot(track: TrackGeometry, car: CarState, tick: Int) -> PlayerInput {
+        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let ahead = track.samples[(placement.sampleIndex + 12) % track.samples.count].point
+        let want = atan2(ahead.y - car.position.y, ahead.x - car.position.x)
+        let error = atan2(sin(want - car.heading), cos(want - car.heading))
+        let torque: Double = error > 0.05 ? 1 : error < -0.05 ? -1 : 0
+        let thrust = simd_length(car.velocity) < 1.7 && abs(error) < 1.2
+        return PlayerInput(tick: UInt64(tick), torque: torque, thrust: thrust)
+    }
+
+    @Test func theFlightLapsEveryOnlineTrack() {
+        for line in Self.flight().split(separator: "\n") {
+            let ticks = Int(line.split(separator: " ")[1]) ?? .max
+            #expect(ticks < 120 * Self.flightSeconds, "\(line.prefix(40)): a scripted pilot never finished a lap, so the flight misses part of it")
+        }
+    }
+
+    static func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined().prefix(16).description
+    }
+
+    static func hash(_ text: String) -> String { hash(Data(text.utf8)) }
+
+    // MARK: Fixtures -- fixed values only, never anything a race produced
+
+    static func payloads() -> [WirePayload] {
+        let input = PlayerInput(tick: 1234, torque: -0.75, thrust: true, fire: true, tractor: false, rope: true, launchReaction: 0.21)
+        let tuning = TrackTuningSnapshot.defaults
+        var series = GrandPrix(rounds: 4, cars: 3)
+        series.results = [[2, 0, 1]]
+        series.trackIDs = ["oval"]
+        let state = fixtureState()
+        var bent = state.deformation
+        bent.bend(.left, around: 40, by: 0.05, radius: 0.24, cap: 0.3, track: fixtureTrack)
+        var carved = state.rutMap
+        carved.deposit(around: 40, normalizedOffset: 0.25, amount: 0.5, radius: 2)
+        return [
+            .input(seat: 2, race: 3, value: input),
+            .snapshot(RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98])),
+            .events(events()),
+            .rails(RailSnapshot(bent, since: state.deformation, inputTicks: [2: 98])),
+            .ruts(RutSnapshot(carved, since: state.rutMap, inputTicks: [2: 98])),
+            .ready,
+            .hello,
+            .seating(plan: ["G:host": 0, "G:guest": 2], tuning: tuning),
+            .ping(nanoseconds: 123_456_789),
+            .lobby(OnlineLobby(race: 2, votes: ["G:host": "oval"], secondsLeft: 12, series: series)),
+            .vote(trackID: "serpent"),
+            .go(race: 2, tuning: tuning, series: series),
+            .profile(seat: 2, hull: .manta),
+        ]
+    }
+
+    static func events() -> [TrackEvent] {
+        let p = SIMD2(1.5, -2.25)
+        return [
+            .railStrike(car: 1, position: p, severity: 0.5, angle: 0.25, impactSpeed: 2),
+            .shipContact(first: 0, second: 2, position: p, severity: 0.75),
+            .lapCompleted(car: 2, lap: 1, seconds: 31.5),
+            .carFinished(car: 2, place: 1),
+            .boltFired(car: 1, position: p),
+            .boltHit(car: 1, target: 2, position: p),
+            .ropeCast(car: 0, target: .car(2), from: p, to: -p),
+            .ropeSnapped(car: 0, target: .wall(p)),
+            .carWrecked(car: 2, position: p, velocity: -p, place: 3),
+            .impact(car: 0, share: 0.875),
+            .raceFinished(place: 2),
+            .launch(car: 1, grade: .good, reaction: 0.25),
+            .relit(car: 2),
+        ]
+    }
+
+    static let fixtureTrack = TrackCatalog.track(id: "oval")
+
+    static func fixtureState() -> TrackState {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        tuning.rivalCount = 2
+        var state = TrackEngine(track: fixtureTrack, configuration: tuning.configuration, laps: 3, pilots: 2).state
+        state.tick = 4321
+        state.phase = .racing
+        state.elapsed = 36
+        for index in state.cars.indices {
+            state.cars[index].position = SIMD2(Double(index), 0.5)
+            state.cars[index].heading = 0.5 * Double(index)
+            state.cars[index].velocity = SIMD2(1.25, -0.5)
+            state.cars[index].damage = 0.25
+            state.cars[index].sampleIndex = 10 * index
+            state.cars[index].lapProgress = 0.5
+            state.cars[index].lapsCompleted = 1
+            state.cars[index].strikeCooldown = 3
+            state.cars[index].ropeCharge = 0.5
+        }
+        state.cars[2].wrecked = true
+        state.finishOrder = [1]
+        state.bolts = [Bolt(owner: 0, position: SIMD2(0.25, 0.75), velocity: SIMD2(3, 0), sampleIndex: 12, ticksLeft: 40)]
+        state.ropes = [Rope(owner: 1, target: .car(0), ticksLeft: 60)]
+        return state
+    }
+
+    // MARK: Case coverage -- no `default:`, so a new case will not compile here
+
+    static let payloadCases = 13
+    static func payloadCase(_ payload: WirePayload) -> Int {
+        switch payload {
+        case .input: 0
+        case .snapshot: 1
+        case .events: 2
+        case .rails: 3
+        case .ruts: 4
+        case .ready: 5
+        case .hello: 6
+        case .seating: 7
+        case .ping: 8
+        case .lobby: 9
+        case .vote: 10
+        case .go: 11
+        case .profile: 12
+        }
+    }
+
+    static let eventCases = 13
+    static func eventCase(_ event: TrackEvent) -> Int {
+        switch event {
+        case .railStrike: 0
+        case .shipContact: 1
+        case .lapCompleted: 2
+        case .carFinished: 3
+        case .boltFired: 4
+        case .boltHit: 5
+        case .ropeCast: 6
+        case .ropeSnapped: 7
+        case .carWrecked: 8
+        case .impact: 9
+        case .raceFinished: 10
+        case .launch: 11
+        case .relit: 12
+        }
+    }
+}

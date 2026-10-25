@@ -107,7 +107,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// bytes -- an older peer would read deltas as the whole rail.
     /// 39: the rope is a held tractor beam with a narrow cone, and coasting
     /// carries no drag -- an older peer flies other physics.
-    public static let currentVersion: UInt16 = 39
+    /// 40: builds 82-98 changed physics and tracks under 39 (hit-weighted
+    /// damage, toss lip, hairpin bowl, slope pads, inside berms); pinned by
+    /// `WireFingerprintTests` from here on.
+    public static let currentVersion: UInt16 = 40
 
     public var version: UInt16
     public var sequence: UInt64

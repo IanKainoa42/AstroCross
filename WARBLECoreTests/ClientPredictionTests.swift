@@ -54,6 +54,9 @@ private struct Table {
     var casts = 0
     /// The pilot's pads, by tick.
     var script: (Int) -> PlayerInput = pads
+    /// A pilot who looks at its own (predicted) ship before pressing: wins
+    /// over `script` when set.
+    var pilot: ((Int, CarState) -> PlayerInput)?
     /// Pad packets the link loses, by the tick they were sent.
     var dropped: Set<Int> = []
     /// Extra ticks on the wire for pad packets sent in a window: a ping
@@ -72,7 +75,11 @@ private struct Table {
     var rutsInFlight: [(arrives: Int, carved: RutSnapshot)] = []
 
     init(trackID: String, delay: Int) {
-        tuning = soloTuning(trackID)
+        self.init(tuning: soloTuning(trackID), delay: delay)
+    }
+
+    init(tuning: TrackTuningSnapshot, delay: Int) {
+        self.tuning = tuning
         self.delay = delay
         host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
@@ -117,7 +124,7 @@ private struct Table {
             errors.append(simd_length(guest.car.position - predicted))
         }
         if tick % 2 == 0 {
-            held = script(tick)
+            held = pilot?(tick, guest.car) ?? script(tick)
             var arrives = tick + delay
             if let spike, (spike.from ... spike.to).contains(tick) { arrives = spike.to + delay + spike.extra }
             arrives = max(arrives, padsInFlight.last?.arrives ?? 0)
@@ -538,5 +545,132 @@ private extension ShipPredictor {
             ruts: engine.state.rutMap,
             rutsTick: 0
         )
+    }
+}
+
+
+// MARK: - Every online track, as a guest flies it
+
+/// What an online race flies (`OnlineSeating.raceTuning`, the standard
+/// feel), one ship, laps enough to never finish. Wrecks are off (Crash Out
+/// and hull damage): a scripted pilot that wrecks on lap one leaves most of
+/// the track unflown. `theGuestWrecksWhereTheHostDoes` flies them on.
+private func onlineTuning(_ trackID: String) -> TrackTuningSnapshot {
+    var tuning = TrackTuningSnapshot.defaults
+    tuning.trackID = trackID
+    tuning.rivalCount = 0
+    tuning.laps = 99
+    var race = OnlineSeating.raceTuning(tuning, pilots: 1)
+    race.hullDamage = false
+    race.crashOutMode = false
+    return race
+}
+
+/// A pilot who goes round: the autopilot's line (its retro too, or it
+/// wrecks before it sees the lap) with a bolt every two seconds and the
+/// beam held two thirds of a second in every three. Going round is the point: every
+/// kicker, berm, slope, pad and toss on the lap gets flown.
+private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerInput {
+    let track = tuning.track
+    let configuration = tuning.configuration
+    return { tick, car in
+        var input = TrackEngine.paceCommand(track: track, car: car, configuration: configuration,
+                                            pace: configuration.rivalPace, tick: UInt64(tick))
+        input.fire = tick % 240 < 4
+        input.rope = tick % 360 >= 120 && tick % 360 < 200
+        return input
+    }
+}
+
+/// Safeguard: any mechanic the host flies that the guest's prediction does
+/// not (a new feature, a track piece, a weapon rule) fails here, by track,
+/// instead of reaching a guest as rubber-banding. Runs the whole online
+/// catalog, not one or two tracks, so new track features are covered the
+/// day they ship.
+@Suite("Guest parity, every online track") struct GuestParityTests {
+    static let trackIDs = TrackCatalog.onlineTracks.map(\.id)
+    static let seconds = 70
+
+    @Test(arguments: trackIDs) func theGuestsStepIsTheHostsStep(trackID: String) {
+        let engine = Self.flyAlongside(onlineTuning(trackID), trackID: trackID)
+        #expect(engine.state.cars[0].lapsCompleted >= 1,
+                "\(trackID): the pilot never got round, so the lap's features went unflown")
+    }
+
+    /// The same, with the online wreck rules on (Crash Out, hull damage,
+    /// wreck at full damage): the guest's own ship must blow up on the tick
+    /// and at the spot the host's does, or it flies on through the rail for
+    /// a round trip and snaps back.
+    @Test(arguments: trackIDs) func theGuestWrecksWhereTheHostDoes(trackID: String) {
+        var tuning = OnlineSeating.raceTuning(onlineTuning(trackID), pilots: 1)
+        tuning.hullDamage = true
+        tuning.crashOutMode = true
+        tuning.wreckAtFullDamage = true
+        // Not every track wrecks the scripted pilot; `aGuestsOwnWreckIsPredicted`
+        // pins one that does.
+        _ = Self.flyAlongside(tuning, trackID: trackID)
+    }
+
+    /// Steps the guest's `stepShip` beside the host's engine, tick for tick,
+    /// and records an issue at the first tick they part.
+    static func flyAlongside(_ tuning: TrackTuningSnapshot, trackID: String) -> TrackEngine {
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
+        engine.state.phase = .racing
+        engine.state.elapsed = 10
+        let pilot = lapper(tuning)
+        var ship = engine.state.cars[0]
+        var arms = TrackEngine.ShipArms()
+        for tick in 0 ..< 120 * seconds {
+            let input = pilot(tick, ship)
+            let stepped = TrackEngine.stepShip(
+                ship, control: input, track: tuning.track, configuration: tuning.configuration,
+                deformation: engine.state.deformation, rutMap: engine.state.rutMap, phase: engine.state.phase,
+                arms: &arms, weaponsCold: false, field: engine.state.cars)
+            engine.step(input: input)
+            ship = stepped.car
+            guard ship == engine.state.cars[0], arms.rope?.target == engine.state.ropes.first?.target else {
+                Issue.record("""
+                    \(trackID): the guest's step left the host's at tick \(tick) \
+                    (sample \(engine.state.cars[0].sampleIndex), \
+                    \(simd_length(ship.velocity - engine.state.cars[0].velocity)) off in velocity). \
+                    A host-side mechanic is missing from TrackEngine.stepShip.
+                    """)
+                return engine
+            }
+            if ship.wrecked { return engine }
+        }
+        return engine
+    }
+
+    @Test(arguments: trackIDs) func aGuestAtPingIsWhereTheHostPutsIt(trackID: String) {
+        let tuning = onlineTuning(trackID)
+        var table = Table(tuning: tuning, delay: 12)
+        table.pilot = lapper(tuning)
+        table.host.state.elapsed = 10
+        table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
+        table.run(ticks: 120 * Self.seconds)
+        let settled = table.errors.dropFirst(10)
+        let worst = settled.max() ?? 0
+        #expect(table.host.state.cars[0].lapsCompleted >= 1, "\(trackID): the pilot never got round")
+        #expect(worst < 0.02, "\(trackID): worst prediction error \(worst) at a 100 ms ping")
+    }
+
+    /// Crash Out is on by default online. A guest that did not predict its
+    /// own wreck flew on through the rail for a round trip, then snapped
+    /// back to where the host blew it up.
+    @Test func aGuestsOwnWreckIsPredicted() {
+        var tuning = onlineTuning("oval")
+        tuning.crashOutMode = true
+        var table = Table(tuning: tuning, delay: 12)
+        table.pilot = lapper(tuning)
+        table.host.state.elapsed = 10
+        table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
+        for _ in 0 ..< 120 * 60 where !table.host.state.cars[0].wrecked {
+            table.step()
+        }
+        #expect(table.host.state.cars[0].wrecked, "the scripted pilot should wreck on oval")
+        // The guest has already flown the tick the host wrecked it on.
+        #expect(table.guest.car.wrecked)
+        #expect(simd_distance(table.guest.car.position, table.host.state.cars[0].position) < 0.02)
     }
 }

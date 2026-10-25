@@ -324,11 +324,8 @@ public struct TrackEngine: Sendable {
         for index in state.cars.indices {
             settle(car: index, events: &events)
         }
-        if configuration.wreckAtFullDamage {
-            for index in state.cars.indices
-            where state.cars[index].damage >= 0.999 && !state.cars[index].wrecked && state.cars[index].finishSeconds == nil {
-                wreck(index, at: state.cars[index].position, events: &events)
-            }
+        for index in state.cars.indices where Self.wornOut(state.cars[index], configuration: configuration) {
+            wreck(index, at: state.cars[index].position, events: &events)
         }
         for event in events {
             if case let .impact(car, share) = event, share >= 0.5, botDrivers.indices.contains(car) {
@@ -608,7 +605,16 @@ public struct TrackEngine: Sendable {
     /// message to every guest.
     static let impactShareFloor = 0.2
 
-    private var crashOutLive: Bool { configuration.crashOutEnabled && state.phase != .countdown }
+    private var crashOutLive: Bool { Self.crashOutLive(configuration, phase: state.phase) }
+
+    static func crashOutLive(_ configuration: TrackConfiguration, phase: RacePhase) -> Bool {
+        configuration.crashOutEnabled && phase != .countdown
+    }
+
+    /// A hull worn to nothing wrecks, when the race says so.
+    static func wornOut(_ car: CarState, configuration: TrackConfiguration) -> Bool {
+        configuration.wreckAtFullDamage && car.damage >= 0.999 && !car.wrecked && car.finishSeconds == nil
+    }
 
     /// Crash Out: both still racing, and they met too hard -- head-on,
     /// T-bone or rear-end alike.
@@ -621,31 +627,52 @@ public struct TrackEngine: Sendable {
     /// limit; one over it blows the ship up where it hit. A kicker's launch
     /// (angle 0) drove into nothing and never counts.
     private mutating func scoreRailHits(of index: Int, in tickEvents: [TrackEvent], events: inout [TrackEvent]) {
-        guard crashOutLive, state.cars[index].finishSeconds == nil else { return }
+        let hits = Self.railHits(of: state.cars[index], index: index, in: tickEvents, configuration: configuration, phase: state.phase)
+        events += hits.impacts
+        if let position = hits.wreckAt { wreck(index, at: position, events: &events) }
+    }
+
+    /// Crash Out's rail rule, pure, so a guest predicting its own ship
+    /// (`stepShip`) wrecks where the host will: the gauge each hit scores,
+    /// and where the first one over the limit blew the ship up.
+    static func railHits(
+        of ship: CarState,
+        index: Int,
+        in tickEvents: [TrackEvent],
+        configuration: TrackConfiguration,
+        phase: RacePhase
+    ) -> (impacts: [TrackEvent], wreckAt: SIMD2<Double>?) {
+        guard crashOutLive(configuration, phase: phase), ship.finishSeconds == nil else { return ([], nil) }
+        var impacts: [TrackEvent] = []
         for event in tickEvents {
             guard case let .railStrike(car, position, _, angle, speed) = event, car == index, angle > 0 else { continue }
             // Only the head-on part of a hit counts: a glance, however fast,
             // scores nothing.
             let share = speed * configuration.headOn(angle) / configuration.crashOutWallSpeed
-            if share >= Self.impactShareFloor { events.append(.impact(car: index, share: share)) }
-            if share > 1 {
-                wreck(index, at: position, events: &events)
-                return
-            }
+            if share >= impactShareFloor { impacts.append(.impact(car: index, share: share)) }
+            if share > 1 { return (impacts, position) }
         }
+        return (impacts, nil)
+    }
+
+    /// The ship as a wreck leaves it: stopped dead, nothing lit.
+    static func wrecked(_ ship: CarState) -> CarState {
+        var car = ship
+        car.wrecked = true
+        car.velocity = .zero
+        car.spin = 0
+        car.thrusting = false
+        car.retroing = false
+        car.ropeCharge = 0
+        car.railContact = false
+        return car
     }
 
     /// That ship is out: stopped where it blew up, ranked by how far it got.
     /// The pilot's race is over with it.
     private mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
         let crashVelocity = state.cars[index].velocity
-        state.cars[index].wrecked = true
-        state.cars[index].velocity = .zero
-        state.cars[index].spin = 0
-        state.cars[index].thrusting = false
-        state.cars[index].retroing = false
-        state.cars[index].ropeCharge = 0
-        state.cars[index].railContact = false
+        state.cars[index] = Self.wrecked(state.cars[index])
         state.ropes.removeAll { rope in
             if rope.owner == index { return true }
             if case .car(let target) = rope.target, target == index { return true }
