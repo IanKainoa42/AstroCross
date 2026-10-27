@@ -29,6 +29,8 @@ import simd
     /// Never edit an existing line -- that is the very bump this guards.
     static let pinned: [UInt16: String] = [
         40: "946fc2f3f5851fc4",
+        41: "f85fcb78f9a565c3",
+        42: "a4cae5d7824384cf",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
