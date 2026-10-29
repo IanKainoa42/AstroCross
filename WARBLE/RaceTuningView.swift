@@ -39,19 +39,19 @@ struct RaceTuningView: View {
                             in: 0 ... TrackEngine.maximumRivals
                         )
                         .accessibilityIdentifier("rivals-stepper")
-                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01)
+                        TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01, detail: "How fast the bots fly. Higher is a tougher field.")
                     }
                 }
                 GroupBox("Flight") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.0 ... 3.0, step: 0.05)
-                        TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25)
-                        TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05)
+                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 1.0 ... 3.0, step: 0.05, detail: "Top speed a ship settles at on full burn. Kickers and slopes can still push past it.")
+                        TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25, detail: "How fast every ship swings its nose at full lock.")
+                        TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05, detail: "How hard drag pulls you back to cruise speed while burning above it. Coasting never drags.")
                         // The default sits at 3.0; the ceiling is above it so the slider can
                         // still go somewhere. Hull size is cosmetic -- every ship
                         // collides as `TrackConfiguration.shipRadius` whatever this says.
-                        TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 5.0, step: 0.05)
-                        TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05)
+                        TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 5.0, step: 0.05, detail: "How big hulls look on screen. Cosmetic only: every ship still collides the same size.")
+                        TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05, detail: "How hard your path follows your nose round a turn. 0 is pure ice; higher is grippier.")
                     }
                 }
                 GroupBox("Sound & Two-Stroke Audio") {
@@ -64,21 +64,24 @@ struct RaceTuningView: View {
                                 value: $masterVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Overall loudness of every game sound."
                             )
                             TuningSlider(
                                 title: "Thrusters & Engine FX",
                                 value: $engineVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Loudness of engine hum and thruster burn."
                             )
                             TuningSlider(
                                 title: "SFX Volume",
                                 value: $sfxVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Loudness of hits, bolts, beams and wrecks."
                             )
                             HStack {
                                 Button {
@@ -102,28 +105,31 @@ struct RaceTuningView: View {
                 }
                 GroupBox("Rails") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0 ... 0.95, step: 0.01)
-                        TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.95, step: 0.01)
+                        TuningSlider(title: "Glance bounce", value: $tuning.glanceBounce, range: 0 ... 0.95, step: 0.01, detail: "How much you bounce off a rail you hit at a shallow angle.")
+                        TuningSlider(title: "Head-on bounce", value: $tuning.headOnBounce, range: 0 ... 0.95, step: 0.01, detail: "How much you bounce off a rail you hit square on.")
                         TuningSlider(
                             title: "Glance angle (still a glance up to)",
                             value: $tuning.glanceAngle,
                             range: 10 ... 70,
                             step: 1,
-                            readout: { "\(Int($0.rounded()))°" }
+                            readout: { "\(Int($0.rounded()))°" },
+                            detail: "Hits shallower than this are glances; steeper ones count as head-on."
                         )
                         TuningSlider(
                             title: "Speed kept on a head-on",
                             value: $tuning.headOnSpeedKept,
                             range: 0.3 ... 1,
                             step: 0.01,
-                            readout: { "\(Int(($0 * 100).rounded()))%" }
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "Share of your along-rail speed you keep after a square rail hit."
                         )
                         TuningSlider(
                             title: "Bend per hit",
                             value: $tuning.bendPerHit,
                             range: 0 ... 0.15,
                             step: 0.001,
-                            readout: { $0.formatted(.number.precision(.fractionLength(3))) }
+                            readout: { $0.formatted(.number.precision(.fractionLength(3))) },
+                            detail: "How deep a rail dents each time something slams it."
                         )
                     }
                 }
@@ -134,22 +140,23 @@ struct RaceTuningView: View {
                             value: $tuning.rutWearRate,
                             range: 0.001 ... 0.02,
                             step: 0.001,
-                            readout: { $0.formatted(.number.precision(.fractionLength(3))) }
+                            readout: { $0.formatted(.number.precision(.fractionLength(3))) },
+                            detail: "How fast ships carve grooves into the track as laps go by."
                         )
-                        TuningSlider(title: "Rut groove grip", value: $tuning.rutGrip, range: 0 ... 1, step: 0.05)
-                        TuningSlider(title: "Rut drive boost", value: $tuning.rutDrive, range: 0 ... 0.3, step: 0.02)
-                        TuningSlider(title: "Berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05)
-                        TuningSlider(title: "Berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02)
-                        TuningSlider(title: "Berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1)
-                        TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1)
-                        TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05)
-                        TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05)
-                        TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02)
+                        TuningSlider(title: "Rut groove grip", value: $tuning.rutGrip, range: 0 ... 1, step: 0.05, detail: "How firmly a carved groove holds your ship in its line.")
+                        TuningSlider(title: "Rut drive boost", value: $tuning.rutDrive, range: 0 ... 0.3, step: 0.02, detail: "Extra speed you carry while riding a carved groove.")
+                        TuningSlider(title: "Berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "How much of the rebound a banked rail soaks up instead of bouncing you.")
+                        TuningSlider(title: "Berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02, detail: "Extra along-rail speed you carry off a banked rail.")
+                        TuningSlider(title: "Berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "How hard a banked rail pulls a riding ship against it.")
+                        TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1, detail: "How hard a plain rail pulls a riding ship against it.")
+                        TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
+                        TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
+                        TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
                     }
                 }
                 GroupBox("Derby") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Weapon refire, solo (seconds)", value: $tuning.refireSeconds, range: 0.3 ... 1.5, step: 0.05)
+                        TuningSlider(title: "Weapon refire, solo (seconds)", value: $tuning.refireSeconds, range: 0.3 ... 1.5, step: 0.05, detail: "Wait between shots of bolt or beam. Online races use the default.")
                             .accessibilityIdentifier("refire-slider")
                         Toggle("Crash Out: any hard hit, wall or ship, blows you up", isOn: $tuning.crashOutMode)
                             .tint(.orange)
@@ -159,13 +166,15 @@ struct RaceTuningView: View {
                                 title: "Crash Out: wall slam speed",
                                 value: $tuning.crashOutWallSpeed,
                                 range: 0.6 ... 6,
-                                step: 0.05
+                                step: 0.05,
+                                detail: "Rail hit speed (square on) that blows your ship up. Glances never count."
                             )
                             TuningSlider(
                                 title: "Crash Out: ship hit speed",
                                 value: $tuning.crashOutShipSpeed,
                                 range: 0.6 ... 6,
-                                step: 0.05
+                                step: 0.05,
+                                detail: "Closing speed between two ships that blows both up."
                             )
                         }
                         .disabled(!tuning.crashOutMode)
@@ -173,7 +182,7 @@ struct RaceTuningView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("hull-damage-toggle")
                         Group {
-                            TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01)
+                            TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01, detail: "Hull lost on each nose-first hit. Hull never heals before the flag.")
                             Toggle("Wreck at 100% hull damage", isOn: $tuning.wreckAtFullDamage)
                                 .tint(.orange)
                                 .accessibilityIdentifier("wreck-at-full-toggle")
@@ -182,7 +191,8 @@ struct RaceTuningView: View {
                                 value: $tuning.powerAtWreck,
                                 range: 0.3 ... 1,
                                 step: 0.01,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Thrust and steering left on a fully worn hull."
                             )
                         }
                         .disabled(!tuning.hullDamage)

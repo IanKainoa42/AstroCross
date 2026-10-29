@@ -85,6 +85,8 @@ struct TuningSlider: View {
     var readout: (Double) -> String = {
         $0.formatted(.number.precision(.fractionLength(2)))
     }
+    /// One line under the slider saying what it changes.
+    var detail: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -98,6 +100,14 @@ struct TuningSlider: View {
             Slider(value: $value, in: range, step: step)
                 .accessibilityLabel(title)
                 .accessibilityValue(readout(value))
+                .accessibilityHint(detail ?? "")
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }

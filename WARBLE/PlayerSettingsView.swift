@@ -53,7 +53,8 @@ struct PlayerSettingsView: View {
                                 value: $masterVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Overall loudness of every game sound."
                             )
 
                             TuningSlider(
@@ -61,7 +62,8 @@ struct PlayerSettingsView: View {
                                 value: $engineVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Loudness of engine hum and thruster burn."
                             )
 
                             TuningSlider(
@@ -69,7 +71,8 @@ struct PlayerSettingsView: View {
                                 value: $sfxVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Loudness of hits, bolts, beams and wrecks."
                             )
 
                             TuningSlider(
@@ -77,7 +80,8 @@ struct PlayerSettingsView: View {
                                 value: $uiVolume,
                                 range: 0 ... 1,
                                 step: 0.05,
-                                readout: { "\(Int(($0 * 100).rounded()))%" }
+                                readout: { "\(Int(($0 * 100).rounded()))%" },
+                                detail: "Loudness of menu taps and chimes."
                             )
 
                             HStack {
@@ -116,7 +120,8 @@ struct PlayerSettingsView: View {
                             value: $glanceHaptics,
                             range: 0 ... 2,
                             step: 0.05,
-                            readout: { $0 == 0 ? "OFF" : "\(Int(($0 * 100).rounded()))%" }
+                            readout: { $0 == 0 ? "OFF" : "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How strong the buzz is when you scrape or glance off a rail."
                         )
                         .disabled(!haptics)
                     }
@@ -213,7 +218,8 @@ struct PlayerSettingsView: View {
                             value: $ianMazeCoverage,
                             range: 0.6 ... 0.95,
                             step: 0.05,
-                            readout: { "\(Int(($0 * 100).rounded()))%" }
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How much of Ian's Maze fills the screen. Sets the zoom for every track."
                         )
 
                         TuningSlider(
@@ -221,7 +227,8 @@ struct PlayerSettingsView: View {
                             value: $cameraFollowAmount,
                             range: 0 ... 1,
                             step: 0.05,
-                            readout: { "\(Int(($0 * 100).rounded()))%" }
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How closely the camera tracks your ship. 0 holds the whole track still."
                         )
 
                         TuningSlider(
@@ -229,7 +236,8 @@ struct PlayerSettingsView: View {
                             value: $cameraFollowSpeed,
                             range: 1 ... 12,
                             step: 0.5,
-                            readout: { String(format: "%.1fx", $0) }
+                            readout: { String(format: "%.1fx", $0) },
+                            detail: "How quickly the camera catches up to your ship."
                         )
 
                         Text("Ian's Maze sets the shared world zoom. Other courses keep that same size, so larger tracks show less and smaller tracks show more. Follow sets how far the camera tracks your racer; speed sets how quickly it catches up.")
@@ -251,7 +259,8 @@ struct PlayerSettingsView: View {
                             value: $steeringStrength,
                             range: 0.3 ... 1.0,
                             step: 0.05,
-                            readout: { String(format: "%.0f%%", $0 * 100) }
+                            readout: { String(format: "%.0f%%", $0 * 100) },
+                            detail: "How hard a steer press turns, up to full lock. Only your pads, never the ship."
                         )
 
                         Toggle("Auto-Accelerate", isOn: $autoThrust)
