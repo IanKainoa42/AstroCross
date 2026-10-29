@@ -114,7 +114,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 45: accumulated counter-turn and remaining burst duration.
     /// weapons cold through lap one, four-abreast grid, reverse-order grid
     /// from the last race (`GrandPrix.previousRace`).
-    public static let currentVersion: UInt16 = 45
+    public static let currentVersion: UInt16 = 46
 
     public var version: UInt16
     public var sequence: UInt64

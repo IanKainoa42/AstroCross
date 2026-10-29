@@ -263,6 +263,18 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
     /// ships to a rail.
     public var slopePull = 1.4
+    /// A hairpin's outside hill at its top, the outer rail, as a share of
+    /// `slopePull`: 6.5 × 1.4 ≈ 9, more than a full burn (2.75) plus what
+    /// the bowl itself asks to hold a ship at terminal on its outer edge
+    /// (v²/r ≈ 4), so the outer wall can't be reached under power (Ian,
+    /// 2026-10-29: "if you try to hit the wall... it would just push you").
+    public var hairpinHillPull = 6.5
+    /// How fast the hill soaks up a ship's climb toward the outer rail, per
+    /// second at the top. Only the climb: the push back down is kept, but a
+    /// spring with no loss would sling ships into the dividing wall. 12
+    /// keeps a 2.4 kicker-overspeed ship aimed square at the rail under 90%
+    /// of the way up (pinned by `outsideHillPushesIn`).
+    public var hairpinHillDamp = 12.0
     /// Seconds both weapon pads stay dead after a bolt or a cast. 0.65,
     /// not 0.5 (Ian, 2026-10-07: "a little longer"); a solo slider.
     public var refireSeconds = 0.65

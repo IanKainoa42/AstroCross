@@ -121,8 +121,9 @@ struct RailShapeEditor: View {
     static let insideBlue = Color(red: 0.35, green: 0.85, blue: 1.0)
     static let mint = Color(red: 0.45, green: 1.0, blue: 0.75)
     static let rock = Color(red: 0.78, green: 0.74, blue: 0.68)
+    /// The race's hairpin-hill orange (`FeatureLook` stock), never a berm violet.
+    static let hairpinAmber = Color(red: 1.0, green: 0.48, blue: 0.10)
     /// The race's slope green, so a slope reads the same in both places.
-    static let hairpinAmber = Color(red: 1.0, green: 0.68, blue: 0.15)
     static let slopeGreen = Color(red: 0.40, green: 1.0, blue: 0.50)
     static let maximumZoom: CGFloat = 12
     /// How close, in points, a tap has to land to a rail or a handle.

@@ -141,7 +141,7 @@ enum BotRoutePlanner {
                     input.tractor = false
                 }
             }
-            let grip = TrackEngine.wallGrip(ship,track: c.track,configuration: c.configuration,deformation: c.state.deformation)
+            let grip = TrackEngine.slip(ship,track: c.track,configuration: c.configuration,deformation: c.state.deformation)
             ship = TrackEngine.fly(ship,control: input,configuration: c.configuration,wallGrip: grip)
             if let anchor = route.anchor {
                 // Casting every tick of a 72-step forecast for every wall

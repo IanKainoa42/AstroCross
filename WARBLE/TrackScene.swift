@@ -145,9 +145,17 @@ final class TrackScene: SKScene {
     /// Which inside berm lit each sample's centre LEDs.
     var ledLane: [Int] = []
     static let ledBuckets = 4
+    /// Berm LEDs are dots in a row under the face, this far apart along the
+    /// lap, this far up the face (a share of the bank) and this big.
+    var ledDots: [Bool] = []
+    static let ledDotSpacing = 0.07
+    static let ledDotDepth = 0.18
+    static let ledDotRadius = 0.011
+    /// Lit, not dimmed: darkened off the stock berm violet the berm LEDs
+    /// were all but invisible (Ian, 2026-10-29: "berms should be reactive").
     static var ledColours: [SKColor] {
-        let berm = FeatureInk.lifted(FeatureInk.berm, by: -0.1)
-        return [berm, berm, FeatureInk.lifted(FeatureInk.slope, by: -0.15), FeatureInk.lifted(FeatureInk.inside, by: -0.15)]
+        let berm = FeatureInk.lifted(FeatureInk.berm, by: 0.45)
+        return [berm, berm, FeatureInk.lifted(FeatureInk.slope, by: -0.15), FeatureInk.lifted(FeatureInk.inside, by: 0.3)]
     }
     lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
@@ -225,7 +233,7 @@ final class TrackScene: SKScene {
     /// How far a berm's mound heaps up behind its rail at its middle.
     static let bermMoundDepth = 0.12
     static var bermBankColor: SKColor { FeatureInk.berm }
-    /// A hairpin's outside berm: amber, not the violet of a plain berm.
+    /// A hairpin's outside hill: orange, never the violet of a plain berm.
     static var hairpinColor: SKColor { FeatureInk.hairpin }
     static var slopeColor: SKColor { FeatureInk.slope }
     /// A bridge deck is a force field: see-through, lit from inside.

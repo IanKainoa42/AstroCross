@@ -473,7 +473,7 @@ public struct TrackEngine: Sendable {
 
     private mutating func integrate(car index: Int, control: PlayerInput) {
         let car = state.cars[index]
-        let grip = Self.wallGrip(car, track: track, configuration: configuration, deformation: state.deformation)
+        let grip = Self.slip(car, track: track, configuration: configuration, deformation: state.deformation)
         state.cars[index] = Self.fly(car, control: control, configuration: configuration, wallGrip: grip)
     }
 
@@ -488,6 +488,25 @@ public struct TrackEngine: Sendable {
         let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
         let gap = limit - abs(car.railOffset)
         return 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
+    }
+
+    /// Where a ship sits on a hairpin's outside hill: `down` the way it
+    /// pushes (+1 toward the left rail), `height` 0 at mid-lane to 1 at the
+    /// outer rail, faded at the bowl's ends. Zero on the inside half.
+    static func hillHeight(offset: Double, index: Int, track: TrackGeometry) -> (down: Double, height: Double) {
+        let hill = track.hairpinHill[index]
+        guard hill != 0, hill * offset < 0 else { return (0, 0) }
+        let half = max(1e-6, offset >= 0 ? track.leftWidth[index] : track.rightWidth[index])
+        let down: Double = hill > 0 ? 1 : -1
+        return (down, abs(hill) * TrackGeometry.smoothstep(0.05, 0.85, abs(offset) / half))
+    }
+
+    /// The grip `fly` takes away: a wall's, or a hairpin hill's -- the hill
+    /// is slick, so a ship on it slides wherever it is pointed (Ian,
+    /// 2026-10-29: "make that side super slippery to encourage you to turn in").
+    static func slip(_ car: CarState, track: TrackGeometry, configuration: TrackConfiguration, deformation: RailDeformation) -> Double {
+        max(wallGrip(car, track: track, configuration: configuration, deformation: deformation),
+            hillHeight(offset: car.railOffset, index: car.sampleIndex, track: track).height)
     }
 
     static let reseatSpeed = 0.08
@@ -938,7 +957,8 @@ public struct TrackEngine: Sendable {
             let b = track.berm(wallSide, at: placement.sampleIndex)
             let along = simd_dot(car.velocity, placement.tangent)
             let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
-            let hold = max(0, configuration.bermHold * b + configuration.railHold * (1 - b) - along * along * bend)
+            let onHill = hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track).height
+            let hold = max(0, configuration.bermHold * b + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
             let approach = simd_dot(car.velocity, toward)
             let speed = car.speed
             if approach < Self.reseatSpeed, speed > 1e-9 {
@@ -970,14 +990,23 @@ public struct TrackEngine: Sendable {
         let bank = track.bermBank[placement.sampleIndex]
         let bankHalfWidth = max(1e-6, wallSide == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
         let heightOnFace = TrackGeometry.smoothstep(0.25, 0.95, abs(placement.offset) / bankHalfWidth)
-        let bankStrength = -wallSide.sign * bank * heightOnFace * 1.8
+        // A hairpin's outside half is a hill instead: one way only, down
+        // toward the inside, steeper the higher a ship climbs.
+        let hill = Self.hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track)
+        let bankStrength = hill.height > 0 ? 0 : -wallSide.sign * bank * heightOnFace * 1.8
         let bankPull = placement.normal * bankStrength
-        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero,
+        let hillPull = placement.normal * (hill.down * hill.height * configuration.hairpinHillPull)
+        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero || hillPull != .zero,
            !car.wrecked, car.lapProgress >= 0, phase == .racing || phase == .finished {
             let slopePull = placement.normal * slope
             let alongPull = placement.tangent * slopeAlong
-            let totalPull = slopePull + alongPull + padPull + bankPull
+            let totalPull = slopePull + alongPull + padPull + bankPull + hillPull
             car.velocity += totalPull * (configuration.slopePull * dt)
+            let up = -placement.normal * hill.down
+            let climb = simd_dot(car.velocity, up)
+            if hill.height > 0, climb > 0 {
+                car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * hill.height * dt))
+            }
         }
 
         // A rut is as wide as a hull whatever the road's width, so its

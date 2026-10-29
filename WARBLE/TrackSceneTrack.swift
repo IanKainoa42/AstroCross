@@ -92,6 +92,8 @@ extension TrackScene {
         ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
         ledOffset = Array(repeating: 0, count: count)
         ledLane = Array(repeating: 0, count: count)
+        ledDots = Array(repeating: false, count: count)
+        for (i, _) in marks(0 ..< count, every: Self.ledDotSpacing) { ledDots[i] = true }
         ledNodes = LED.allCases.map { kind in
             (0 ..< Self.ledBuckets).map { bucket in
                 (0 ..< 2).map { raised in
@@ -189,8 +191,10 @@ extension TrackScene {
                         let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
                         return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
                     }
-                    path.addLines(between: [edge(i, 0), edge(j, 0), edge(j, 0.3), edge(i, 0.3)])
-                    path.closeSubpath()
+                    guard ledDots[i] else { continue }
+                    let centre = edge(i, Self.ledDotDepth)
+                    let r = CGFloat(Self.ledDotRadius) * pointsPerUnit
+                    path.addEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
                 case .slope:
                     guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
                     let half = configuration.shipRadius * 0.18
@@ -211,10 +215,13 @@ extension TrackScene {
                     func side(_ k: Int, _ sign: Double) -> CGPoint {
                         let along = track.insideBermDirection(lane: lane, at: k)
                         let across = SIMD2(-along.y, along.x)
-                        return point(track.insideBermPoint(lane: lane, at: k) + across * (sign * 0.025 * strength[k]))
+                        return point(track.insideBermPoint(lane: lane, at: k) + across * (sign * 0.032 * strength[k]))
                     }
-                    path.addLines(between: [side(i, 1), side(j, 1), side(j, -1), side(i, -1)])
-                    path.closeSubpath()
+                    // Two strips, one down each edge of the ridge.
+                    for sign in [-1.0, 1.0] {
+                        path.addLines(between: [side(i, sign), side(j, sign), side(j, sign * 0.6), side(i, sign * 0.6)])
+                        path.closeSubpath()
+                    }
                 }
             }
         }
@@ -484,13 +491,13 @@ extension TrackScene {
         chunk.hairpinLip.lineWidth = stroke(0.03 * Self.weight(.hairpin), atLeast: 2.6 * Self.weight(.hairpin))
         chunk.hairpinLip.lineCap = .round
         chunk.hairpinLip.zPosition = 4.3
-        chunk.hairpinMarks.strokeColor = SKColor(red: 1.0, green: 0.78, blue: 0.22, alpha: 0.98)
-        chunk.hairpinMarks.lineWidth = stroke(0.035, atLeast: 2.8)
+        chunk.hairpinMarks.strokeColor = FeatureInk.lifted(Self.hairpinColor, by: 0.2).withAlphaComponent(0.9)
+        chunk.hairpinMarks.lineWidth = stroke(0.012, atLeast: 1.4)
         chunk.hairpinMarks.lineCap = .round
         chunk.hairpinMarks.lineJoin = .round
         chunk.hairpinMarks.zPosition = 1.9
-        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.52)
-        chunk.hairpinMound.strokeColor = Self.hairpinColor.withAlphaComponent(0.72)
+        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.3)
+        chunk.hairpinMound.strokeColor = .clear
         chunk.hairpinMound.lineWidth = stroke(0.014, atLeast: 1.2)
         chunk.hairpinMound.lineJoin = .round
 
@@ -567,23 +574,26 @@ extension TrackScene {
         chunk.guideLines.path = guidePath
         chunk.laneDividers.path = dividerPath
 
-        // Repeated arrowheads painted on the actual racing surface make a
-        // hairpin read as a deliberate U-turn rather than an ordinary bend.
+        // A hairpin's outside half is a hill (`TrackGeometry.hairpinHill`):
+        // rows of chevrons climb it pointing back down toward the inside,
+        // the way it pushes a ship, so the U-turn reads as one you turn in on.
         let hairpinMarkPath = CGMutablePath()
-        for (i, _) in marks(start ..< end, every: 0.42) {
+        for (i, _) in marks(start ..< end, every: 0.16) {
             let index = wrap(i)
-            guard track.inHairpin[index] else { continue }
+            let hill = track.hairpinHill[index]
+            guard abs(hill) > 0.3 else { continue }
             let sample = track.samples[index]
-            let road = track.leftWidth[index] + track.rightWidth[index]
-            let halfAcross = min(road * 0.38, 0.19)
-            let length = min(road * 0.34, 0.17)
-            let tip = sample.point + sample.tangent * length
-            let back = sample.point - sample.tangent * (length * 0.7)
-            let left = back + sample.normal * halfAcross
-            let right = back - sample.normal * halfAcross
-            hairpinMarkPath.move(to: CGPoint(x: left.x, y: left.y))
-            hairpinMarkPath.addLine(to: CGPoint(x: tip.x, y: tip.y))
-            hairpinMarkPath.addLine(to: CGPoint(x: right.x, y: right.y))
+            let down = sample.normal * (hill > 0 ? 1 : -1)
+            let half = hill > 0 ? track.rightWidth[index] : track.leftWidth[index]
+            let size = min(half * 0.22, 0.08)
+            for height in [0.38, 0.7] {
+                let centre = sample.point - down * (half * height)
+                let tip = centre + down * (size * 0.5)
+                let back = centre - down * (size * 0.5)
+                hairpinMarkPath.move(to: point(back + sample.tangent * size))
+                hairpinMarkPath.addLine(to: point(tip))
+                hairpinMarkPath.addLine(to: point(back - sample.tangent * size))
+            }
         }
         chunk.hairpinMarks.path = hairpinMarkPath
 
@@ -753,6 +763,14 @@ extension TrackScene {
                 path.addLine(to: rail(side, i + 1))
             }
             func inward(_ i: Int) -> SIMD2<Double> { -track.samples[wrap(i)].normal * side.sign }
+            // The berm's LEDs, dark until a ship rides over them
+            // (`updateLEDs` lights the same dots).
+            let r = CGFloat(Self.ledDotRadius) * pointsPerUnit
+            for i in run where i < end && ledDots.indices.contains(wrap(i)) && ledDots[wrap(i)] {
+                let bank = 0.4 * track.halfWidth(side, index: wrap(i)) * track.berm(side, at: wrap(i))
+                let centre = point(track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank * Self.ledDotDepth))
+                bermCrestPath.addEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
+            }
             func bank(_ i: Int) -> Double {
                 track.halfWidth(side, index: wrap(i)) * 0.72 * track.berm(side, at: wrap(i))
             }
@@ -763,13 +781,23 @@ extension TrackScene {
             // A curved quarter-pipe face rises from the low line to the lip.
             // The layered bands are the visible cross-section of the riding
             // surface, not a dirt mound hidden behind the rail.
-            for stretch in Self.runs(of: run.filter(hairpin)) + Self.runs(of: run.filter { !hairpin($0) }) {
+            // A hairpin's outside is the hill, not a bank: from the rail
+            // down to mid-lane, narrowing to nothing at the bowl's ends.
+            for stretch in Self.runs(of: run.filter(hairpin)) {
+                func foot(_ i: Int) -> CGPoint {
+                    let index = wrap(i)
+                    let reach = track.halfWidth(side, index: index) * (1 - 0.95 * abs(track.hairpinHill[index]))
+                    return point(track.samples[index].point - inward(i) * reach)
+                }
+                hairpinMoundPath.addLines(between: stretch.map(foot) + stretch.reversed().map { rail(side, $0) })
+                hairpinMoundPath.closeSubpath()
+            }
+            for stretch in Self.runs(of: run.filter { !hairpin($0) }) {
                 var first = stretch[0], last = stretch[stretch.count - 1]
                 while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
                 while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
-                let mound = stretch.allSatisfy(hairpin) ? hairpinMoundPath : bermMoundPath
-                mound.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
-                mound.closeSubpath()
+                bermMoundPath.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
+                bermMoundPath.closeSubpath()
                 bermCrestPath.addLines(between: stretch.map { insideFace($0, 0.6) })
                 for (band, path) in bermBands.enumerated() {
                     let share = Double(3 - band) / 3

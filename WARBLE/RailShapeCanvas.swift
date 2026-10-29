@@ -568,7 +568,7 @@ extension RailShapeEditor {
                 let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
                 context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             }
-            // A hairpin's outside berm in amber, so the U-turn stands out.
+            // A hairpin's outside hill in orange, so the U-turn stands out.
             var hairpin = Path()
             for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.isRaised(index) == raised {
                 let next = indices[(slot + 1) % indices.count]

@@ -78,7 +78,9 @@ struct FeatureLook: Codable, Equatable {
             case .road: SKColor(hex: 0x232426)
             case .rails: SKColor(hex: 0x999B9E)
             case .berm: SKColor(hex: 0x421E67)
-            case .hairpin: SKColor(hex: 0x473257)
+            // Hot orange, not the dusty violet of the Look Lab pick: the hill
+            // must never read as a berm (Ian, 2026-10-29).
+            case .hairpin: SKColor(hex: 0xFF7A1A)
             case .inside: SKColor(hex: 0xB454CF)
             case .slope: SKColor(hex: 0x105AD1)
             case .bridge: SKColor(hex: 0xE580AC)

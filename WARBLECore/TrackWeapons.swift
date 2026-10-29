@@ -419,7 +419,7 @@ public extension TrackEngine {
         guard phase != .countdown else { return SettledShip(car: ship) }
         var flown = ship
         if !ship.wrecked {
-            let grip = wallGrip(ship, track: track, configuration: configuration, deformation: deformation)
+            let grip = slip(ship, track: track, configuration: configuration, deformation: deformation)
             flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
         }
         var events: [TrackEvent] = []

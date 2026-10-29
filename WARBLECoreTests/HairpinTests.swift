@@ -106,6 +106,41 @@ struct HairpinTests {
         #expect(race.state.player.lapProgress - start < 0.05, "skipped the hairpin: \(start) → \(race.state.player.lapProgress)")
     }
 
+    @Test("A left hairpin's right side is a hill that pushes left", arguments: [0.0, 1.75, 2.4])
+    func outsideHillPushesIn(outward: Double) {
+        let track = Self.track()
+        let bowl = Self.indices(track, piece: Self.pin)
+        let index = bowl[bowl.count / 2]
+        #expect(track.hairpinHill[index] > 0.99)
+        #expect(bowl.allSatisfy { track.hairpinHill[$0] >= 0 })
+        var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.rivalCount = 0
+        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+        let sample = track.samples[index]
+        let start = sample.point - sample.normal * (track.rightWidth[index] * 0.4)
+        let placement = track.placement(of: start, near: index)
+        race.state.cars[0].position = start
+        // Nose and travel straight at the outer rail, full burn.
+        race.state.cars[0].velocity = -sample.normal * outward + sample.tangent * 0.3
+        race.state.cars[0].heading = atan2(-sample.normal.y, -sample.normal.x)
+        race.state.cars[0].sampleIndex = placement.sampleIndex
+        race.state.cars[0].railOffset = placement.offset
+        race.state.cars[0].lastProgress = placement.progress
+        race.state.cars[0].lapProgress = placement.progress
+        race.state.phase = .racing
+        var highest = 0.0
+        for _ in 0 ..< 120 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true))
+            let car = race.state.player
+            #expect(!car.wrecked, "wrecked at \(outward)")
+            guard bowl.contains(car.sampleIndex) else { break }
+            if car.railOffset < 0 {
+                highest = max(highest, -car.railOffset / (track.rightWidth[car.sampleIndex] - configuration.shipRadius))
+            }
+        }
+        #expect(highest < 0.95, "reached the outer rail: \(highest) at \(outward)")
+    }
+
     @Test("A full field of bots gets round a hairpin track")
     func botsFinish() {
         var configuration = TrackConfiguration()
