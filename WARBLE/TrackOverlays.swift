@@ -105,7 +105,7 @@ struct RaceResultsOverlay: View {
     // MARK: The round
 
     private func roundResults(_ series: GrandPrix) -> some View {
-        let state = session.state
+        let state = session.board
         let place = state.place(of: 0)
         let solo = session.fieldSize == 1
         let inSeries = !series.isSingleRace
@@ -326,7 +326,7 @@ struct LiveFinishBoard: View {
     let session: TrackSession
 
     var body: some View {
-        let state = session.state
+        let state = session.board
         let place = state.place(of: 0)
         let waiting = session.pilotsStillRacing
         VStack(alignment: .leading, spacing: 8) {
@@ -385,7 +385,7 @@ struct SpectatorBar: View {
     let overviewToggle: () -> Void
 
     var body: some View {
-        let state = session.state
+        let state = session.board
         let car = state.cars.indices.contains(watched) ? state.cars[watched] : nil
         VStack(spacing: 6) {
             HStack(spacing: 8) {

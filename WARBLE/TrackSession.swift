@@ -15,6 +15,14 @@ import simd
 @Observable
 final class TrackSession {
     private(set) var state: TrackState
+    /// `state` as the finish board, spectator bar and results card read it:
+    /// republished only when a place, lap, finish, wreck, best lap or hull
+    /// percent changes. `state` is set every frame, so a view reading it
+    /// rebuilt at the display's rate -- after the flag that was the results
+    /// card, the finish board and the whole of `TrackView` (through
+    /// `everyPilotFinished`), at 120 Hz on an iPad, for as long as the
+    /// field raced on.
+    private(set) var board: TrackState
     private(set) var phase: RacePhase = .countdown
     private(set) var redLights = 0
     private(set) var weaponsLocked = false
@@ -192,6 +200,7 @@ final class TrackSession {
         smoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
         let localized = engine.state.localized(for: seat)
         state = localized
+        board = localized
         if let online, !online.isAuthoritative {
             predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: localized.cars[0])
         }
@@ -265,12 +274,12 @@ final class TrackSession {
     /// over the line, wrecked, or stuck past the settle budget. Results and
     /// the Grand Prix table are final only once this is true.
     var raceSettled: Bool {
-        guard state.phase == .finished, pilotsIn else { return false }
+        guard phase == .finished, pilotsIn else { return false }
         return engine.isSettled || settleBudget == 0
     }
 
     /// Whether the field is still racing on after every pilot is in.
-    var fieldRacingOn: Bool { state.phase == .finished && pilotsIn && !raceSettled }
+    var fieldRacingOn: Bool { phase == .finished && pilotsIn && !raceSettled }
 
     private var pilotsIn: Bool { online == nil ? true : everyPilotFinished }
 
@@ -280,7 +289,7 @@ final class TrackSession {
         guard let online else { return 0 }
         return online.pilotNames.keys.filter { hostCar in
             let car = OnlineSeating.localCar(hostCar, seat: seat)
-            return car >= state.cars.count || (state.cars[car].finishSeconds == nil && !state.cars[car].wrecked)
+            return car >= board.cars.count || (board.cars[car].finishSeconds == nil && !board.cars[car].wrecked)
         }.count
     }
 
@@ -322,8 +331,21 @@ final class TrackSession {
     /// Publishes outer-view properties only when their values actually change,
     /// avoiding 120 Hz SwiftUI invalidation of `TrackView`, `TouchControls`,
     /// `KeyboardControls`, and `SpriteView`.
+    /// Whether anything a results table shows has changed.
+    private static func tableMoved(from old: TrackState, to new: TrackState) -> Bool {
+        guard old.phase == new.phase, old.lapsToWin == new.lapsToWin,
+              old.cars.count == new.cars.count, old.finishOrder == new.finishOrder,
+              old.standings == new.standings else { return true }
+        return zip(old.cars, new.cars).contains { a, b in
+            a.finishSeconds != b.finishSeconds || a.wrecked != b.wrecked
+                || a.lapsCompleted != b.lapsCompleted || a.bestLapSeconds != b.bestLapSeconds
+                || (a.damage * 100).rounded() != (b.damage * 100).rounded()
+        }
+    }
+
     private func syncViewState() {
         if phase != state.phase { phase = state.phase }
+        if Self.tableMoved(from: board, to: state) { board = state }
         let lights = TrackEngine.redLights(tick: state.tick, configuration: engine.configuration)
         if redLights != lights { redLights = lights }
         let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)

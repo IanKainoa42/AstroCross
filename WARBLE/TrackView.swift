@@ -295,19 +295,19 @@ struct TrackView: View {
 
     /// Every ship worth a look, in race order: anyone but us not wrecked.
     private var watchable: [Int] {
-        session.state.standings.filter { $0 != 0 && !session.state.cars[$0].wrecked }
+        session.board.standings.filter { $0 != 0 && !session.board.cars[$0].wrecked }
     }
 
     /// The first pilot still racing, else any ship still racing.
     private var defaultWatch: Int {
-        let cars = session.state.cars
+        let cars = session.board.cars
         let racing = watchable.filter { cars[$0].finishSeconds == nil }
         return racing.first { session.pilotName(ofCar: $0) != nil } ?? racing.first ?? watchable.first ?? 0
     }
 
     private var watchedIsOut: Bool {
         guard spectating else { return false }
-        let cars = session.state.cars
+        let cars = session.board.cars
         return !cars.indices.contains(watched) || cars[watched].wrecked
     }
 
