@@ -123,6 +123,8 @@ struct RailShapeEditor: View {
     static let rock = Color(red: 0.78, green: 0.74, blue: 0.68)
     /// The race's hairpin-hill orange (`FeatureLook` stock), never a berm violet.
     static let hairpinAmber = Color(red: 1.0, green: 0.48, blue: 0.10)
+    /// The race's bank-turn gold (`FeatureLook` stock).
+    static let bankGold = Color(red: 1.0, green: 0.82, blue: 0.10)
     /// The race's slope green, so a slope reads the same in both places.
     static let slopeGreen = Color(red: 0.40, green: 1.0, blue: 0.50)
     static let maximumZoom: CGFloat = 12

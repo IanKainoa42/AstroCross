@@ -390,6 +390,8 @@ public struct TrackBuilderView: View {
                     Divider()
                     Button("Left Hairpin (Berm U-Turn)") { addPiece(.hairpin(left: true, 0.45)) }
                     Button("Right Hairpin (Berm U-Turn)") { addPiece(.hairpin(left: false, 0.45)) }
+                    Button("Left Bank Turn (Banked U-Turn)") { addPiece(.bankTurn(left: true, 0.45)) }
+                    Button("Right Bank Turn (Banked U-Turn)") { addPiece(.bankTurn(left: false, 0.45)) }
                 } label: {
                     // New pieces go in after the selected one, so it says where.
                     Label(selectedIndex.map { "Add after #\($0 + 1)" } ?? "Add Piece", systemImage: "plus.circle.fill")
@@ -648,6 +650,23 @@ public struct TrackBuilderView: View {
                     .pickerStyle(.segmented)
                 }
                 Text("180° round one thin wall, the outside is one wide berm that sweeps you round. Width sets both lanes.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            case let .bankTurn(left):
+                HStack {
+                    Text("Turn:")
+                        .font(.system(size: 12))
+                        .frame(width: 70, alignment: .leading)
+                    Picker("Turn", selection: Binding(
+                        get: { left },
+                        set: { turn in update(piece.id) { $0.shape = .bankTurn(left: turn) } }
+                    )) {
+                        Text("Left").tag(true)
+                        Text("Right").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text("A hairpin whose way in is banked: the bank swings your nose up it and shoves the hull toward the exit. Width sets both lanes.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -993,6 +1012,7 @@ public struct TrackBuilderView: View {
         case let .arc(_, deg) where deg >= 0: return "arrow.turn.up.left"
         case .arc: return "arrow.turn.up.right"
         case let .hairpin(left): return left ? "arrow.uturn.left" : "arrow.uturn.right"
+        case let .bankTurn(left): return left ? "arrow.uturn.left.circle" : "arrow.uturn.right.circle"
         }
     }
 
@@ -1007,6 +1027,7 @@ public struct TrackBuilderView: View {
         case .flex: return "Flex Straight"
         case let .arc(r, deg): return "\(deg >= 0 ? "Left" : "Right") \(Int(abs(deg)))° (r=\(String(format: "%.2f", r)))"
         case let .hairpin(left): return "\(left ? "Left" : "Right") Hairpin"
+        case let .bankTurn(left): return "\(left ? "Left" : "Right") Bank Turn"
         }
     }
 

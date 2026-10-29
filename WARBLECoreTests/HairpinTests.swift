@@ -141,6 +141,66 @@ struct HairpinTests {
         #expect(highest < 0.95, "reached the outer rail: \(highest) at \(outward)")
     }
 
+    static func bankTrack() -> TrackGeometry {
+        TrackGeometry(blueprint: TrackBlueprint(id: "bank", name: "Bank", blurb: "", pieces: [
+            .straight(4, hw), .right(1.2, 90, hw), .straight(3, hw), .bankTurn(left: true, hw),
+            .flex(hw), .left(1.2, 90, hw), .flex(hw), .left(1.2, 90, hw), .straight(1, hw), .left(1.2, 90, hw),
+        ]))
+    }
+
+    @Test("A bank turn's way in spins the nose up the bank and shoves the hull toward the exit")
+    func bankTurnSpinsOutPushesIn() {
+        let track = Self.bankTrack()
+        #expect(TrackGeometry.validate(blueprint: track.blueprint) == nil)
+        let bowl = Self.indices(track, piece: Self.pin)
+        #expect(track.hairpinHill.allSatisfy { $0 == 0 })
+        // Entry half banked, exit half flat.
+        #expect(track.bankTurn[bowl[bowl.count / 4]] > 0.9)
+        #expect(bowl.suffix(bowl.count / 3).allSatisfy { track.bankTurn[$0] == 0 })
+        var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.rivalCount = 0
+        func fly(at index: Int) -> (spin: Double, inward: Double) {
+            var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+            let sample = track.samples[index]
+            let start = sample.point - sample.normal * (track.rightWidth[index] * 0.5)
+            let placement = track.placement(of: start, near: index)
+            race.state.cars[0].position = start
+            race.state.cars[0].velocity = sample.tangent * 1.5
+            race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x)
+            race.state.cars[0].sampleIndex = placement.sampleIndex
+            race.state.cars[0].railOffset = placement.offset
+            race.state.cars[0].lastProgress = placement.progress
+            race.state.cars[0].lapProgress = placement.progress
+            race.state.phase = .racing
+            for _ in 0 ..< 12 { race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false)) }
+            let car = race.state.player
+            return (car.spin, simd_dot(car.velocity, sample.normal))
+        }
+        // A left bank turn: the nose swings right (clockwise), the hull goes left.
+        let banked = fly(at: bowl[bowl.count / 4])
+        #expect(banked.spin < -0.2, "spin \(banked.spin)")
+        #expect(banked.inward > 0.1, "inward \(banked.inward)")
+        let flat = fly(at: bowl[bowl.count * 3 / 4])
+        #expect(abs(flat.spin) < 0.05, "exit spin \(flat.spin)")
+    }
+
+    @Test("A full field of bots gets round a bank turn without wrecking")
+    func botsFinishTheBankTurn() {
+        var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.rivalCount = 5
+        var race = TrackEngine(track: Self.bankTrack(), configuration: configuration, laps: 2)
+        while race.state.finishOrder.count + race.state.cars.filter(\.wrecked).count < 6, race.state.elapsed < 240 {
+            var traffic = race.state.cars
+            traffic.removeFirst()
+            race.step(input: TrackEngine.paceCommand(
+                track: race.track, car: race.state.player, configuration: race.configuration,
+                pace: race.configuration.rivalPace, traffic: traffic, tick: race.state.tick
+            ))
+        }
+        let wrecked = race.state.cars.indices.filter { race.state.cars[$0].wrecked }
+        #expect(wrecked.isEmpty)
+    }
+
     @Test("A full field of bots gets round a hairpin track")
     func botsFinish() {
         var configuration = TrackConfiguration()

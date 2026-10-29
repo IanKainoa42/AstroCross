@@ -220,7 +220,7 @@ extension TrackScene {
         var bolts: [Hull: CGMutablePath] = [:]
         // Fast, narrow Star-Wars-style laser rods. Their heading is their
         // flight velocity, so a turned-around ship visibly fires backward.
-        let length = max(12, 0.20 * pointsPerUnit)
+        let length = max(16, 0.30 * pointsPerUnit)
         for bolt in snapshot.bolts {
             let at = point(bolt.position)
             let speed = simd_length(bolt.velocity)
@@ -246,8 +246,13 @@ extension TrackScene {
             let primary = hull.look.primary
             node.strokeColor = SKColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1)
             node.path = bolts[hull]
-            node.lineWidth = max(2, CGFloat(configuration.boltRadius) * pointsPerUnit * 0.8)
+            node.lineWidth = 1.5
         }
+        // A white-hot needle down the middle of every bolt.
+        if boltCore.parent == nil { effectLayer.addChild(boltCore) }
+        let cores = CGMutablePath()
+        for path in bolts.values { cores.addPath(path) }
+        boltCore.path = cores
         let ropes = CGMutablePath()
         for rope in snapshot.ropes where snapshot.cars.indices.contains(rope.owner) {
             ropes.move(to: point(snapshot.cars[rope.owner].position))

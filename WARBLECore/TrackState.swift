@@ -229,7 +229,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var boltSpeed = 7.5
     /// A laser has no kick: firing must not cost the attacker their line.
     public var boltRecoil = 0.0
-    public var boltRadius = 0.025
+    /// A needle, not a slug (0.025 → 0.006, 10-29): a hit has to land on
+    /// the hull itself, swept along the bolt's whole tick so it never hops a ship.
+    public var boltRadius = 0.006
     public var boltSeconds = 0.45
     /// Radians per second a square-on bolt leaves its target spinning at.
     /// It bleeds off at `spinDecay`, so the nose ends about
@@ -275,9 +277,21 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// keeps a 2.4 kicker-overspeed ship aimed square at the rail under 90%
     /// of the way up (pinned by `outsideHillPushesIn`).
     public var hairpinHillDamp = 12.0
+    /// A bank turn's shove toward the inside at its top, the outer rail, as
+    /// a share of `slopePull`: under the hill's, so the outer wall can still
+    /// be reached flat out, but the hull is carried down toward the exit.
+    public var bankTurnPull = 5.0
+    /// How hard a bank turn spins the nose up the slope, radians per second
+    /// squared at the top with the nose square across it (`spinDecay`
+    /// bleeds it off): the nose swings out while the hull goes in.
+    public var bankTurnSpin = 6.0
     /// Seconds both weapon pads stay dead after a bolt or a cast. 0.65,
     /// not 0.5 (Ian, 2026-10-07: "a little longer"); a solo slider.
-    public var refireSeconds = 0.65
+    public var refireSeconds = 0.58
+    /// How far a ship-to-ship hurt tilts onto the ship that drove into the
+    /// other (`TrackEngine.rammerShares`): a pure rear-ender takes 1.75× and
+    /// the ship it hit 0.25×. Discourages punting through the field.
+    public var rammerPenalty = 0.75
     /// Where an undamaged ship at full burn settles. Below `cruiseSpeed`
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75

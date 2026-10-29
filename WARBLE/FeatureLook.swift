@@ -52,7 +52,7 @@ struct FeatureLook: Codable, Equatable {
     }
 
     enum Feature: String, Codable, CaseIterable, Identifiable {
-        case road, rails, berm, hairpin, inside, slope, bridge, kicker, teeth, jumps, island
+        case road, rails, berm, hairpin, bank, inside, slope, bridge, kicker, teeth, jumps, island
 
         var id: Self { self }
 
@@ -62,6 +62,7 @@ struct FeatureLook: Codable, Equatable {
             case .rails: "Rails"
             case .berm: "Berms"
             case .hairpin: "Hairpin"
+            case .bank: "Bank Turns"
             case .inside: "Inside Berms"
             case .slope: "Slopes"
             case .bridge: "Bridges"
@@ -81,6 +82,8 @@ struct FeatureLook: Codable, Equatable {
             // Hot orange, not the dusty violet of the Look Lab pick: the hill
             // must never read as a berm (Ian, 2026-10-29).
             case .hairpin: SKColor(hex: 0xFF7A1A)
+            // Gold, a cousin of the hairpin's orange: the same U-turn, banked.
+            case .bank: SKColor(hex: 0xFFD21A)
             case .inside: SKColor(hex: 0xB454CF)
             case .slope: SKColor(hex: 0x105AD1)
             case .bridge: SKColor(hex: 0xE580AC)
@@ -95,7 +98,7 @@ struct FeatureLook: Codable, Equatable {
         var weight: CGFloat {
             switch self {
             case .berm: 1.45
-            case .hairpin: 0.45
+            case .hairpin, .bank: 0.45
             case .inside: 0.5
             case .bridge: 1.85
             case .kicker: 1.25
@@ -143,19 +146,19 @@ struct FeatureLook: Codable, Equatable {
             switch self {
             case .stock: FeatureLook()
             case .neon: FeatureLook(colours: [
-                .road: .violet, .rails: .magenta, .berm: .magenta, .hairpin: .yellow, .inside: .cyan,
+                .road: .violet, .rails: .magenta, .berm: .magenta, .hairpin: .yellow, .bank: .mint, .inside: .cyan,
                 .slope: .lime, .bridge: .sky, .kicker: .yellow, .teeth: .red, .jumps: .mint, .island: .violet,
             ], slopeMarks: .chevrons)
             case .sunset: FeatureLook(colours: [
-                .road: .red, .rails: .orange, .berm: .pink, .hairpin: .amber, .inside: .yellow,
+                .road: .red, .rails: .orange, .berm: .pink, .hairpin: .amber, .bank: .yellow, .inside: .yellow,
                 .slope: .orange, .bridge: .pink, .kicker: .amber, .teeth: .red, .jumps: .yellow, .island: .orange,
             ], slopeMarks: .stripes)
             case .ice: FeatureLook(colours: [
-                .road: .blue, .rails: .sky, .berm: .sky, .hairpin: .white, .inside: .cyan,
+                .road: .blue, .rails: .sky, .berm: .sky, .hairpin: .white, .bank: .mint, .inside: .cyan,
                 .slope: .mint, .bridge: .white, .kicker: .white, .teeth: .blue, .jumps: .mint, .island: .sky,
             ], slopeMarks: .dots)
             case .mono: FeatureLook(colours: [
-                .road: .white, .rails: .white, .berm: .white, .hairpin: .white, .inside: .white,
+                .road: .white, .rails: .white, .berm: .white, .hairpin: .white, .bank: .white, .inside: .white,
                 .slope: .white, .bridge: .white, .kicker: .white, .teeth: .white, .jumps: .white, .island: .white,
             ], grid: false)
             }
@@ -187,6 +190,7 @@ enum FeatureInk {
     nonisolated(unsafe) private(set) static var rails = FeatureLook.Feature.rails.stock
     nonisolated(unsafe) private(set) static var berm = FeatureLook.Feature.berm.stock
     nonisolated(unsafe) private(set) static var hairpin = FeatureLook.Feature.hairpin.stock
+    nonisolated(unsafe) private(set) static var bank = FeatureLook.Feature.bank.stock
     nonisolated(unsafe) private(set) static var inside = FeatureLook.Feature.inside.stock
     nonisolated(unsafe) private(set) static var slope = FeatureLook.Feature.slope.stock
     nonisolated(unsafe) private(set) static var bridge = FeatureLook.Feature.bridge.stock
@@ -201,6 +205,7 @@ enum FeatureInk {
         rails = new.colour(.rails)
         berm = new.colour(.berm)
         hairpin = new.colour(.hairpin)
+        bank = new.colour(.bank)
         inside = new.colour(.inside)
         slope = new.colour(.slope)
         bridge = new.colour(.bridge)

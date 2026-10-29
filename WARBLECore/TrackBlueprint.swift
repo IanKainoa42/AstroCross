@@ -26,6 +26,19 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// centreline turns 180° round the tip of that wall at
         /// `halfWidth + hairpinGap`, so the lane stays as wide as it came in.
         case hairpin(left: Bool)
+        /// A hairpin whose outside is a bank instead of a hill: over the way
+        /// in, up to just past the tip, the bank swings the nose out up the
+        /// slope while it shoves the hull down toward the exit (Ian,
+        /// 2026-10-29: "spins you right, but pushes you left toward the exit").
+        case bankTurn(left: Bool)
+
+        /// Which way a U-turn turns, or nil for any other shape.
+        public var uTurnLeft: Bool? {
+            switch self {
+            case let .hairpin(left), let .bankTurn(left): left
+            default: nil
+            }
+        }
     }
 
     /// Kickers pressed into the rails. Depth is how far the rail comes in.
@@ -102,6 +115,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// A U-turn round one thin wall. A hairpin never tapers.
         public static func hairpin(left: Bool, _ halfWidth: Double) -> Piece {
             Piece(shape: .hairpin(left: left), halfWidth: halfWidth)
+        }
+
+        /// A U-turn whose outside is a bank turn. Never tapers.
+        public static func bankTurn(left: Bool, _ halfWidth: Double) -> Piece {
+            Piece(shape: .bankTurn(left: left), halfWidth: halfWidth)
         }
     }
 

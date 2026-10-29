@@ -38,6 +38,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// out at the bowl's ends. `TrackEngine.settle` pulls a ship on it
     /// toward the inside and takes away its drift grip there.
     public let hairpinHill: [Double]
+    /// A bank turn's outside bank, signed like `hairpinHill`: full from the
+    /// way in to the tip, gone a third of the way out. `TrackEngine.settle`
+    /// shoves a ship on it toward the inside and spins its nose up the slope.
+    public let bankTurn: [Double]
     /// Where each blueprint piece starts and ends, in arc length.
     public let pieceSpans: [ClosedRange<Double>]
     /// How far up a bridge each sample is: 0 on the ground, 1 on the deck.
@@ -292,7 +296,7 @@ public struct TrackGeometry: Equatable, Sendable {
             let ease = min(Self.widthEase / 2, (bounds.end - bounds.start) / 2)
             keys.append((bounds.start + ease, piece.halfWidth))
             let tapers: Bool
-            if case .hairpin = piece.shape { tapers = false } else { tapers = true }
+            tapers = piece.shape.uTurnLeft == nil
             keys.append((bounds.end - ease, tapers ? piece.endHalfWidth ?? piece.halfWidth : piece.halfWidth))
         }
         // Handles and painted berms, in laid units round the lap.
@@ -453,7 +457,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var inHairpin = Array(repeating: false, count: count)
         var hairpinTurns = Array(repeating: 0, count: count)
         var hairpinHill = Array(repeating: 0.0, count: count)
-        Self.squareHairpins(laid.hairpins, left: &left, right: &right, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns, hill: &hairpinHill)
+        var bankTurn = Array(repeating: 0.0, count: count)
+        Self.squareHairpins(laid.hairpins, left: &left, right: &right, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns, hill: &hairpinHill, bank: &bankTurn)
 
         // Each run of raised pieces ramps up over its first stretch and back
         // down over its last, wrapping past the line.
@@ -485,7 +490,7 @@ public struct TrackGeometry: Equatable, Sendable {
             let unpinchedLeft = naturalLeft
             let unpinchedRight = naturalRight
             Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)
-            Self.squareHairpins(laid.hairpins, left: &naturalLeft, right: &naturalRight, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns, hill: &hairpinHill)
+            Self.squareHairpins(laid.hairpins, left: &naturalLeft, right: &naturalRight, unpinchedLeft: unpinchedLeft, unpinchedRight: unpinchedRight, samples: samples, running: running, length: laid.length, inHairpin: &inHairpin, turns: &hairpinTurns, hill: &hairpinHill, bank: &bankTurn)
             Self.clearRails(
                 left: &left, right: &right,
                 naturalLeft: naturalLeft, naturalRight: naturalRight,
@@ -511,6 +516,7 @@ public struct TrackGeometry: Equatable, Sendable {
         self.curvature = curvature
         self.inHairpin = inHairpin
         self.hairpinHill = hairpinHill
+        self.bankTurn = bankTurn
         self.height = height
         // A hairpin's outside wall is one wide berm: it carries the ship round
         // without driving it (`TrackEngine.strike` drops the berm's drive there).
@@ -932,6 +938,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var turn: Double
         /// Tip to each outside wall: the centreline radius plus the lane.
         var reach: Double
+        /// A bank turn rather than a hill hairpin.
+        var bank = false
     }
 
     /// Half the dividing wall's thickness: each lane's inside rail stands
@@ -957,7 +965,8 @@ public struct TrackGeometry: Equatable, Sendable {
         length: Double,
         inHairpin: inout [Bool],
         turns: inout [Int],
-        hill: inout [Double]
+        hill: inout [Double],
+        bank: inout [Double]
     ) {
         for pin in hairpins {
             for (index, sample) in samples.enumerated() {
@@ -970,7 +979,13 @@ public struct TrackGeometry: Equatable, Sendable {
                 guard abs(gap) <= half else { continue }
                 inHairpin[index] = true
                 turns[index] = pin.turn > 0 ? 1 : -1
-                hill[index] = (pin.turn > 0 ? 1 : -1) * (1 - smoothstep(0.7, 1.0, abs(gap) / max(half, 1e-9)))
+                let sign: Double = pin.turn > 0 ? 1 : -1
+                let along = gap / max(half, 1e-9)
+                if pin.bank {
+                    bank[index] = sign * smoothstep(-1.0, -0.75, along) * (1 - smoothstep(0.0, 0.35, along))
+                } else {
+                    hill[index] = sign * (1 - smoothstep(0.7, 1.0, abs(along)))
+                }
                 if pin.turn > 0 { right[index] = unpinchedRight[index] } else { left[index] = unpinchedLeft[index] }
             }
         }
@@ -1014,7 +1029,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 heading += sweep
                 position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
                 distance += length
-            case let .hairpin(left):
+            case .hairpin, .bankTurn:
+                let left = piece.shape.uTurnLeft ?? true
                 let radius = piece.halfWidth + hairpinGap
                 let turn: Double = left ? 1 : -1
                 let sweep = Double.pi * turn
@@ -1028,7 +1044,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
                 laid.hairpins.append(Hairpin(
                     start: start, end: start + length, tip: centre, along: along,
-                    out: (position - centre) / radius, turn: turn, reach: radius + piece.halfWidth
+                    out: (position - centre) / radius, turn: turn, reach: radius + piece.halfWidth,
+                    bank: { if case .bankTurn = piece.shape { true } else { false } }()
                 ))
                 heading += sweep
                 position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)

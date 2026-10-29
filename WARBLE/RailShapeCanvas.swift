@@ -570,16 +570,26 @@ extension RailShapeEditor {
             }
             // A hairpin's outside hill in orange, so the U-turn stands out.
             var hairpin = Path()
+            // A bank turn's banked way in in gold.
+            var bank = Path()
             for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.isRaised(index) == raised {
                 let next = indices[(slot + 1) % indices.count]
                 guard track.inHairpin[next] else { continue }
+                let banked = track.bankTurn[index] != 0
+                guard banked || track.hairpinHill[index] != 0 else { continue }
                 for side in RailSide.allCases where track.isBermed(side, at: index) {
                     let rail = side == .left ? left : right
-                    hairpin.move(to: rail[slot])
-                    hairpin.addLine(to: rail[(slot + 1) % indices.count])
+                    if banked {
+                        bank.move(to: rail[slot])
+                        bank.addLine(to: rail[(slot + 1) % indices.count])
+                    } else {
+                        hairpin.move(to: rail[slot])
+                        hairpin.addLine(to: rail[(slot + 1) % indices.count])
+                    }
                 }
             }
             context.stroke(hairpin, with: .color(Self.hairpinAmber), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+            context.stroke(bank, with: .color(Self.bankGold), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             // Inside berms where they hold: down the middle, or wherever
             // across the road a line was drawn.
             var inside = Path()

@@ -16,4 +16,11 @@ struct ShipContactSeverityTests {
     @Test(arguments: [0.0, 0.2, 0.8, 1.5, 3.0]) func directSeverity(speed: Double) {
         #expect(ShipContactSeverity.speed(relativeVelocity: SIMD2(speed, 0), normal: SIMD2(1, 0)) == speed)
     }
+    @Test func theRearEnderTakesTheHurt() {
+        // a (behind) at 3 runs into b ahead at 2, both heading +x: b pulls away.
+        let (rear, front) = TrackEngine.rammerShares(a: SIMD2(3, 0), b: SIMD2(2, 0), normal: SIMD2(1, 0), penalty: 0.75)
+        #expect(rear == 1.75 && front == 0.25)
+        let (left, right) = TrackEngine.rammerShares(a: SIMD2(1, 0), b: SIMD2(-1, 0), normal: SIMD2(1, 0), penalty: 0.75)
+        #expect(left == 1 && right == 1)
+    }
 }

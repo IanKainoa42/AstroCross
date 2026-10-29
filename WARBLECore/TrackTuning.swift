@@ -94,7 +94,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         crashOutWallSpeed: Double = 2.7,
         crashOutShipSpeed: Double = 4.5,
         wreckAtFullDamage: Bool = true,
-        refireSeconds: Double = 0.65,
+        refireSeconds: Double = 0.58,
         damagePerHit: Double = 0.03,
         powerAtWreck: Double = 0.85,
         rutWearRate: Double = 0.003,
@@ -180,7 +180,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.crashOutClosingSpeed = crashOutShipSpeed
         configuration.wreckAtFullDamage = hullDamage && wreckAtFullDamage
         // Rides the host's tuning online: keep it finite and in the slider's range.
-        configuration.refireSeconds = refireSeconds.isFinite ? min(max(refireSeconds, 0.3), 1.5) : 0.65
+        configuration.refireSeconds = refireSeconds.isFinite ? min(max(refireSeconds, 0.3), 1.5) : 0.58
         configuration.powerAtWreck = powerAtWreck
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
@@ -260,7 +260,7 @@ public final class TrackTuningStore {
         static let crashOutWallSpeed = "warble.crashOutWallSpeed2"
         static let crashOutShipSpeed = "warble.crashOutShipSpeed2"
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
-        static let refireSeconds = "warble.refireSeconds1"
+        static let refireSeconds = "warble.refireSeconds2"
         static let drift = "warble.drift.v4"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.

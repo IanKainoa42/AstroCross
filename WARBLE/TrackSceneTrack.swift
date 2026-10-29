@@ -33,6 +33,7 @@ extension TrackScene {
         }
         for (index, span) in spans.enumerated() {
             let chunk = Chunk()
+            if hasSlope(span) { chunk.addSlopes() }
             style(chunk)
             chunk.paintings.forEach { trackLayer.addChild($0.sprite) }
             chunk.loose.forEach { trackLayer.addChild($0) }
@@ -58,17 +59,20 @@ extension TrackScene {
             }
             // Shells sit dark; only a ship riding them lights them (`ledGlow`).
             chunk.bermBands.forEach { $0.alpha = 0.3 }
-            chunk.slopeBands.forEach { $0.alpha = 0.4 }
+            chunk.slopeBands.joined().forEach { $0.alpha = 0.4 }
             // The rings cascade: outer, middle, inner, then rest, so the
-            // light runs downhill through every mark at once.
-            for (k, node) in chunk.slopeArrows.enumerated() {
-                node.alpha = 0.25
-                node.run(.repeatForever(.sequence([
-                    .wait(forDuration: 0.22 * Double(k)),
-                    .fadeAlpha(to: 0.95, duration: 0.18),
-                    .fadeAlpha(to: 0.25, duration: 0.5),
-                    .wait(forDuration: 0.22 * Double(2 - k) + 0.25),
-                ])))
+            // light runs downhill through every mark at once -- brisker
+            // than it was, so the way reads at a glance.
+            for hue in chunk.slopeArrows {
+                for (k, node) in hue.enumerated() {
+                    node.alpha = 0.3
+                    node.run(.repeatForever(.sequence([
+                        .wait(forDuration: 0.14 * Double(k)),
+                        .fadeAlpha(to: 1, duration: 0.12),
+                        .fadeAlpha(to: 0.3, duration: 0.34),
+                        .wait(forDuration: 0.14 * Double(2 - k) + 0.12),
+                    ])))
+                }
             }
             draw(chunk: index, deformation: deformation)
         }
@@ -451,20 +455,26 @@ extension TrackScene {
 
         // Gravity slopes under everything painted on the road; berms over
         // them, since a berm's rail is where a slope may pull a ship to.
-        for (band, node) in chunk.slopeBands.enumerated() {
-            node.fillColor = Self.slopeColor.withAlphaComponent([0.15, 0.25, 0.35][band])
-            node.zPosition = 0.6 + CGFloat(band) * 0.01
+        for (hue, bands) in chunk.slopeBands.enumerated() {
+            for (band, node) in bands.enumerated() {
+                node.fillColor = Self.slopeWheel[hue].withAlphaComponent([0.15, 0.25, 0.35][band])
+                node.zPosition = 0.6 + CGFloat(band) * 0.01
+            }
         }
-        for (level, node) in chunk.slopeShades.enumerated() {
-            node.fillColor = Self.slopeColor.withAlphaComponent([0.25, 0.45, 0.7][level])
-            node.zPosition = 0.65
+        for (hue, levels) in chunk.slopeShades.enumerated() {
+            for (level, node) in levels.enumerated() {
+                node.fillColor = Self.slopeWheel[hue].withAlphaComponent([0.25, 0.45, 0.7][level])
+                node.zPosition = 0.65
+            }
         }
-        for node in chunk.slopeArrows {
-            node.strokeColor = Self.slopeColor.withAlphaComponent(0.9)
-            node.lineWidth = stroke(0.008, atLeast: 1.0)
-            node.lineCap = .round
-            node.lineJoin = .round
-            node.zPosition = 0.7
+        for (hue, beats) in chunk.slopeArrows.enumerated() {
+            for node in beats {
+                node.strokeColor = Self.slopeWheel[hue].withAlphaComponent(0.95)
+                node.lineWidth = stroke(0.009, atLeast: 1.2)
+                node.lineCap = .round
+                node.lineJoin = .round
+                node.zPosition = 0.7
+            }
         }
         for (band, node) in chunk.bermBands.enumerated() {
             node.fillColor = Self.bermBankColor.withAlphaComponent([0.15, 0.25, 0.35][band])
@@ -500,6 +510,17 @@ extension TrackScene {
         chunk.hairpinMound.strokeColor = .clear
         chunk.hairpinMound.lineWidth = stroke(0.014, atLeast: 1.2)
         chunk.hairpinMound.lineJoin = .round
+        chunk.bankLip.strokeColor = Self.bankColor.withAlphaComponent(0.85)
+        chunk.bankLip.lineWidth = chunk.hairpinLip.lineWidth
+        chunk.bankLip.lineCap = .round
+        chunk.bankLip.zPosition = 4.3
+        chunk.bankMarks.strokeColor = FeatureInk.lifted(Self.bankColor, by: 0.2).withAlphaComponent(0.9)
+        chunk.bankMarks.lineWidth = chunk.hairpinMarks.lineWidth
+        chunk.bankMarks.lineCap = .round
+        chunk.bankMarks.lineJoin = .round
+        chunk.bankMarks.zPosition = 1.9
+        chunk.bankMound.fillColor = Self.bankColor.withAlphaComponent(0.3)
+        chunk.bankMound.strokeColor = .clear
 
         let kerbWidth = 0.016 * pointsPerUnit
         chunk.kerbRed.strokeColor = Self.kerbColor.withAlphaComponent(0.85)
@@ -597,11 +618,52 @@ extension TrackScene {
         }
         chunk.hairpinMarks.path = hairpinMarkPath
 
+        // A bank turn's way in (`TrackGeometry.bankTurn`): low chevrons
+        // shove toward the inside, the way the hull goes, and up the bank a
+        // hook curls from the travel round toward the rail, the way the
+        // nose swings.
+        let bankMarkPath = CGMutablePath()
+        for (i, _) in marks(start ..< end, every: 0.16) {
+            let index = wrap(i)
+            let bank = track.bankTurn[index]
+            guard abs(bank) > 0.3 else { continue }
+            let sample = track.samples[index]
+            let down = sample.normal * (bank > 0 ? 1 : -1)
+            let half = bank > 0 ? track.rightWidth[index] : track.leftWidth[index]
+            let size = min(half * 0.22, 0.08)
+            let centre = sample.point - down * (half * 0.35)
+            let tip = centre + down * (size * 0.5)
+            let back = centre - down * (size * 0.5)
+            bankMarkPath.move(to: point(back + sample.tangent * size))
+            bankMarkPath.addLine(to: point(tip))
+            bankMarkPath.addLine(to: point(back - sample.tangent * size))
+            // The hook: a quarter turn from along the road to up the bank.
+            let pivot = sample.point - down * (half * 0.72) - sample.tangent * size
+            let hook = (0 ... 6).map { step -> SIMD2<Double> in
+                let angle = Double(step) / 6 * .pi / 2
+                return pivot + (sample.tangent * sin(angle) - down * (1 - cos(angle))) * (size * 1.4)
+            }
+            bankMarkPath.addLines(between: hook.map(point))
+            let end = hook[6], up = -down
+            bankMarkPath.move(to: point(end - up * (size * 0.45) + sample.tangent * (size * 0.4)))
+            bankMarkPath.addLine(to: point(end))
+            bankMarkPath.addLine(to: point(end - up * (size * 0.45) - sample.tangent * (size * 0.4)))
+        }
+        chunk.bankMarks.path = bankMarkPath
+
         // Ring marks across the road in rows, each tipped the exact way the
         // slope pulls there -- across, onward, back, or on a slant -- and
         // bunched tighter the harder it pulls (`rings`).
-        let slopeArrows = (0 ..< 3).map { _ in CGMutablePath() }
-        let slopeShades = (0 ..< 3).map { _ in CGMutablePath() }
+        let slopeArrows = (0 ..< Self.slopeHues).map { _ in (0 ..< 3).map { _ in CGMutablePath() } }
+        let slopeShades = (0 ..< Self.slopeHues).map { _ in (0 ..< 3).map { _ in CGMutablePath() } }
+        func mark(at centre: SIMD2<Double>, index: Int, column: Int, pointing direction: SIMD2<Double>, felt: Double, size: Double) {
+            let (hue, rough) = slopeHue(direction, at: index, column: column)
+            if rough {
+                roughCard(into: slopeArrows[hue], shading: slopeShades[hue], at: centre, index: index, column: column, felt: felt, size: size)
+            } else {
+                rings(into: slopeArrows[hue], shading: slopeShades[hue], at: centre, pointing: direction, felt: felt, size: size)
+            }
+        }
         for (i, _) in marks(start ..< end, every: Self.slopeArrowSpacing) {
             let index = wrap(i)
             let pull = track.slopeVector(at: index)
@@ -614,7 +676,7 @@ extension TrackScene {
             let columns = max(1, Int(road / Self.slopeArrowSpacing))
             for column in 0 ..< columns {
                 let centre = rightRail + (leftRail - rightRail) * ((Double(column) + 0.5) / Double(columns))
-                rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
+                mark(at: centre, index: index, column: column, pointing: direction, felt: felt, size: min(Self.slopeArrowSpacing * 0.42, road * 0.25))
             }
         }
         // Slope pads: the same ring marks, only on the patch.
@@ -627,12 +689,12 @@ extension TrackScene {
                 let columns = max(1, Int(road / Self.slopeArrowSpacing))
                 for column in 0 ..< columns {
                     let centre = edges.right + (edges.left - edges.right) * ((Double(column) + 0.5) / Double(columns))
-                    rings(into: slopeArrows, shading: slopeShades, at: centre, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
+                    mark(at: centre, index: index, column: column, pointing: direction, felt: track.pads[pad].depth, size: min(Self.slopeArrowSpacing * 0.42, road * 0.3))
                 }
             }
         }
-        for (node, path) in zip(chunk.slopeArrows, slopeArrows) { node.path = path }
-        for (node, path) in zip(chunk.slopeShades, slopeShades) { node.path = path }
+        for (nodes, paths) in zip(chunk.slopeArrows.joined(), slopeArrows.joined()) { nodes.path = paths }
+        for (nodes, paths) in zip(chunk.slopeShades.joined(), slopeShades.joined()) { nodes.path = paths }
 
         // Motocross center berm ridges for inside lines
         let centerGlowPath = CGMutablePath()
@@ -752,13 +814,18 @@ extension TrackScene {
         let bermMoundPath = CGMutablePath()
         let hairpinLipPath = CGMutablePath()
         let hairpinMoundPath = CGMutablePath()
+        let bankLipPath = CGMutablePath()
+        let bankMoundPath = CGMutablePath()
         let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
-            func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] }
+            // A bank turn's banked way in is gold; its flat way out is a
+            // plain berm, as it rides.
+            func banked(_ i: Int) -> Bool { track.bankTurn[wrap(i)] != 0 }
+            func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] && track.hairpinHill[wrap(i)] != 0 }
             for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) {
-                let path = hairpin(i) ? hairpinLipPath : bermLipPath
+                let path = banked(i) ? bankLipPath : hairpin(i) ? hairpinLipPath : bermLipPath
                 path.move(to: rail(side, i))
                 path.addLine(to: rail(side, i + 1))
             }
@@ -792,7 +859,16 @@ extension TrackScene {
                 hairpinMoundPath.addLines(between: stretch.map(foot) + stretch.reversed().map { rail(side, $0) })
                 hairpinMoundPath.closeSubpath()
             }
-            for stretch in Self.runs(of: run.filter { !hairpin($0) }) {
+            for stretch in Self.runs(of: run.filter(banked)) {
+                func foot(_ i: Int) -> CGPoint {
+                    let index = wrap(i)
+                    let reach = track.halfWidth(side, index: index) * (1 - 0.85 * abs(track.bankTurn[index]))
+                    return point(track.samples[index].point - inward(i) * reach)
+                }
+                bankMoundPath.addLines(between: stretch.map(foot) + stretch.reversed().map { rail(side, $0) })
+                bankMoundPath.closeSubpath()
+            }
+            for stretch in Self.runs(of: run.filter { !hairpin($0) && !banked($0) }) {
                 var first = stretch[0], last = stretch[stretch.count - 1]
                 while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
                 while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
@@ -813,6 +889,8 @@ extension TrackScene {
         chunk.bermMound.path = bermMoundPath
         chunk.hairpinLip.path = hairpinLipPath
         chunk.hairpinMound.path = hairpinMoundPath
+        chunk.bankLip.path = bankLipPath
+        chunk.bankMound.path = bankMoundPath
         for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
 
         // Gravity slopes: the pull is the same across the whole road, so the
@@ -821,14 +899,21 @@ extension TrackScene {
         // weak slope is one faint layer and a hard one stacks all three.
         // One pulling down the road, or back up it, tips to neither rail
         // and gets no glow -- the chevrons below say which way it pulls.
-        let slopeBands = (0 ..< 3).map { _ in CGMutablePath() }
+        // Each band wears the colour of the way it pulls, so a stretch
+        // whose pull swings round shades through the wheel.
+        let slopeBands = (0 ..< Self.slopeHues).map { _ in (0 ..< 3).map { _ in CGMutablePath() } }
         func tilt(_ i: Int) -> Double { abs(track.slope(at: wrap(i))) }
+        func hue(_ i: Int) -> Int {
+            let pull = track.slopeVector(at: wrap(i))
+            return simd_length(pull) > 1e-9 ? slopeHue(pull / simd_length(pull), at: wrap(i), column: 0).hue : 0
+        }
         let bandFloor = [0.02, 0.5, 1.0]
         for low in RailSide.allCases {
             let high: RailSide = low == .left ? .right : .left
-            for (band, path) in slopeBands.enumerated() {
+            for band in 0 ..< 3 {
                 let run = (start ... end).filter { tilt($0) >= bandFloor[band] && (track.slope(at: wrap($0)) >= 0 ? RailSide.left : .right) == low }
-                for stretch in Self.runs(of: run) {
+                for stretch in Self.runs(of: run).flatMap({ run in Self.split(run, by: hue) }) {
+                    let path = slopeBands[hue(stretch[0])][band]
                     let outer = stretch.map { rail(low, $0) }
                     let inner = stretch.reversed().map { i in
                         point(track.railPoint(high, index: wrap(i), deformation: deformation))
@@ -838,15 +923,25 @@ extension TrackScene {
                 }
             }
         }
-        // A pad is a faint patch under its chevrons.
+        // A slope pulling straight back tips to neither rail: it is a
+        // rough patch, one faint red field edge to edge under its cards.
+        for stretch in Self.runs(of: (start ... end).filter { i in
+            tilt(i) < 0.02 && simd_length(track.slopeVector(at: wrap(i))) > 0.05 && slopeHue(simd_normalize(track.slopeVector(at: wrap(i))), at: wrap(i), column: 0).rough
+        }) {
+            let path = slopeBands[hue(stretch[0])][0]
+            path.addLines(between: stretch.map { rail(.right, $0) } + stretch.reversed().map { rail(.left, $0) })
+            path.closeSubpath()
+        }
+        // A pad is a faint patch under its marks, in the colour of its pull.
         for pad in track.pads.indices {
             for i in start ..< end {
                 guard let a = track.padEdges(pad, at: wrap(i)), let b = track.padEdges(pad, at: wrap(i + 1)) else { continue }
-                slopeBands[0].addLines(between: [point(a.right), point(a.left), point(b.left), point(b.right)])
-                slopeBands[0].closeSubpath()
+                let path = slopeBands[slopeHue(track.padDirection(pad, at: wrap(i)), at: wrap(i), column: 0).hue][0]
+                path.addLines(between: [point(a.right), point(a.left), point(b.left), point(b.right)])
+                path.closeSubpath()
             }
         }
-        for (node, path) in zip(chunk.slopeBands, slopeBands) { node.path = path }
+        for (node, path) in zip(chunk.slopeBands.joined(), slopeBands.joined()) { node.path = path }
 
         // Kerbs on the inside of the tight stuff only.
         let red = CGMutablePath()
@@ -1100,6 +1195,69 @@ extension TrackScene {
             }
             paths[k].addLines(between: corners)
             paths[k].closeSubpath()
+        }
+    }
+
+    /// Which of `slopeHues` a pull wears, and whether it pulls far enough
+    /// back to be a rough patch. The hue drifts a little along the lap and
+    /// across the road, so neighbouring marks shimmer through the next
+    /// colour round the wheel, like pearl.
+    func slopeHue(_ direction: SIMD2<Double>, at index: Int, column: Int) -> (hue: Int, rough: Bool) {
+        let sample = track.samples[index]
+        let degrees = atan2(simd_dot(direction, sample.normal), simd_dot(direction, sample.tangent)) * 180 / .pi
+        let drift = 16 * sin(sample.arcLength * 7 + Double(column) * 1.3)
+        let turned = (degrees + drift + 540).truncatingRemainder(dividingBy: 360)
+        let hue = min(Self.slopeHues - 1, Int(turned / (360 / Double(Self.slopeHues))))
+        return (hue, abs(degrees) > Self.roughPatchDegrees)
+    }
+
+    /// Whether a span, or the sample either side of it, has a slope or a pad.
+    func hasSlope(_ span: Range<Int>) -> Bool {
+        let count = track.samples.count
+        return (span.lowerBound - 2 ..< span.upperBound + 2).contains { i in
+            let index = (i % count + count) % count
+            return simd_length(track.slopeVector(at: index)) > 0.05 || track.pads.indices.contains { track.padEdges($0, at: index) != nil }
+        }
+    }
+
+    /// Cuts a run of samples where `key` changes.
+    static func split(_ run: [Int], by key: (Int) -> Int) -> [[Int]] {
+        var pieces: [[Int]] = []
+        for i in run {
+            // Overlap one sample so the pieces butt with no gap.
+            if let last = pieces.last?.last, key(last) == key(i) {
+                pieces[pieces.count - 1].append(i)
+            } else {
+                if !pieces.isEmpty { pieces[pieces.count - 1].append(i) }
+                pieces.append([i])
+            }
+        }
+        return pieces.filter { $0.count >= 2 }
+    }
+
+    /// A rough patch's mark: a little upright card in a frame, like one
+    /// square of a Guess Who board, with a tuft of grass in it. No arrow --
+    /// a patch you drive through, not a slope. Cards flicker on scattered
+    /// beats (by column and row), so the patch rustles instead of marching.
+    func roughCard(into paths: [CGMutablePath], shading: [CGMutablePath], at centre: SIMD2<Double>, index: Int, column: Int, felt: Double, size: Double) {
+        let sample = track.samples[index]
+        let along = sample.tangent, across = sample.normal
+        let beat = (column + Int(sample.arcLength / Self.slopeArrowSpacing) * 2) % 3
+        let level = felt < 0.7 ? 0 : felt < 1.4 ? 1 : 2
+        let w = size * 0.75, h = size * 0.55
+        let corners = [centre - across * w - along * h, centre + across * w - along * h, centre + across * w + along * h, centre - across * w + along * h]
+        paths[beat].addLines(between: corners.map(point))
+        paths[beat].closeSubpath()
+        // The card's face, flipped up: filled, deeper the rougher.
+        let face = [centre - across * (w * 0.7) - along * (h * 0.15), centre + across * (w * 0.7) - along * (h * 0.15),
+                    centre + across * (w * 0.7) + along * (h * 0.75), centre - across * (w * 0.7) + along * (h * 0.75)]
+        shading[level].addLines(between: face.map(point))
+        shading[level].closeSubpath()
+        // Three blades of grass at its foot.
+        for k in -1 ... 1 {
+            let foot = centre - along * (h * 0.7) + across * (Double(k) * w * 0.45)
+            paths[(beat + 1) % 3].move(to: point(foot))
+            paths[(beat + 1) % 3].addLine(to: point(foot - along * (h * 0.55) + across * (Double(k) * w * 0.2)))
         }
     }
 

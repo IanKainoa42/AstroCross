@@ -114,7 +114,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 45: accumulated counter-turn and remaining burst duration.
     /// weapons cold through lap one, four-abreast grid, reverse-order grid
     /// from the last race (`GrandPrix.previousRace`).
-    public static let currentVersion: UInt16 = 46
+    /// 46: slick one-way hill on a hairpin's outside half.
+    /// 47: bank turns (`bankTurnPull`/`bankTurnSpin`), rear-enders hurt the rammer (`rammerPenalty`), needle bolts (`boltRadius` 0.006, swept hit), refire 0.58.
+    public static let currentVersion: UInt16 = 47
 
     public var version: UInt16
     public var sequence: UInt64

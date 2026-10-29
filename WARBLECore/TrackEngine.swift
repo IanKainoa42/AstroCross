@@ -501,6 +501,15 @@ public struct TrackEngine: Sendable {
         return (down, abs(hill) * TrackGeometry.smoothstep(0.05, 0.85, abs(offset) / half))
     }
 
+    /// Where a ship sits on a bank turn's outside bank, as `hillHeight`.
+    static func bankHeight(offset: Double, index: Int, track: TrackGeometry) -> (down: Double, height: Double) {
+        let bank = track.bankTurn[index]
+        guard bank != 0, bank * offset < 0 else { return (0, 0) }
+        let half = max(1e-6, offset >= 0 ? track.leftWidth[index] : track.rightWidth[index])
+        let down: Double = bank > 0 ? 1 : -1
+        return (down, abs(bank) * TrackGeometry.smoothstep(0.05, 0.85, abs(offset) / half))
+    }
+
     /// The grip `fly` takes away: a wall's, or a hairpin hill's -- the hill
     /// is slick, so a ship on it slides wherever it is pointed (Ian,
     /// 2026-10-29: "make that side super slippery to encourage you to turn in").
@@ -642,8 +651,10 @@ public struct TrackEngine: Sendable {
                     state.cars[b].velocity += normal * impulse
                     
                     let hurt = max(0, effectiveCrashSpeed - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
-                    state.cars[a].damage = min(1, state.cars[a].damage + hurt)
-                    state.cars[b].damage = min(1, state.cars[b].damage + hurt)
+                    let (rearA, rearB) = Self.rammerShares(a: state.cars[a].velocity, b: state.cars[b].velocity, normal: normal,
+                                                           penalty: configuration.rammerPenalty)
+                    state.cars[a].damage = min(1, state.cars[a].damage + hurt * rearA)
+                    state.cars[b].damage = min(1, state.cars[b].damage + hurt * rearB)
                     if closing > 0.15, state.touchingPairs & bit == 0 {
                         events.append(.shipContact(
                             first: a,
@@ -656,6 +667,18 @@ public struct TrackEngine: Sendable {
                 state.touchingPairs |= bit
             }
         }
+    }
+
+    /// Who drove into whom: each ship's share of the closing speed (its own
+    /// velocity toward the other) tilts the pair's hurt toward it. A pure
+    /// rear-ender takes `1 + penalty` of the hurt and the ship it hit
+    /// `1 - penalty`; a head-on splits it evenly. The total never changes.
+    static func rammerShares(a: SIMD2<Double>, b: SIMD2<Double>, normal: SIMD2<Double>, penalty: Double) -> (Double, Double) {
+        let intoB = max(0, simd_dot(a, normal))
+        let intoA = max(0, -simd_dot(b, normal))
+        guard intoA + intoB > 1e-9 else { return (1, 1) }
+        let tilt = penalty * (intoB - intoA) / (intoA + intoB)
+        return (1 + tilt, 1 - tilt)
     }
 
     /// A touch this far under the limit is not worth a gauge, or a reliable
@@ -996,16 +1019,28 @@ public struct TrackEngine: Sendable {
         let bankStrength = hill.height > 0 ? 0 : -wallSide.sign * bank * heightOnFace * 1.8
         let bankPull = placement.normal * bankStrength
         let hillPull = placement.normal * (hill.down * hill.height * configuration.hairpinHillPull)
-        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero || hillPull != .zero,
+        // A bank turn's bank shoves the hull down toward the exit and spins
+        // the nose up it, so a ship leaves pointed out and sliding in.
+        let bankTurn = Self.bankHeight(offset: placement.offset, index: placement.sampleIndex, track: track)
+        let bankTurnPull = placement.normal * (bankTurn.down * bankTurn.height * configuration.bankTurnPull)
+        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero || hillPull != .zero || bankTurnPull != .zero,
            !car.wrecked, car.lapProgress >= 0, phase == .racing || phase == .finished {
             let slopePull = placement.normal * slope
             let alongPull = placement.tangent * slopeAlong
-            let totalPull = slopePull + alongPull + padPull + bankPull + hillPull
+            let totalPull = slopePull + alongPull + padPull + bankPull + hillPull + bankTurnPull
             car.velocity += totalPull * (configuration.slopePull * dt)
-            let up = -placement.normal * hill.down
-            let climb = simd_dot(car.velocity, up)
-            if hill.height > 0, climb > 0 {
-                car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * hill.height * dt))
+            if bankTurn.height > 0 {
+                let nose = SIMD2(cos(car.heading), sin(car.heading))
+                let up = -placement.normal * bankTurn.down
+                let across = nose.x * up.y - nose.y * up.x
+                car.spin += across * bankTurn.height * configuration.bankTurnSpin * dt
+            }
+            // Climbing either kind of slope soaks the climb, so a ship
+            // burning up it slows instead of slamming the outer rail.
+            for (down, height) in [(hill.down, hill.height), (bankTurn.down, bankTurn.height)] where height > 0 {
+                let up = -placement.normal * down
+                let climb = simd_dot(car.velocity, up)
+                if climb > 0 { car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * height * dt)) }
             }
         }
 
