@@ -49,9 +49,13 @@ public struct CarState: Equatable, Sendable {
     /// Blown up in a head-on crash (Crash Out). A wreck never moves, steers
     /// or fires again; it is ranked by how far it got.
     public var wrecked = false
-    /// Ready to pay a counter-burn: set once the ship flies nose-first
-    /// again, spent by the burn (`TrackEngine.fly`).
+    /// Ready to earn a counter-turn burst: armed on a forward-facing line,
+    /// spent after a 180° deliberate turn.
     public var counterBurnArmed = false
+    /// Accumulated deliberate nose rotation since a forward-facing turn-in.
+    public var counterTurnRadians = 0.0
+    /// Seconds left in the turn-in burst.
+    public var counterTurnBoostSeconds = 0.0
 
     public init(
         position: SIMD2<Double>,
@@ -289,14 +293,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// 0.1 s against 0.3 s comes out about 0.47 s apart a second and a half
     /// in -- the 0.2 s reaction gap, amplified 2.3x.
     public var launchBoostMax = 2.0
-    /// The counter-burn (Ian, 2026-10-28): flip the nose round against the
-    /// way the ship is travelling and burn, and the first tick of that burn
-    /// kicks this much speed along the nose, once per flip. A hairpin taken
-    /// by spinning round and burning out of it gets there a beat sooner.
-    /// About a sixth of a second of full burn: a reward, not a weapon.
+    /// Acceleration along the nose during a counter-turn burst.
     public var counterBurnKick = 0.45
-    /// Nose at least this far round from the line of travel (cosine; -0.5
-    /// is 120°) for a burn to count as a counter-burn.
+    /// Duration of the automatic drive burst after a 180°+ turn-in.
+    public var counterTurnBoostDuration = 3.0
+    /// Retained for compatibility with older tuning; counter-turns use a
+    /// 180° accumulated steering threshold.
     public var counterBurnCosine = -0.5
     /// Below this the ship is not really travelling anywhere to counter.
     public var counterBurnMinSpeed = 0.8

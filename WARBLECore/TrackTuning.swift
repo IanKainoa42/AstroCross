@@ -70,6 +70,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var kickerLaunch: Double
     /// Forward drive boost gained when taking an alternating kicker in rhythm.
     public var kickerDrive: Double
+    /// Duration of the automatic burst after a 180°+ counter-turn.
+    public var counterTurnBoostDuration: Double
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -107,7 +109,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         railHold: Double = 0.2,
         railScrape: Double = 0.35,
         kickerLaunch: Double = 0.4,
-        kickerDrive: Double = 0.14
+        kickerDrive: Double = 0.14,
+        counterTurnBoostDuration: Double = 3.0
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -145,6 +148,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.railScrape = railScrape
         self.kickerLaunch = kickerLaunch
         self.kickerDrive = kickerDrive
+        self.counterTurnBoostDuration = counterTurnBoostDuration
     }
 
     public static let defaults = TrackTuningSnapshot()
@@ -191,6 +195,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.railScrape = railScrape
         configuration.kickerLaunch = kickerLaunch
         configuration.kickerDrive = kickerDrive
+        configuration.counterTurnBoostDuration = counterTurnBoostDuration.isFinite
+            ? min(max(counterTurnBoostDuration, 0), 5) : 3.0
         return configuration
     }
 }
@@ -237,6 +243,7 @@ public final class TrackTuningStore {
     public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
     public var kickerDrive: Double { didSet { defaults.set(kickerDrive, forKey: Keys.kickerDrive) } }
+    public var counterTurnBoostDuration: Double { didSet { defaults.set(counterTurnBoostDuration, forKey: Keys.counterTurnBoostDuration) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -277,6 +284,7 @@ public final class TrackTuningStore {
         static let railScrape = "warble.railScrape1"
         static let kickerLaunch = "warble.kickerLaunch3"
         static let kickerDrive = "warble.kickerDrive3"
+        static let counterTurnBoostDuration = "warble.counterTurnBoostDuration1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -322,6 +330,7 @@ public final class TrackTuningStore {
         railScrape = read(Keys.railScrape, fallback.railScrape)
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
         kickerDrive = read(Keys.kickerDrive, fallback.kickerDrive)
+        counterTurnBoostDuration = read(Keys.counterTurnBoostDuration, fallback.counterTurnBoostDuration)
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -361,7 +370,8 @@ public final class TrackTuningStore {
             railHold: railHold,
             railScrape: railScrape,
             kickerLaunch: kickerLaunch,
-            kickerDrive: kickerDrive
+            kickerDrive: kickerDrive,
+            counterTurnBoostDuration: counterTurnBoostDuration
         )
     }
 
@@ -403,5 +413,6 @@ public final class TrackTuningStore {
         railScrape = fallback.railScrape
         kickerLaunch = fallback.kickerLaunch
         kickerDrive = fallback.kickerDrive
+        counterTurnBoostDuration = fallback.counterTurnBoostDuration
     }
 }

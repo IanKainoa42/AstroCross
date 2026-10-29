@@ -111,9 +111,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// damage, toss lip, hairpin bowl, slope pads, inside berms); pinned by
     /// `WireFingerprintTests` from here on.
     /// 44: outside berm bank force, which changes guest-predicted movement.
+    /// 45: accumulated counter-turn and remaining burst duration.
     /// weapons cold through lap one, four-abreast grid, reverse-order grid
     /// from the last race (`GrandPrix.previousRace`).
-    public static let currentVersion: UInt16 = 44
+    public static let currentVersion: UInt16 = 45
 
     public var version: UInt16
     public var sequence: UInt64
@@ -178,7 +179,7 @@ public struct WireCodec: Sendable {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 14
+    static let fieldsPerCar = 16
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -243,6 +244,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                     + 4096 * Int(max(0, min(4095, (car.spin * 16).rounded() + 2048)))),
                 Float(car.rutWobbleIntensity),
                 Float(car.railOffset),
+                Float(car.counterTurnRadians),
+                Float(car.counterTurnBoostSeconds),
             ]
         }
     }
@@ -348,6 +351,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.spin = Double((bookkeeping >> 12) - 2048) / 16
             car.rutWobbleIntensity = Double(f[12])
             car.railOffset = Double(f[13])
+            car.counterTurnRadians = Double(f[14])
+            car.counterTurnBoostSeconds = Double(f[15])
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

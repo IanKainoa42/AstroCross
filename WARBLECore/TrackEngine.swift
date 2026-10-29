@@ -515,17 +515,28 @@ public struct TrackEngine: Sendable {
         if control.thrust {
             acceleration += nose * (configuration.thrustAcceleration * power)
         }
-        // Counter-burn: re-armed by flying nose-first, paid once when the
-        // pilot burns with the nose swung round against the travel.
+        // Counter-turn: re-arm on a forward-facing line, measure deliberate
+        // steering away from travel, then grant a sustained burst once the
+        // nose has been turned through at least 180 degrees.
         let travelling = simd_length(car.velocity)
         if travelling > configuration.counterBurnMinSpeed {
             let along = simd_dot(nose, car.velocity) / travelling
-            if along > -configuration.counterBurnCosine {
+            if along > 0.7, !car.counterBurnArmed {
                 car.counterBurnArmed = true
-            } else if car.counterBurnArmed, control.thrust, along < configuration.counterBurnCosine {
-                car.counterBurnArmed = false
-                car.velocity += nose * (configuration.counterBurnKick * power)
+                car.counterTurnRadians = 0
             }
+            if car.counterBurnArmed, abs(control.torque) > 0.001 {
+                car.counterTurnRadians += control.torque * configuration.torqueRate * power * dt
+            }
+            if car.counterBurnArmed, abs(car.counterTurnRadians) >= .pi, along < -0.7 {
+                car.counterBurnArmed = false
+                car.counterTurnRadians = 0
+                car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
+            }
+        }
+        if car.counterTurnBoostSeconds > 0 {
+            acceleration += nose * (configuration.counterBurnKick * power)
+            car.counterTurnBoostSeconds = max(0, car.counterTurnBoostSeconds - dt)
         }
         if control.tractor {
             acceleration -= nose * (configuration.retroAcceleration * power)
