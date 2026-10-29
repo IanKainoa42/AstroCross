@@ -552,12 +552,9 @@ extension RailShapeEditor {
                 tarmac.addLines(run.slots.map { left[$0] } + run.slots.reversed().map { right[$0] })
                 tarmac.closeSubpath()
             }
-            if raised {
-                context.blendMode = .clear
-                context.fill(tarmac, with: .color(.black))
-                context.blendMode = .normal
-            }
-            context.fill(tarmac, with: .color(.white.opacity(0.12)))
+            // Raised road overlaps stay translucent in the builder so the
+            // ground-level route remains visible beneath bridges and crossings.
+            context.fill(tarmac, with: .color(.white.opacity(raised ? 0.045 : 0.12)))
             drawSlopes(in: &context, view: view, indices: indices, raised: raised)
             for run in runs where run.raised == raised {
                 var rails = Path()

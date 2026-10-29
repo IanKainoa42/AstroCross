@@ -484,9 +484,14 @@ extension TrackScene {
         chunk.hairpinLip.lineWidth = stroke(0.03 * Self.weight(.hairpin), atLeast: 2.6 * Self.weight(.hairpin))
         chunk.hairpinLip.lineCap = .round
         chunk.hairpinLip.zPosition = 4.3
-        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.22)
-        chunk.hairpinMound.strokeColor = Self.hairpinColor.withAlphaComponent(0.3)
-        chunk.hairpinMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.hairpinMarks.strokeColor = SKColor(red: 1.0, green: 0.78, blue: 0.22, alpha: 0.98)
+        chunk.hairpinMarks.lineWidth = stroke(0.035, atLeast: 2.8)
+        chunk.hairpinMarks.lineCap = .round
+        chunk.hairpinMarks.lineJoin = .round
+        chunk.hairpinMarks.zPosition = 1.9
+        chunk.hairpinMound.fillColor = Self.hairpinColor.withAlphaComponent(0.52)
+        chunk.hairpinMound.strokeColor = Self.hairpinColor.withAlphaComponent(0.72)
+        chunk.hairpinMound.lineWidth = stroke(0.014, atLeast: 1.2)
         chunk.hairpinMound.lineJoin = .round
 
         let kerbWidth = 0.016 * pointsPerUnit
@@ -561,6 +566,26 @@ extension TrackScene {
         }
         chunk.guideLines.path = guidePath
         chunk.laneDividers.path = dividerPath
+
+        // Repeated arrowheads painted on the actual racing surface make a
+        // hairpin read as a deliberate U-turn rather than an ordinary bend.
+        let hairpinMarkPath = CGMutablePath()
+        for (i, _) in marks(start ..< end, every: 0.42) {
+            let index = wrap(i)
+            guard track.inHairpin[index] else { continue }
+            let sample = track.samples[index]
+            let road = track.leftWidth[index] + track.rightWidth[index]
+            let halfAcross = min(road * 0.38, 0.19)
+            let length = min(road * 0.34, 0.17)
+            let tip = sample.point + sample.tangent * length
+            let back = sample.point - sample.tangent * (length * 0.7)
+            let left = back + sample.normal * halfAcross
+            let right = back - sample.normal * halfAcross
+            hairpinMarkPath.move(to: CGPoint(x: left.x, y: left.y))
+            hairpinMarkPath.addLine(to: CGPoint(x: tip.x, y: tip.y))
+            hairpinMarkPath.addLine(to: CGPoint(x: right.x, y: right.y))
+        }
+        chunk.hairpinMarks.path = hairpinMarkPath
 
         // Ring marks across the road in rows, each tipped the exact way the
         // slope pulls there -- across, onward, back, or on a slant -- and

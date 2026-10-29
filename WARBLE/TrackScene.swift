@@ -295,6 +295,9 @@ final class TrackScene: SKScene {
         let dashes = SKShapeNode()
         let guideLines = SKShapeNode()
         let laneDividers = SKShapeNode()
+        /// Bright direction chevrons across the road make a U-turn readable
+        /// before a pilot reaches the hairpin's outside wall.
+        let hairpinMarks = SKShapeNode()
         /// The inside berm's mound: a fill that swells in the middle.
         let centerBermMound = SKShapeNode()
         let centerBermGlow = SKShapeNode()
@@ -335,7 +338,7 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
+            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + slopeShades + slopeArrows + bermBands
                 + [bermMound, hairpinMound, bermCrest, bermLip, hairpinLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
@@ -377,7 +380,7 @@ final class TrackScene: SKScene {
 
         init() {
             ground = Painting(z: 0, [tarmac])
-            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite, hairpinMarks])
             rails = Painting(z: 3, [bermMound, hairpinMound, halo, core, bermCrest, bermLip, hairpinLip, kickers, teeth, jumps, dents])
         }
     }
