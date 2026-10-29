@@ -951,8 +951,17 @@ public struct TrackEngine: Sendable {
         let slope = track.slope(at: placement.sampleIndex)
         let slopeAlong = track.slopeAlong(at: placement.sampleIndex)
         let padPull = track.padPull(at: placement.sampleIndex, offset: placement.offset)
-        if slope != 0 || slopeAlong != 0 || padPull != .zero, car.lapProgress >= 0, phase == .racing || phase == .finished {
-            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong + padPull) * (configuration.slopePull * dt)
+        // The bowl banks toward the inside of the corner, so gravity on the
+        // bank guides a rider down toward the low line. This is strongest
+        // high on the face and near the outside rail; the middle remains a
+        // fast, comparatively flat line for riders who cut underneath.
+        let wallSide: RailSide = placement.offset >= 0 ? .left : .right
+        let bank = track.bermBank[placement.sampleIndex]
+        let halfWidth = max(1e-6, wallSide == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
+        let heightOnFace = TrackGeometry.smoothstep(0.25, 0.95, abs(placement.offset) / halfWidth)
+        let bankPull = placement.normal * (-wallSide.sign * bank * heightOnFace * 1.8)
+        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero, car.lapProgress >= 0, phase == .racing || phase == .finished {
+            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong + padPull + bankPull) * (configuration.slopePull * dt)
         }
 
         // A rut is as wide as a hull whatever the road's width, so its

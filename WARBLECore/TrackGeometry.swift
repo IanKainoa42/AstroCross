@@ -40,6 +40,8 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Bank strength on each rail, independent of the inset depth.
     public let bermLeft: [Double]
     public let bermRight: [Double]
+    /// Cross-road bank strength of each outside berm.
+    public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
     public let centerBerm: [Double]
     /// How hard a gravity slope pulls a ship across the road here, a share
@@ -351,6 +353,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
+        var bermBank = bermLeft
         var centerBerm = bermLeft
         var slopeAcross = bermLeft
         var slopeAlong = bermLeft
@@ -435,6 +438,10 @@ public struct TrackGeometry: Equatable, Sendable {
             let b = samples[ahead].tangent
             curvature[index] = atan2(a.x * b.y - a.y * b.x, simd_dot(a, b)) / max(walked, 1e-9)
         }
+        for index in 0 ..< count {
+            let outside: RailSide = curvature[index] >= 0 ? .right : .left
+            bermBank[index] = outside == .left ? bermLeft[index] : bermRight[index]
+        }
         let unpinchedLeft = left
         let unpinchedRight = right
         Self.pinchInsideWalls(left: &left, right: &right, samples: samples, segments: segments)
@@ -505,6 +512,7 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
+        self.bermBank = bermBank
         self.centerBerm = centerBerm
         slope = slopeAcross
         self.slopeAlong = slopeAlong

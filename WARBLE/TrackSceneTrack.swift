@@ -728,31 +728,28 @@ extension TrackScene {
                 path.addLine(to: rail(side, i + 1))
             }
             func inward(_ i: Int) -> SIMD2<Double> { -track.samples[wrap(i)].normal * side.sign }
-            func bank(_ i: Int) -> Double { 0.4 * track.halfWidth(side, index: wrap(i)) * track.berm(side, at: wrap(i)) }
-            // A mound of dirt heaped behind the rail, off the road: thin at
-            // the ends of the whole painted run, swelling in its middle.
-            // Drawn only -- the road and the hold are untouched.
+            func bank(_ i: Int) -> Double {
+                track.halfWidth(side, index: wrap(i)) * 0.72 * track.berm(side, at: wrap(i))
+            }
+            func insideFace(_ i: Int, _ share: Double) -> CGPoint {
+                point(track.railPoint(side, index: wrap(i), deformation: deformation)
+                    + inward(i) * (bank(i) * share))
+            }
+            // A curved quarter-pipe face rises from the low line to the lip.
+            // The layered bands are the visible cross-section of the riding
+            // surface, not a dirt mound hidden behind the rail.
             for stretch in Self.runs(of: run.filter(hairpin)) + Self.runs(of: run.filter { !hairpin($0) }) {
                 var first = stretch[0], last = stretch[stretch.count - 1]
                 while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
                 while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
-                let span = Double(max(1, last - first))
-                func heap(_ i: Int) -> Double {
-                    Self.bermMoundDepth * (0.25 + 0.75 * pow(sin(Double.pi * Double(i - first) / span), 0.7))
-                }
-                func behind(_ i: Int, _ share: Double) -> CGPoint {
-                    point(track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i) * (heap(i) * share))
-                }
                 let mound = stretch.allSatisfy(hairpin) ? hairpinMoundPath : bermMoundPath
-                mound.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { behind($0, 1) })
+                mound.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
                 mound.closeSubpath()
-                bermCrestPath.addLines(between: stretch.map { behind($0, 0.5) })
+                bermCrestPath.addLines(between: stretch.map { insideFace($0, 0.6) })
                 for (band, path) in bermBands.enumerated() {
                     let share = Double(3 - band) / 3
                     let outer = stretch.map { rail(side, $0) }
-                    let inner = stretch.reversed().map { i in
-                        point(track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank(i) * share))
-                    }
+                    let inner = stretch.reversed().map { insideFace($0, share) }
                     path.addLines(between: outer + inner)
                     path.closeSubpath()
                 }
