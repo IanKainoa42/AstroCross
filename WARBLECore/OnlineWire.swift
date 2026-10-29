@@ -110,10 +110,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 40: builds 82-98 changed physics and tracks under 39 (hit-weighted
     /// damage, toss lip, hairpin bowl, slope pads, inside berms); pinned by
     /// `WireFingerprintTests` from here on.
-    /// 43: counter-burn kick (armed bit 8 of the snapshot's packed word),
+    /// 44: outside berm bank force, which changes guest-predicted movement.
     /// weapons cold through lap one, four-abreast grid, reverse-order grid
     /// from the last race (`GrandPrix.previousRace`).
-    public static let currentVersion: UInt16 = 43
+    public static let currentVersion: UInt16 = 44
 
     public var version: UInt16
     public var sequence: UInt64

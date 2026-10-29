@@ -957,11 +957,16 @@ public struct TrackEngine: Sendable {
         // fast, comparatively flat line for riders who cut underneath.
         let wallSide: RailSide = placement.offset >= 0 ? .left : .right
         let bank = track.bermBank[placement.sampleIndex]
-        let halfWidth = max(1e-6, wallSide == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
-        let heightOnFace = TrackGeometry.smoothstep(0.25, 0.95, abs(placement.offset) / halfWidth)
-        let bankPull = placement.normal * (-wallSide.sign * bank * heightOnFace * 1.8)
-        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero, car.lapProgress >= 0, phase == .racing || phase == .finished {
-            car.velocity += (placement.normal * slope + placement.tangent * slopeAlong + padPull + bankPull) * (configuration.slopePull * dt)
+        let bankHalfWidth = max(1e-6, wallSide == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
+        let heightOnFace = TrackGeometry.smoothstep(0.25, 0.95, abs(placement.offset) / bankHalfWidth)
+        let bankStrength = -wallSide.sign * bank * heightOnFace * 1.8
+        let bankPull = placement.normal * bankStrength
+        if slope != 0 || slopeAlong != 0 || padPull != .zero || bankPull != .zero,
+           !car.wrecked, car.lapProgress >= 0, phase == .racing || phase == .finished {
+            let slopePull = placement.normal * slope
+            let alongPull = placement.tangent * slopeAlong
+            let totalPull = slopePull + alongPull + padPull + bankPull
+            car.velocity += totalPull * (configuration.slopePull * dt)
         }
 
         // A rut is as wide as a hull whatever the road's width, so its
