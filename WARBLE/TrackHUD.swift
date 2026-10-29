@@ -298,6 +298,8 @@ struct LaunchCallout: View {
     /// A flooded engine: pumps of the gas still owed, nil once it runs.
     let pumpsLeft: Int?
     let weaponsCold: Double
+    /// Shown off the line only; the pads keep their lock for the lap.
+    var coldFirstLap = false
 
     var body: some View {
         VStack(spacing: 4) {
@@ -323,7 +325,7 @@ struct LaunchCallout: View {
                     .accessibilityIdentifier("relight-pumps")
             }
             if weaponsCold > 0 {
-                Label("WEAPONS ARM IN \(Int(weaponsCold.rounded(.up)))", systemImage: "lock.fill")
+                Label(coldFirstLap ? "WEAPONS ARM AFTER LAP 1" : "WEAPONS ARM IN \(Int(weaponsCold.rounded(.up)))", systemImage: "lock.fill")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.6))
                     .accessibilityIdentifier("weapons-cold")

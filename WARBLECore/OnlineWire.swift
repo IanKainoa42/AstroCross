@@ -110,7 +110,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 40: builds 82-98 changed physics and tracks under 39 (hit-weighted
     /// damage, toss lip, hairpin bowl, slope pads, inside berms); pinned by
     /// `WireFingerprintTests` from here on.
-    public static let currentVersion: UInt16 = 42
+    /// 43: counter-burn kick (armed bit 8 of the snapshot's packed word),
+    /// weapons cold through lap one, four-abreast grid, reverse-order grid
+    /// from the last race (`GrandPrix.previousRace`).
+    public static let currentVersion: UInt16 = 43
 
     public var version: UInt16
     public var sequence: UInt64
@@ -227,7 +230,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(min(63, max(0, car.lapsCompleted))
                     + 64 * Int((min(1, max(0, car.damage)) * 1000).rounded())),
                 Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
-                    + (car.wrecked ? 4 : 0) + (car.railContact ? 16 : 0)),
+                    + (car.wrecked ? 4 : 0) + (car.counterBurnArmed ? 8 : 0) + (car.railContact ? 16 : 0)),
                 // What the next tick's physics reads besides the motion: the
                 // strike cooldown (under 16), the rut wobble left (under 64),
                 // whether the ship is in a rut and which way it wobbles, and
@@ -336,6 +339,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.thrusting = packed & 1 != 0
             car.retroing = packed & 2 != 0
             car.wrecked = packed & 4 != 0
+            car.counterBurnArmed = packed & 8 != 0
             car.railContact = packed & 16 != 0
             car.strikeCooldown = bookkeeping & 15
             car.rutWobbleTicks = (bookkeeping >> 4) & 63

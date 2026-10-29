@@ -400,6 +400,10 @@ final class TrackScene: SKScene {
         var bodyScale: CGFloat = 1
         /// How far the plumes' length jumps frame to frame, from the look.
         var flicker: CGFloat = 0.1
+        /// Last frame's counter-burn arm, so the frame it is spent flares.
+        var counterBurnArmed = false
+        /// When the last counter-burn fired, for the flare's fade.
+        var counterBurnAt: CFTimeInterval = -1
 
         init(
             body: SKShapeNode,
@@ -634,6 +638,15 @@ final class TrackScene: SKScene {
             ship.flame.position = position
             ship.flame.zRotation = heading
             ship.flame.isHidden = !car.thrusting || car.wrecked
+            // A counter-burn's kick: the arm spent on a burning ship. Read
+            // off the snapshot, so a guest sees every ship's flare too.
+            if ship.counterBurnArmed, !car.counterBurnArmed, car.thrusting, !car.wrecked {
+                ship.counterBurnAt = now
+                flareCounterBurn(at: position, heading: heading, tint: ship.glow.fillColor, radius: radius)
+            }
+            ship.counterBurnArmed = car.counterBurnArmed
+            let flare = ship.counterBurnAt < 0 ? 0 : max(0, 1 - (now - ship.counterBurnAt) / Self.counterBurnFlareSeconds)
+            ship.flame.setScale(1 + 1.1 * CGFloat(flare * flare))
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
             ship.body.alpha = car.wrecked ? 0.3 : 1

@@ -568,4 +568,24 @@ extension TrackScene {
         pullArrow.setScale(0.75 + 0.45 * share)
         pullArrow.alpha = 0.45 + 0.5 * share
     }
+
+    // MARK: Counter-burn
+
+    static let counterBurnFlareSeconds = 0.35
+
+    /// A counter-burn's kick: a bright ring thrown off the tail as the
+    /// flame doubles for a moment (the flame itself in `update`).
+    func flareCounterBurn(at position: CGPoint, heading: CGFloat, tint: SKColor, radius: CGFloat) {
+        let ring = SKShapeNode(circleOfRadius: radius * 1.2)
+        ring.strokeColor = .white
+        ring.glowWidth = 3
+        ring.lineWidth = 2
+        ring.fillColor = tint.withAlphaComponent(0.25)
+        ring.position = CGPoint(x: position.x - cos(heading) * radius * 1.4, y: position.y - sin(heading) * radius * 1.4)
+        ring.zPosition = 30
+        actorLayer.addChild(ring)
+        let grow = SKAction.scale(to: 2.6, duration: Self.counterBurnFlareSeconds)
+        grow.timingMode = .easeOut
+        ring.run(.sequence([.group([grow, .fadeOut(withDuration: Self.counterBurnFlareSeconds)]), .removeFromParent()]))
+    }
 }

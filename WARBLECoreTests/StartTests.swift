@@ -48,16 +48,37 @@ import simd
         #expect(StartingGrid.order(field: 1, pilots: 1) == [0])
     }
 
-    @Test func midGrandPrixTheLeaderStartsOnPole() {
+    @Test func theLastRacesWinnerStartsLast() {
         var series = GrandPrix(rounds: 4, cars: 4)
         series.record([2, 0, 3, 1])
-        #expect(StartingGrid.order(field: 4, pilots: 1, series: series) == [2, 0, 3, 1])
-        // Round one has no table yet, and a finished series is over.
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: series) == [1, 3, 0, 2])
+        // The latest round, not the table.
+        series.record([0, 1, 2, 3])
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: series) == [3, 2, 1, 0])
+        // No race flown yet: the old grid.
         #expect(StartingGrid.order(field: 4, pilots: 1, series: GrandPrix(rounds: 4, cars: 4)) == [1, 2, 3, 0])
+        // A finished series, or a plain race, grids the next one too, and
+        // the reverse survives the restart.
         let done = GrandPrix(rounds: 1, cars: 4, results: [[2, 0, 3, 1]])
-        #expect(StartingGrid.order(field: 4, pilots: 1, series: done) == [1, 2, 3, 0])
-        // A table for another field size never seats this one.
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: done) == [1, 3, 0, 2])
+        #expect(StartingGrid.order(field: 4, pilots: 1, series: done.restarted()) == [1, 3, 0, 2])
+        // A race on another field size never seats this one.
         #expect(StartingGrid.order(field: 5, pilots: 1, series: series) == [1, 2, 3, 4, 0])
+    }
+
+    @Test func theGridIsFourAbreastAndClear() {
+        for id in ["oval", "bristler", "warble", "wigglywoo"] {
+            let track = TrackCatalog.track(id: id)
+            let radius = TrackConfiguration().shipRadius
+            let slots = (0 ..< 12).map { track.gridSlot($0, shipRadius: radius).position }
+            for a in slots.indices {
+                for b in slots.indices where b > a {
+                    #expect(simd_distance(slots[a], slots[b]) > radius * 2.5, "\(id): slots \(a) and \(b) touch")
+                }
+            }
+            // The front row spans the road, not a lane down the middle.
+            #expect(simd_distance(slots[0], slots[3]) > 0.35, "\(id): front row is bunched")
+        }
     }
 
     @Test func aPilotQualifiesOnTheirForm() {
@@ -249,6 +270,14 @@ import simd
             #expect(!race.lastEvents.contains { if case .boltFired(0, _) = $0 { true } else { false } })
         }
         #expect(TrackEngine.weaponsColdSecondsRemaining(state: race.state, configuration: race.configuration) > 0)
+        // Past the seconds, the opening lap still holds them (Ian, 2026-10-28).
+        for tick in 0 ..< 10 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, fire: tick % 2 == 0))
+            #expect(!race.lastEvents.contains { if case .boltFired(0, _) = $0 { true } else { false } })
+        }
+        #expect(TrackEngine.firstLapCold(race.state))
+        // Someone starts lap two: live for everyone.
+        race.state.cars[1].lapsCompleted = 1
         var fired = false
         for tick in 0 ..< 10 {
             race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, fire: tick % 2 == 0))

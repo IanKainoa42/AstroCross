@@ -168,6 +168,9 @@ public struct ShipPredictor: Sendable {
     /// cast to catch and a rope to haul towards.
     private var field: [CarState] = []
     private var fieldTick: UInt64 = 0
+    /// The race length as the host last told it: weapons stay cold until
+    /// someone starts lap two of a longer race (`TrackEngine.firstLapCold`).
+    private var lapsToWin = 1
     /// What is left of the last correction: added to `car` when drawn, and
     /// decaying towards zero.
     private var positionOffset = SIMD2<Double>.zero
@@ -255,6 +258,7 @@ public struct ShipPredictor: Sendable {
         if let field {
             self.field = field.cars
             fieldTick = acknowledgedTick
+            lapsToWin = field.lapsToWin
             // From the wire: a non-finite clock would trap the tick maths.
             elapsed = field.elapsed.isFinite ? min(max(field.elapsed, 0), 86_400) : elapsed
             if let held = field.ropes.first(where: { $0.owner == 0 }) {
@@ -355,7 +359,9 @@ public struct ShipPredictor: Sendable {
         // `weaponsColdSeconds` of steps.
         let step = configuration.stepDuration
         if phase != .countdown { elapsed += step }
-        let cold = Int((elapsed / step).rounded()) < Int((configuration.weaponsColdSeconds / step).rounded())
+        let firstLap = phase == .racing && lapsToWin > 1
+            && car.lapsCompleted < 1 && !field.contains { $0.lapsCompleted >= 1 }
+        let cold = firstLap || Int((elapsed / step).rounded()) < Int((configuration.weaponsColdSeconds / step).rounded())
         let settled = TrackEngine.stepShip(
             car,
             control: input,

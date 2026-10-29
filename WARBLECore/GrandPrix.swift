@@ -17,13 +17,21 @@ public struct GrandPrix: Codable, Equatable, Sendable {
     /// The track for each round, first to last. Empty online: the table
     /// votes each one instead.
     public var trackIDs: [String]
+    /// The finishing order of the race flown just before this series
+    /// started (the last round of the one before, or the last plain race),
+    /// so round one can still be gridded in reverse of it.
+    public var previousRace: [Int]?
 
-    public init(rounds: Int, cars: Int, results: [[Int]] = [], trackIDs: [String] = []) {
+    public init(rounds: Int, cars: Int, results: [[Int]] = [], trackIDs: [String] = [], previousRace: [Int]? = nil) {
         self.rounds = max(1, min(GrandPrix.maximumRounds, rounds))
         self.cars = max(1, cars)
         self.results = results
         self.trackIDs = trackIDs
+        self.previousRace = previousRace
     }
+
+    /// The order of the last race flown, this series or the one before.
+    public var lastRace: [Int]? { results.last ?? previousRace }
 
     /// A one-race series: today's plain race, no table shown.
     public var isSingleRace: Bool { rounds == 1 }
@@ -94,7 +102,7 @@ public struct GrandPrix: Codable, Equatable, Sendable {
 
     /// The series again from round one, same length, same grid, same tracks.
     public func restarted() -> GrandPrix {
-        GrandPrix(rounds: rounds, cars: cars, trackIDs: trackIDs)
+        GrandPrix(rounds: rounds, cars: cars, trackIDs: trackIDs, previousRace: lastRace)
     }
 
     /// Round one on `first`, then onward through `catalog` in order, wrapping

@@ -582,7 +582,11 @@ extension OnlineMatchCoordinator {
         lobbyTask = nil
         // A finished series stays on the lobby to be read; the next go
         // starts a new one.
-        if series.isComplete { series = freshSeries() }
+        if series.isComplete {
+            let last = series.lastRace
+            series = freshSeries()
+            series.previousRace = last
+        }
         var setup = preferredTuning
         setup.trackID = lobby.winner(fallback: preferredTuning.trackID, roll: Int.random(in: 0 ..< 1_000_000))
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)

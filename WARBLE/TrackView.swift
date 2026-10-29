@@ -138,7 +138,8 @@ struct TrackView: View {
                 if session.phase != .finished, session.launchCall != nil || session.phase == .racing && session.weaponsColdSecondsRemaining > 0 {
                     LaunchCallout(grade: session.launchCall, reaction: session.launchReaction,
                                   pumpsLeft: session.flooded ? session.pumpsLeft : nil,
-                                  weaponsCold: session.weaponsColdSecondsRemaining)
+                                  weaponsCold: session.weaponsColdSecondsRemaining,
+                                  coldFirstLap: session.weaponsColdFirstLap)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)

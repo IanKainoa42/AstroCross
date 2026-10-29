@@ -10,6 +10,7 @@ struct BotContext {
     let state: TrackState
     let carIndex: Int
     let weaponCooldownTicks: Int
+    var weaponsCold = false
     var car: CarState { state.cars[carIndex] }
     var traffic: [CarState] { state.cars.enumerated().filter { $0.offset != carIndex && !$0.element.wrecked }.map(\.element) }
     func steering(offset: Double? = nil, pace: Double? = nil, car: CarState? = nil) -> PlayerInput {
@@ -76,7 +77,7 @@ struct BotDriver: Sendable {
         else { assistance += (request - assistance) * (1 - exp(-dt / 0.75)) }
         let offset = route.flatMap { $0.maneuver == .cleanLine || $0.maneuver == .wallSwing ? nil : $0.normalizedOffset }
         let input = c.steering(offset: offset, pace: c.configuration.rivalPace * (1 + assistance))
-        let armed = c.state.elapsed < max(2.0, c.configuration.weaponsColdSeconds)
+        let armed = c.weaponsCold || c.state.elapsed < max(2.0, c.configuration.weaponsColdSeconds)
             ? input : weapons.apply(to: input, route: route, context: c)
         return BotDecision(input: BotTraffic.avoid(armed, context: c), maneuver: weapons.maneuver ?? route?.maneuver ?? .cleanLine)
     }

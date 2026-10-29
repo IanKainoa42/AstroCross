@@ -853,9 +853,12 @@ public struct TrackGeometry: Equatable, Sendable {
         (railPoint(.left, index: 0), railPoint(.right, index: 0))
     }
 
-    /// Track units between one grid row and the next. Was 0.24, with only a
-    /// 0.06 stagger, before the start lights.
-    public static let gridRowSpacing = 0.34
+    /// Track units between one grid row and the next. Was 0.34 two abreast
+    /// (0.24 before the start lights); four abreast at 0.68 keeps a full
+    /// field as long as it was, with each ship a sixth of a unit clear.
+    public static let gridRowSpacing = 0.68
+    /// Ships per grid row.
+    public static let gridColumns = 4
 
     public struct GridSlot: Equatable, Sendable {
         public var position: SIMD2<Double>
@@ -863,18 +866,22 @@ public struct TrackGeometry: Equatable, Sendable {
         public var sampleIndex: Int
     }
 
-    /// Two abreast behind the line, front row first, the right-hand column
-    /// staggered back half a row, like a kart or F1 grid: every ship has
-    /// clear road off its nose, and a full field is strung out far enough
-    /// that the back of the grid is not one long queue of tails to shoot at.
+    /// Four abreast behind the line, front row first, in echelon: each
+    /// column a quarter row behind the one to its left, so every ship has
+    /// clear road off its nose and the order off the line is never a tie.
+    /// The lanes spread across most of the road (Ian, 2026-10-28: "more
+    /// space to start") and pinch in where a road is narrow.
     public func gridSlot(_ slot: Int, shipRadius: Double) -> GridSlot {
-        let row = slot / 2
-        let column = slot % 2
-        let back = 0.16 + Self.gridRowSpacing * Double(row) + (column == 1 ? Self.gridRowSpacing / 2 : 0)
+        let columns = Self.gridColumns
+        let row = slot / columns
+        let column = slot % columns
+        let back = 0.16 + Self.gridRowSpacing * (Double(row) + Double(column) / Double(columns))
         let index = index(from: 0, advancing: -back)
         let sample = samples[index]
         let room = max(0, minimumHalfWidth(at: index) - shipRadius - 0.012)
-        let lateral = (column == 0 ? 1.0 : -1.0) * min(room, 0.09)
+        // Lanes evenly across ±spread, left to right: 0.75, 0.25, -0.25, -0.75.
+        let lane = 1 - (2 * Double(column) + 1) / Double(columns)
+        let lateral = lane * min(room, 0.32)
         return GridSlot(
             position: sample.point + sample.normal * lateral,
             heading: atan2(sample.tangent.y, sample.tangent.x),

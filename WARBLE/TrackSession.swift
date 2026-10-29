@@ -19,6 +19,8 @@ final class TrackSession {
     private(set) var redLights = 0
     private(set) var weaponsLocked = false
     private(set) var weaponsColdSecondsRemaining = 0.0
+    /// Weapons held cold until the leader starts lap two.
+    private(set) var weaponsColdFirstLap = false
     private(set) var ropeAttached = false
     private(set) var playerDamage = 0.0
     private(set) var isPaused = false
@@ -234,6 +236,7 @@ final class TrackSession {
         guard let online else { return soloSeries }
         var table = online.series
         table.results = table.results.map { $0.map { OnlineSeating.localCar($0, seat: seat) } }
+        table.previousRace = table.previousRace?.map { OnlineSeating.localCar($0, seat: seat) }
         return table
     }
 
@@ -324,7 +327,9 @@ final class TrackSession {
         let lights = TrackEngine.redLights(tick: state.tick, configuration: engine.configuration)
         if redLights != lights { redLights = lights }
         let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
-        let locked = state.phase != .finished && rawCold > 0
+        let firstLap = state.phase == .racing && TrackEngine.firstLapCold(state)
+        if weaponsColdFirstLap != firstLap { weaponsColdFirstLap = firstLap }
+        let locked = state.phase != .finished && (rawCold > 0 || firstLap)
         if weaponsLocked != locked { weaponsLocked = locked }
         let quantizedCold = (rawCold * 10).rounded(.up) / 10
         if weaponsColdSecondsRemaining != quantizedCold { weaponsColdSecondsRemaining = quantizedCold }
@@ -498,7 +503,7 @@ final class TrackSession {
         // A beam held on and sweeping shows its cone through the delay.
         let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
         scene.aimReady = state.phase == .racing && !attached
-            && rawCold == 0 && (timestamp >= previewCooldownUntil || rope)
+            && rawCold == 0 && !TrackEngine.firstLapCold(state) && (timestamp >= previewCooldownUntil || rope)
         scene.beamOn = rope
 
         let isThrusting = thrust && state.phase == .racing
@@ -979,7 +984,7 @@ final class TrackSession {
         if let online {
             return StartingGrid.order(field: field, pilots: online.seating.count, series: online.series)
         }
-        if !finishedThisLaunch, (series?.roundsDone ?? 0) == 0 {
+        if !finishedThisLaunch, series?.lastRace == nil {
             return StartingGrid.order(field: field, pilotSlot: Int.random(in: 0 ..< field))
         }
         return StartingGrid.order(field: field, pilots: 1, series: series, form: PilotFormStore.shared.form.rating ?? 0.5)

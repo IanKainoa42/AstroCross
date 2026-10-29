@@ -1474,7 +1474,12 @@ struct SettleTests {
         var engine = CloseRacingFixtures.engine(rivals: 3)
         // The pilot sits on the grid while the rivals get going: flown
         // straight off a launch boost they would wreck on the first bend.
+        // Crash Out waits until they are clear: on the four-wide grid a rival
+        // launching from the row behind can ram the parked pilot.
+        let crashOut = engine.configuration.crashOutEnabled
+        engine.configuration.crashOutEnabled = false
         for _ in 0 ..< 1500 { engine.step(inputs: [0: .idle(tick: engine.state.tick)]) }
+        engine.configuration.crashOutEnabled = crashOut
         #expect(engine.state.phase == .racing)
         // Park the pilot a nose ahead of every rival, then wreck them there.
         let lead = engine.state.cars.dropFirst().map(\.lapProgress).max()! + 0.02

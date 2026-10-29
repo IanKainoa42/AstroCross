@@ -56,6 +56,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bermDrive: Double
     /// How hard a berm holds a riding ship against itself.
     public var bermHold: Double
+    /// Extra speed the inside (cyan) berm hands a ship riding its line.
+    public var insideBermDrive: Double
+    /// How hard the inside berm stops a ship drifting wide off its line.
+    public var insideBermHold: Double
+    /// How fast the inside berm swings a ship's travel onto its line.
+    public var insideBermSteer: Double
     /// How hard a plain rail holds a riding ship: harder than a berm.
     public var railHold: Double
     /// Share of speed per second a plain rail scrapes off a ship riding it.
@@ -95,6 +101,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bermGrab: Double = 0.15,
         bermDrive: Double = 0.18,
         bermHold: Double = 0.8,
+        insideBermDrive: Double = 0.18,
+        insideBermHold: Double = 8.0,
+        insideBermSteer: Double = 4.0,
         railHold: Double = 0.2,
         railScrape: Double = 0.35,
         kickerLaunch: Double = 0.4,
@@ -129,6 +138,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.bermGrab = bermGrab
         self.bermDrive = bermDrive
         self.bermHold = bermHold
+        self.insideBermDrive = insideBermDrive
+        self.insideBermHold = insideBermHold
+        self.insideBermSteer = insideBermSteer
         self.railHold = railHold
         self.railScrape = railScrape
         self.kickerLaunch = kickerLaunch
@@ -172,6 +184,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.bermGrab = bermGrab
         configuration.bermDrive = bermDrive
         configuration.bermHold = bermHold
+        configuration.insideBermDrive = insideBermDrive
+        configuration.insideBermHold = insideBermHold
+        configuration.insideBermSteer = insideBermSteer
         configuration.railHold = railHold
         configuration.railScrape = railScrape
         configuration.kickerLaunch = kickerLaunch
@@ -215,6 +230,9 @@ public final class TrackTuningStore {
     public var bermGrab: Double { didSet { defaults.set(bermGrab, forKey: Keys.bermGrab) } }
     public var bermDrive: Double { didSet { defaults.set(bermDrive, forKey: Keys.bermDrive) } }
     public var bermHold: Double { didSet { defaults.set(bermHold, forKey: Keys.bermHold) } }
+    public var insideBermDrive: Double { didSet { defaults.set(insideBermDrive, forKey: Keys.insideBermDrive) } }
+    public var insideBermHold: Double { didSet { defaults.set(insideBermHold, forKey: Keys.insideBermHold) } }
+    public var insideBermSteer: Double { didSet { defaults.set(insideBermSteer, forKey: Keys.insideBermSteer) } }
     public var railHold: Double { didSet { defaults.set(railHold, forKey: Keys.railHold) } }
     public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
@@ -252,6 +270,9 @@ public final class TrackTuningStore {
         static let bermGrab = "warble.bermGrab3"
         static let bermDrive = "warble.bermDrive3"
         static let bermHold = "warble.bermHold1"
+        static let insideBermDrive = "warble.insideBermDrive1"
+        static let insideBermHold = "warble.insideBermHold1"
+        static let insideBermSteer = "warble.insideBermSteer1"
         static let railHold = "warble.railHold1"
         static let railScrape = "warble.railScrape1"
         static let kickerLaunch = "warble.kickerLaunch3"
@@ -294,6 +315,9 @@ public final class TrackTuningStore {
         bermGrab = read(Keys.bermGrab, fallback.bermGrab)
         bermDrive = read(Keys.bermDrive, fallback.bermDrive)
         bermHold = read(Keys.bermHold, fallback.bermHold)
+        insideBermDrive = read(Keys.insideBermDrive, fallback.insideBermDrive)
+        insideBermHold = read(Keys.insideBermHold, fallback.insideBermHold)
+        insideBermSteer = read(Keys.insideBermSteer, fallback.insideBermSteer)
         railHold = read(Keys.railHold, fallback.railHold)
         railScrape = read(Keys.railScrape, fallback.railScrape)
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
@@ -331,6 +355,9 @@ public final class TrackTuningStore {
             bermGrab: bermGrab,
             bermDrive: bermDrive,
             bermHold: bermHold,
+            insideBermDrive: insideBermDrive,
+            insideBermHold: insideBermHold,
+            insideBermSteer: insideBermSteer,
             railHold: railHold,
             railScrape: railScrape,
             kickerLaunch: kickerLaunch,
@@ -369,6 +396,9 @@ public final class TrackTuningStore {
         bermGrab = fallback.bermGrab
         bermDrive = fallback.bermDrive
         bermHold = fallback.bermHold
+        insideBermDrive = fallback.insideBermDrive
+        insideBermHold = fallback.insideBermHold
+        insideBermSteer = fallback.insideBermSteer
         railHold = fallback.railHold
         railScrape = fallback.railScrape
         kickerLaunch = fallback.kickerLaunch

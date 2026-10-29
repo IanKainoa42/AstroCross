@@ -16,6 +16,11 @@ public struct TrackEngine: Sendable {
     public let startHold: Double
     /// Racing ticks left before weapons are live; set at the green.
     var weaponsColdTicks = 0
+    /// Armed by the green: weapons also stay cold until the leader starts
+    /// lap two (`firstLapCold`).
+    var firstLapLock = false
+    /// Whether this tick's field still flies with weapons cold.
+    var weaponsCold: Bool { weaponsColdTicks > 0 || firstLapLock && Self.firstLapCold(state) }
     private struct Launch: Sendable {
         /// A jump start: the engine is flooded until it relights.
         var flooded = false
@@ -257,6 +262,15 @@ public struct TrackEngine: Sendable {
             : max(0, configuration.weaponsColdSeconds - state.elapsed)
     }
 
+    /// No bolt or beam on the opening lap (Ian, 2026-10-28): the field gets
+    /// a clean lap to sort itself out, and weapons arm for everyone the
+    /// moment the leader starts lap two. A one-lap race keeps only the
+    /// short `weaponsColdSeconds` lock. Read from laps alone, so a guest
+    /// sees the same lock from any snapshot.
+    public static func firstLapCold(_ state: TrackState) -> Bool {
+        state.lapsToWin > 1 && state.phase != .finished && !state.cars.contains { $0.lapsCompleted >= 1 }
+    }
+
     /// How long a rival takes to see the green: a fixed scatter per car and
     /// start, so a sharp pilot can beat most of the grid off the line.
     static func rivalReaction(car: Int, hold: Double) -> Double {
@@ -300,7 +314,7 @@ public struct TrackEngine: Sendable {
             } else if index >= humanSeats, !state.cars[index].wrecked, state.cars[index].finishSeconds == nil {
                 let trigger = triggers.indices.contains(index) ? triggers[index] : Trigger()
                 let context = BotContext(track: track, configuration: configuration, state: snapshot,
-                    carIndex: index, weaponCooldownTicks: trigger.cooldown)
+                    carIndex: index, weaponCooldownTicks: trigger.cooldown, weaponsCold: weaponsCold)
                 let decision = botDrivers[index].decide(context)
                 controls.append(decision.input)
             } else {
@@ -369,6 +383,7 @@ public struct TrackEngine: Sendable {
     private mutating func goGreen(inputs: [Int: PlayerInput], events: inout [TrackEvent]) {
         let dt = configuration.stepDuration
         weaponsColdTicks = Int((configuration.weaponsColdSeconds / dt).rounded())
+        firstLapLock = true
         launches = state.cars.indices.map { index in
             var launch = Launch()
             if let input = inputs[index] {
@@ -499,6 +514,18 @@ public struct TrackEngine: Sendable {
         var acceleration = SIMD2<Double>(0, 0)
         if control.thrust {
             acceleration += nose * (configuration.thrustAcceleration * power)
+        }
+        // Counter-burn: re-armed by flying nose-first, paid once when the
+        // pilot burns with the nose swung round against the travel.
+        let travelling = simd_length(car.velocity)
+        if travelling > configuration.counterBurnMinSpeed {
+            let along = simd_dot(nose, car.velocity) / travelling
+            if along > -configuration.counterBurnCosine {
+                car.counterBurnArmed = true
+            } else if car.counterBurnArmed, control.thrust, along < configuration.counterBurnCosine {
+                car.counterBurnArmed = false
+                car.velocity += nose * (configuration.counterBurnKick * power)
+            }
         }
         if control.tractor {
             acceleration -= nose * (configuration.retroAcceleration * power)
@@ -844,7 +871,11 @@ public struct TrackEngine: Sendable {
                 + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
             let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             let across = car.velocity + normal * into
+            let before = car.velocity
             car.velocity = across * kept + normal * (into * restitution)
+            // A bounce that turns the travel round leaves the nose where it was:
+            // no counter-burn off it. A berm ride bends it a little a tick and keeps it.
+            if simd_dot(before, car.velocity) < 0 { car.counterBurnArmed = false }
             let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
             car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor * Self.impactWeight(into))
             if into > Self.strikeThreshold, car.strikeCooldown == 0 {
@@ -990,7 +1021,7 @@ public struct TrackEngine: Sendable {
                 if isInsideLine {
                     let outwardVelocity = bent ? simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0) : 0
                     if outwardVelocity > 0 {
-                        car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * 8.0 * dt))
+                        car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * configuration.insideBermHold * dt))
                     }
                     let travel = atan2(car.velocity.y, car.velocity.x)
                     let lineDirection = drawn ? track.insideBermDirection(lane: lane?.lane ?? 0, at: placement.sampleIndex) : placement.tangent
@@ -998,14 +1029,14 @@ public struct TrackEngine: Sendable {
                     var error = trackDir - travel
                     error = atan2(sin(error), cos(error))
                     if abs(error) < .pi / 2 {
-                        let correction = error * min(1.0, cb * 4.0 * dt)
+                        let correction = error * min(1.0, cb * configuration.insideBermSteer * dt)
                         let newTravel = travel + correction
                         let spd = simd_length(car.velocity)
                         car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * spd
                     }
                     let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
                     if car.speed < cap {
-                        let boost = configuration.bermDrive * cb * configuration.thrustAcceleration * dt * 0.85
+                        let boost = configuration.insideBermDrive * cb * configuration.thrustAcceleration * dt * 0.85
                         let newSpeed = min(cap, car.speed + boost)
                         if car.speed > 1e-6 {
                             car.velocity *= newSpeed / car.speed
@@ -1098,7 +1129,11 @@ public struct TrackEngine: Sendable {
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into
+        let before = car.velocity
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
+        // A bounce that turns the travel round leaves the nose where it was:
+        // no counter-burn off it. A berm ride bends it a little a tick and keeps it.
+        if simd_dot(before, car.velocity) < 0 { car.counterBurnArmed = false }
 
         if forward && kicker > 0.05 && b < 0.5 {
             // Motocross rhythm section kicker: throws the ship smoothly across to the opposite rail

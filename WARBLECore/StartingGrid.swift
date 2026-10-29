@@ -6,9 +6,10 @@ import Foundation
 public enum StartingGrid {
     /// Car indices front to back: `order[0]` is on pole.
     ///
-    /// - Mid–Grand Prix (a round already run, the series not over): the
-    ///   points table, leader on pole, like a kart league or a championship
-    ///   grid. The first round of a series has no table, so it falls through.
+    /// - After any race on this field (a Grand Prix round, or the plain race
+    ///   before): that race's order reversed, last place on pole and the
+    ///   winner at the back (Ian, 2026-10-28), so whoever won has to come
+    ///   through the field.
     /// - A lone pilot with a `form` (0 = has been winning everything, 1 =
     ///   has been finishing last): the pilot qualifies where their recent
     ///   races put them, and the rivals fill in around them fastest first,
@@ -18,8 +19,8 @@ public enum StartingGrid {
     public static func order(field: Int, pilots: Int, series: GrandPrix? = nil, form: Double? = nil) -> [Int] {
         let field = max(1, field)
         let people = max(1, min(field, pilots))
-        if let series, series.roundsDone > 0, !series.isComplete, series.cars == field {
-            return series.standings
+        if let series, series.cars == field, let last = series.lastRace, seats(last, field: field) {
+            return last.reversed()
         }
         // Rivals are numbered fastest first (`TrackEngine.pace(forCar:)`).
         let rivals = Array(people ..< field)

@@ -83,6 +83,8 @@ private struct Table {
         self.delay = delay
         host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
+        // As the green would: the guest holds weapons through lap one too.
+        host.firstLapLock = true
         guest = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
         rails = host.state.deformation
         ruts = host.state.rutMap
@@ -310,8 +312,9 @@ private struct Table {
             input.rope = tick % 240 >= 120 && tick % 240 < 124
             return input
         }
-        // Past the cold start, as the guest's own count will be.
+        // Past the cold start and onto lap two, as the guest's own count will be.
         table.host.state.elapsed = 10
+        table.host.state.cars[0].lapsCompleted = 1
         table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
         table.run(ticks: 120 * 20)
         #expect(table.host.state.bolts.count + table.casts > 0)

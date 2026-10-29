@@ -23,7 +23,7 @@ extension TrackEngine {
                 trigger: &triggers[index],
                 control: controls[index],
                 roped: state.ropes.contains { $0.owner == index },
-                weaponsCold: weaponsColdTicks > 0,
+                weaponsCold: weaponsCold,
                 configuration: configuration
             )
             switch pull {
@@ -341,6 +341,11 @@ extension TrackEngine {
                 let relative = bolt.velocity - car.velocity
                 state.cars[index].velocity += relative * configuration.boltMass
                 let speed = simd_length(relative)
+                // A hit costs hull on the ship-contact curve, scored on the
+                // shove the target takes.
+                let shove = speed * configuration.boltMass
+                state.cars[index].damage = min(1, state.cars[index].damage
+                    + max(0, shove - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8)
                 if speed > 1e-9 {
                     // How far off the hull's middle the blow landed, -1 to 1.
                     let lever = (gap.x * relative.y - gap.y * relative.x) / (speed * reach)
