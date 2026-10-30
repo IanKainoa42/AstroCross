@@ -269,18 +269,34 @@ import simd
 
     @Test func mostVotesWinsAndATieIsRolled() {
         var lobby = OnlineLobby(race: 1)
-        #expect(lobby.winner(fallback: "oval", roll: 7) == "oval")
+        #expect(lobby.winner(raced: ["oval"], roll: 7) != "oval")
 
         lobby.votes = ["A": "serpent", "B": "serpent", "C": "oval", "D": "no-such-track"]
         #expect(lobby.tally == ["serpent": 2, "oval": 1])
-        #expect(lobby.winner(fallback: "oval", roll: 0) == "serpent")
-        #expect(lobby.winner(fallback: "oval", roll: 5) == "serpent")
+        #expect(lobby.winner(raced: ["oval"], roll: 0) == "serpent")
+        #expect(lobby.winner(raced: ["oval"], roll: 5) == "serpent")
 
         lobby.votes = ["A": "serpent", "B": "oval"]
         #expect(Set(lobby.leaders) == ["serpent", "oval"])
-        let picks = Set((0 ..< 4).map { lobby.winner(fallback: "iansmaze", roll: $0) })
+        let picks = Set((0 ..< 4).map { lobby.winner(raced: ["iansmaze"], roll: $0) })
         #expect(picks == ["serpent", "oval"], "both tied tracks can win a roll")
-        #expect(lobby.winner(fallback: "iansmaze", roll: -3) != "iansmaze")
+        #expect(lobby.winner(raced: ["iansmaze"], roll: -3) != "iansmaze")
+    }
+
+    /// Ian 2026-10-29: with no votes it shuffles, and never the same track.
+    @Test func noVotesShufflesWithoutRepeating() {
+        let lobby = OnlineLobby(race: 1)
+        let tracks = TrackCatalog.onlineTracks.map(\.id)
+        var raced: [String] = []
+        for race in 0 ..< tracks.count * 3 {
+            let pick = lobby.winner(raced: raced, roll: Int.random(in: 0 ..< 1_000_000))
+            #expect(pick != raced.last, "race \(race) repeated \(pick)")
+            if race < tracks.count { #expect(!raced.contains(pick), "\(pick) came round before every track had a go") }
+            raced.append(pick)
+        }
+        #expect(Set(raced.prefix(tracks.count)) == Set(tracks))
+        // Different rolls land on different tracks: it is a shuffle, not a fixed order.
+        #expect(Set((0 ..< 50).map { lobby.winner(raced: [], roll: $0) }).count > 1)
     }
 
     @Test func theLightsGoWhenTheClockRunsOutOrSoonAfterTheLastVote() {
@@ -392,7 +408,7 @@ import simd
 
         let lobby = OnlineLobby(race: 1, votes: ["A": "custom_berm_circuit", "B": "oval"])
         #expect(lobby.tally == ["oval": 1])
-        #expect(lobby.winner(fallback: "iansmaze", roll: 0) == "oval")
+        #expect(lobby.winner(raced: ["iansmaze"], roll: 0) == "oval")
     }
 
     @Test func pilotsStartBehindEveryBot() {

@@ -21,6 +21,7 @@ extension OnlineMatchCoordinator {
     func resetTable() {
         hostID = nil
         hostTuning = .defaults
+        racedTracks = []
         readyPeers = []
         seating = [:]
         mismatchedPeers = []
@@ -588,8 +589,9 @@ extension OnlineMatchCoordinator {
             series.previousRace = last
         }
         var setup = preferredTuning
-        setup.trackID = lobby.winner(fallback: preferredTuning.trackID, roll: Int.random(in: 0 ..< 1_000_000))
+        setup.trackID = lobby.winner(raced: racedTracks, roll: Int.random(in: 0 ..< 1_000_000))
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
+        racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
         note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
         send(.go(race: lobby.race, tuning: hostTuning, series: series), mode: .reliable)

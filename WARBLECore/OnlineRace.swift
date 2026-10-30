@@ -206,11 +206,21 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
     }
 
     /// Most votes wins; a tie is settled by `roll` (the host rolls it at
-    /// random); no votes at all keeps `fallback`.
-    public func winner(fallback: String, roll: Int) -> String {
+    /// random). With no votes the host shuffles: any online track but the
+    /// ones raced lately (`raced`, oldest first), so the same track never
+    /// comes round twice running and none repeats until all have had a go.
+    public func winner(raced: [String], roll: Int) -> String {
         let leaders = leaders
-        guard !leaders.isEmpty else { return fallback }
-        return leaders[((roll % leaders.count) + leaders.count) % leaders.count]
+        let pool = leaders.isEmpty ? Self.shuffle(raced: raced) : leaders
+        return pool[((roll % pool.count) + pool.count) % pool.count]
+    }
+
+    /// The tracks a no-vote race may go to, in catalog order.
+    public static func shuffle(raced: [String]) -> [String] {
+        let tracks = TrackCatalog.onlineTracks.map(\.id)
+        let recent = Set(raced.suffix(max(0, tracks.count - 1)))
+        let fresh = tracks.filter { !recent.contains($0) }
+        return fresh.isEmpty ? tracks : fresh
     }
 
     public static func everyoneVoted(votes: [String: String], pilots: some Collection<String>) -> Bool {

@@ -73,6 +73,8 @@ final class OnlineMatchCoordinator: NSObject,
     }
     /// The race every board flies, from the host's seating message.
     var hostTuning = TrackTuningSnapshot.defaults
+    /// Tracks this table has raced, oldest first, for the no-vote shuffle.
+    var racedTracks: [String] = []
     /// Recent opponents first, then Game Center friends.
     var invitees: [GKPlayer] = []
     /// Which of `invitees` Game Center calls a friend. The two lists are
