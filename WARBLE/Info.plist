@@ -24,6 +24,10 @@
 	<false/>
 	<key>NSGKFriendListUsageDescription</key>
 	<string>AstroCross shows your Game Center friends so you can invite them to a race.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Exo2Italic.ttf</string>
+	</array>
 	<key>UIApplicationSupportsMultipleScenes</key>
 	<false/>
 	<key>UILaunchScreen</key>

@@ -79,6 +79,8 @@ final class TrackScene: SKScene {
     var shipScale: CGFloat
 
     let cameraNode = SKCameraNode()
+    /// Position, lap, speed and clock, under the road.
+    let backdropStats = BackdropStats()
     let starLayer = SKNode()
     /// Track, ships and effects, turned and placed as one.
     let worldLayer = SKNode()
@@ -306,8 +308,12 @@ final class TrackScene: SKScene {
 
     /// The share of Ian's Maze visible at rest. Its resulting world scale is
     /// shared by every course; other maps deliberately do not normalize to it.
+    /// Key 2: the default zoomed in from 80% to 50% (Ian, 2026-10-30: "way higher").
+    static let coverageKey = "ianMazeCoverage2"
+    static let coverageDefault: CGFloat = 0.5
+
     var ianMazeCoverage: CGFloat {
-        cameraPreference("ianMazeCoverage", default: 0.8, in: 0.6 ... 0.95)
+        cameraPreference(Self.coverageKey, default: Self.coverageDefault, in: 0.3 ... 0.95)
     }
 
     var cameraFollowAmount: CGFloat {
@@ -497,6 +503,7 @@ final class TrackScene: SKScene {
         // Fixed to the glass: it rides the camera, so a zoomed-out spectator
         // never sees past its edges.
         cameraNode.addChild(starLayer)
+        if TrackHUD.statsBehindTrack { cameraNode.addChild(backdropStats.node) }
         worldLayer.addChild(trackLayer)
         worldLayer.addChild(actorLayer)
         worldLayer.addChild(effectLayer)

@@ -21,7 +21,7 @@ struct PlayerSettingsView: View {
     // Display & FX
     @AppStorage("speedUnit") private var speedUnit = "KM/H"
     @AppStorage("screenShake") private var screenShake = true
-    @AppStorage("ianMazeCoverage") private var ianMazeCoverage = 0.8
+    @AppStorage(TrackScene.coverageKey) private var ianMazeCoverage = Double(TrackScene.coverageDefault)
     @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 0.95
     @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 1.5
 
@@ -216,7 +216,7 @@ struct PlayerSettingsView: View {
                         TuningSlider(
                             title: "Ian's Maze Camera Coverage",
                             value: $ianMazeCoverage,
-                            range: 0.6 ... 0.95,
+                            range: 0.3 ... 0.95,
                             step: 0.05,
                             readout: { "\(Int(($0 * 100).rounded()))%" },
                             detail: "How much of Ian's Maze fills the screen. Sets the zoom for every track."
@@ -323,7 +323,7 @@ struct PlayerSettingsView: View {
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
-                    ianMazeCoverage = 0.8
+                    ianMazeCoverage = Double(TrackScene.coverageDefault)
                     cameraFollowAmount = 0.95
                     cameraFollowSpeed = 1.5
                     steeringStrength = 1.0

@@ -90,52 +90,15 @@ struct TrackHUD: View {
                 )
             }
 
-            if session.fieldSize > 1 {
-                stat(
-                    "P\(state.place(of: 0))",
-                    suffix: "/\(session.fieldSize)",
-                    caption: "POSITION",
-                    tint: session.color(ofCar: 0)
-                )
-                .accessibilityIdentifier("hud-position")
+            if Self.statsBehindTrack {
+                // Still holds the row's height: the play area (and with it the
+                // race camera's zoom) is framed from the HUD's bottom edge.
+                stats(state: state, car: car)
+                    .hidden()
+                    .accessibilityHidden(true)
+            } else {
+                stats(state: state, car: car)
             }
-            stat(
-                "\(min(state.lapsToWin, car.lapsCompleted + 1))",
-                suffix: "/\(state.lapsToWin)",
-                caption: "LAP",
-                tint: .white
-            )
-            .accessibilityIdentifier("hud-lap")
-
-            let speedUnit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
-            let displaySpeed = speedUnit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
-            let terminal = session.tuning.terminalSpeed
-            let speedRatio = car.speed / max(terminal, 0.1)
-            let speedTint: Color = speedRatio >= 1.0
-                ? Color(red: 1.0, green: 0.35, blue: 0.1)
-                : speedRatio >= 0.75
-                ? .yellow
-                : .cyan
-            stat(
-                "\(displaySpeed)",
-                suffix: speedUnit,
-                caption: "SPEED",
-                tint: speedTint
-            )
-            .accessibilityIdentifier("hud-speed")
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(String(format: "%.2f", car.lapClock))
-                        .font(.system(size: 18, weight: .black, design: .monospaced))
-                    Text("s")
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.6))
-                }
-                Text(Self.clock(car.bestLapSeconds))
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                    .foregroundStyle(car.bestLapSeconds != nil ? Color.cyan : .white.opacity(0.6))
-            }
-            .accessibilityElement(children: .combine)
             Spacer(minLength: 0)
             if let line = session.linkLine {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -169,6 +132,59 @@ struct TrackHUD: View {
         .padding(.top, 8)
         .foregroundStyle(.white)
         .shadow(color: .black.opacity(0.6), radius: 3)
+    }
+
+    /// Drawn into the scene under the road instead (`BackdropStats`).
+    static let statsBehindTrack = true
+
+    @ViewBuilder
+    private func stats(state: TrackState, car: CarState) -> some View {
+        if session.fieldSize > 1 {
+            stat(
+                "P\(state.place(of: 0))",
+                suffix: "/\(session.fieldSize)",
+                caption: "POSITION",
+                tint: session.color(ofCar: 0)
+            )
+            .accessibilityIdentifier("hud-position")
+        }
+        stat(
+            "\(min(state.lapsToWin, car.lapsCompleted + 1))",
+            suffix: "/\(state.lapsToWin)",
+            caption: "LAP",
+            tint: .white
+        )
+        .accessibilityIdentifier("hud-lap")
+
+        let speedUnit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
+        let displaySpeed = speedUnit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
+        let terminal = session.tuning.terminalSpeed
+        let speedRatio = car.speed / max(terminal, 0.1)
+        let speedTint: Color = speedRatio >= 1.0
+            ? Color(red: 1.0, green: 0.35, blue: 0.1)
+            : speedRatio >= 0.75
+            ? .yellow
+            : .cyan
+        stat(
+            "\(displaySpeed)",
+            suffix: speedUnit,
+            caption: "SPEED",
+            tint: speedTint
+        )
+        .accessibilityIdentifier("hud-speed")
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(String(format: "%.2f", car.lapClock))
+                    .font(.system(size: 18, weight: .black, design: .monospaced))
+                Text("s")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            Text(Self.clock(car.bestLapSeconds))
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .foregroundStyle(car.bestLapSeconds != nil ? Color.cyan : .white.opacity(0.6))
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private func roundButton(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {

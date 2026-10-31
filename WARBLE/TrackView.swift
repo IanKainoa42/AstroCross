@@ -135,6 +135,21 @@ struct TrackView: View {
                         .transition(.opacity)
                         .accessibilityIdentifier("final-lap")
                 }
+                if session.showingWeaponsFree {
+                    WeaponsFreeGlow()
+                        .allowsHitTesting(false)
+                    Label("WEAPONS FREE", systemImage: "scope")
+                        .font(.system(size: 15, weight: .heavy, design: .monospaced))
+                        .tracking(2)
+                        .foregroundStyle(WeaponsFreeGlow.tint)
+                        .shadow(color: .black.opacity(0.6), radius: 4)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        // A two-lap race unlocks as FINAL LAP goes up: sit under it.
+                        .padding(.top, hudBottom + (session.showingFinalLap ? 60 : 10))
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("weapons-free")
+                }
                 if session.phase != .finished, session.launchCall != nil || session.phase == .racing && session.weaponsColdSecondsRemaining > 0 {
                     LaunchCallout(grade: session.launchCall, reaction: session.launchReaction,
                                   pumpsLeft: session.flooded ? session.pumpsLeft : nil,
@@ -391,5 +406,21 @@ struct TrackView: View {
         } else {
             session.updateLiveTuning(tuning.snapshot)
         }
+    }
+}
+
+/// The rim of the screen flares once and fades as the weapons lock lifts:
+/// seen from the corner of an eye, never over the track.
+struct WeaponsFreeGlow: View {
+    static let tint = Color(red: 1, green: 0.42, blue: 0.2)
+    @State private var faded = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 40, style: .continuous)
+            .strokeBorder(Self.tint, lineWidth: 8)
+            .blur(radius: 12)
+            .opacity(faded ? 0 : 0.85)
+            .ignoresSafeArea()
+            .onAppear { withAnimation(.easeOut(duration: 2.2)) { faded = true } }
     }
 }

@@ -81,6 +81,9 @@ final class TrackSession {
     /// FINAL LAP on screen for a beat as the pilot starts the last lap.
     private(set) var showingFinalLap = false
     @ObservationIgnored private var finalLapShown = 0.0
+    /// WEAPONS FREE and the edge glow, for a beat as the weapons lock lifts.
+    private(set) var showingWeaponsFree = false
+    @ObservationIgnored private var weaponsFreeShown = 0.0
 
     let scene: TrackScene
     /// What this grid was built from. Sliders only bite on a fresh grid.
@@ -352,13 +355,45 @@ final class TrackSession {
         let firstLap = state.phase == .racing && TrackEngine.firstLapCold(state)
         if weaponsColdFirstLap != firstLap { weaponsColdFirstLap = firstLap }
         let locked = state.phase != .finished && (rawCold > 0 || firstLap)
-        if weaponsLocked != locked { weaponsLocked = locked }
+        if weaponsLocked != locked {
+            if weaponsLocked, state.phase == .racing {
+                showingWeaponsFree = true
+                weaponsFreeShown = 0
+                SpatialAudioCenter.shared.play(frequency: 990, duration: 0.12, positionX: 0)
+                FeedbackCenter.shared.startLight(go: false)
+            }
+            weaponsLocked = locked
+        }
         let quantizedCold = (rawCold * 10).rounded(.up) / 10
         if weaponsColdSecondsRemaining != quantizedCold { weaponsColdSecondsRemaining = quantizedCold }
         let attached = state.ropes.contains { $0.owner == 0 }
         if ropeAttached != attached { ropeAttached = attached }
+        if TrackHUD.statsBehindTrack { showBackdropStats() }
         let quantizedDamage = (state.player.damage * 100).rounded() / 100
         if playerDamage != quantizedDamage { playerDamage = quantizedDamage }
+    }
+
+    private func showBackdropStats() {
+        let car = state.player
+        let unit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
+        let speed = unit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
+        let ratio = car.speed / max(tuning.terminalSpeed, 0.1)
+        let speedTint: UIColor = ratio >= 1 ? UIColor(red: 1, green: 0.35, blue: 0.1, alpha: 1) : ratio >= 0.75 ? .yellow : .cyan
+        scene.backdropStats.show(.init(
+            place: fieldSize > 1 ? "P\(state.place(of: 0))" : nil,
+            field: "/\(fieldSize)",
+            placeTint: UIColor(color(ofCar: 0)),
+            lap: "\(min(state.lapsToWin, car.lapsCompleted + 1))",
+            laps: "/\(state.lapsToWin)",
+            speed: "\(speed)",
+            speedUnit: unit,
+            speedTint: speedTint,
+            // 0 below 60% of terminal, 1 at it; stepped so it repaints rarely.
+            speedHeat: (min(max((ratio - 0.6) / 0.4, 0), 1) * 10).rounded() / 10,
+            clock: String(format: "%.2f", car.lapClock),
+            best: TrackHUD.clock(car.bestLapSeconds),
+            bestSet: car.bestLapSeconds != nil
+        ), size: scene.size, viewScale: scene.cameraNode.xScale, pan: scene.panOffset)
     }
 
     /// Who flies a car, as this board numbers them. Nil for a bot.
@@ -572,6 +607,10 @@ final class TrackSession {
         if showingFinalLap {
             finalLapShown += elapsed
             if finalLapShown > 1.6 || state.phase != .racing { showingFinalLap = false }
+        }
+        if showingWeaponsFree {
+            weaponsFreeShown += elapsed
+            if weaponsFreeShown > 2.4 || state.phase != .racing { showingWeaponsFree = false }
         }
         if state.phase == .countdown {
             sinceGreen = 0
