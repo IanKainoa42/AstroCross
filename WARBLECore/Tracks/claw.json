@@ -399,6 +399,19 @@
     }
   ],
   "name" : "DaClaww",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 19
+      },
+      "depth" : 0.75,
+      "length" : 0.544,
+      "width" : 0.9
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 0.46,
@@ -777,7 +790,7 @@
   "slopes" : [
     {
       "angle" : 180,
-      "depth" : 2.5,
+      "depth" : 0.95,
       "from" : {
         "along" : 0.016617613110864165,
         "piece" : 13

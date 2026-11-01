@@ -158,7 +158,26 @@
     }
   ],
   "blurb" : "Seven hairpins snaking wall to wall, then one long drag home.",
-  "handles" : [],
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 15
+      },
+      "offset" : -0.158,
+      "reach" : 0.9,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 9
+      },
+      "offset" : -0.158,
+      "reach" : 0.9,
+      "side" : 0
+    }
+  ],
   "id" : "serpent",
   "insideBerms" : [
     {
@@ -318,6 +337,26 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : 0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 12
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    },
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 6
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Superpent",
   "pieces" : [
     {
@@ -351,6 +390,12 @@
         "arc" : {
           "degrees" : 155,
           "radius" : 3
+        }
+      },
+      "warble" : {
+        "whoops" : {
+          "depth" : 0.05,
+          "wavelength" : 0.8
         }
       }
     },

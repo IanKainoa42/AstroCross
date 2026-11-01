@@ -1,0 +1,510 @@
+{
+  "berms" : [],
+  "blurb" : "Banked Gravity Berms and racing lines the entire course.",
+  "handles" : [],
+  "id" : "iansmaze",
+  "islands" : [
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 10
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
+  "name" : "Ian's Maze",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.4,
+      "width" : 0.9
+    }
+  ],
+  "pieces" : [
+    {
+      "endHalfWidth" : 0.43,
+      "halfWidth" : 0.7,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.48,
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 2.11
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.46,
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -130,
+          "radius" : 0.99
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -55,
+          "radius" : 0.71
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.53,
+      "halfWidth" : 0.38,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "endHalfWidth" : 0.5,
+      "halfWidth" : 0.55,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 80,
+          "radius" : 0.99
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.15
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 125,
+          "radius" : 1.05
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.34,
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.1
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.38,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 45,
+          "radius" : 1.17
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.65,
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.95
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.72,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 40,
+          "radius" : 1.13
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.72,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 50,
+          "radius" : 1.13
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.6,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.45
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.53,
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 115,
+          "radius" : 0.95
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.1
+        }
+      },
+      "warble" : {
+        "whoops" : {
+          "depth" : 0.05,
+          "wavelength" : 0.8
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.38,
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -105,
+          "radius" : 0.97
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.3
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.48,
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 0.83
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.58,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.2
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -65,
+          "radius" : 1.25
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.29,
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.5
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 1.19
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.41,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 0.93
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.4
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 75,
+          "radius" : 1.07
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -115,
+          "radius" : 1.03
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.36,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -50,
+          "radius" : 0.81
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 0
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.43,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 75,
+          "radius" : 0.99
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.6,
+      "halfWidth" : 0.55,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.03
+        }
+      },
+      "warble" : {
+        "berm" : {
+          "depth" : 0.08,
+          "side" : 1
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "chicane" : 0.45,
+      "depth" : 0.15,
+      "pockets" : [
+        {
+          "along" : 0.3,
+          "piece" : 8
+        },
+        {
+          "along" : 0.7,
+          "piece" : 8
+        }
+      ],
+      "startSide" : 1,
+      "width" : 1.0
+    }
+  ]
+}

@@ -169,11 +169,17 @@ public struct Scenery: Codable, Equatable, Sendable {
         high += SIMD2(repeating: 0.8)
         let stride = max(1, track.samples.count / 240)
 
-        // A big one, a smaller one, and something drifting.
+        // A big one, a smaller one, and something drifting; then a far
+        // glow, a bit of traffic, a second body and some loose rock. The
+        // first three roll as they always have, so old skies keep them.
         let picks: [[Kind]] = [
             [.planet, .ringed, .sun, .galaxy, .blackHole],
             [.moon, .station, .asteroids, .moon],
             [.nebula, .comet, .asteroids, .nebula],
+            [.cluster, .galaxy, .nebula, .pulsar],
+            [.satellite, .station, .comet, .satellite],
+            [.moon, .planet, .wormhole, .ringed],
+            [.asteroids, .comet, .cluster, .asteroids],
         ]
         var landmarks: [Landmark] = []
         for (slot, kinds) in picks.enumerated() {

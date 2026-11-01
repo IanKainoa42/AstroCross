@@ -116,7 +116,12 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// from the last race (`GrandPrix.previousRace`).
     /// 46: slick one-way hill on a hairpin's outside half.
     /// 47: bank turns (`bankTurnPull`/`bankTurnSpin`), rear-enders hurt the rammer (`rammerPenalty`), needle bolts (`boltRadius` 0.006, swept hit), refire 0.58.
-    public static let currentVersion: UInt16 = 47
+    /// 48: berm banks fade in with the corner, new race-tuning defaults,
+    /// Claw's back slope eased, Koru and Wiggly Woo widths trimmed.
+    /// 49: every track reworked against flat-out laps (islands, rough pads,
+    /// chicanes, pinches, rollers, crosswinds), Shark Bait smoothed, Ian's
+    /// Maze shipped as a track file.
+    public static let currentVersion: UInt16 = 49
 
     public var version: UInt16
     public var sequence: UInt64
@@ -219,8 +224,13 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 return [Float(rope.owner), 1, Float(anchor.x), Float(anchor.y)]
             }
         }
-        cars = state.cars.flatMap { car -> [Float] in
-            [
+        cars = state.cars.enumerated().flatMap { index, car -> [Float] in
+            // Only seated pilots (`0 ..< maximumPilots`) can ever be reconciled
+            // by a guest's `ShipPredictor`; bots are interpolated on guests and
+            // never read counter-turn state, so zeroing their two floats saves
+            // ~30 compressed bytes in an 11-ship field.
+            let predicted = index < OnlineSeating.maximumPilots
+            return [
                 Float(car.position.x), Float(car.position.y),
                 Float(car.velocity.x), Float(car.velocity.y),
                 Float(car.heading),
@@ -246,8 +256,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                     + 4096 * Int(max(0, min(4095, (car.spin * 16).rounded() + 2048)))),
                 Float(car.rutWobbleIntensity),
                 Float(car.railOffset),
-                Float(car.counterTurnRadians),
-                Float(car.counterTurnBoostSeconds),
+                predicted ? Float(car.counterTurnRadians) : 0,
+                predicted ? Float(car.counterTurnBoostSeconds) : 0,
             ]
         }
     }

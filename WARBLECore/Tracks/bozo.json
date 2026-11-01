@@ -193,6 +193,15 @@
       "offset" : 0.145,
       "reach" : 1.8,
       "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 27
+      },
+      "offset" : -0.158,
+      "reach" : 0.9,
+      "side" : 1
     }
   ],
   "id" : "bozo",
@@ -306,7 +315,31 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : 0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 13
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Bozo",
+  "pads" : [
+    {
+      "across" : -0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.4,
+      "width" : 0.9
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 0.45,
@@ -476,6 +509,12 @@
           "degrees" : 90,
           "radius" : 1.85
         }
+      },
+      "warble" : {
+        "whoops" : {
+          "depth" : 0.05,
+          "wavelength" : 0.8
+        }
       }
     },
     {
@@ -608,6 +647,23 @@
       "startSide" : 0,
       "toss" : 1,
       "width" : 3.65
+    },
+    {
+      "bermed" : true,
+      "chicane" : 0.45,
+      "depth" : 0.15,
+      "pockets" : [
+        {
+          "along" : 0.3,
+          "piece" : 5
+        },
+        {
+          "along" : 0.7,
+          "piece" : 5
+        }
+      ],
+      "startSide" : 0,
+      "width" : 1.0
     }
   ],
   "slopes" : [

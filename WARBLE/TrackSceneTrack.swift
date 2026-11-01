@@ -127,11 +127,11 @@ extension TrackScene {
         let count = track.samples.count
         guard ledLevel.count == LED.allCases.count, ledLevel[0].count == count, !ledNodes.isEmpty else { return }
         let fade = Float(dt * 1.7)
-        var lit = false
+        var kindLit = Array(repeating: false, count: LED.allCases.count)
         for k in 0 ..< ledLevel.count {
             for i in 0 ..< count where ledLevel[k][i] > 0 {
                 ledLevel[k][i] = max(0, ledLevel[k][i] - fade)
-                lit = lit || ledLevel[k][i] > 0.04
+                if ledLevel[k][i] > 0.04 { kindLit[k] = true }
             }
         }
         let top = max(configuration.terminalSpeed, 1e-6)
@@ -141,7 +141,9 @@ extension TrackScene {
             guard amount > 0.03 else { return }
             for (d, w) in [(0, Float(1)), (-ahead, Float(0.6))] {
                 let i = (centre + d + count) % count
-                ledLevel[kind.rawValue][i] = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
+                let next = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
+                ledLevel[kind.rawValue][i] = next
+                if next > 0.04 { kindLit[kind.rawValue] = true }
                 if kind == .slope { ledOffset[i] = offset }
                 if kind == .centre { ledLane[i] = lane }
             }
@@ -171,29 +173,37 @@ extension TrackScene {
                 }
             }
         }
+        let lit = kindLit.contains(true)
         guard lit || ledWasLit else { return }
         ledWasLit = lit
         let deformation = snapshot.deformation
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
-        func rail(_ side: RailSide, _ i: Int) -> CGPoint {
-            point(track.railPoint(side, index: wrap(i), deformation: deformation))
-        }
-        var paths = LED.allCases.map { _ in (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] } }
         for kind in LED.allCases {
+            let k = kind.rawValue
+            guard kindLit[k] else {
+                for b in 0 ..< Self.ledBuckets {
+                    for r in 0 ..< 2 where !ledNodes[k][b][r].isHidden {
+                        ledNodes[k][b][r].path = nil
+                        ledNodes[k][b][r].isHidden = true
+                    }
+                }
+                continue
+            }
+            let paths = (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] }
             for i in 0 ..< count {
-                let level = max(ledLevel[kind.rawValue][i], ledLevel[kind.rawValue][wrap(i + 1)])
+                let level = max(ledLevel[k][i], ledLevel[k][wrap(i + 1)])
                 guard level > 0.04 else { continue }
                 let bucket = min(Self.ledBuckets - 1, Int(level * Float(Self.ledBuckets)))
-                let path = paths[kind.rawValue][bucket][track.isRaised(i) ? 1 : 0]
+                let path = paths[bucket][track.isRaised(i) ? 1 : 0]
                 let j = wrap(i + 1)
                 switch kind {
                 case .bermLeft, .bermRight:
                     let side: RailSide = kind == .bermLeft ? .left : .right
                     guard track.berm(side, at: i) > 0.05, track.berm(side, at: j) > 0.05 else { continue }
-                    func edge(_ k: Int, _ share: Double) -> CGPoint {
-                        let inward = -track.samples[k].normal * side.sign
-                        let bank = 0.4 * track.halfWidth(side, index: k) * track.berm(side, at: k)
-                        return point(track.railPoint(side, index: k, deformation: deformation) + inward * (bank * share))
+                    func edge(_ m: Int, _ share: Double) -> CGPoint {
+                        let inward = -track.samples[m].normal * side.sign
+                        let bank = 0.4 * track.halfWidth(side, index: m) * track.berm(side, at: m)
+                        return point(track.railPoint(side, index: m, deformation: deformation) + inward * (bank * share))
                     }
                     guard ledDots[i] else { continue }
                     let centre = edge(i, Self.ledDotDepth)
@@ -202,8 +212,8 @@ extension TrackScene {
                 case .slope:
                     guard simd_length(track.slopeVector(at: i)) > 0.05 else { continue }
                     let half = configuration.shipRadius * 0.18
-                    func lane(_ k: Int, _ sign: Double) -> CGPoint {
-                        point(track.samples[wrap(k)].point + track.samples[wrap(k)].normal * (ledOffset[i] + sign * half))
+                    func lane(_ m: Int, _ sign: Double) -> CGPoint {
+                        point(track.samples[wrap(m)].point + track.samples[wrap(m)].normal * (ledOffset[i] + sign * half))
                     }
                     path.addLines(between: [lane(i, 1), lane(i + 1, 1), lane(i + 1, -1), lane(i, -1)])
                     path.closeSubpath()
@@ -216,10 +226,10 @@ extension TrackScene {
                     let lane = ledLane[i]
                     let strength = track.insideLanes[lane].strength
                     guard strength[i] > 0.05, strength[j] > 0.05 else { continue }
-                    func side(_ k: Int, _ sign: Double) -> CGPoint {
-                        let along = track.insideBermDirection(lane: lane, at: k)
+                    func side(_ m: Int, _ sign: Double) -> CGPoint {
+                        let along = track.insideBermDirection(lane: lane, at: m)
                         let across = SIMD2(-along.y, along.x)
-                        return point(track.insideBermPoint(lane: lane, at: k) + across * (sign * 0.032 * strength[k]))
+                        return point(track.insideBermPoint(lane: lane, at: m) + across * (sign * 0.032 * strength[m]))
                     }
                     // Two strips, one down each edge of the ridge.
                     for sign in [-1.0, 1.0] {
@@ -228,13 +238,11 @@ extension TrackScene {
                     }
                 }
             }
-        }
-        for k in 0 ..< paths.count {
             for b in 0 ..< Self.ledBuckets {
                 for r in 0 ..< 2 {
                     let node = ledNodes[k][b][r]
-                    node.path = paths[k][b][r]
-                    node.isHidden = paths[k][b][r].isEmpty
+                    node.path = paths[b][r]
+                    node.isHidden = paths[b][r].isEmpty
                 }
             }
         }
@@ -1461,22 +1469,10 @@ extension TrackScene {
         }
 
         // Stars across the glass itself; the view never moves, so neither do they.
-        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
-        func random() -> CGFloat {
-            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
-            return CGFloat(Double(seed >> 11) / Double(UInt64(1) << 53))
+        if let stars = SceneryArt.starField(scenery, size: size, scale: scale) {
+            let field = SKSpriteNode(texture: SKTexture(image: stars), size: size)
+            starLayer.addChild(field)
         }
-        let stars = CGMutablePath()
-        for _ in 0 ..< SceneryArt.starCount(scenery) {
-            let x = (random() - 0.5) * size.width
-            let y = (random() - 0.5) * size.height
-            let r = 0.4 + random() * 0.7
-            stars.addEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
-        }
-        let field = SKShapeNode(path: stars)
-        field.fillColor = SceneryArt.starTint(scenery.theme)
-        field.strokeColor = .clear
-        starLayer.addChild(field)
     }
 
     func addStartLine() {

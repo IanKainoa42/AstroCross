@@ -449,7 +449,10 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         for index in 0 ..< count {
             let outside: RailSide = curvature[index] >= 0 ? .right : .left
-            bermBank[index] = outside == .left ? bermLeft[index] : bermRight[index]
+            // A straight has no outside, so a berm there is a plain banked
+            // rail, not a bowl: the bank fades in with the corner.
+            let corner = Self.smoothstep(0.05, 0.25, abs(curvature[index]))
+            bermBank[index] = corner * (outside == .left ? bermLeft[index] : bermRight[index])
         }
         let unpinchedLeft = left
         let unpinchedRight = right

@@ -720,9 +720,10 @@ final class TrackScene: SKScene {
             ship.retro.isHidden = !car.retroing
             // The name sits under the ship on the glass whichever way the lap
             // is turned, and always reads upright.
-            let defaultName = (UserDefaults.standard.string(forKey: "pilotCallsign") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let playerName = defaultName.isEmpty ? "YOU" : defaultName.uppercased()
-            let name = tags[index] ?? (index == 0 ? playerName : nil)
+            let name: String? = tags[index] ?? (index == 0 ? {
+                let raw = (UserDefaults.standard.string(forKey: "pilotCallsign") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return raw.isEmpty ? "YOU" : raw.uppercased()
+            }() : nil)
             ship.tag.isHidden = name == nil
             if let name {
                 if ship.tag.text != name { ship.tag.text = name }

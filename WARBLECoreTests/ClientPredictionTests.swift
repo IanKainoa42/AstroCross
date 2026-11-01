@@ -666,7 +666,7 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         tuning.crashOutMode = true
         // Low enough that the scripted lap is sure to hit it; the check is
         // that the guest wrecks where the host does, not where the limit sits.
-        tuning.crashOutWallSpeed = 2.0
+        tuning.crashOutWallSpeed = 1.0
         var table = Table(tuning: tuning, delay: 12)
         table.pilot = lapper(tuning)
         table.host.state.elapsed = 10

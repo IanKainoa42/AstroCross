@@ -267,7 +267,31 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 14
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Crossover",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.22,
+      "width" : 0.9
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 0.46,

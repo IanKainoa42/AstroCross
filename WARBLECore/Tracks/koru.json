@@ -303,6 +303,15 @@
       },
       "offset" : -0.07,
       "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 14
+      },
+      "offset" : -0.158,
+      "reach" : 0.9,
+      "side" : 1
     }
   ],
   "id" : "koru",
@@ -902,11 +911,33 @@
       "depth" : 0.95,
       "length" : 3,
       "width" : 0.95
+    },
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 33
+      },
+      "depth" : 0.75,
+      "length" : 1.4,
+      "width" : 0.9
+    },
+    {
+      "across" : 0,
+      "angle" : 70,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 36
+      },
+      "depth" : 1.1,
+      "length" : 1.04,
+      "width" : 1.2
     }
   ],
   "pieces" : [
     {
-      "halfWidth" : 0.66,
+      "halfWidth" : 0.63,
       "raised" : true,
       "shape" : {
         "arc" : {
@@ -1252,7 +1283,7 @@
       }
     },
     {
-      "halfWidth" : 1,
+      "halfWidth" : 0.94,
       "raised" : false,
       "shape" : {
         "arc" : {
@@ -1287,6 +1318,25 @@
           "_0" : 2.1
         }
       }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "chicane" : 0.45,
+      "depth" : 0.15,
+      "pockets" : [
+        {
+          "along" : 0.3,
+          "piece" : 17
+        },
+        {
+          "along" : 0.7,
+          "piece" : 17
+        }
+      ],
+      "startSide" : 1,
+      "width" : 1.0
     }
   ],
   "scenery" : {

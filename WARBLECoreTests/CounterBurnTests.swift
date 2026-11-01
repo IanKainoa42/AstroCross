@@ -3,8 +3,8 @@ import simd
 import Testing
 @testable import WARBLECore
 
-/// The counter-burn (Ian, 2026-10-28): swing the nose round against the
-/// travel and burn, and the first tick pays a small kick, once per flip.
+/// The counter-turn (a23cf10): steer the nose half way round against the
+/// travel and the ship earns a sustained burst along the nose, once per flip.
 @Suite struct CounterBurnTests {
     let configuration = TrackConfiguration()
 
@@ -18,16 +18,39 @@ import Testing
         TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 0, thrust: true), configuration: configuration)
     }
 
-    @Test func aFlippedBurnKicksOnce() {
-        let plain = burn(ship(heading: .pi, armed: false))
-        let kicked = burn(ship(heading: .pi))
-        let kick = plain.velocity.x - kicked.velocity.x
-        #expect(abs(kick - configuration.counterBurnKick) < 0.02)
-        #expect(!kicked.counterBurnArmed)
-        // Held on, the next tick is a plain burn.
-        let next = burn(kicked)
-        let plainNext = burn(plain)
-        #expect(abs((kicked.velocity.x - next.velocity.x) - (plain.velocity.x - plainNext.velocity.x)) < 0.02)
+    @Test func aHalfTurnAgainstTheTravelEarnsABurst() {
+        var car = ship(heading: 0)
+        var ticks = 0
+        while car.counterTurnBoostSeconds == 0, ticks < 600 {
+            car = TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 1, thrust: false), configuration: configuration)
+            ticks += 1
+        }
+        #expect(car.counterTurnBoostSeconds > 0)
+        #expect(!car.counterBurnArmed)
+        // Only once the nose has come at least half way round.
+        #expect(Double(ticks) * configuration.torqueRate * configuration.stepDuration >= .pi - 1e-6)
+        // While it lasts the burst pushes along the nose, gas or not.
+        var plain = car
+        plain.counterTurnBoostSeconds = 0
+        let coast = PlayerInput(tick: 0, torque: 0, thrust: false)
+        let boosted = TrackEngine.fly(car, control: coast, configuration: configuration)
+        let unboosted = TrackEngine.fly(plain, control: coast, configuration: configuration)
+        let nose = SIMD2(cos(boosted.heading), sin(boosted.heading))
+        let push = simd_dot(boosted.velocity - unboosted.velocity, nose) / configuration.stepDuration
+        #expect(abs(push - configuration.counterBurnKick) < 0.05, "push \(push)")
+        // And it runs out.
+        var spent = car
+        spent.counterTurnBoostSeconds = configuration.stepDuration / 2
+        #expect(TrackEngine.fly(spent, control: coast, configuration: configuration).counterTurnBoostSeconds == 0)
+    }
+
+    @Test func aShortTurnEarnsNothing() {
+        // Flipped by a quarter-turn of steering is not a counter-turn.
+        var car = ship(heading: .pi)
+        for _ in 0 ..< 10 {
+            car = TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 1, thrust: true), configuration: configuration)
+        }
+        #expect(car.counterTurnBoostSeconds == 0)
     }
 
     @Test func flyingNoseFirstRearms() {

@@ -177,6 +177,11 @@ final class TrackSession {
     /// the host flies what it last heard between packets, so the prediction
     /// flies the same held pads on the ticks in between.
     @ObservationIgnored private var heldPads = PlayerInput.idle(tick: 0)
+    @ObservationIgnored private var cachedInvertSteering = false
+    @ObservationIgnored private var cachedSteeringStrength = 1.0
+    @ObservationIgnored private var cachedAutoThrust = false
+    @ObservationIgnored private var cachedSpeedUnit = "KM/H"
+    @ObservationIgnored private var cachedPlaceTint = UIColor.cyan
 
     init(tuning: TrackTuningSnapshot = .defaults, online: OnlineMatchCoordinator? = nil) {
         self.online = online
@@ -216,6 +221,7 @@ final class TrackSession {
         scene.colorSeat = seat
         scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
         scene.snapshot = state
+        refreshPreferences()
         syncViewState()
     }
 
@@ -231,7 +237,7 @@ final class TrackSession {
         guard let online else { return [] }
         return online.pilotNames.map { hostCar, name in
             let car = OnlineSeating.localCar(hostCar, seat: seat)
-            return RosterEntry(car: car, name: car == 0 ? "YOU" : name.uppercased(), place: state.place(of: car))
+            return RosterEntry(car: car, name: car == 0 ? "YOU" : name.uppercased(), place: board.place(of: car))
         }
         .sorted { $0.place < $1.place }
     }
@@ -253,7 +259,7 @@ final class TrackSession {
     }
 
     /// The table as the results card shows it: this race's order counted.
-    var seriesAfterThisRace: GrandPrix { series.recording(state.standings) }
+    var seriesAfterThisRace: GrandPrix { series.recording(board.standings) }
 
     /// This race's finishing order as the host sees it, for the host's
     /// table. Only meaningful on the host, where local is host order.
@@ -329,7 +335,7 @@ final class TrackSession {
     private var isGuest: Bool { online.map { !$0.isAuthoritative } ?? false }
 
     var player: CarState { state.player }
-    var fieldSize: Int { state.cars.count }
+    var fieldSize: Int { board.cars.count }
 
     /// Publishes outer-view properties only when their values actually change,
     /// avoiding 120 Hz SwiftUI invalidation of `TrackView`, `TouchControls`,
@@ -373,16 +379,25 @@ final class TrackSession {
         if playerDamage != quantizedDamage { playerDamage = quantizedDamage }
     }
 
+    private func refreshPreferences() {
+        let defaults = UserDefaults.standard
+        cachedInvertSteering = defaults.bool(forKey: "invertSteering")
+        cachedSteeringStrength = defaults.object(forKey: "steeringStrength") as? Double ?? 1.0
+        cachedAutoThrust = defaults.bool(forKey: "autoThrust")
+        cachedSpeedUnit = defaults.string(forKey: "speedUnit") ?? "KM/H"
+        cachedPlaceTint = UIColor(color(ofCar: 0))
+    }
+
     private func showBackdropStats() {
         let car = state.player
-        let unit = UserDefaults.standard.string(forKey: "speedUnit") ?? "KM/H"
+        let unit = cachedSpeedUnit
         let speed = unit == "MPH" ? Int((car.speed * 124.27).rounded()) : Int((car.speed * 200).rounded())
         let ratio = car.speed / max(tuning.terminalSpeed, 0.1)
         let speedTint: UIColor = ratio >= 1 ? UIColor(red: 1, green: 0.35, blue: 0.1, alpha: 1) : ratio >= 0.75 ? .yellow : .cyan
         scene.backdropStats.show(.init(
-            place: fieldSize > 1 ? "P\(state.place(of: 0))" : nil,
+            place: fieldSize > 1 ? "P\(board.place(of: 0))" : nil,
             field: "/\(fieldSize)",
-            placeTint: UIColor(color(ofCar: 0)),
+            placeTint: cachedPlaceTint,
             lap: "\(min(state.lapsToWin, car.lapsCompleted + 1))",
             laps: "/\(state.lapsToWin)",
             speed: "\(speed)",
@@ -465,7 +480,10 @@ final class TrackSession {
         if isPaused { SoundBank.shared.stopEverything() }
     }
 
-    func resume() { isPaused = false }
+    func resume() {
+        refreshPreferences()
+        isPaused = false
+    }
 
     /// Takes the sliders and drops back onto the grid, rails straight again.
     func apply(_ tuning: TrackTuningSnapshot) {
@@ -494,6 +512,7 @@ final class TrackSession {
 
     func restart() {
         guard !isOnline else { return }
+        refreshPreferences()
         engine = Self.engine(
             for: tuning,
             pilots: 1,
@@ -747,11 +766,11 @@ final class TrackSession {
     }
 
     private var pads: PlayerInput {
-        let invert = UserDefaults.standard.bool(forKey: "invertSteering")
+        let invert = cachedInvertSteering
         // Preferences only ever shape the pads into something any pilot
         // could have pressed: a turn no harder than full lock, a burn that is
         // on or off. Nothing here reaches the physics, so it is fair online.
-        let strength = UserDefaults.standard.object(forKey: "steeringStrength") as? Double ?? 1.0
+        let strength = cachedSteeringStrength
         let effectiveTorque = (invert ? -torque : torque) * max(0.3, min(1.0, strength))
         let clampedTorque = max(-1.0, min(1.0, effectiveTorque))
         // Auto-accelerate: the burn is on unless the pad is held to coast --
@@ -759,7 +778,7 @@ final class TrackSession {
         // is for everyone, and a pilot who never touches it is handed the
         // burn a beat after the green, too late for a graded launch.
         let burning: Bool
-        if !UserDefaults.standard.bool(forKey: "autoThrust") || flooded {
+        if !cachedAutoThrust || flooded {
             burning = thrust
         } else if autoLaunched {
             burning = !thrust

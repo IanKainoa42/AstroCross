@@ -179,6 +179,15 @@
       },
       "offset" : 0.865,
       "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 5
+      },
+      "offset" : -0.315,
+      "reach" : 0.9,
+      "side" : 1
     }
   ],
   "id" : "warble",
@@ -292,7 +301,42 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 11
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Warble",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 18
+      },
+      "depth" : 0.75,
+      "length" : 1.4,
+      "width" : 0.9
+    },
+    {
+      "across" : 0,
+      "angle" : 70,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 29
+      },
+      "depth" : 1.1,
+      "length" : 1.2,
+      "width" : 1.2
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 0.82,

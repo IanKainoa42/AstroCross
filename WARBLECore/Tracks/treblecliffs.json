@@ -187,6 +187,15 @@
       },
       "offset" : -0.115,
       "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.5,
+        "piece" : 10
+      },
+      "offset" : -0.259,
+      "reach" : 0.9,
+      "side" : 1
     }
   ],
   "id" : "treblecliffs",
@@ -324,7 +333,31 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : 0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 5
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Treble Cliffs",
+  "pads" : [
+    {
+      "across" : -0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.4,
+      "width" : 0.9
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 0.66,
@@ -530,6 +563,23 @@
       ],
       "startSide" : 0,
       "width" : 1.5
+    },
+    {
+      "bermed" : true,
+      "chicane" : 0.45,
+      "depth" : 0.15,
+      "pockets" : [
+        {
+          "along" : 0.3,
+          "piece" : 12
+        },
+        {
+          "along" : 0.7,
+          "piece" : 12
+        }
+      ],
+      "startSide" : 0,
+      "width" : 1.0
     }
   ]
 }

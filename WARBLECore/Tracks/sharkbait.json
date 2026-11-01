@@ -637,7 +637,31 @@
     }
   ],
   "id" : "sharkbait",
+  "islands" : [
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 7
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Shark Bait",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.3920000000000001,
+      "width" : 0.9
+    }
+  ],
   "pieces" : [
     {
       "halfWidth" : 1,
@@ -767,13 +791,6 @@
           "degrees" : 40,
           "radius" : 1.15
         }
-      },
-      "warble" : {
-        "teeth" : {
-          "depth" : 0.06,
-          "side" : 0,
-          "spacing" : 0.35
-        }
       }
     },
     {
@@ -783,13 +800,6 @@
         "arc" : {
           "degrees" : 50,
           "radius" : 1.1
-        }
-      },
-      "warble" : {
-        "teeth" : {
-          "depth" : 0.06,
-          "side" : 0,
-          "spacing" : 0.35
         }
       }
     },
@@ -907,13 +917,6 @@
           "degrees" : 65,
           "radius" : 1
         }
-      },
-      "warble" : {
-        "teeth" : {
-          "depth" : 0.06,
-          "side" : 0,
-          "spacing" : 0.35
-        }
       }
     },
     {
@@ -959,13 +962,6 @@
           "degrees" : 65,
           "radius" : 1.25
         }
-      },
-      "warble" : {
-        "teeth" : {
-          "depth" : 0.06,
-          "side" : 0,
-          "spacing" : 0.35
-        }
       }
     },
     {
@@ -1009,13 +1005,6 @@
         "arc" : {
           "degrees" : 65,
           "radius" : 1.25
-        }
-      },
-      "warble" : {
-        "teeth" : {
-          "depth" : 0.06,
-          "side" : 0,
-          "spacing" : 0.35
         }
       }
     },

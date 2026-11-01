@@ -172,9 +172,10 @@ struct RailFeelTests {
         print("corner lock: rail nose \(Self.noseOff(rail)) gap \(Self.gap(rail)) speed \(rail.state.player.speed); berm nose \(Self.noseOff(berm)) gap \(Self.gap(berm)) speed \(berm.state.player.speed)")
         #expect(Self.noseOff(rail) < 0.9)
         #expect(Self.noseOff(berm) > 1.2)
-        // Steering alone throws the ship off neither.
+        // Steering alone throws the ship off neither. A berm corner is a
+        // banked bowl, so the rider slides a little down its face.
         #expect(Self.gap(rail) < 0.5)
-        #expect(Self.gap(berm) < 0.5)
+        #expect(Self.gap(berm) < 1.5)
         #expect(rail.state.player.speed < 1.35 * 0.97)
         #expect(berm.state.player.speed >= 1.35)
     }

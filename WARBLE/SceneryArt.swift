@@ -50,8 +50,49 @@ enum SceneryArt {
 
     static func starCount(_ scenery: Scenery) -> Int {
         let theme = scenery.theme
-        let base = theme == .void ? 40 : theme == .abyss ? 60 : theme == .deepSpace ? 195 : 140
+        let base = theme == .void ? 90 : theme == .abyss ? 140 : theme == .deepSpace ? 420 : 320
         return Int((Double(base) * (scenery.stars ?? 1)).rounded())
+    }
+
+    /// Every star on the glass baked into one image, one per sky and size:
+    /// a single sprite costs the same at 400 stars as at 40, where a shape
+    /// node of ellipses re-tessellated with every star added.
+    static func starField(_ scenery: Scenery, size: CGSize, scale: CGFloat) -> UIImage? {
+        let count = starCount(scenery)
+        guard count > 0, size.width > 1, size.height > 1 else { return nil }
+        // A big Mac window at 2x would be tens of megabytes of mostly
+        // empty glass; a star is under two points across, so 1x does.
+        let pixels = size.width * size.height * 4 > 2_000_000 ? 1 : min(scale, 2)
+        let key = "stars-\(scenery.theme.rawValue)-\(count)-\(Int(size.width))x\(Int(size.height))@\(pixels)"
+        // Only the latest field is kept: a resize must not pile up old ones.
+        if let stars = lastStars, stars.key == key { return stars.image }
+        let tint = starTint(scenery.theme)
+        var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = pixels
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            cg.setFillColor(tint.cgColor)
+            for _ in 0 ..< count {
+                let x = random(&seed) * size.width
+                let y = random(&seed) * size.height
+                let roll = random(&seed)
+                // Mostly dust, a few in ten a little larger, one in
+                // twenty-five a bright star with a soft halo.
+                let r = roll > 0.96 ? 1.1 + random(&seed) * 0.5 : roll > 0.75 ? 0.75 + random(&seed) * 0.35 : 0.3 + random(&seed) * 0.45
+                if roll > 0.96 {
+                    radial(cg, centre: CGPoint(x: x, y: y), radius: r * 4, colors: [tint.withAlphaComponent(0.22), tint.withAlphaComponent(0)])
+                    cg.setFillColor(UIColor(white: 1, alpha: min(0.85, tint.cgColor.alpha * 1.8)).cgColor)
+                    cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                    cg.setFillColor(tint.cgColor)
+                } else {
+                    cg.fillEllipse(in: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
+                }
+            }
+        }
+        lastStars = (key, image)
+        return image
     }
 
     static func starTint(_ theme: Scenery.Theme) -> UIColor {
@@ -63,6 +104,8 @@ enum SceneryArt {
         default: UIColor(white: 1, alpha: 0.32)
         }
     }
+
+    private static var lastStars: (key: String, image: UIImage)?
 
     /// The glass-fixed glow behind everything, one per sky and size.
     static func sky(_ scenery: Scenery, size: CGSize) -> UIImage? {

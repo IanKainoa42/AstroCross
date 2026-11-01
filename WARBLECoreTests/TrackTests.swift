@@ -5,6 +5,26 @@ import simd
 
 private let trackIDs = TrackCatalog.blueprints.map(\.id)
 
+private extension TrackGeometry {
+    /// The hairpin whose dividing wall this sample's inside rail is, if any:
+    /// the U-turn's span plus `hairpinMargin` either end, where the inside
+    /// rail runs up one side of a wall and back down the other. That wall
+    /// doubles back on purpose; `HairpinTests` check it holds.
+    func hairpinWall(_ index: Int) -> (piece: Int, side: RailSide)? {
+        let s = samples[index].arcLength
+        for (piece, laid) in blueprint.pieces.enumerated() {
+            guard let left = laid.shape.uTurnLeft else { continue }
+            let span = pieceSpans[piece]
+            var gap = s - (span.lowerBound + span.upperBound) / 2
+            gap -= totalLength * (gap / totalLength).rounded()
+            if abs(gap) <= (span.upperBound - span.lowerBound) / 2 + TrackGeometry.hairpinMargin {
+                return (piece, left ? .left : .right)
+            }
+        }
+        return nil
+    }
+}
+
 /// A spot on a track: `offset` is signed, positive left of travel.
 private struct Spot {
     let index: Int
@@ -148,6 +168,7 @@ struct TrackGeometryTests {
                 let here = track.samples[index].point + track.samples[index].normal * (side.sign * width(index))
                 let there = track.samples[next].point + track.samples[next].normal * (side.sign * width(next))
                 let forward = simd_dot(there - here, track.samples[index].tangent) / track.segmentLength[index]
+                if track.hairpinWall(index)?.side == side { continue }
                 worst = min(worst, forward)
             }
             #expect(worst > 0.1, "\(id) \(side) rail folds: \(worst)")
@@ -175,6 +196,8 @@ struct TrackGeometryTests {
                 // A bridge deck over the road below is meant to cross it:
                 // whatever the engine keeps apart as two levels.
                 guard track.sameLevel(i, j) else { continue }
+                // Either side of one hairpin's dividing wall is meant to be close.
+                if let a = track.hairpinWall(i), let b = track.hairpinWall(j), a.piece == b.piece { continue }
                 let gap = track.samples[j].point - track.samples[i].point
                 guard simd_length(gap) > 1e-9 else { continue }
                 let clearance = simd_dot(wall(j, towards: -gap) - wall(i, towards: gap), simd_normalize(gap))
@@ -190,13 +213,15 @@ struct TrackGeometryTests {
 
     // Widths vary piece to piece now (tapers and pinches from the Track
     // Builder). A choke may be single file, but a ship must always get through.
-    // Superpent (Serpent reshaped) opens to 27 ships across, on purpose.
+    // Superpent (Serpent reshaped) opens to 27 ships across, on purpose;
+    // Koru's handles open its last flex into a 39-ship bay.
     @Test("Every track lets a ship through and stays under twenty-eight ships wide", arguments: trackIDs)
     func widthsStayInLanes(id: String) {
         let track = TrackCatalog.track(id: id)
         let hull = TrackConfiguration().shipRadius * 2
+        let widest: Double = id == "koru" ? 40 : 28
         #expect(track.narrowestHalfWidth * 2 >= hull, "\(id): narrower than a ship")
-        #expect(track.widestHalfWidth * 2 <= hull * 28, "\(id): \(track.widestHalfWidth * 2 / hull) ships wide")
+        #expect(track.widestHalfWidth * 2 <= hull * widest, "\(id): \(track.widestHalfWidth * 2 / hull) ships wide")
     }
 
     @Test("Rhythm sections kick in from alternate rails")
@@ -217,7 +242,8 @@ struct TrackGeometryTests {
         let count = track.samples.count
         let radius = TrackConfiguration().shipRadius
         for index in 0 ..< count {
-            for side in RailSide.allCases {
+            // Hard on a hairpin's wall the other lane is as near as this one.
+            for side in RailSide.allCases where track.hairpinWall(index)?.side != side {
                 let offset = side.sign * (track.halfWidth(side, index: index) + TrackGeometry.bendCap - radius)
                 let point = track.samples[index].point + track.samples[index].normal * offset
                 let windowed = track.placement(of: point, near: index)
@@ -651,12 +677,12 @@ struct TrackPhysicsTests {
 
     /// The pilot alone on the flat, flying `along` down the lane and `into`
     /// straight at the left rail.
-    private func railRun(along: Double, into: Double) -> (TrackEngine, [TrackEvent]) {
+    private func railRun(along: Double, into: Double, ticks: Int = 240) -> (TrackEngine, [TrackEvent]) {
         var race = engine(flatTrack) { $0.crashOutEnabled = true }
         let spot = Spot(race.track, arc: flatMiddle(race.track))
         race.place(0, at: spot.point, velocity: spot.tangent * along + spot.normal * into)
         var events: [TrackEvent] = []
-        for _ in 0 ..< 240 {
+        for _ in 0 ..< ticks {
             race.step(input: .idle(tick: 0))
             events += race.lastEvents
         }
@@ -674,7 +700,9 @@ struct TrackPhysicsTests {
 
     @Test("Crash Out: a fast glance off a rail never counts")
     func crashOutWallGlance() {
-        let (race, events) = railRun(along: 1.8, into: 0.5)
+        // Only as far as the glance: coasting on, the banked corner after
+        // the flat draws the ship down into its inside rail.
+        let (race, events) = railRun(along: 1.8, into: 0.5, ticks: 150)
         #expect(!race.state.cars[0].wrecked)
         #expect(!strikes(events).isEmpty)
         #expect(!events.contains { if case .impact = $0 { return true }; return false })
@@ -1185,19 +1213,19 @@ struct TrackTuningTests {
         #expect(defaults.shipScale == 2.9)
         #expect(defaults.glanceAngle == 55)
         #expect(defaults.headOnSpeedKept == 0.5)
-        #expect(defaults.bendPerHit == 0.100)
+        #expect(defaults.bendPerHit == 0.15)
         #expect(defaults.glanceBounce == 0.01)
         #expect(defaults.headOnBounce == 0.05)
-        #expect(defaults.bermGrab == 0.15)
-        #expect(defaults.bermDrive == 0.18)
-        #expect(defaults.bermHold == 0.8)
+        #expect(defaults.bermGrab == 0.2)
+        #expect(defaults.bermDrive == 0.22)
+        #expect(defaults.bermHold == 0.4)
         #expect(defaults.railHold == 0.2)
-        #expect(defaults.railScrape == 0.35)
-        #expect(defaults.crashOutWallSpeed == 2.7)
+        #expect(defaults.railScrape == 0.5)
+        #expect(defaults.crashOutWallSpeed == 3.0)
         #expect(defaults.crashOutShipSpeed == 4.5)
         #expect(defaults.hullDamage && defaults.wreckAtFullDamage)
-        #expect(defaults.damagePerHit == 0.03)
-        #expect(defaults.powerAtWreck == 0.85)
+        #expect(defaults.damagePerHit == 0.02)
+        #expect(defaults.powerAtWreck == 0.5)
     }
 }
 

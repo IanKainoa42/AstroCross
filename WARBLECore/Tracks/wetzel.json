@@ -320,6 +320,17 @@
       }
     }
   ],
+  "islands" : [
+    {
+      "across" : -0.3,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 8
+      },
+      "length" : 0.6,
+      "width" : 0.14
+    }
+  ],
   "name" : "Wetzel",
   "pieces" : [
     {
@@ -385,6 +396,12 @@
       "shape" : {
         "straight" : {
           "_0" : 1.25
+        }
+      },
+      "warble" : {
+        "whoops" : {
+          "depth" : 0.05,
+          "wavelength" : 0.8
         }
       }
     },

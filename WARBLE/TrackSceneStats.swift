@@ -23,6 +23,15 @@ final class BackdropStats {
 
     /// Exo 2 Black Italic, pulled to full weight along its `wght` axis.
     static func font(_ size: CGFloat) -> UIFont {
+        if let font = fonts[size] { return font }
+        let font = blackFont(size)
+        fonts[size] = font
+        return font
+    }
+
+    private static var fonts: [CGFloat: UIFont] = [:]
+
+    private static func blackFont(_ size: CGFloat) -> UIFont {
         guard let base = UIFont(name: "Exo2-Italic_Thin-Italic", size: size) else { return .systemFont(ofSize: size, weight: .black) }
         let wght = 0x7767_6874
         let black = base.fontDescriptor.addingAttributes([
@@ -113,12 +122,36 @@ final class BackdropStats {
 
     @MainActor private final class Column {
         let node = SKNode()
-        let value = SKSpriteNode()
+        /// The number, one sprite per character: the clock and speed change
+        /// every frame, and repainting a texture each frame cost a third of the
+        /// main thread (build 103, guests fell to a crawl). Glyphs are painted
+        /// once and shared, so a new number only swaps textures.
+        let value = SKNode()
         let suffix = SKSpriteNode()
         let caption = SKSpriteNode()
         let scale: CGFloat
         var valueSize: CGFloat = 24
-        private var painted: [ObjectIdentifier: NSAttributedString] = [:]
+        private struct State: Equatable {
+            var value: String
+            var suffix: String
+            var caption: String
+            var ink: UIColor
+            var glow: UIColor?
+            var valueAlpha: CGFloat
+        }
+
+        private struct GlyphKey: Hashable {
+            var character: Character
+            var pointSize: CGFloat
+            var scale: CGFloat
+            var inkRGBA: UInt32
+            var glowRGBA: UInt32
+        }
+
+        private var glyphs: [SKSpriteNode] = []
+        private var lastState: State?
+        private var lastSuffix: String?
+        private var lastCaption: String?
 
         init(scale: CGFloat) {
             self.scale = scale
@@ -127,50 +160,104 @@ final class BackdropStats {
         }
 
         func set(value text: String, suffix tail: String, caption under: String, ink: UIColor, glow tint: UIColor?, valueAlpha: CGFloat = 1) {
+            let next = State(value: text, suffix: tail, caption: under, ink: ink, glow: tint, valueAlpha: valueAlpha)
+            guard next != lastState else { return }
+            lastState = next
+            let pointSize = valueSize * scale
+            let inkRGBA = ink.rgbaBits
+            let glowRGBA = tint?.rgbaBits ?? 0
+            var x: CGFloat = 0
+            for (index, character) in text.enumerated() {
+                if index == glyphs.count {
+                    let sprite = SKSpriteNode()
+                    value.addChild(sprite)
+                    glyphs.append(sprite)
+                }
+                let key = GlyphKey(character: character, pointSize: pointSize, scale: scale, inkRGBA: inkRGBA, glowRGBA: glowRGBA)
+                let glyph = Self.glyph(for: key, ink: ink, glow: tint)
+                let sprite = glyphs[index]
+                sprite.isHidden = false
+                if sprite.texture !== glyph.texture {
+                    sprite.texture = glyph.texture
+                    sprite.size = glyph.texture.size()
+                    sprite.anchorPoint = glyph.anchor
+                }
+                sprite.position = CGPoint(x: x, y: 0)
+                x += glyph.advance
+            }
+            for sprite in glyphs.dropFirst(text.count) { sprite.isHidden = true }
+            value.alpha = valueAlpha
+            let words = BackdropStats.grey.withAlphaComponent(0.7)
+            if tail != lastSuffix {
+                lastSuffix = tail
+                paint(suffix, NSAttributedString(string: tail, attributes: [
+                    .font: BackdropStats.font(13 * scale), .foregroundColor: words,
+                ]))
+            }
+            suffix.position = CGPoint(x: x + scale, y: 0)
+            if under != lastCaption {
+                lastCaption = under
+                paint(caption, NSAttributedString(string: under, attributes: [
+                    .font: BackdropStats.font(9 * scale), .foregroundColor: words, .kern: 1.2 * scale,
+                ]))
+            }
+        }
+
+        private struct Glyph {
+            let texture: SKTexture
+            let anchor: CGPoint
+            let advance: CGFloat
+        }
+
+        /// Every glyph in every ink it has been drawn in, shared by all columns.
+        private static var glyphCache: [GlyphKey: Glyph] = [:]
+
+        private static func glyph(for key: GlyphKey, ink: UIColor, glow tint: UIColor?) -> Glyph {
+            if let glyph = glyphCache[key] { return glyph }
             // A coloured number glows; grey text has no glow at all, so it
             // reads as part of the sky rather than lit glass.
             var shadow: [NSAttributedString.Key: Any] = [:]
             if let tint {
                 let glow = NSShadow()
                 glow.shadowColor = tint.withAlphaComponent(0.4 * tint.cgColor.alpha)
-                glow.shadowBlurRadius = 6 * scale
+                glow.shadowBlurRadius = 6 * key.scale
                 glow.shadowOffset = .zero
                 shadow[.shadow] = glow
             }
             let core = tint == nil ? ink : ink.blended(with: .black, 0.4)
-            let big = BackdropStats.font(valueSize * scale)
-            paint(value, NSAttributedString(string: text, attributes: shadow.merging([
+            let big = BackdropStats.font(key.pointSize)
+            let attributes = shadow.merging([
                 .font: big, .foregroundColor: core, .strokeColor: core, .strokeWidth: -4,
-            ]) { $1 }))
-            value.alpha = valueAlpha
-            let words = BackdropStats.grey.withAlphaComponent(0.7)
-            paint(suffix, NSAttributedString(string: tail, attributes: [
-                .font: BackdropStats.font(13 * scale), .foregroundColor: words,
-            ]))
-            suffix.position = CGPoint(x: (text as NSString).size(withAttributes: [.font: big]).width + scale, y: 0)
-            paint(caption, NSAttributedString(string: under, attributes: [
-                .font: BackdropStats.font(9 * scale), .foregroundColor: words, .kern: 1.2 * scale,
-            ]))
+            ]) { $1 }
+            let text = NSAttributedString(string: String(key.character), attributes: attributes)
+            let (image, anchor) = render(text)
+            let glyph = Glyph(texture: SKTexture(image: image), anchor: anchor, advance: text.size().width)
+            glyphCache[key] = glyph
+            return glyph
         }
 
-        /// Draws the text into a texture with room round it for the glow, which
+        /// Draws the text into an image with room round it for the glow, which
         /// an SKLabelNode crops to the glyph box (it read as a grey card).
         /// The anchor sits on the baseline at the text's left edge.
+        private static func render(_ text: NSAttributedString) -> (UIImage, CGPoint) {
+            let font = text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+            let pad = 14 * BackdropStats.scale
+            let size = text.size()
+            let canvas = CGSize(width: ceil(size.width + pad * 2), height: ceil(size.height + pad * 2))
+            let image = UIGraphicsImageRenderer(size: canvas).image { _ in text.draw(at: CGPoint(x: pad, y: pad)) }
+            return (image, CGPoint(x: pad / canvas.width, y: 1 - (pad + (font?.ascender ?? 0)) / canvas.height))
+        }
+
         private func paint(_ sprite: SKSpriteNode, _ text: NSAttributedString) {
-            guard painted[ObjectIdentifier(sprite)] != text else { return }
-            painted[ObjectIdentifier(sprite)] = text
-            guard text.length > 0, let font = text.attribute(.font, at: 0, effectiveRange: nil) as? UIFont else {
+            guard text.length > 0 else {
                 sprite.texture = nil
                 sprite.size = .zero
                 return
             }
-            let pad = 14 * scale
-            let size = text.size()
-            let canvas = CGSize(width: ceil(size.width + pad * 2), height: ceil(size.height + pad * 2))
-            let image = UIGraphicsImageRenderer(size: canvas).image { _ in text.draw(at: CGPoint(x: pad, y: pad)) }
+            let (image, anchor) = Self.render(text)
             sprite.texture = SKTexture(image: image)
-            sprite.size = canvas
-            sprite.anchorPoint = CGPoint(x: pad / canvas.width, y: 1 - (pad + font.ascender) / canvas.height)
+            sprite.size = image.size
+            sprite.anchorPoint = anchor
         }
 
         func width(of template: String) -> CGFloat {
@@ -188,6 +275,16 @@ final class BackdropStats {
 }
 
 private extension UIColor {
+    var rgbaBits: UInt32 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        getRed(&r, green: &g, blue: &b, alpha: &a)
+        let rb = UInt32(max(0, min(255, (r * 255).rounded())))
+        let gb = UInt32(max(0, min(255, (g * 255).rounded())))
+        let bb = UInt32(max(0, min(255, (b * 255).rounded())))
+        let ab = UInt32(max(0, min(255, (a * 255).rounded())))
+        return (rb << 24) | (gb << 16) | (bb << 8) | ab
+    }
+
     func blended(with other: UIColor, _ amount: CGFloat) -> UIColor {
         var (r1, g1, b1, a1, r2, g2, b2, a2) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
         getRed(&r1, green: &g1, blue: &b1, alpha: &a1)

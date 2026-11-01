@@ -72,7 +72,7 @@ struct TrackHUD: View {
     let leave: () -> Void
 
     var body: some View {
-        let state = session.state
+        let state = Self.statsBehindTrack ? session.board : session.state
         let car = state.player
         HStack(alignment: .top, spacing: 16) {
             roundButton(
