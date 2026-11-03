@@ -38,6 +38,7 @@ import simd
         47: "19d2a431e4050d25",
         48: "d66863c69d866089",
         49: "447080743e91d0ef",
+        50: "ffb49e4d5ad57985",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -194,6 +195,7 @@ import simd
             .raceFinished(place: 2),
             .launch(car: 1, grade: .good, reaction: 0.25),
             .relit(car: 2),
+            .countered(car: 2, holder: 1, zap: true, from: p, to: -p),
         ]
     }
 
@@ -246,7 +248,7 @@ import simd
         }
     }
 
-    static let eventCases = 13
+    static let eventCases = 14
     static func eventCase(_ event: TrackEvent) -> Int {
         switch event {
         case .railStrike: 0
@@ -262,6 +264,7 @@ import simd
         case .raceFinished: 10
         case .launch: 11
         case .relit: 12
+        case .countered: 13
         }
     }
 }

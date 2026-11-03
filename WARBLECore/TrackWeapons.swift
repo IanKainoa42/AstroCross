@@ -23,6 +23,7 @@ extension TrackEngine {
                 trigger: &triggers[index],
                 control: controls[index],
                 roped: state.ropes.contains { $0.owner == index },
+                held: state.ropes.contains { $0.target == .car(index) },
                 weaponsCold: weaponsCold,
                 configuration: configuration
             )
@@ -33,6 +34,20 @@ extension TrackEngine {
                 guard let attached = state.ropes.first(where: { $0.owner == index }) else { break }
                 state.ropes.removeAll { $0.owner == index }
                 events.append(.ropeSnapped(car: index, target: attached.target))
+            case let .counter(zap):
+                // Every hold on this ship breaks; a zap floods every holder.
+                for rope in state.ropes where rope.target == .car(index) {
+                    events.append(.ropeSnapped(car: rope.owner, target: rope.target))
+                    events.append(.countered(car: index, holder: rope.owner, zap: zap,
+                                             from: state.cars[index].position, to: state.cars[rope.owner].position))
+                    if zap { flood(rope.owner) }
+                    // The holder's beam goes dark for a refire, or a pad
+                    // still held would sweep the same ship straight back up.
+                    triggers[rope.owner].beaming = false
+                    triggers[rope.owner].cooldown = max(triggers[rope.owner].cooldown,
+                        Int((configuration.refireSeconds / configuration.stepDuration).rounded()))
+                }
+                state.ropes.removeAll { $0.target == .car(index) }
             case let .bolt(muzzle, velocity):
                 state.bolts.append(Bolt(
                     owner: index,
@@ -61,6 +76,9 @@ extension TrackEngine {
         case none
         /// The beam pad came up with something held: let it go.
         case release
+        /// Caught on someone's beam, a fresh press fought back: the bolt pad
+        /// zaps the holder (`zap`), the beam pad slings this ship free.
+        case counter(zap: Bool)
         /// A bolt left the muzzle at this velocity.
         case bolt(muzzle: SIMD2<Double>, velocity: SIMD2<Double>)
         /// The beam is on and holding nothing: sweep the cone from the
@@ -95,6 +113,7 @@ extension TrackEngine {
         trigger: inout Trigger,
         control: PlayerInput,
         roped: Bool,
+        held: Bool = false,
         weaponsCold: Bool,
         configuration: TrackConfiguration
     ) -> TriggerPull {
@@ -125,6 +144,18 @@ extension TrackEngine {
         let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
         car.ropeCharge = 0
         let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
+        // On the end of a beam a fresh press is the counter, not a shot or
+        // a cast: the bolt costs its usual recoil and goes down the line,
+        // the beam pad flings the ship along its nose.
+        if held, !cooling, control.fire, !trigger.fireHeld {
+            car.velocity -= nose * configuration.boltRecoil
+            trigger.cooldown = refire
+            return .counter(zap: true)
+        } else if held, !cooling, control.rope, !trigger.ropeHeld {
+            car.velocity += nose * configuration.slingKick
+            trigger.cooldown = refire
+            return .counter(zap: false)
+        }
         if !cooling, control.fire, !trigger.fireHeld {
             let velocity = car.velocity + nose * configuration.boltSpeed
             car.velocity -= nose * configuration.boltRecoil
@@ -399,6 +430,8 @@ public extension TrackEngine {
     struct ShipArms: Equatable, Sendable {
         var trigger = Trigger()
         var rope: Rope?
+        /// Some ship's beam has this one, as the host last said.
+        var held = false
     }
 
     /// The same tick with the ship's own weapons in it, in the host's order:
@@ -428,10 +461,14 @@ public extension TrackEngine {
         }
         var events: [TrackEvent] = []
         let pull = pullTrigger(&flown, trigger: &arms.trigger, control: control, roped: arms.rope != nil,
-                               weaponsCold: weaponsCold, configuration: configuration)
+                               held: arms.held, weaponsCold: weaponsCold, configuration: configuration)
         switch pull {
         case .none:
             break
+        case .counter:
+            // The kick is this ship's; the snap and the zap are the host's
+            // to call.
+            arms.held = false
         case .release:
             if let rope = arms.rope { events.append(.ropeSnapped(car: 0, target: rope.target)) }
             arms.rope = nil

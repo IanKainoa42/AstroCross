@@ -34,6 +34,8 @@ struct BotWeaponPlan: Sendable {
     private var nextAction = 0.0
     /// When the beam caught, while it holds.
     private var holding: Double?
+    /// When some ship's beam caught this bot, while it holds.
+    private var held: Double?
     private(set) var maneuver: BotManeuver?
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
@@ -41,6 +43,19 @@ struct BotWeaponPlan: Sendable {
         input.rope = false
         maneuver = nil
         guard !c.car.wrecked, c.car.finishSeconds == nil else { holding = nil; return input }
+        // Caught on a beam: after a beat, fight back -- three holds in five
+        // get a zap, the rest are ridden out with the pads still, so a stray
+        // shot or cast never counters by accident. Bots never sling: flung
+        // along the nose it wrecked them on a bank turn's outer rail.
+        if c.state.ropes.contains(where: { $0.target == .car(c.carIndex) }) {
+            let since = held ?? c.state.elapsed
+            held = since
+            let roll = (Int(since / c.configuration.stepDuration) &+ c.carIndex &* 7) % 5
+            let reaction = 0.35 + 0.05 * Double(c.carIndex % 5)
+            input.fire = roll >= 2 && c.weaponCooldownTicks == 0 && c.state.elapsed - since >= reaction
+            return input
+        }
+        held = nil
         if c.state.ropes.contains(where: { $0.owner == c.carIndex }) {
             target = nil
             let since = holding ?? c.state.elapsed

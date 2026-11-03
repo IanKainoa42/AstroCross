@@ -196,8 +196,12 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     /// How a ship left the line when the lights went green, and its
     /// reaction in seconds (0 for a jump start).
     case launch(car: Int, grade: LaunchGrade, reaction: Double)
-    /// A jump-started engine caught again.
+    /// A jump-started or zapped engine caught again.
     case relit(car: Int)
+    /// A ship on the end of a beam fought back: `car` broke `holder`'s hold.
+    /// A zap (the bolt pad) floods the holder's engine; a sling (the beam
+    /// pad) flings `car` along its own nose. `from` is `car`, `to` the holder.
+    case countered(car: Int, holder: Int, zap: Bool, from: SIMD2<Double>, to: SIMD2<Double>)
 }
 
 /// A ship's start. The lights hold on red for a random beat, so a launch
@@ -260,6 +264,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A wall anchor gives the owner this many times `ropePull`: nothing on
     /// the other end gives, so it whips a ship round a corner.
     public var ropeWallPull = 2.0
+    /// A ship caught by a beam can fight back with a fresh press. The beam
+    /// pad slings it: the hold snaps and the ship is kicked this much along
+    /// its own nose, so the pilot aims the whip (Ian, 2026-11-02).
+    public var slingKick = 0.5
+    /// The bolt pad zaps down the line instead: the hold snaps and the
+    /// holder's engine floods -- no burn for at least `zapStallSeconds`,
+    /// then `relightPumps` pumps, or on its own after `zapRelightSeconds`.
+    public var zapStallSeconds = 0.5
+    public var zapRelightSeconds = 1.4
     /// Acceleration on a gravity slope painted at 100%, the way it tips.
     /// About half a full burn: a pilot can fight it, but not for free.
     /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins

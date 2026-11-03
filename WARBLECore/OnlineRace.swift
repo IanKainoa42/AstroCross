@@ -70,6 +70,8 @@ public extension Array where Element == TrackEvent {
                 local.append(.launch(car: map(car), grade: grade, reaction: reaction))
             case let .relit(car):
                 local.append(.relit(car: map(car)))
+            case let .countered(car, holder, zap, from, to):
+                local.append(.countered(car: map(car), holder: map(holder), zap: zap, from: from, to: to))
             case .raceFinished:
                 break
             }

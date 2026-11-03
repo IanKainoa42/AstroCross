@@ -188,6 +188,14 @@ extension TrackScene {
                 if car == 0, shakeEnabled { shake = max(shake, 5) }
             case let .impact(car, share) where car == 0:
                 showImpact(share: share)
+            case let .countered(car, _, zap, from, to):
+                if zap {
+                    zapArc(from: point(from), to: point(to), colour: boltColor(forCar: car))
+                    burst(at: point(to), intensity: 0.8, colour: boltColor(forCar: car))
+                } else {
+                    ropeFlash(from: point(from), to: point(to))
+                    kickerLaunchRing(at: point(from), heading: 0)
+                }
             case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact, .launch, .relit:
                 break
             }
@@ -210,6 +218,31 @@ extension TrackScene {
         line.zPosition = 19
         effectLayer.addChild(line)
         line.run(.sequence([.fadeOut(withDuration: 0.18), .removeFromParent()]))
+    }
+
+    /// A zap down a beam: a jagged arc from the ship that was held to the
+    /// one holding it.
+    func zapArc(from: CGPoint, to: CGPoint, colour: SKColor) {
+        let path = CGMutablePath()
+        path.move(to: from)
+        let run = CGPoint(x: to.x - from.x, y: to.y - from.y)
+        let length = max(hypot(run.x, run.y), 1)
+        let across = CGPoint(x: -run.y / length, y: run.x / length)
+        let kinks = 6
+        for step in 1..<kinks {
+            let along = CGFloat(step) / CGFloat(kinks)
+            let jag = CGFloat.random(in: -1...1) * min(length * 0.08, 10)
+            path.addLine(to: CGPoint(x: from.x + run.x * along + across.x * jag,
+                                     y: from.y + run.y * along + across.y * jag))
+        }
+        path.addLine(to: to)
+        let arc = SKShapeNode(path: path)
+        arc.strokeColor = colour
+        arc.glowWidth = 3
+        arc.lineWidth = 2
+        arc.zPosition = 20
+        effectLayer.addChild(arc)
+        arc.run(.sequence([.fadeOut(withDuration: 0.3), .removeFromParent()]))
     }
 
     /// Bolts in flight and ropes holding, redrawn whole every frame: there

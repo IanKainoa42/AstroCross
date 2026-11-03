@@ -207,6 +207,28 @@ private struct Table {
         #expect(strikes > 0, "\(trackID): the script should hit the rails")
     }
 
+    @Test(arguments: [false, true]) func aHeldGuestCountersLikeTheEngine(zap: Bool) {
+        var tuning = soloTuning("oval")
+        tuning.rivalCount = 1
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 2)
+        engine.state.phase = .racing
+        engine.state.ropes = [Rope(owner: 1, target: .car(0), ticksLeft: Int(Int32.max))]
+        var arms = TrackEngine.ShipArms()
+        arms.held = true
+        var input = pads(tick: 0)
+        input.fire = zap
+        input.rope = !zap
+        let stepped = TrackEngine.stepShip(
+            engine.state.cars[0], control: input, track: tuning.track, configuration: tuning.configuration,
+            deformation: engine.state.deformation, rutMap: engine.state.rutMap, phase: engine.state.phase,
+            arms: &arms, weaponsCold: false, field: engine.state.cars)
+        engine.step(inputs: [0: input, 1: .idle(tick: 0)])
+        #expect(engine.state.ropes.allSatisfy { $0.target != .car(0) })
+        #expect(!arms.held)
+        #expect(arms.rope == nil, "a counter casts nothing")
+        #expect(stepped.car == engine.state.cars[0], "the guest's counter kick drifted from the host's")
+    }
+
     @Test(arguments: ["oval", "serpent"]) func armedStepShipFiresAndHaulsLikeTheEngine(trackID: String) {
         let tuning = soloTuning(trackID)
         var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.laps, pilots: 1)

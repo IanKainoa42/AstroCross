@@ -268,6 +268,9 @@ public struct ShipPredictor: Sendable {
             } else {
                 arms.rope = nil
             }
+            // Held is the host's say: a counter pressed since is flown again
+            // below, and breaks it again there.
+            arms.held = field.ropes.contains { $0.target == .car(0) }
         }
 
         // The track as the host has it, plus what this ship did to it that

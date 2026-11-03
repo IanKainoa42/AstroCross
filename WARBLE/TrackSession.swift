@@ -1000,6 +1000,19 @@ final class TrackSession {
                     pumpsLeft = engine.configuration.relightPumps
                     floodGas = true
                 }
+            case let .countered(car, holder, zap, from, _) where car == 0 || holder == 0:
+                FeedbackCenter.shared.shipContact(severity: zap ? 0.8 : 0.5, positionX: scene.pan(at: from))
+                if zap, holder == 0 {
+                    // Zapped down our own beam: flooded, as a jump start is.
+                    SpatialAudioCenter.shared.play(frequency: 220, duration: 0.35, positionX: 0)
+                    launchCall = .jumped
+                    launchShown = 0
+                    flooded = true
+                    pumpsLeft = engine.configuration.relightPumps
+                    floodGas = true
+                } else if car == 0 {
+                    SpatialAudioCenter.shared.play(frequency: zap ? 1320 : 990, duration: 0.14, positionX: 0)
+                }
             case .relit(0):
                 flooded = false
                 launchCall = nil

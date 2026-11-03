@@ -872,6 +872,72 @@ struct TrackPhysicsTests {
         #expect(race.state.ropes.isEmpty)
     }
 
+    @Test("Caught on a beam, the bolt pad zaps the holder: the hold snaps, no bolt flies, the holder floods")
+    func beamTargetZapsTheHolder() {
+        var race = chase(speed: 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.first?.target == .car(1))
+        var zap = PlayerInput.idle(tick: 0)
+        zap.fire = true
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true, rope: true), rivalInputs: [zap])
+        #expect(race.state.ropes.isEmpty)
+        #expect(race.state.bolts.isEmpty, "a counter is not a shot")
+        #expect(race.lastEvents.contains { if case .countered(car: 1, holder: 0, zap: true, _, _) = $0 { return true }; return false })
+        // Flooded: the gas does nothing until the engine catches on its own.
+        let gas = PlayerInput(tick: 0, torque: 0, thrust: true)
+        var relitAt: Double?
+        let zappedAt = race.state.elapsed
+        for _ in 0 ..< Int(2.0 / race.configuration.stepDuration) {
+            race.step(input: gas, rivalInputs: [.idle(tick: 0)])
+            if race.lastEvents.contains(.relit(car: 0)) { relitAt = race.state.elapsed }
+            if relitAt == nil { #expect(!race.state.cars[0].thrusting) }
+        }
+        let out = (relitAt ?? 99) - zappedAt
+        #expect(abs(out - race.configuration.zapRelightSeconds) < 0.02, "relit after \(out) s")
+        #expect(race.state.cars[0].thrusting)
+    }
+
+    @Test("A zapped holder that pumps the gas relights after zapStallSeconds")
+    func zappedHolderPumpsBack() {
+        var race = chase(speed: 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        var zap = PlayerInput.idle(tick: 0)
+        zap.fire = true
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [zap])
+        let zappedAt = race.state.elapsed
+        var relitAt: Double?
+        for tick in 0 ..< 240 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: tick % 8 < 4), rivalInputs: [.idle(tick: 0)])
+            if race.lastEvents.contains(.relit(car: 0)) { relitAt = race.state.elapsed; break }
+        }
+        let out = (relitAt ?? 99) - zappedAt
+        #expect(out >= race.configuration.zapStallSeconds - 1e-9)
+        #expect(out < race.configuration.zapRelightSeconds - 0.3, "pumping should beat the auto relight, took \(out) s")
+    }
+
+    @Test("Caught on a beam, the beam pad slings the ship free along its own nose")
+    func beamTargetSlingsAlongItsNose() {
+        var race = chase(speed: 0)
+        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.first?.target == .car(1))
+        // Aim the whip sideways.
+        race.state.cars[1].heading += .pi / 2
+        var ridden = race
+        var sling = PlayerInput.idle(tick: 0)
+        sling.rope = true
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        race.step(input: held, rivalInputs: [sling])
+        ridden.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.isEmpty, "the sling snaps the hold and does not cast")
+        #expect(race.lastEvents.contains { if case .countered(car: 1, holder: 0, zap: false, _, _) = $0 { return true }; return false })
+        let nose = SIMD2(cos(race.state.cars[1].heading), sin(race.state.cars[1].heading))
+        let kick = simd_dot(race.state.cars[1].velocity - ridden.state.cars[1].velocity, nose)
+        #expect(abs(kick - race.configuration.slingKick) < 0.05, "kick along the nose \(kick)")
+        #expect(race.state.cars[1].speed < race.configuration.launchBoostMax)
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        #expect(race.state.ropes.isEmpty, "a holder still on the pad does not grab the ship straight back")
+    }
+
     @Test("A tap casts at full reach while thrusting; a held pad does not recast")
     func ropeTapCastsAtFullReach() {
         var race = chase(gap: 1.4, speed: 0)

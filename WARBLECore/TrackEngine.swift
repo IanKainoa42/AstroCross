@@ -35,6 +35,14 @@ public struct TrackEngine: Sendable {
     /// One per car from the green on; empty on the grid, and in a race a
     /// test dropped straight into `.racing`.
     private var launches: [Launch] = []
+    /// Engines a beam's target zapped, by car: when, and pumps since, as a
+    /// jump start counts them.
+    private struct ZapFlood: Sendable {
+        var since: Double
+        var pumps = 0
+        var gasWasOn = true
+    }
+    private var zapFloods: [Int: ZapFlood] = [:]
 
     public static let maximumRivals = 10
     static let damageThreshold = 0.35
@@ -325,6 +333,7 @@ public struct TrackEngine: Sendable {
             }
         }
         launch(inputs: inputs, controls: &controls, events: &events)
+        relight(inputs: inputs, controls: &controls, events: &events)
         for index in state.cars.indices {
             integrate(car: index, control: controls[index])
         }
@@ -446,6 +455,31 @@ public struct TrackEngine: Sendable {
         }
         if launches.allSatisfy({ !$0.flooded && !$0.watching && $0.holdUntil == 0 }) {
             launches = []
+        }
+    }
+
+    /// A zapped holder's engine floods, timed from the zap.
+    mutating func flood(_ car: Int) {
+        zapFloods[car] = ZapFlood(since: state.elapsed)
+    }
+
+    /// A zapped engine burns nothing until it is pumped back to life past
+    /// `zapStallSeconds`, or catches on its own at `zapRelightSeconds` (a
+    /// bot never pumps).
+    private mutating func relight(inputs: [Int: PlayerInput], controls: inout [PlayerInput], events: inout [TrackEvent]) {
+        for (index, var flood) in zapFloods where controls.indices.contains(index) {
+            let gas = inputs[index]?.thrust ?? false
+            if gas, !flood.gasWasOn { flood.pumps += 1 }
+            flood.gasWasOn = gas
+            let out = state.elapsed - flood.since
+            let pumped = flood.pumps >= configuration.relightPumps && out >= configuration.zapStallSeconds
+            if pumped || out >= configuration.zapRelightSeconds {
+                zapFloods[index] = nil
+                events.append(.relit(car: index))
+            } else {
+                zapFloods[index] = flood
+                controls[index].thrust = false
+            }
         }
     }
 

@@ -121,7 +121,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 49: every track reworked against flat-out laps (islands, rough pads,
     /// chicanes, pinches, rollers, crosswinds), Shark Bait smoothed, Ian's
     /// Maze shipped as a track file.
-    public static let currentVersion: UInt16 = 49
+    /// 50: a ship on a beam counters with a fresh press -- the beam pad
+    /// slings it along its nose, the bolt pad zaps the holder's engine
+    /// flooded (`.countered`).
+    public static let currentVersion: UInt16 = 50
 
     public var version: UInt16
     public var sequence: UInt64
