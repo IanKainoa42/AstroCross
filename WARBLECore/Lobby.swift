@@ -34,6 +34,12 @@ public enum PilotActivity: String, Codable, Equatable, Sendable, CaseIterable {
 /// `LobbySnapshot.staleAfter` as offline, so a pilot who force-quits simply
 /// fades out; nothing has to tear it down.
 public struct PilotPresence: Codable, Equatable, Sendable, Identifiable {
+    /// Number of car colour slots in `ShipPalette.rgb`. Packing `build * 8 + car`
+    /// into CloudKit's `car` integer field keeps `raw % 8` identical for older
+    /// builds (`CarSwatch.color`) while letting newer builds read the pilot's
+    /// `CFBundleVersion` without changing the production CloudKit schema.
+    public static let carPaletteStride = 8
+
     /// Game Center `gamePlayerID`, stable per player per game.
     public var id: String
     public var name: String
@@ -41,19 +47,36 @@ public struct PilotPresence: Codable, Equatable, Sendable, Identifiable {
     public var car: Int
     public var activity: PilotActivity
     public var updatedAt: Date
+    /// The pilot's app build number (`CFBundleVersion`), if published.
+    public var build: Int?
 
     public init(
         id: String,
         name: String,
         car: Int,
         activity: PilotActivity,
-        updatedAt: Date
+        updatedAt: Date,
+        build: Int? = nil
     ) {
         self.id = id
         self.name = name
         self.car = car
         self.activity = activity
         self.updatedAt = updatedAt
+        self.build = build
+    }
+
+    public static func encodeCarField(car: Int, build: Int?) -> Int {
+        let safeCar = ((car % carPaletteStride) + carPaletteStride) % carPaletteStride
+        guard let build, build > 0 else { return safeCar }
+        return build * carPaletteStride + safeCar
+    }
+
+    public static func decodeCarField(_ raw: Int) -> (car: Int, build: Int?) {
+        let safeRaw = max(0, raw)
+        let car = safeRaw % carPaletteStride
+        let build = safeRaw >= carPaletteStride ? (safeRaw / carPaletteStride) : nil
+        return (car, build)
     }
 }
 

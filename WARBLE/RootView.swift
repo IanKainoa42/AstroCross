@@ -38,6 +38,7 @@ struct RootView: View {
     private let profile = PilotProfileStore.shared
     private let entitlements = HullEntitlements.shared
     private let hullStore = HullStore.shared
+    private let updateChecker = AppUpdateChecker.shared
     @State private var isShowingLobby = false
     @AppStorage("playerShipColor") private var playerShipColor = 0
     @Environment(\.scenePhase) private var scenePhase
@@ -123,8 +124,14 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             // A backgrounded app cannot publish a heartbeat, and a presence
             // that simply goes stale is how a pilot fades out of the lobby.
-            phase == .active ? lobby.start() : lobby.stop()
+            if phase == .active {
+                lobby.start()
+                Task { await updateChecker.refresh() }
+            } else {
+                lobby.stop()
+            }
         }
+        .task { await updateChecker.refresh() }
         // A racing table watches the lobby for pilots asking to be let in,
         // and pulls them in while there is a seat.
         .task(id: onlineRacing) {
@@ -220,6 +227,24 @@ struct RootView: View {
                     .font(.caption2.monospaced().weight(.bold))
                     .foregroundStyle(.orange)
                     .lineLimit(2)
+            }
+            if let update = updateChecker.availableUpdate {
+                Button {
+                    updateChecker.openUpdate()
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(update.buttonTitle, systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 12, weight: .black, design: .rounded))
+                        Text(update.subtitle)
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .opacity(0.85)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("update-app")
             }
             if !online.inviteRoster.isEmpty {
                 InviteRosterView(online: online)

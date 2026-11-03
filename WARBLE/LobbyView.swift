@@ -76,6 +76,24 @@ struct LobbyView: View {
                     .foregroundStyle(.orange)
                     .lineLimit(2)
             }
+            if let update = AppUpdateChecker.shared.availableUpdate {
+                Button {
+                    AppUpdateChecker.shared.openUpdate()
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(update.buttonTitle, systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 12, weight: .black, design: .rounded))
+                        Text(update.subtitle)
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .opacity(0.85)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("lobby-update-app")
+            }
 
             Text("PILOTS")
                 .font(.system(size: 9, weight: .heavy)).tracking(1)

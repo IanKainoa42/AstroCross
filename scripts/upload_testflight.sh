@@ -76,4 +76,24 @@ xcrun altool --upload-app --type ios \
   --apiKey "$KEY_ID" \
   --apiIssuer "$ISSUER"
 
+MARKETING_VER=$(sed -n 's/.*MARKETING_VERSION:[[:space:]]*["'\''"]*\([^"'\''"]*\)["'\''"]*/\1/p' project.yml | head -n 1)
+WIRE_VER=$(sed -n 's/.*currentVersion:[[:space:]]*UInt16[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' WARBLECore/OnlineWire.swift | head -n 1)
+cat > "$REPO/docs/version.json" <<EOF
+{
+  "version": "${MARKETING_VER:-1.0.1}",
+  "build": ${BUILD_NUM},
+  "wire": ${WIRE_VER:-0}
+}
+EOF
+
+SUPPORT_REPO="$REPO/../AstroCross-support"
+if [ -d "$SUPPORT_REPO/.git" ]; then
+  cp "$REPO/docs/version.json" "$SUPPORT_REPO/version.json"
+  git -C "$SUPPORT_REPO" add version.json
+  git -C "$SUPPORT_REPO" diff --cached --quiet || {
+    git -C "$SUPPORT_REPO" commit -m "Publish AstroCross build ${BUILD_NUM} version manifest"
+    git -C "$SUPPORT_REPO" push || true
+  }
+fi
+
 echo "=== Successfully uploaded build $BUILD_NUM to TestFlight ==="

@@ -345,6 +345,9 @@ extension OnlineMatchCoordinator {
         let name = nameOf(playerID)
         let local = WireEnvelope.currentVersion
         note("WIRE MISMATCH: \(name) ON WIRE \(version), WE ARE \(local) · NOT SEATED")
+        if version > local {
+            AppUpdateChecker.shared.noteRemoteWireVersion(version)
+        }
         inviteNotice = .wireMismatch(name: name, theyNeedUpdate: version < local)
         readyPeers.remove(playerID)
         let failure = ConnectionFailureReason.wireMismatch(peerName: name, peerVersion: version, localVersion: local)

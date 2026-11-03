@@ -216,7 +216,9 @@ final class LobbyService {
         if availability == .checking { await checkAccount() }
         let now = Date.now
         do {
-            async let pilots = records(ofType: Records.pilot, since: now.addingTimeInterval(-LobbySnapshot.staleAfter * 2))
+            // Read a week of pilot records so any pilot who has launched a newer
+            // build surfaces an update notice even after their live heartbeat ages out.
+            async let pilots = records(ofType: Records.pilot, since: now.addingTimeInterval(-7 * 86_400))
             // A standing invite outlives a heartbeat by a day, so its window
             // is its own lifetime plus a margin — read it any narrower and
             // yesterday's ask, which is the entire point of the feature, is
@@ -234,7 +236,10 @@ final class LobbyService {
             if lastRefresh != nil { noteInviteChanges(from: inviteBook, to: book, at: now) }
             inviteBook = book
             settleJoinAsks(at: now)
-            snapshot = LobbySnapshot(pilots: try await pilots.compactMap(Records.pilot(from:)))
+            let decodedPilots = try await pilots.compactMap(Records.pilot(from:))
+            AppUpdateChecker.shared.noteLobbyBuilds(decodedPilots.compactMap(\.build))
+            let recentCutoff = now.addingTimeInterval(-LobbySnapshot.staleAfter * 2)
+            snapshot = LobbySnapshot(pilots: decodedPilots.filter { $0.updatedAt > recentCutoff })
             lastRefresh = now
             notice = nil
         } catch {
@@ -276,7 +281,8 @@ final class LobbyService {
         let record = presenceRecord ?? CKRecord(recordType: Records.pilot, recordID: CKRecord.ID(recordName: localID))
         let presence = PilotPresence(
             id: localID, name: localName, car: localCar,
-            activity: activity, updatedAt: .now
+            activity: activity, updatedAt: .now,
+            build: AppUpdateChecker.installedBuild
         )
         Records.write(presence, into: record)
         do {
@@ -716,7 +722,7 @@ private enum Records {
 
     static func write(_ presence: PilotPresence, into record: CKRecord) {
         record["name"] = presence.name as NSString
-        record["car"] = presence.car as NSNumber
+        record["car"] = PilotPresence.encodeCarField(car: presence.car, build: presence.build) as NSNumber
         record["activity"] = presence.activity.rawValue as NSString
         record[updatedAt] = presence.updatedAt as NSDate
     }
@@ -725,10 +731,12 @@ private enum Records {
         guard let name = record["name"] as? String,
               let activity = (record["activity"] as? String).flatMap(PilotActivity.init(rawValue:)),
               let updated = record[updatedAt] as? Date else { return nil }
+        let decodedCar = PilotPresence.decodeCarField(record["car"] as? Int ?? 0)
         return PilotPresence(
             id: record.recordID.recordName, name: name,
-            car: record["car"] as? Int ?? 0,
-            activity: activity, updatedAt: updated
+            car: decodedCar.car,
+            activity: activity, updatedAt: updated,
+            build: decodedCar.build
         )
     }
 
