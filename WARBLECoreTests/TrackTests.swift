@@ -214,12 +214,12 @@ struct TrackGeometryTests {
     // Widths vary piece to piece now (tapers and pinches from the Track
     // Builder). A choke may be single file, but a ship must always get through.
     // Superpent (Serpent reshaped) opens to 27 ships across, on purpose;
-    // Koru's handles open its last flex into a 39-ship bay.
+    // Koru's handles open its last flex into a 39-ship bay; Shave Ice opens to 38.
     @Test("Every track lets a ship through and stays under twenty-eight ships wide", arguments: trackIDs)
     func widthsStayInLanes(id: String) {
         let track = TrackCatalog.track(id: id)
         let hull = TrackConfiguration().shipRadius * 2
-        let widest: Double = id == "koru" ? 40 : 28
+        let widest: Double = id == "koru" || id == "shaveice" ? 40 : 28
         #expect(track.narrowestHalfWidth * 2 >= hull, "\(id): narrower than a ship")
         #expect(track.widestHalfWidth * 2 <= hull * widest, "\(id): \(track.widestHalfWidth * 2 / hull) ships wide")
     }

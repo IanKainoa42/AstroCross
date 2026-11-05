@@ -124,7 +124,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 50: a ship on a beam counters with a fresh press -- the beam pad
     /// slings it along its nose, the bolt pad zaps the holder's engine
     /// flooded (`.countered`).
-    public static let currentVersion: UInt16 = 50
+    /// 51: Shave Ice joins the built-in tracks.
+    public static let currentVersion: UInt16 = 51
 
     public var version: UInt16
     public var sequence: UInt64
