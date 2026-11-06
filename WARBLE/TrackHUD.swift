@@ -100,6 +100,13 @@ struct TrackHUD: View {
                 stats(state: state, car: car)
             }
             Spacer(minLength: 0)
+        }
+        // The link column hangs over the row rather than sizing it: the
+        // HUD's bottom edge frames the play area, and every change there
+        // rebuilds the whole track. The meter line turning up a few seconds
+        // in (right about the green) used to grow the row and repaint the
+        // host's track mid-launch.
+        .overlay(alignment: .topTrailing) {
             if let line = session.linkLine {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(line)

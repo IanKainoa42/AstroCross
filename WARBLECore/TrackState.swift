@@ -267,12 +267,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A ship caught by a beam can fight back with a fresh press. The beam
     /// pad slings it: the hold snaps and the ship is kicked this much along
     /// its own nose, so the pilot aims the whip (Ian, 2026-11-02).
-    public var slingKick = 0.5
+    public var slingKick = 0.9
     /// The bolt pad zaps down the line instead: the hold snaps and the
     /// holder's engine floods -- no burn for at least `zapStallSeconds`,
     /// then `relightPumps` pumps, or on its own after `zapRelightSeconds`.
-    public var zapStallSeconds = 0.5
-    public var zapRelightSeconds = 1.4
+    public var zapStallSeconds = 1.0
+    public var zapRelightSeconds = 2.5
     /// Acceleration on a gravity slope painted at 100%, the way it tips.
     /// About half a full burn: a pilot can fight it, but not for free.
     /// Painted up to `slopeMaxDepth` (300%) it outpulls the gas, and pins
@@ -397,7 +397,23 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bendRadius = 0.24
     public var bendCap = TrackGeometry.bendCap
     public var damagePerHit = 0.25
-    public var powerAtWreck = 0.6
+    public var powerAtWreck = 0.5
+    /// Damage barely slows the steering (it read as slow and heavy, Ian
+    /// 2026-11-05): a wrecked-to-be hull still turns at this share. It
+    /// wobbles instead: the nose weaves `damageWobble` rad/s at full damage,
+    /// `damageWobbleHz` times a second, and thrust (`powerAtWreck`) fades.
+    public var steerAtWreck = 0.9
+    public var damageWobble = 2.2
+    public var damageWobbleHz = 1.4
+    /// Grand Prix with hull wear carried round to round (Ian 2026-11-05):
+    /// a worn hull is lighter, not heavier — a touch faster and looser on
+    /// the road, so it races on but is likelier to wreck. Set from
+    /// `races > 1`, which rides the host's race tuning, so guests match.
+    public var damageLightens = false
+    /// Extra thrust and top speed at full damage when `damageLightens`.
+    public var damageLift = 0.08
+    /// Drift grip lost at full damage when `damageLightens`.
+    public var damageGripLoss = 0.4
     public var driftGrip = 0.40
     public var driftRate = 10.0
     public var tailSlip = 0.40
@@ -442,6 +458,26 @@ public struct TrackConfiguration: Equatable, Sendable {
     }
 
     public func power(damage: Double) -> Double {
-        1 - min(1, max(0, damage)) * (1 - powerAtWreck)
+        let hurt = min(1, max(0, damage))
+        return damageLightens ? 1 + hurt * damageLift : 1 - hurt * (1 - powerAtWreck)
+    }
+
+    public func steering(damage: Double) -> Double {
+        damageLightens ? 1 : 1 - min(1, max(0, damage)) * (1 - steerAtWreck)
+    }
+
+    /// How hard the drift pulls travel back onto the nose: a lightened hull
+    /// holds the road less.
+    public func grip(damage: Double) -> Double {
+        let hurt = min(1, max(0, damage))
+        return damageLightens ? 1 - hurt * damageGripLoss : power(damage: damage)
+    }
+
+    /// The damaged nose's weave, rad/s, from the lap clock so a guest
+    /// predicts the same wobble the host flies.
+    public func wobble(damage: Double, lapClock: Double) -> Double {
+        let hurt = min(1, max(0, damage))
+        guard hurt > 0 else { return 0 }
+        return hurt * damageWobble * sin(2 * .pi * damageWobbleHz * lapClock)
     }
 }

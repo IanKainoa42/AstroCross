@@ -6,7 +6,7 @@ import Foundation
 public struct GrandPrix: Codable, Equatable, Sendable {
     /// Points by finishing place, first to last; past the table scores nothing.
     public static let pointsTable = [10, 8, 6, 5, 4, 3, 2, 1]
-    public static let maximumRounds = 8
+    public static let maximumRounds = 12
 
     /// Rounds in the series, at least one.
     public var rounds: Int
@@ -21,6 +21,12 @@ public struct GrandPrix: Codable, Equatable, Sendable {
     /// started (the last round of the one before, or the last plain race),
     /// so round one can still be gridded in reverse of it.
     public var previousRace: [Int]?
+    /// Each car's hull wear going into the next round, by car. Damage
+    /// carries through a series, so a pilot who keeps trading paint will
+    /// wreck sooner or later; a ship that wrecked starts the next round
+    /// repaired (Ian, 2026-11-05). Nil before the first round and after a
+    /// restart.
+    public var damage: [Double]?
 
     public init(rounds: Int, cars: Int, results: [[Int]] = [], trackIDs: [String] = [], previousRace: [Int]? = nil) {
         self.rounds = max(1, min(GrandPrix.maximumRounds, rounds))
@@ -51,10 +57,25 @@ public struct GrandPrix: Codable, Equatable, Sendable {
         place >= 1 && place <= pointsTable.count ? pointsTable[place - 1] : 0
     }
 
+    /// Rounds pay more as the series goes on: round one the table as it
+    /// stands, the last round double, evenly in between, so a pilot behind
+    /// on points is never out of it (Ian, 2026-11-05).
+    public static func points(forPlace place: Int, round: Int, of rounds: Int) -> Int {
+        let base = points(forPlace: place)
+        guard rounds > 1 else { return base }
+        let step = Double(max(1, min(rounds, round)) - 1) / Double(rounds - 1)
+        return Int((Double(base) * (1 + step)).rounded())
+    }
+
+    /// What `place` pays in the round on the grid next.
+    public func pointsNextRound(forPlace place: Int) -> Int {
+        Self.points(forPlace: place, round: nextRound, of: rounds)
+    }
+
     public func points(of car: Int) -> Int {
-        results.reduce(0) { total, order in
-            guard let place = order.firstIndex(of: car) else { return total }
-            return total + Self.points(forPlace: place + 1)
+        results.enumerated().reduce(0) { total, round in
+            guard let place = round.element.firstIndex(of: car) else { return total }
+            return total + Self.points(forPlace: place + 1, round: round.offset + 1, of: rounds)
         }
     }
 
@@ -87,9 +108,10 @@ public struct GrandPrix: Codable, Equatable, Sendable {
 
     /// Records a round's finishing order. Past the last round the call is
     /// ignored, so a stray results card cannot lengthen a finished series.
-    public mutating func record(_ order: [Int]) {
+    public mutating func record(_ order: [Int], cars: [CarState]? = nil) {
         guard !isComplete else { return }
         results.append(order)
+        if let cars { damage = cars.map { $0.wrecked ? 0 : $0.damage } }
     }
 
     /// The table as it would stand with `order` recorded: what the results

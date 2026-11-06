@@ -12,20 +12,20 @@ import Testing
         #expect(GrandPrix.points(forPlace: 0) == 0)
     }
 
-    @Test("Points add up across rounds and the leader tops the table")
+    @Test("Points add up across rounds, later rounds pay more, and the leader tops the table")
     func standingsAccumulate() {
         var series = GrandPrix(rounds: 3, cars: 3)
-        series.record([0, 1, 2])
-        series.record([1, 0, 2])
-        #expect(series.points(of: 0) == 18)
-        #expect(series.points(of: 1) == 18)
-        #expect(series.points(of: 2) == 12)
-        // Tied on points and on best finish: car 0 won first.
-        #expect(series.standings == [0, 1, 2])
+        series.record([0, 1, 2])          // ×1: 10 8 6
+        series.record([1, 0, 2])          // ×1.5: 15 12 9
+        #expect(series.points(of: 0) == 22)
+        #expect(series.points(of: 1) == 23)
+        #expect(series.points(of: 2) == 15)
+        #expect(series.standings == [1, 0, 2])
         #expect(series.nextRound == 3)
         #expect(series.isFinalRoundNext)
+        #expect(series.pointsNextRound(forPlace: 1) == 20)
         #expect(!series.isComplete)
-        series.record([2, 1, 0])
+        series.record([2, 1, 0])          // ×2: 20 16 12
         #expect(series.isComplete)
         #expect(series.leader == 1)
         // Recording past the end is ignored.
@@ -33,14 +33,38 @@ import Testing
         #expect(series.roundsDone == 3)
     }
 
+    @Test("The last round pays double, round one the plain table")
+    func roundsRamp() {
+        #expect(GrandPrix.points(forPlace: 1, round: 1, of: 10) == 10)
+        #expect(GrandPrix.points(forPlace: 1, round: 10, of: 10) == 20)
+        #expect(GrandPrix.points(forPlace: 8, round: 10, of: 10) == 2)
+        #expect(GrandPrix.points(forPlace: 1, round: 1, of: 1) == 10)
+        let ramp = (1 ... 10).map { GrandPrix.points(forPlace: 1, round: $0, of: 10) }
+        #expect(ramp == ramp.sorted())
+    }
+
     @Test("A better best finish breaks a points tie")
     func bestFinishBreaksTies() {
-        var series = GrandPrix(rounds: 2, cars: 4)
-        series.record([0, 1, 2, 3])   // 10 8 6 5
-        series.record([3, 2, 1, 0])   // 5 6 8 10 → all at 15 (car 3), 14, 14, 15
-        #expect(series.points(of: 0) == 15)
-        #expect(series.points(of: 3) == 15)
-        #expect(series.standings.prefix(2) == [0, 3])
+        var series = GrandPrix(rounds: 2, cars: 8)
+        series.record([0, 1, 2, 3, 4, 5, 6, 7])   // car 0: 10, car 6: 2
+        series.record([1, 2, 3, 6, 4, 5, 7, 0])   // ×2 — car 6: P4 10, car 0: P8 2
+        #expect(series.points(of: 0) == 12)
+        #expect(series.points(of: 6) == 12)
+        let table = series.standings
+        #expect(table.firstIndex(of: 0)! < table.firstIndex(of: 6)!)
+    }
+
+    @Test("Hull wear carries into the next round; a wreck starts repaired")
+    func damageCarries() {
+        var series = GrandPrix(rounds: 3, cars: 2)
+        var worn = CarState(position: .zero, heading: 0, sampleIndex: 0, lapProgress: 0, lastProgress: 0)
+        worn.damage = 0.4
+        var wrecked = worn
+        wrecked.damage = 1
+        wrecked.wrecked = true
+        series.record([0, 1], cars: [worn, wrecked])
+        #expect(series.damage == [0.4, 0])
+        #expect(series.restarted().damage == nil)
     }
 
     @Test("Recording previews the table without committing it")

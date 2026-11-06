@@ -423,13 +423,13 @@ extension OnlineMatchCoordinator {
     /// after each race.
     /// `finishingOrder` is the race just run, host car indices, for the
     /// points table; nil before the first race.
-    func openLobby(recording finishingOrder: [Int]? = nil) {
+    func openLobby(recording finishingOrder: [Int]? = nil, cars: [CarState]? = nil) {
         guard isAuthoritative, lifecycle.acceptsGameplayData, stage != .lobby else { return }
         let onLink = Set(match?.players.map(\.gamePlayerID) ?? [])
         for id in arrivals.sorted() where onLink.contains(id) { seatLate(id, name: nameOf(id)) }
         arrivals = []
         if race == 0 { series = freshSeries() }
-        if let finishingOrder, stage == .racing { series.record(finishingOrder) }
+        if let finishingOrder, stage == .racing { series.record(finishingOrder, cars: cars) }
         lobby = OnlineLobby(race: race + 1, series: series)
         localVote = nil
         stage = .lobby

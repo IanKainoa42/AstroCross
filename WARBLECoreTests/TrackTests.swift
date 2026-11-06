@@ -471,7 +471,9 @@ struct TrackPhysicsTests {
         ship.damage = damage
         ship = TrackEngine.fly(ship, control: full, configuration: configuration)
         let dt = configuration.stepDuration
-        #expect(abs(ship.heading - configuration.torqueRate * power * dt) < 1e-12)
+        let turned = configuration.torqueRate * configuration.steering(damage: damage) * dt
+            + configuration.wobble(damage: damage, lapClock: dt) * dt
+        #expect(abs(ship.heading - turned) < 1e-12)
         #expect(abs(ship.speed - configuration.thrustAcceleration * power * dt) < 1e-6)
         #expect(configuration.power(damage: 5) == configuration.powerAtWreck)
     }
@@ -887,7 +889,7 @@ struct TrackPhysicsTests {
         let gas = PlayerInput(tick: 0, torque: 0, thrust: true)
         var relitAt: Double?
         let zappedAt = race.state.elapsed
-        for _ in 0 ..< Int(2.0 / race.configuration.stepDuration) {
+        for _ in 0 ..< Int((race.configuration.zapRelightSeconds + 0.5) / race.configuration.stepDuration) {
             race.step(input: gas, rivalInputs: [.idle(tick: 0)])
             if race.lastEvents.contains(.relit(car: 0)) { relitAt = race.state.elapsed }
             if relitAt == nil { #expect(!race.state.cars[0].thrusting) }

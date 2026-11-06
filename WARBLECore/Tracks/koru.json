@@ -980,17 +980,17 @@
       "raised" : false,
       "shape" : {
         "straight" : {
-          "_0" : 0.4
+          "_0" : 0.3
         }
       }
     },
     {
-      "halfWidth" : 0.32,
+      "halfWidth" : 0.38,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 180,
-          "radius" : 0.65
+          "radius" : 0.85
         }
       }
     },

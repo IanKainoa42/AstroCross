@@ -68,7 +68,8 @@ public struct TrackEngine: Sendable {
         laps: Int = 3,
         pilots: Int = 1,
         grid: [Int]? = nil,
-        startHold: Double = 0
+        startHold: Double = 0,
+        damage: [Double]? = nil
     ) {
         self.track = track
         self.configuration = configuration
@@ -94,6 +95,12 @@ public struct TrackEngine: Sendable {
                 lapProgress: progress > 0.5 ? progress - 1 : progress,
                 lastProgress: progress
             ))
+        }
+        // A Grand Prix hands each hull's wear on to the next round.
+        if let damage {
+            for index in cars.indices where index < damage.count {
+                cars[index].damage = min(1, max(0, damage[index]))
+            }
         }
         state = TrackState(
             cars: cars,
@@ -565,8 +572,10 @@ public struct TrackEngine: Sendable {
             return car
         }
         let power = configuration.power(damage: car.damage)
+        let steer = configuration.steering(damage: car.damage)
         car.lapClock += dt
-        car.heading += control.torque * configuration.torqueRate * power * dt
+        car.heading += control.torque * configuration.torqueRate * steer * dt
+        car.heading += configuration.wobble(damage: car.damage, lapClock: car.lapClock) * dt
         if car.spin != 0 {
             car.heading += car.spin * dt
             car.spin *= max(0, 1 - configuration.spinDecay * dt)
@@ -588,7 +597,7 @@ public struct TrackEngine: Sendable {
                 car.counterTurnRadians = 0
             }
             if car.counterBurnArmed, abs(control.torque) > 0.001 {
-                car.counterTurnRadians += control.torque * configuration.torqueRate * power * dt
+                car.counterTurnRadians += control.torque * configuration.torqueRate * steer * dt
             }
             if car.counterBurnArmed, abs(car.counterTurnRadians) >= .pi, along < -0.7 {
                 car.counterBurnArmed = false
@@ -626,7 +635,7 @@ public struct TrackEngine: Sendable {
                 let allowance = slip * turning >= 0 ? configuration.tailSlip : configuration.noseSlip
                 let excess = abs(slip) - allowance
                 if excess > 0 {
-                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * power * dt) * (1 - min(1, wallGrip))
+                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage) * dt) * (1 - min(1, wallGrip))
                     let turned = travel + (slip > 0 ? swing : -swing)
                     car.velocity = SIMD2(cos(turned), sin(turned)) * travelSpeed
                 }
@@ -1364,7 +1373,7 @@ public struct TrackEngine: Sendable {
         // the nose at up to `driftGrip * driftRate`, plus what a sideways burn
         // adds, with no v-squared anywhere. The old square-root law braked
         // to 1.1 for bends the ship could hold at 1.9.
-        let turnRate = configuration.driftGrip * configuration.driftRate * power
+        let turnRate = configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage)
         let margin = turnShare * pace
         let shedding = max(0.1, configuration.retroAcceleration * power)
 
@@ -1477,7 +1486,7 @@ public struct TrackEngine: Sendable {
         let wantHeading = atan2(burn.y, burn.x)
         var headingError = wantHeading - car.heading
         headingError = atan2(sin(headingError), cos(headingError))
-        let perTick = configuration.torqueRate * power * configuration.stepDuration
+        let perTick = configuration.torqueRate * configuration.steering(damage: car.damage) * configuration.stepDuration
         let torque = max(-1, min(1, headingError / max(perTick, 1e-9)))
 
         // Burn whenever it is under the speed it wants. The deadband alone

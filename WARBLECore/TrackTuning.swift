@@ -76,7 +76,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public init(
         trackID: String = TrackCatalog.defaultID,
         laps: Int = TrackTuningSnapshot.autoLaps,
-        races: Int = 4,
+        races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
         terminalSpeed: Double = 1.35,
@@ -182,6 +182,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         // Rides the host's tuning online: keep it finite and in the slider's range.
         configuration.refireSeconds = refireSeconds.isFinite ? min(max(refireSeconds, 0.3), 1.5) : 0.58
         configuration.powerAtWreck = powerAtWreck
+        configuration.damageLightens = races > 1
         configuration.rutWearRate = rutWearRate
         configuration.rutGrip = rutGrip
         configuration.rutDrive = rutDrive
@@ -248,7 +249,7 @@ public final class TrackTuningStore {
     private enum Keys {
         static let trackID = "warble.trackID"
         static let laps = "warble.laps3"
-        static let races = "warble.races1"
+        static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
         static let terminalSpeed = "warble.terminalSpeed3"
