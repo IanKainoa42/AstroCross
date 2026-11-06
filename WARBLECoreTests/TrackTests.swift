@@ -1278,7 +1278,10 @@ struct TrackTuningTests {
         let defaults = TrackTuningSnapshot.defaults
         #expect(defaults.laps == TrackTuningSnapshot.autoLaps)
         #expect(defaults.rivalPace == 3)
-        #expect(defaults.shipScale == 2.9)
+        #expect(defaults.shipScale == 1.85)
+        #expect(defaults.terminalSpeed == 1.0)
+        #expect(defaults.turnRate == 4.0)
+        #expect(defaults.friction == 0.5)
         #expect(defaults.glanceAngle == 55)
         #expect(defaults.headOnSpeedKept == 0.5)
         #expect(defaults.bendPerHit == 0.15)

@@ -6,6 +6,10 @@ enum CloseRacingFixtures {
     static func engine(rivals: Int = 1, pilots: Int = 1) -> TrackEngine {
         var config = TrackTuningSnapshot.defaults.configuration
         config.rivalCount = rivals
+        // Fixture speeds were authored at the 1.35 / 5.0 / 0.4 handling.
+        config.terminalSpeed = 1.35
+        config.torqueRate = 5.0
+        config.dragRate = 0.4
         return TrackEngine(track: oval, configuration: config, pilots: pilots)
     }
     static func place(_ engine: inout TrackEngine, car: Int, arc: Double, offset: Double = 0, speed: Double = 1, heading: Double? = nil) {
