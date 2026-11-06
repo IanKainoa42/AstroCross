@@ -195,7 +195,8 @@ final class TrackSession {
             for: tuning,
             pilots: online?.seating.count ?? 1,
             grid: Self.grid(for: tuning, online: online, series: nil),
-            startHold: guest ? 0 : TrackEngine.randomStartHold()
+            startHold: guest ? 0 : TrackEngine.randomStartHold(),
+            damage: online?.series.damage
         )
         self.engine = engine
         soloSeries = GrandPrix(
@@ -265,12 +266,15 @@ final class TrackSession {
     /// table. Only meaningful on the host, where local is host order.
     var hostFinishingOrder: [Int] { state.standings }
 
+    /// The host's ships at the flag, whose hull wear the series carries on.
+    var hostCars: [CarState] { engine.state.cars }
+
     /// Solo: counts this race and drops onto the next round's grid, or, once
     /// the series is over, starts it again from round one.
     func nextRound() {
         guard !isOnline else { return }
         settleForm()
-        soloSeries.record(state.standings)
+        soloSeries.record(state.standings, cars: engine.state.cars)
         if soloSeries.isComplete { soloSeries = soloSeries.restarted() }
         if let next = soloSeries.nextTrackID { tuning.trackID = next }
         restart()
@@ -517,7 +521,8 @@ final class TrackSession {
             for: tuning,
             pilots: 1,
             grid: Self.grid(for: tuning, online: nil, series: soloSeries),
-            startHold: TrackEngine.randomStartHold()
+            startHold: TrackEngine.randomStartHold(),
+            damage: soloSeries.damage
         )
         scores = LeaderboardTracker()
         state = engine.state
@@ -1057,11 +1062,12 @@ final class TrackSession {
         for tuning: TrackTuningSnapshot,
         pilots: Int,
         grid: [Int]? = nil,
-        startHold: Double = 0
+        startHold: Double = 0,
+        damage: [Double]? = nil
     ) -> TrackEngine {
         TrackEngine(
             track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps,
-            pilots: pilots, grid: grid, startHold: startHold
+            pilots: pilots, grid: grid, startHold: startHold, damage: damage
         )
     }
 

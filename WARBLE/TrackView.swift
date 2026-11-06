@@ -260,7 +260,7 @@ struct TrackView: View {
                     let series = session.seriesAfterThisRace
                     try? await Task.sleep(for: .seconds(!series.isSingleRace && series.isComplete ? 14 : 6))
                     guard !Task.isCancelled else { return }
-                    online.openLobby(recording: session.hostFinishingOrder)
+                    online.openLobby(recording: session.hostFinishingOrder, cars: session.hostCars)
                     return
                 }
                 // The warm-up never ends on a results card: a results exit

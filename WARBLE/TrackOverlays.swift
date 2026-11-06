@@ -163,7 +163,7 @@ struct RaceResultsOverlay: View {
             Text(Self.lapTime(car.bestLapSeconds)).frame(width: 70, alignment: .trailing)
                 .foregroundStyle(.white.opacity(0.7))
             if let series {
-                Text("+\(GrandPrix.points(forPlace: place))").frame(width: 42, alignment: .trailing)
+                Text("+\(GrandPrix.points(forPlace: place, round: series.roundsDone, of: series.rounds))").frame(width: 42, alignment: .trailing)
                     .foregroundStyle(.white.opacity(0.7))
                 Text("\(series.points(of: index))").frame(width: 48, alignment: .trailing)
                     .fontWeight(.black)
@@ -262,7 +262,7 @@ struct RaceResultsOverlay: View {
                 .accessibilityIdentifier("results-standings")
             }
             if let online = session.online, online.isAuthoritative {
-                Button { online.openLobby(recording: session.hostFinishingOrder) } label: {
+                Button { online.openLobby(recording: session.hostFinishingOrder, cars: session.hostCars) } label: {
                     Text("VOTE NEXT TRACK").frame(minWidth: 150, minHeight: 34).contentShape(Rectangle())
                 }
                 .buttonStyle(.borderedProminent)

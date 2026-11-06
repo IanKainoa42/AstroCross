@@ -518,8 +518,19 @@ final class OnlineMatchCoordinator: NSObject,
     /// than being told to cancel and start over.
     func invite(_ players: [GKPlayer]) {
         guard requireSignIn(.invite(players)) else { return }
-        guard !players.isEmpty else { return }
-        ask(players)
+        // A pilot already waiting on an answer is not asked again: every
+        // ask is another push on their phone, and a second tap (or a lobby
+        // row and a grid row for the same friend) used to stack them up.
+        let waiting = Set(inviteRoster.waiting.map(\.id))
+        let fresh = players.filter { !waiting.contains($0.gamePlayerID) }
+        guard !fresh.isEmpty else {
+            if let name = players.first?.displayName {
+                note("ALREADY ASKED: \(name)")
+                inviteNotice = .inviteSent(name: name)
+            }
+            return
+        }
+        ask(fresh)
     }
 
     /// Asks a pilot again without disturbing anyone already at the table.

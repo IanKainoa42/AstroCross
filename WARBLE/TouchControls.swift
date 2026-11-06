@@ -175,7 +175,7 @@ struct TouchControls: View {
             )
             placeable("thrust", scale: .zero, grip: .station) {
                 ControlZone(
-                    icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .orange,
+                    icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: engineSize, bottomPadding: 0,
                     pressChanged: setThrustPressed
                 )
@@ -350,7 +350,7 @@ struct TouchControls: View {
             }
             placeable("thrust", scale: bakedScale) {
                 ControlZone(
-                    icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .orange,
+                    icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
                     pressChanged: setThrustPressed
                 )
@@ -671,7 +671,7 @@ struct TouchControls: View {
                 )
             }
             ControlZone(
-                icon: autoThrust ? "pause.fill" : "flame.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .orange,
+                icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                 active: thrustPressed, chrome: thrustChrome, pressChanged: setThrustPressed
             )
         }
@@ -837,14 +837,35 @@ private struct ControlZone: View {
                         endRadiusFraction: 0.72
                     )
                 )
-            RoundedRectangle(cornerRadius: min(26, chrome.height * 0.3))
-                .fill(padWash(tint: tint, active: active))
-                .overlay(
-                    Image(systemName: icon)
-                        .font(.system(size: iconSize, weight: .semibold))
-                        .foregroundStyle(tint.opacity(active ? 0.72 : 0.5))
-                        .shadow(color: tint.opacity(active ? 0.5 : 0), radius: 10)
-                )
+            // A round controller button: a lit face, a glowing rim, and a
+            // press that sinks it and flares the glow (Ian, 2026-11-05).
+            let face = min(chrome.width, chrome.height) * 0.86
+            ZStack {
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [tint.opacity(active ? 0.62 : 0.30), tint.opacity(active ? 0.30 : 0.12)],
+                            center: UnitPoint(x: 0.4, y: 0.35),
+                            startRadius: 0,
+                            endRadius: face * 0.6
+                        )
+                    )
+                Circle()
+                    .stroke(tint.opacity(active ? 1 : 0.75), lineWidth: active ? 3 : 2)
+                // Gloss across the top, the bit that makes it read as a button.
+                Ellipse()
+                    .fill(LinearGradient(colors: [.white.opacity(active ? 0.10 : 0.22), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(width: face * 0.66, height: face * 0.36)
+                    .offset(y: -face * 0.2)
+                Image(systemName: icon)
+                    .font(.system(size: iconSize, weight: .bold))
+                    .foregroundStyle(.white.opacity(active ? 1 : 0.88))
+                    .shadow(color: tint, radius: active ? 8 : 4)
+            }
+            .frame(width: face, height: face)
+            .shadow(color: tint.opacity(active ? 0.9 : 0.45), radius: active ? 16 : 8)
+            .scaleEffect(active ? 0.93 : 1)
+            .animation(.easeOut(duration: 0.08), value: active)
                 .frame(width: chrome.width, height: chrome.height)
                 .padding(.bottom, bottomPadding)
             if let pressChanged {
