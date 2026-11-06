@@ -79,6 +79,35 @@ struct AppUpdateTests {
         #expect(storeUpdate?.subtitle == "TAP TO UPDATE ON THE APP STORE")
     }
 
+    @Test func appStoreInstallFailsToDetectUpdateFromTestFlightWire() {
+        let fromManifestWire = AppUpdatePolicy.evaluate(
+            installedVersion: "1.0.1",
+            installedBuild: 104,
+            installedWire: 49,
+            isTestFlightOrSandbox: false,
+            manifest: AppBuildManifest(version: "1.0.1", build: 104, wire: 50)
+        )
+        #expect(fromManifestWire == nil)
+    }
+
+    @Test func appStoreInstallDetectsNewerPeerWireForLiveRaces() {
+        let fromPeer = AppUpdatePolicy.evaluate(
+            installedVersion: "1.0.1",
+            installedBuild: 104,
+            installedWire: 49,
+            isTestFlightOrSandbox: false,
+            highestPeerWire: 50
+        )
+        #expect(fromPeer == AvailableAppUpdate(
+            latestVersion: nil,
+            latestBuild: nil,
+            latestWire: 50,
+            source: .appStore
+        ))
+        #expect(fromPeer?.buttonTitle == "UPDATE AVAILABLE")
+        #expect(fromPeer?.subtitle == "TAP TO UPDATE ON THE APP STORE")
+    }
+
     @Test func pilotPresenceCarEncodingPreservesPaletteModuloForOlderBuilds() {
         for build in [1, 42, 104, 250] {
             for car in 0 ..< PilotPresence.carPaletteStride {
