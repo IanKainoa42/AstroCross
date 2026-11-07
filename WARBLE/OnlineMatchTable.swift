@@ -638,35 +638,39 @@ extension OnlineMatchCoordinator {
         send(.events(events), mode: .reliable)
     }
 
-    func sendRails(_ rails: RailSnapshot) {
-        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
-        send(.rails(rails), mode: .reliable)
+    /// Both return the bytes put on the wire, for the host's `WearBudget`.
+    @discardableResult
+    func sendRails(_ rails: RailSnapshot) -> Int {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return 0 }
+        return send(.rails(rails), mode: .reliable)
     }
 
-    func sendRuts(_ ruts: RutSnapshot) {
-        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
-        send(.ruts(ruts), mode: .reliable)
+    @discardableResult
+    func sendRuts(_ ruts: RutSnapshot) -> Int {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return 0 }
+        return send(.ruts(ruts), mode: .reliable)
     }
 
     private func sendPing() {
         let sentAt = DispatchTime.now().uptimeNanoseconds
         pendingPing = sentAt
-        ownPings.append(sentAt)
-        if ownPings.count > 4 { ownPings.removeFirst(ownPings.count - 4) }
         sendQuietly(.ping(nanoseconds: sentAt), to: nil, mode: .unreliable)
     }
 
     /// Reliable sends carry real state, so a throw ends in a visible status.
-    private func send(_ payload: WirePayload, mode: GKMatch.SendDataMode) {
-        guard let match, !match.players.isEmpty else { return }
+    @discardableResult
+    private func send(_ payload: WirePayload, mode: GKMatch.SendDataMode) -> Int {
+        guard let match, !match.players.isEmpty else { return 0 }
         do {
             sequence &+= 1
             let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
             try match.sendData(toAllPlayers: data, with: mode)
             meter.sent(bytes: data.count, reliable: mode == .reliable)
+            return data.count
         } catch {
             note("SEND FAILED: \(describe(error))")
             status = .failed(reason: .sendFailed(detail: describe(error)))
+            return 0
         }
     }
 
@@ -824,13 +828,11 @@ extension OnlineMatchCoordinator {
             }
         case let .ping(sentAt):
             guard lifecycle.acceptsNetworkMessages else { return }
-            guard !ownPings.contains(sentAt) else {
-                guard pendingPing == sentAt else { return }
-                pingMilliseconds = Int((DispatchTime.now().uptimeNanoseconds - sentAt) / 1_000_000)
-                pendingPing = nil
-                return
-            }
-            sendQuietly(.ping(nanoseconds: sentAt), to: playerID, mode: .unreliable)
+            sendQuietly(.pong(nanoseconds: sentAt), to: playerID, mode: .unreliable)
+        case let .pong(sentAt):
+            guard lifecycle.acceptsNetworkMessages, pendingPing == sentAt else { return }
+            pingMilliseconds = Int((DispatchTime.now().uptimeNanoseconds - sentAt) / 1_000_000)
+            pendingPing = nil
         }
     }
 
@@ -1006,6 +1008,14 @@ extension OnlineMatchCoordinator {
             inviteNotice = .inviteWhileRacing(name: senderDisplayName)
             return
         }
+        // A pilot this board asked, answering from an older build by
+        // inviting us back while we already sit at a table: keep the table
+        // and add them to it instead of abandoning everyone else here.
+        if match != nil, inviteRoster.tickets.contains(where: { $0.id == invite.sender.gamePlayerID }) {
+            note("INVITE BACK FROM \(senderDisplayName) · ADDING THEM HERE INSTEAD")
+            self.invite([invite.sender])
+            return
+        }
         note("INVITE ACCEPTED FROM \(senderDisplayName)")
         // Tear the old table down completely before arming the new join.
         // Accepting an invite while waiting on one of your own used to cancel
@@ -1081,7 +1091,6 @@ extension OnlineMatchCoordinator {
         role = .automatch
         pingMilliseconds = nil
         pendingPing = nil
-        ownPings = []
         onSnapshot = nil
         onEvents = nil
         onRails = nil

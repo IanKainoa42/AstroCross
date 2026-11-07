@@ -167,3 +167,41 @@ public struct LinkMeter: Sendable {
         if snapped { snaps += 1 }
     }
 }
+
+/// The reliable bytes a second the host may spend on dents and wear
+/// (build 109). Rails and ruts go reliably and in order, so a burst of
+/// them queues behind itself and the guest's pads wait in the same queue;
+/// capping the packets (wire v36) bounded each one, not the stream. A
+/// token bucket: every send spends what it cost, a send is allowed while
+/// the bucket is above empty (so one packet may overshoot), and a delta
+/// that has to wait is not lost -- the next packet carries it.
+public struct WearBudget: Sendable {
+    public var bytesPerSecond: Double
+    /// How much may go at once after a quiet spell.
+    public var burstBytes: Double
+    private var tokens: Double
+    private var refilledAt: TimeInterval?
+
+    public init(bytesPerSecond: Double = 16_384, burstBytes: Double = 24_576) {
+        self.bytesPerSecond = bytesPerSecond
+        self.burstBytes = burstBytes
+        tokens = burstBytes
+    }
+
+    public mutating func allows(at now: TimeInterval) -> Bool {
+        refill(at: now)
+        return tokens > 0
+    }
+
+    public mutating func spent(_ bytes: Int, at now: TimeInterval) {
+        refill(at: now)
+        tokens -= Double(bytes)
+    }
+
+    private mutating func refill(at now: TimeInterval) {
+        if let refilledAt, now > refilledAt {
+            tokens = min(burstBytes, tokens + (now - refilledAt) * bytesPerSecond)
+        }
+        refilledAt = now
+    }
+}

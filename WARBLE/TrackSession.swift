@@ -121,6 +121,9 @@ final class TrackSession {
     @ObservationIgnored private var rutsSentAt: CFTimeInterval = 0
     @ObservationIgnored private var sentRuts: TrackRutMap?
     private static let rutInterval: CFTimeInterval = RutSnapshot.interval
+    /// Reliable bytes a second for rails and ruts together (build 109): a
+    /// delta over budget waits, and the next packet carries it.
+    @ObservationIgnored private var wearBudget = WearBudget()
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
     @ObservationIgnored private var acknowledger = InputAcknowledger()
@@ -729,19 +732,21 @@ final class TrackSession {
         // the field's settle carves at 20x and its deltas were what drowned
         // the link at the flag. The next race starts from a clean track.
         guard !(state.phase == .finished && pilotsIn) else { return }
-        if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval {
+        if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval,
+           wearBudget.allows(at: timestamp) {
             let dented = RailSnapshot(state.deformation, since: sentRails, inputTicks: acknowledger.applied)
             sentRailRevision = state.deformation.revision
             railsSentAt = timestamp
             sentRails = state.deformation
-            if !dented.isEmpty { online.sendRails(dented) }
+            if !dented.isEmpty { wearBudget.spent(online.sendRails(dented), at: timestamp) }
         }
-        if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval {
+        if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval,
+           wearBudget.allows(at: timestamp) {
             let carved = RutSnapshot(state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)
             sentRutRevision = state.rutMap.revision
             rutsSentAt = timestamp
             sentRuts = state.rutMap
-            if !carved.isEmpty { online.sendRuts(carved) }
+            if !carved.isEmpty { wearBudget.spent(online.sendRuts(carved), at: timestamp) }
         }
     }
 

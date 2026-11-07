@@ -283,7 +283,6 @@ final class OnlineMatchCoordinator: NSObject,
     @ObservationIgnored var openRequest: GKMatchRequest?
     @ObservationIgnored var lobbyTask: Task<Void, Never>?
     @ObservationIgnored var pendingPing: UInt64?
-    @ObservationIgnored var ownPings: [UInt64] = []
     @ObservationIgnored private var isListenerRegistered = false
     @ObservationIgnored private var pendingMatchmakingIntent: MatchmakingIntent?
     /// Host only: pilots who came onto the table mid-race, seated at the
@@ -686,6 +685,13 @@ final class OnlineMatchCoordinator: NSObject,
 
     /// Whether this phone sits at a table that is racing.
     var isAtRacingTable: Bool { match != nil && lifecycle.phase == .active }
+
+    /// Whether a pilot can be added to this table: a late seat while it
+    /// races, any free seat while it is still in the lobby.
+    func canSeat(_ pilotID: String) -> Bool {
+        guard match != nil else { return false }
+        return isAtRacingTable ? hasRoom(for: pilotID) : seatsFree > 0
+    }
 
     /// Whether this pilot already flies a car at this table.
     func isFlyingHere(_ pilotID: String) -> Bool {

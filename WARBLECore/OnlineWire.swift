@@ -29,6 +29,12 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// race setup, so every board draws the same track and field.
     case seating(plan: [String: Int], tuning: TrackTuningSnapshot)
     case ping(nanoseconds: UInt64)
+    /// The answer to a ping, straight back to its sender and never echoed
+    /// (wire v55). A ping answered *with a ping* bred loops: once a board
+    /// forgot one of its own (four were kept, a reply > 4 s late was a
+    /// stranger's) the two boards bounced it for the rest of the race at
+    /// link speed -- the 250-300 KB/s both ways on build 108's guest log.
+    case pong(nanoseconds: UInt64)
     /// Host to every board, reliable: the track vote so far and the count to
     /// the lights.
     case lobby(OnlineLobby)
@@ -125,7 +131,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// slings it along its nose, the bolt pad zaps the holder's engine
     /// flooded (`.countered`).
     /// 51: Shave Ice joins the built-in tracks.
-    public static let currentVersion: UInt16 = 54
+    public static let currentVersion: UInt16 = 55
 
     public var version: UInt16
     public var sequence: UInt64
