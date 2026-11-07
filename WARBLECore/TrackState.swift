@@ -333,9 +333,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// in -- the 0.2 s reaction gap, amplified 2.3x.
     public var launchBoostMax = 2.0
     /// Acceleration along the nose during a counter-turn burst.
-    public var counterBurnKick = 0.45
+    /// A short, hard shove (wire v54, Ian 2026-11-06: a burst, not a long
+    /// soft impulse): the same 1.35 of speed the old 0.45 x 3 s gave, in 0.5 s.
+    public var counterBurnKick = 2.7
     /// Duration of the automatic drive burst after a 180°+ turn-in.
-    public var counterTurnBoostDuration = 3.0
+    public var counterTurnBoostDuration = 0.5
     /// Retained for compatibility with older tuning; counter-turns use a
     /// 180° accumulated steering threshold.
     public var counterBurnCosine = -0.5

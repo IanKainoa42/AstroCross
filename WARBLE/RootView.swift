@@ -187,6 +187,30 @@ struct RootView: View {
     }
 
     /// The garage is on screen, so who is racing has to stay fresh.
+    /// The picked track named over the picker, like a circuit's title card.
+    private var selectedTrackTitle: some View {
+        let track = TrackCatalog.track(id: tuning.trackID)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(track.name.uppercased())
+                .font(.system(size: 22, weight: .black, design: .rounded))
+                .tracking(3)
+            Text(track.blurb)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.65))
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(tuning.snapshot.racedLaps) LAPS")
+                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.cyan)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        .animation(.easeOut(duration: 0.2), value: tuning.trackID)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("selected-track-title")
+    }
+
     private var isHome: Bool { !onlineRacing && !warmingUp && !racing && gameCenter.isSignedIn }
 
     private var lobbyLabel: String {
@@ -514,6 +538,7 @@ struct RootView: View {
             .frame(width: 240)
 
             VStack(spacing: 14) {
+                selectedTrackTitle
                 ScrollViewReader { scroller in
                     ScrollView(showsIndicators: false) {
                         LazyVGrid(columns: TrackCard.grid, spacing: 10) {

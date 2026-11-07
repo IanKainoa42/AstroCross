@@ -610,6 +610,9 @@ extension TrackScene {
     // MARK: Counter-burn
 
     static let counterBurnFlareSeconds = 0.35
+    /// How much longer the jet draws through a counter-burn (Ian 2026-11-06:
+    /// 2-3x, "just to illustrate that you got it").
+    static let counterBurnStretch: CGFloat = 2.8
 
     /// A counter-burn's kick: a bright ring thrown off the tail as the
     /// flame doubles for a moment (the flame itself in `update`).
