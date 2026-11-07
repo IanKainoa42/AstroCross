@@ -196,6 +196,9 @@ final class TrackScene: SKScene {
             focusCar = 0
             freeLook = false
             targetScale = 1
+            // Out of the race the whole lap is the view (Ian 2026-11-06:
+            // "so you don't need to follow everybody"); tap a ship to close in.
+            if spectating { toggleOverview() }
         }
     }
     /// The ship the camera follows while spectating.
@@ -458,6 +461,8 @@ final class TrackScene: SKScene {
         var flicker: CGFloat = 0.1
         /// Last frame's counter-burn arm, so the frame it is spent flares.
         var counterBurnArmed = false
+        /// The engine's counter-burn shove is running on this ship.
+        var bursting = false
         /// When the last counter-burn fired, for the flare's fade.
         var counterBurnAt: CFTimeInterval = -1
 
@@ -694,16 +699,22 @@ final class TrackScene: SKScene {
             ship.ring?.position = position
             ship.flame.position = position
             ship.flame.zRotation = heading
-            ship.flame.isHidden = !car.thrusting || car.wrecked
-            // A counter-burn's kick: the arm spent on a burning ship. Read
-            // off the snapshot, so a guest sees every ship's flare too.
-            if ship.counterBurnArmed, !car.counterBurnArmed, car.thrusting, !car.wrecked {
+            // A counter-burn's burst: the jet runs for as long as the engine
+            // is shoving (`counterTurnBoostSeconds` rides the wire for every
+            // ship, so a guest sees rivals' too), stretched to 2.8x its
+            // length, and the flame shows for it even off the gas.
+            let bursting = car.counterTurnBoostSeconds > 0 && !car.wrecked
+            if bursting, !ship.bursting {
                 ship.counterBurnAt = now
                 flareCounterBurn(at: position, heading: heading, tint: ship.glow.fillColor, radius: radius)
             }
+            ship.bursting = bursting
             ship.counterBurnArmed = car.counterBurnArmed
-            let flare = ship.counterBurnAt < 0 ? 0 : max(0, 1 - (now - ship.counterBurnAt) / Self.counterBurnFlareSeconds)
-            ship.flame.setScale(1 + 1.1 * CGFloat(flare * flare))
+            ship.flame.isHidden = !(car.thrusting || bursting) || car.wrecked
+            // Full stretch through the burst, eased back over the last 0.15 s.
+            let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
+            ship.flame.xScale = 1 + (Self.counterBurnStretch - 1) * CGFloat(flare)
+            ship.flame.yScale = 1 + 0.35 * CGFloat(flare)
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
             ship.body.alpha = car.wrecked ? 0.3 : 1
@@ -877,6 +888,7 @@ final class TrackScene: SKScene {
         guard spectating else { return }
         focusCar = car
         freeLook = false
+        targetScale = 1
     }
 
     /// Spectating: a one-finger drag moves the camera with the finger.

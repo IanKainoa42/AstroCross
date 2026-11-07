@@ -119,6 +119,11 @@ struct TrackView: View {
                 if session.phase == .countdown {
                     StartLightsView(lit: session.redLights, green: false)
                         .allowsHitTesting(false)
+                    TrackTitleCard(session: session)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 18)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 } else if session.showingGo {
                     StartLightsView(lit: 3, green: true)
                         .allowsHitTesting(false)
@@ -289,9 +294,9 @@ struct TrackView: View {
             .onChange(of: spectating, initial: true) { _, now in
                 session.scene.spectating = now
                 lookingFree = false
-                overviewOn = false
+                overviewOn = session.scene.isOverview
                 guard now else { return }
-                watch(defaultWatch)
+                watched = defaultWatch
             }
             .onChange(of: watchedIsOut) { _, out in
                 // The ship being watched wrecked: on to the next still flying.
@@ -330,6 +335,7 @@ struct TrackView: View {
         watched = car
         lookingFree = false
         session.scene.watch(car: car)
+        overviewOn = session.scene.isOverview
     }
 
     private func stepWatched(_ direction: Int) {

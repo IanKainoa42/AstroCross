@@ -447,7 +447,8 @@ final class LobbyService {
     }
 
     private func admitFreshAsks(using online: OnlineMatchCoordinator) {
-        guard online.isAtRacingTable, let localID else { return }
+        pullAcceptedRepliers(using: online)
+        guard online.isInMatch, let localID else { return }
         let now = Date.now
         let here = Set(snapshot.onlinePilots(at: now, friends: friends, excluding: localID).map(\.id))
         // Only friends, or a pilot who already had a seat at this table: a
@@ -455,13 +456,46 @@ final class LobbyService {
         for ask in standingInviteInbox
         where here.contains(ask.hostID) && now.timeIntervalSince(ask.createdAt) < Self.joinAskSeconds
             && (friends.contains(ask.hostID) || online.seating[ask.hostID] != nil) {
-            guard online.hasRoom(for: ask.hostID) else {
+            guard online.canSeat(ask.hostID) else {
                 note("JOIN ASK FROM \(ask.hostName.uppercased()) · TABLE FULL")
                 answerStandingInvite(ask, accept: false, using: online)
                 continue
             }
             note("JOIN ASK FROM \(ask.hostName.uppercased()) · PULLING THEM IN")
             answerStandingInvite(ask, accept: true, using: online)
+        }
+    }
+
+    /// Replies to this board's own asks, handled once each.
+    private var pulledReplies: [String: Date] = [:]
+    /// The asks this device wrote, by record name and `createdAt`. The
+    /// lobby is a public database any iCloud user can create records in,
+    /// so a seated board pulls in only a reply to an ask it made itself:
+    /// a planted invite naming this pilot as host, or a newer copy of a
+    /// real one, has a `createdAt` this device never wrote.
+    private var openedInvites: [String: Date] = [:]
+
+    /// Pilots who said yes to this board's standing invites while it sits
+    /// at a table are added to the match from here: one Game Center push,
+    /// to the pilot who pressed JOIN, and the table stands. (They no longer
+    /// invite the asker back; see `answerStandingInvite`.)
+    private func pullAcceptedRepliers(using online: OnlineMatchCoordinator) {
+        guard online.isInMatch, let localID else { return }
+        let now = Date.now
+        for (invite, status) in inviteBook.answers(for: localID, at: now) where status == .accepted {
+            guard openedInvites[invite.id] == invite.createdAt,
+                  invite.id == StandingInvite.id(hostID: localID, guestID: invite.guestID),
+                  let reply = inviteBook.replies[invite.id], reply.guestID == invite.guestID,
+                  pulledReplies[invite.id] != reply.repliedAt else { continue }
+            pulledReplies[invite.id] = reply.repliedAt
+            guard now.timeIntervalSince(reply.repliedAt) < Self.joinAskSeconds,
+                  !online.isFlyingHere(invite.guestID) else { continue }
+            guard online.canSeat(invite.guestID) else {
+                note("\(invite.guestName.uppercased()) SAID YES · TABLE FULL")
+                continue
+            }
+            note("\(invite.guestName.uppercased()) SAID YES · PULLING THEM IN")
+            self.invite(pilotID: invite.guestID, name: invite.guestName, using: online)
         }
     }
 
@@ -536,6 +570,7 @@ final class LobbyService {
         Records.write(invite, into: record)
         do {
             _ = try await save(record, policy: .allKeys)
+            openedInvites[invite.id] = now
             note("STANDING INVITE → \(name.uppercased()) · KEEPS 24H")
             // The guest owns the reply record, so this save cannot delete it.
             // A reply older than `createdAt` no longer settles the ask. Drop
@@ -559,6 +594,7 @@ final class LobbyService {
         Records.write(pulled, into: record)
         do {
             _ = try await save(record, policy: .allKeys)
+            openedInvites.removeValue(forKey: invite.id)
             note("STANDING INVITE WITHDRAWN · \(invite.guestName.uppercased())")
             await refresh()
         } catch {
@@ -587,8 +623,30 @@ final class LobbyService {
         // name has to show up again.
         answeredLocally[invite.id] = invite.createdAt
         note("STANDING INVITE \(accept ? "ACCEPTED" : "DECLINED") · \(invite.hostName.uppercased())")
-        if accept { self.invite(pilotID: invite.hostID, name: invite.hostName, using: online) }
+        if accept {
+            // The asker pulls us in when they are at a table (build 109, Ian
+            // 2026-11-06: "so many invitations... that annoying notification
+            // every time somebody accepts"). Inviting them back cost the
+            // asker a Game Center push per accepting pilot, and a board
+            // already seated tore its table down to join the newcomer's.
+            // Only a pilot still searching, with no table to add us to, is
+            // invited back.
+            if isAtTable(invite.hostID) {
+                note("\(invite.hostName.uppercased()) IS AT A TABLE · THEY PULL US IN")
+                online.askedToJoin(invite.hostName)
+            } else {
+                self.invite(pilotID: invite.hostID, name: invite.hostName, using: online)
+            }
+        }
         Task { await publishReply(to: invite, accepted: accept) }
+    }
+
+    /// Whether a pilot's last heartbeat put them at an online table — the
+    /// lobby or the grid — recently enough to still be there.
+    private func isAtTable(_ pilotID: String) -> Bool {
+        guard let presence = snapshot.pilots.first(where: { $0.id == pilotID }) else { return false }
+        return presence.activity == .racing
+            && Date.now.timeIntervalSince(presence.updatedAt) <= LobbySnapshot.staleAfter
     }
 
     private func publishReply(to invite: StandingInvite, accepted: Bool) async {

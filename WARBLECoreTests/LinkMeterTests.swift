@@ -49,3 +49,24 @@ struct LinkMeterTests {
         #expect(got.longestFrameMilliseconds < 20)
     }
 }
+
+@Suite("Wear budget")
+struct WearBudgetTests {
+    @Test("A burst of wear goes at once, then the stream waits for its bytes a second")
+    func budget() {
+        var budget = WearBudget(bytesPerSecond: 1_000, burstBytes: 2_000)
+        func allows(at now: TimeInterval) -> Bool { budget.allows(at: now) }
+        #expect(allows(at: 0))
+        budget.spent(1_500, at: 0)
+        #expect(allows(at: 0))        // above empty: one more may go
+        budget.spent(1_500, at: 0)
+        #expect(!allows(at: 0))       // now 1 000 in debt
+        #expect(!allows(at: 0.5))     // 500 back, still under
+        #expect(allows(at: 1.1))      // 1 100 back, just above empty
+        // A long quiet spell refills to the burst, never past it.
+        budget.spent(100, at: 1.1)
+        #expect(allows(at: 60))
+        budget.spent(2_000, at: 60)
+        #expect(!allows(at: 60))
+    }
+}

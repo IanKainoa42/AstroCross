@@ -110,7 +110,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         railScrape: Double = 0.5,
         kickerLaunch: Double = 0.55,
         kickerDrive: Double = 0.14,
-        counterTurnBoostDuration: Double = 3.0
+        counterTurnBoostDuration: Double = 0.5
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -197,7 +197,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.kickerLaunch = kickerLaunch
         configuration.kickerDrive = kickerDrive
         configuration.counterTurnBoostDuration = counterTurnBoostDuration.isFinite
-            ? min(max(counterTurnBoostDuration, 0), 5) : 3.0
+            ? min(max(counterTurnBoostDuration, 0), 5) : 0.5
         return configuration
     }
 }
@@ -285,7 +285,7 @@ public final class TrackTuningStore {
         static let railScrape = "warble.railScrape2"
         static let kickerLaunch = "warble.kickerLaunch4"
         static let kickerDrive = "warble.kickerDrive3"
-        static let counterTurnBoostDuration = "warble.counterTurnBoostDuration1"
+        static let counterTurnBoostDuration = "warble.counterTurnBoostDuration2"
     }
 
     public init(defaults: UserDefaults = .standard) {

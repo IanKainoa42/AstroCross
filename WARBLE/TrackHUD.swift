@@ -315,6 +315,45 @@ struct StartLightsView: View {
 
 /// The pilot's start, called under the HUD, and how long the weapons stay
 /// cold after it.
+/// The track's title card over the grid, the way a racing game names the
+/// circuit before the lights: name, blurb, laps and the round of the series.
+struct TrackTitleCard: View {
+    let session: TrackSession
+
+    var body: some View {
+        let track = session.tuning.track
+        VStack(spacing: 3) {
+            Text(track.name.uppercased())
+                .font(.system(size: 30, weight: .black, design: .rounded))
+                .tracking(4)
+                .foregroundStyle(.white)
+            Text(track.blurb.uppercased())
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white.opacity(0.7))
+                .lineLimit(1)
+            Text(detail)
+                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.cyan)
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.4), radius: 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("track-title-card")
+    }
+
+    private var detail: String {
+        var parts = ["\(session.tuning.racedLaps) LAPS"]
+        let series = session.series
+        if series.rounds > 1 {
+            parts.insert("ROUND \(min(series.rounds, series.roundsDone + 1)) OF \(series.rounds)", at: 0)
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 struct LaunchCallout: View {
     let grade: LaunchGrade?
     let reaction: Double

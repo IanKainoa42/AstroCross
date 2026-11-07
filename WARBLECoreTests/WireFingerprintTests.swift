@@ -42,6 +42,8 @@ import simd
         51: "10e952cb6f222001",
         52: "6135168dec27ddd4",
         53: "57c50951cd166573",
+        54: "0620b30407f876cf",
+        55: "ba34ee4d66f621df",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -175,6 +177,7 @@ import simd
             .hello,
             .seating(plan: ["G:host": 0, "G:guest": 2], tuning: tuning),
             .ping(nanoseconds: 123_456_789),
+            .pong(nanoseconds: 123_456_789),
             .lobby(OnlineLobby(race: 2, votes: ["G:host": "oval"], secondsLeft: 12, series: series)),
             .vote(trackID: "serpent"),
             .go(race: 2, tuning: tuning, series: series),
@@ -232,7 +235,7 @@ import simd
 
     // MARK: Case coverage -- no `default:`, so a new case will not compile here
 
-    static let payloadCases = 13
+    static let payloadCases = 14
     static func payloadCase(_ payload: WirePayload) -> Int {
         switch payload {
         case .input: 0
@@ -244,6 +247,7 @@ import simd
         case .hello: 6
         case .seating: 7
         case .ping: 8
+        case .pong: 14
         case .lobby: 9
         case .vote: 10
         case .go: 11
