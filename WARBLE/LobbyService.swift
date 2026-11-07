@@ -477,7 +477,8 @@ final class LobbyService {
         guard online.isInMatch, let localID else { return }
         let now = Date.now
         for (invite, status) in inviteBook.answers(for: localID, at: now) where status == .accepted {
-            guard let reply = inviteBook.replies[invite.id], pulledReplies[invite.id] != reply.repliedAt else { continue }
+            guard let reply = inviteBook.replies[invite.id], reply.guestID == invite.guestID,
+                  pulledReplies[invite.id] != reply.repliedAt else { continue }
             pulledReplies[invite.id] = reply.repliedAt
             guard now.timeIntervalSince(reply.repliedAt) < Self.joinAskSeconds,
                   !online.isFlyingHere(invite.guestID) else { continue }
