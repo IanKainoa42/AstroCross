@@ -468,6 +468,12 @@ final class LobbyService {
 
     /// Replies to this board's own asks, handled once each.
     private var pulledReplies: [String: Date] = [:]
+    /// The asks this device wrote, by record name and `createdAt`. The
+    /// lobby is a public database any iCloud user can create records in,
+    /// so a seated board pulls in only a reply to an ask it made itself:
+    /// a planted invite naming this pilot as host, or a newer copy of a
+    /// real one, has a `createdAt` this device never wrote.
+    private var openedInvites: [String: Date] = [:]
 
     /// Pilots who said yes to this board's standing invites while it sits
     /// at a table are added to the match from here: one Game Center push,
@@ -477,7 +483,9 @@ final class LobbyService {
         guard online.isInMatch, let localID else { return }
         let now = Date.now
         for (invite, status) in inviteBook.answers(for: localID, at: now) where status == .accepted {
-            guard let reply = inviteBook.replies[invite.id], reply.guestID == invite.guestID,
+            guard openedInvites[invite.id] == invite.createdAt,
+                  invite.id == StandingInvite.id(hostID: localID, guestID: invite.guestID),
+                  let reply = inviteBook.replies[invite.id], reply.guestID == invite.guestID,
                   pulledReplies[invite.id] != reply.repliedAt else { continue }
             pulledReplies[invite.id] = reply.repliedAt
             guard now.timeIntervalSince(reply.repliedAt) < Self.joinAskSeconds,
@@ -562,6 +570,7 @@ final class LobbyService {
         Records.write(invite, into: record)
         do {
             _ = try await save(record, policy: .allKeys)
+            openedInvites[invite.id] = now
             note("STANDING INVITE → \(name.uppercased()) · KEEPS 24H")
             // The guest owns the reply record, so this save cannot delete it.
             // A reply older than `createdAt` no longer settles the ask. Drop
@@ -585,6 +594,7 @@ final class LobbyService {
         Records.write(pulled, into: record)
         do {
             _ = try await save(record, policy: .allKeys)
+            openedInvites.removeValue(forKey: invite.id)
             note("STANDING INVITE WITHDRAWN · \(invite.guestName.uppercased())")
             await refresh()
         } catch {
