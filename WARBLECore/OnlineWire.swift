@@ -125,7 +125,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// slings it along its nose, the bolt pad zaps the holder's engine
     /// flooded (`.countered`).
     /// 51: Shave Ice joins the built-in tracks.
-    public static let currentVersion: UInt16 = 52
+    public static let currentVersion: UInt16 = 53
 
     public var version: UInt16
     public var sequence: UInt64

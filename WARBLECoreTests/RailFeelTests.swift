@@ -44,6 +44,12 @@ struct RailFeelTests {
     static func configuration(_ tweak: (inout TrackConfiguration) -> Void = { _ in }) -> TrackConfiguration {
         var configuration = TrackTuningSnapshot.defaults.configuration
         configuration.rivalCount = 0
+        // These scenarios were authored at the 1.35 / 5.0 / 0.4 handling
+        // (entry speeds, nose-off thresholds); the slower 1.0 / 4.0 / 0.5
+        // defaults (wire v53) would test the fixtures, not the rail.
+        configuration.terminalSpeed = 1.35
+        configuration.torqueRate = 5.0
+        configuration.dragRate = 0.4
         tweak(&configuration)
         return configuration
     }
