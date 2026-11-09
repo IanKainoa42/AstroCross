@@ -56,6 +56,13 @@ public struct CarState: Equatable, Sendable {
     public var counterTurnRadians = 0.0
     /// Seconds left in the turn-in burst.
     public var counterTurnBoostSeconds = 0.0
+    /// A finished flip is held, not fired: the burst waits here until the
+    /// pilot's next fresh press of the gas (wire v56, Ian 2026-11-08: it
+    /// fired "at a time that I don't choose").
+    public var counterBurnHeld = false
+    /// Seconds the pilot has no steering left: a bolt hit, a whiplash, or
+    /// an engine zapped dead. The hull shakes, and a crash comes sooner.
+    public var stunSeconds = 0.0
 
     public init(
         position: SIMD2<Double>,
@@ -240,7 +247,17 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Radians per second a square-on bolt leaves its target spinning at.
     /// It bleeds off at `spinDecay`, so the nose ends about
     /// `boltSpin / spinDecay` radians off line.
-    public var boltSpin = 14.0
+    public var boltSpin = 20.0
+    /// Steering lost to a bolt hit, so the spin it left plays out.
+    public var boltStunSeconds = 0.6
+    /// Radians per second of shake while stunned.
+    public var stunWobble = 5.0
+    /// Crash Out limits scale by this for a stunned ship.
+    public var stunCrashScale = 0.6
+    /// A bolt met nose to nose (within 25° of the target's nose) by a ship
+    /// flying at least `boltKillApproach` into it is a kill shot.
+    public var boltKillCosine = 0.906
+    public var boltKillApproach = 0.8
     public var spinDecay = 6.0
     /// Speed a ship gives up to switch the tractor beam on, catch or not.
     public var ropeRecoil = 0.15
@@ -268,6 +285,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// pad slings it: the hold snaps and the ship is kicked this much along
     /// its own nose, so the pilot aims the whip (Ian, 2026-11-02).
     public var slingKick = 0.9
+    /// What a sling's snap does to the holder, slack to bar-tight: the line
+    /// whips its nose round and yanks the hull toward the ship that cut it.
+    public var whipSpin = 10.0
+    public var whipTightSpin = 14.0
+    public var whipYank = 0.6
+    public var whipStunSeconds = 0.8
     /// The bolt pad zaps down the line instead: the hold snaps and the
     /// holder's engine floods -- no burn for at least `zapStallSeconds`,
     /// then `relightPumps` pumps, or on its own after `zapRelightSeconds`.

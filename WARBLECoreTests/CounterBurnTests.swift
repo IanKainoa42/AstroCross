@@ -21,10 +21,17 @@ import Testing
     @Test func aHalfTurnAgainstTheTravelEarnsABurst() {
         var car = ship(heading: 0)
         var ticks = 0
-        while car.counterTurnBoostSeconds == 0, ticks < 600 {
+        while !car.counterBurnHeld, ticks < 600 {
             car = TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 1, thrust: false), configuration: configuration)
             ticks += 1
         }
+        // The flip only charges it: nothing fires until a fresh gas press.
+        #expect(car.counterBurnHeld)
+        #expect(car.counterTurnBoostSeconds == 0)
+        for _ in 0 ..< 200 { car = TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 0, thrust: false), configuration: configuration) }
+        #expect(car.counterBurnHeld && car.counterTurnBoostSeconds == 0)
+        car = TrackEngine.fly(car, control: PlayerInput(tick: 0, torque: 0, thrust: true), configuration: configuration)
+        #expect(!car.counterBurnHeld)
         #expect(car.counterTurnBoostSeconds > 0)
         #expect(!car.counterBurnArmed)
         // Only once the nose has come at least half way round.

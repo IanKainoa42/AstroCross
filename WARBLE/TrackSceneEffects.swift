@@ -177,7 +177,7 @@ extension TrackScene {
             case let .boltHit(car, target, position):
                 burst(at: point(position), intensity: 0.9, colour: boltColor(forCar: car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
-                if target == 0, shakeEnabled { shake = max(shake, 2.2) }
+                if target == 0, shakeEnabled { shake = max(shake, 3.5) }
             case let .ropeCast(_, target, from, to):
                 // A beam switched on over nothing flashes once; a catch is
                 // drawn every frame from the ropes in the snapshot.
@@ -195,6 +195,7 @@ extension TrackScene {
                 } else {
                     ropeFlash(from: point(from), to: point(to))
                     kickerLaunchRing(at: point(from), heading: 0)
+                    burst(at: point(to), intensity: 0.7, colour: boltColor(forCar: car))
                 }
             case .ropeSnapped, .lapCompleted, .carFinished, .raceFinished, .impact, .launch, .relit:
                 break

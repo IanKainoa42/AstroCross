@@ -124,7 +124,11 @@ import simd
         let spin = tuning.configuration.boltSpin
         state.cars[1].spin = spin
         state.cars[2].spin = -spin
+        state.cars[1].stunSeconds = 2.5
+        state.cars[1].damage = 0.4
         let rebuilt = RaceSnapshot(state).state(deformation: state.deformation)
+        #expect(abs(rebuilt.cars[1].stunSeconds - 2.5) < 0.03)
+        #expect(abs(rebuilt.cars[1].damage - 0.4) < 0.002)
         // Eight bits of sixteenths clipped this at 8 rad/s until wire v24.
         #expect(abs(rebuilt.cars[1].spin - spin) < 0.04)
         #expect(abs(rebuilt.cars[2].spin + spin) < 0.04)

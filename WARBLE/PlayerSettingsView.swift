@@ -94,7 +94,7 @@ struct PlayerSettingsView: View {
                                 .tint(.cyan)
 
                                 Button {
-                                    SoundBank.shared.play(.goal)
+                                    SoundBank.shared.play(.chime)
                                 } label: {
                                     Label("Chime", systemImage: "speaker.wave.3.fill")
                                 }
@@ -102,7 +102,7 @@ struct PlayerSettingsView: View {
                                 .tint(.white)
 
                                 Button {
-                                    SoundBank.shared.play(.offsideCyan, positionX: 0, volume: 0.8)
+                                    SoundBank.shared.play(.railScrape, positionX: 0, volume: 0.8)
                                 } label: {
                                     Label("Crash SFX", systemImage: "burst.fill")
                                 }

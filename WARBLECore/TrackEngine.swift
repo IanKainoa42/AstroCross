@@ -468,6 +468,8 @@ public struct TrackEngine: Sendable {
     /// A zapped holder's engine floods, timed from the zap.
     mutating func flood(_ car: Int) {
         zapFloods[car] = ZapFlood(since: state.elapsed)
+        // Fried: no steering either until the engine is back.
+        state.cars[car].stunSeconds = configuration.zapRelightSeconds
     }
 
     /// A zapped engine burns nothing until it is pumped back to life past
@@ -482,6 +484,7 @@ public struct TrackEngine: Sendable {
             let pumped = flood.pumps >= configuration.relightPumps && out >= configuration.zapStallSeconds
             if pumped || out >= configuration.zapRelightSeconds {
                 zapFloods[index] = nil
+                state.cars[index].stunSeconds = 0
                 events.append(.relit(car: index))
             } else {
                 zapFloods[index] = flood
@@ -569,12 +572,19 @@ public struct TrackEngine: Sendable {
             car.spin = 0
             car.thrusting = false
             car.retroing = false
+            car.counterBurnHeld = false
             return car
         }
         let power = configuration.power(damage: car.damage)
         let steer = configuration.steering(damage: car.damage)
         car.lapClock += dt
-        car.heading += control.torque * configuration.torqueRate * steer * dt
+        let stunned = car.stunSeconds > 0
+        let torque = stunned ? 0 : control.torque
+        if stunned {
+            car.heading += sin(car.lapClock * 45) * configuration.stunWobble * dt
+            car.stunSeconds = max(0, car.stunSeconds - dt)
+        }
+        car.heading += torque * configuration.torqueRate * steer * dt
         car.heading += configuration.wobble(damage: car.damage, lapClock: car.lapClock) * dt
         if car.spin != 0 {
             car.heading += car.spin * dt
@@ -596,14 +606,21 @@ public struct TrackEngine: Sendable {
                 car.counterBurnArmed = true
                 car.counterTurnRadians = 0
             }
-            if car.counterBurnArmed, abs(control.torque) > 0.001 {
-                car.counterTurnRadians += control.torque * configuration.torqueRate * steer * dt
+            if car.counterBurnArmed, abs(torque) > 0.001 {
+                car.counterTurnRadians += torque * configuration.torqueRate * steer * dt
             }
             if car.counterBurnArmed, abs(car.counterTurnRadians) >= .pi, along < -0.7 {
                 car.counterBurnArmed = false
                 car.counterTurnRadians = 0
-                car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
+                // The flip charges the burst; the pilot's next press fires it.
+                car.counterBurnHeld = configuration.counterTurnBoostDuration > 0
             }
+        }
+        // A fresh press (gas down now, up last tick) spends the charge. Gas
+        // already held when the flip finishes must be let go and pressed again.
+        if car.counterBurnHeld, control.thrust, !ship.thrusting {
+            car.counterBurnHeld = false
+            car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
         }
         if car.counterTurnBoostSeconds > 0 {
             acceleration += nose * (configuration.counterBurnKick * power)
@@ -676,7 +693,7 @@ public struct TrackEngine: Sendable {
                 let effectiveCrashSpeed = ShipContactSeverity.speed(relativeVelocity: relativeVelocity, normal: normal)
                 
                 if crashOutLive, state.touchingPairs & bit == 0,
-                   case let share = effectiveCrashSpeed / configuration.crashOutClosingSpeed, share >= Self.impactShareFloor {
+                   case let share = effectiveCrashSpeed / shipCrashLimit(a, b), share >= Self.impactShareFloor {
                     for car in [a, b] where state.cars[car].finishSeconds == nil {
                         events.append(.impact(car: car, share: share))
                     }
@@ -739,10 +756,17 @@ public struct TrackEngine: Sendable {
         configuration.wreckAtFullDamage && car.damage >= 0.999 && !car.wrecked && car.finishSeconds == nil
     }
 
+    /// A stunned ship cannot brace: either one stunned lowers the limit.
+    private func shipCrashLimit(_ a: Int, _ b: Int) -> Double {
+        configuration.crashOutClosingSpeed
+            * (state.cars[a].stunSeconds > 0 || state.cars[b].stunSeconds > 0 ? configuration.stunCrashScale : 1)
+    }
+
     /// Crash Out: both still racing, and they met too hard -- head-on,
     /// T-bone or rear-end alike.
     private func crashesOut(_ a: Int, _ b: Int, closing: Double) -> Bool {
-        crashOutLive && closing > configuration.crashOutClosingSpeed
+        crashOutLive
+            && closing > shipCrashLimit(a, b)
             && state.cars[a].finishSeconds == nil && state.cars[b].finishSeconds == nil
     }
 
@@ -771,7 +795,8 @@ public struct TrackEngine: Sendable {
             guard case let .railStrike(car, position, _, angle, speed) = event, car == index, angle > 0 else { continue }
             // Only the head-on part of a hit counts: a glance, however fast,
             // scores nothing.
-            let share = speed * configuration.headOn(angle) / configuration.crashOutWallSpeed
+            let limit = configuration.crashOutWallSpeed * (ship.stunSeconds > 0 ? configuration.stunCrashScale : 1)
+            let share = speed * configuration.headOn(angle) / limit
             if share >= impactShareFloor { impacts.append(.impact(car: index, share: share)) }
             if share > 1 { return (impacts, position) }
         }
@@ -793,7 +818,7 @@ public struct TrackEngine: Sendable {
 
     /// That ship is out: stopped where it blew up, ranked by how far it got.
     /// The pilot's race is over with it.
-    private mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
+    mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
         let crashVelocity = state.cars[index].velocity
         state.cars[index] = Self.wrecked(state.cars[index])
         state.ropes.removeAll { rope in

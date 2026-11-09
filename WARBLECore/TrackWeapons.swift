@@ -40,7 +40,7 @@ extension TrackEngine {
                     events.append(.ropeSnapped(car: rope.owner, target: rope.target))
                     events.append(.countered(car: index, holder: rope.owner, zap: zap,
                                              from: state.cars[index].position, to: state.cars[rope.owner].position))
-                    if zap { flood(rope.owner) }
+                    if zap { flood(rope.owner) } else { whip(rope.owner, cutBy: index) }
                     // The holder's beam goes dark for a refire, or a pad
                     // still held would sweep the same ship straight back up.
                     triggers[rope.owner].beaming = false
@@ -69,6 +69,22 @@ extension TrackEngine {
                 }
             }
         }
+    }
+
+    /// A sling's snap down the line: the tighter it was, the harder the
+    /// holder's nose is thrown round and its hull yanked after the ship.
+    private mutating func whip(_ holder: Int, cutBy cutter: Int) {
+        let gap = state.cars[cutter].position - state.cars[holder].position
+        let length = simd_length(gap)
+        guard length > 1e-9 else { return }
+        let line = gap / length
+        let tight = min(1, length / configuration.ropeRange)
+        let nose = SIMD2(cos(state.cars[holder].heading), sin(state.cars[holder].heading))
+        let side = nose.x * line.y - nose.y * line.x >= 0 ? 1.0 : -1.0
+        state.cars[holder].spin += side * (configuration.whipSpin + configuration.whipTightSpin * tight)
+        state.cars[holder].velocity += line * (configuration.whipYank * tight)
+        state.cars[holder].stunSeconds = max(state.cars[holder].stunSeconds,
+                                             configuration.whipStunSeconds * (0.5 + 0.5 * tight))
     }
 
     /// What one ship's pads did with its weapons this tick.
@@ -384,10 +400,20 @@ extension TrackEngine {
                 if speed > 1e-9 {
                     // How far off the hull's middle the blow landed, -1 to 1.
                     let lever = (gap.x * relative.y - gap.y * relative.x) / (speed * reach)
-                    let turn = abs(lever) < 0.15 ? (lever < 0 ? -0.15 : 0.15) : lever
+                    let turn = abs(lever) < 0.3 ? (lever < 0 ? -0.3 : 0.3) : lever
                     state.cars[index].spin += configuration.boltSpin * max(-1, min(1, turn))
                 }
+                state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds)
                 events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))
+                // Flying nose-first into it, a bolt is a wall at closing speed.
+                if speed > 1e-9, Self.crashOutLive(configuration, phase: state.phase), car.finishSeconds == nil {
+                    let incoming = -relative / speed
+                    let nose = SIMD2(cos(car.heading), sin(car.heading))
+                    if simd_dot(nose, incoming) > configuration.boltKillCosine,
+                       simd_dot(car.velocity, incoming) > configuration.boltKillApproach {
+                        wreck(index, at: bolt.position, events: &events)
+                    }
+                }
                 return nil
             }
             return bolt

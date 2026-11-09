@@ -188,6 +188,10 @@ struct HairpinTests {
     func botsFinishTheBankTurn() {
         var configuration = TrackTuningSnapshot.defaults.configuration
         configuration.rivalCount = 5
+        // A bolt that spins a bot into a wreck is the weapon working (Ian,
+        // 2026-11-08); this pins that the corner alone never wrecks one.
+        configuration.boltStunSeconds = 0
+        configuration.boltSpin = 14
         var race = TrackEngine(track: Self.bankTrack(), configuration: configuration, laps: 2)
         while race.state.finishOrder.count + race.state.cars.filter(\.wrecked).count < 6, race.state.elapsed < 240 {
             var traffic = race.state.cars

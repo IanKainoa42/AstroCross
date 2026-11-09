@@ -78,6 +78,28 @@ struct BotTacticsTests {
             #expect(attackTime == 0 ? laser : rope)
         }
     }
+    @Test func twoBoltsInFiveGoWide() {
+        var engine = CloseRacingFixtures.engine()
+        var weapon = BotWeaponPlan()
+        var wide = 0
+        for shot in 0 ..< 10 {
+            CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
+            CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
+            engine.state.elapsed = 2.2 * Double(shot)
+            var fired = false
+            for _ in 0 ..< 20 where !fired {
+                let input = weapon.apply(to: .idle(tick: engine.state.tick), route: nil,
+                    context: CloseRacingFixtures.context(engine))
+                engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
+                fired = input.fire
+            }
+            #expect(fired)
+            let gap = engine.state.cars[0].position - engine.state.cars[1].position
+            let off = atan2(gap.y, gap.x) - engine.state.cars[1].heading
+            if abs(atan2(sin(off), cos(off))) > 0.1 { wide += 1 }
+        }
+        #expect(wide == 4, "wide \(wide)")
+    }
     @Test func aPassedUpLassoFiresNothing() {
         var engine = CloseRacingFixtures.engine()
         CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
