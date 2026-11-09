@@ -36,6 +36,11 @@ struct BotWeaponPlan: Sendable {
     private var holding: Double?
     /// When some ship's beam caught this bot, while it holds.
     private var held: Double?
+    /// Bolts taken so far; two in five are pulled off the target.
+    private var shots = 0
+    /// Ticks left steering off the target before a pulled shot goes.
+    private var pullTicks = 0
+    private var pullTorque = 0.0
     private(set) var maneuver: BotManeuver?
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
@@ -48,6 +53,7 @@ struct BotWeaponPlan: Sendable {
         // shot or cast never counters by accident. Bots never sling: flung
         // along the nose it wrecked them on a bank turn's outer rail.
         if c.state.ropes.contains(where: { $0.target == .car(c.carIndex) }) {
+            pullTicks = 0
             let since = held ?? c.state.elapsed
             held = since
             let roll = (Int(since / c.configuration.stepDuration) &+ c.carIndex &* 7) % 5
@@ -65,6 +71,12 @@ struct BotWeaponPlan: Sendable {
             return input
         }
         holding = nil
+        if pullTicks > 0 {
+            input.torque = pullTorque
+            pullTicks -= 1
+            if pullTicks == 0 { input.fire = true; maneuver = .laser }
+            return input
+        }
         if let wanted = target {
             let point: SIMD2<Double>?
             switch wanted {
@@ -130,8 +142,18 @@ struct BotWeaponPlan: Sendable {
                 target = .car(index); began = c.state.elapsed
                 return apply(to: input, route: route, context: c)
             } else if distance < 1.2 {
-                input.fire = true; maneuver = .laser
+                // The cast above means dead on, so a bot that fired on it
+                // never missed. Two shots in five yank the nose off first,
+                // 4 to 8 ticks of full lock (Ian, 2026-11-08).
                 nextAction = c.state.elapsed + 1.5
+                let shot = shots
+                shots &+= 1
+                if (shot &+ c.carIndex) % 5 < 2 {
+                    pullTicks = 4 + (shot &* 3 &+ c.carIndex) % 5
+                    pullTorque = (shot &+ c.carIndex) % 2 == 0 ? 1 : -1
+                    return apply(to: input, route: route, context: c)
+                }
+                input.fire = true; maneuver = .laser
             }
         }
         return input

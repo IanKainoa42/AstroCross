@@ -461,6 +461,7 @@ final class TrackScene: SKScene {
         var flicker: CGFloat = 0.1
         /// Last frame's counter-burn arm, so the frame it is spent flares.
         var counterBurnArmed = false
+        var charged = false
         /// The engine's counter-burn shove is running on this ship.
         var bursting = false
         /// When the last counter-burn fired, for the flare's fade.
@@ -707,13 +708,20 @@ final class TrackScene: SKScene {
             if bursting, !ship.bursting {
                 ship.counterBurnAt = now
                 flareCounterBurn(at: position, heading: heading, tint: ship.glow.fillColor, radius: radius)
+                SoundBank.shared.play(.burstFire, positionX: Float(pan(at: car.position)), volume: index == focusCar ? 1 : 0.45)
             }
             ship.bursting = bursting
             ship.counterBurnArmed = car.counterBurnArmed
-            ship.flame.isHidden = !(car.thrusting || bursting) || car.wrecked
+            // A held flip glows as an ember at the nozzle until the gas fires it.
+            let charged = car.counterBurnHeld && !car.thrusting && !bursting
+            if car.counterBurnHeld, !ship.charged {
+                SoundBank.shared.play(.burstCharge, positionX: Float(pan(at: car.position)), volume: index == focusCar ? 0.8 : 0.3)
+            }
+            ship.charged = car.counterBurnHeld
+            ship.flame.isHidden = !(car.thrusting || bursting || charged) || car.wrecked
             // Full stretch through the burst, eased back over the last 0.15 s.
             let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
-            ship.flame.xScale = 1 + (Self.counterBurnStretch - 1) * CGFloat(flare)
+            ship.flame.xScale = charged ? 0.35 : 1 + (Self.counterBurnStretch - 1) * CGFloat(flare)
             ship.flame.yScale = 1 + 0.35 * CGFloat(flare)
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
@@ -780,6 +788,11 @@ final class TrackScene: SKScene {
             }
             // Damage never recolours the ship -- its colour is who flies it.
             // It arcs more the worse it gets, and smokes past half.
+            // Stunned hulls spit sparks, so everyone can see who has lost the wheel.
+            if car.stunSeconds > 0, arcsLeft > 0, cameraNode.contains(ship.body), Bool.random() {
+                arcsLeft -= 1
+                arc(at: position, reach: radius * 3)
+            }
             let damage = CGFloat(car.damage)
             if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
                 if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.22 {

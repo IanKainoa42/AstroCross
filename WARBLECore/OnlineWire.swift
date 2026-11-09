@@ -131,7 +131,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// slings it along its nose, the bolt pad zaps the holder's engine
     /// flooded (`.countered`).
     /// 51: Shave Ice joins the built-in tracks.
-    public static let currentVersion: UInt16 = 55
+    /// 56: a finished counter-turn flip is held (`counterBurnHeld`) until the
+    /// pilot's next fresh gas press instead of firing at once.
+    /// 57: `stunSeconds` rides the laps word; bolts stun and kill head-on.
+    public static let currentVersion: UInt16 = 57
 
     public var version: UInt16
     public var sequence: UInt64
@@ -251,8 +254,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 // with hull damage on by default (wire v32) a full field ran
                 // past 1000 bytes.
                 Float(min(63, max(0, car.lapsCompleted))
-                    + 64 * Int((min(1, max(0, car.damage)) * 1000).rounded())),
-                Float(car.sampleIndex * 32 + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
+                    + 64 * Int((min(1, max(0, car.damage)) * 1000).rounded())
+                    + 65536 * min(255, Int((max(0, car.stunSeconds) * 50).rounded(.up)))),
+                Float(car.sampleIndex * 64 + (car.counterBurnHeld ? 32 : 0) + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
                     + (car.wrecked ? 4 : 0) + (car.counterBurnArmed ? 8 : 0) + (car.railContact ? 16 : 0)),
                 // What the next tick's physics reads besides the motion: the
                 // strike cooldown (under 16), the rut wobble left (under 64),
@@ -353,12 +357,13 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 position: SIMD2(Double(f[0]), Double(f[1])),
                 heading: Double(f[4]),
                 velocity: SIMD2(Double(f[2]), Double(f[3])),
-                sampleIndex: packed >> 5,
+                sampleIndex: packed >> 6,
                 lapProgress: Double(f[5])
             )
             let laps = Int(f[9])
             car.lapsCompleted = laps & 63
-            car.damage = Double(laps >> 6) / 1000
+            car.damage = Double((laps >> 6) & 1023) / 1000
+            car.stunSeconds = Double(laps >> 16) / 50
             car.lapClock = Double(f[6])
             car.bestLapSeconds = f[7] < 0 ? nil : Double(f[7])
             car.finishSeconds = f[8] < 0 ? nil : Double(f[8])
@@ -366,6 +371,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.retroing = packed & 2 != 0
             car.wrecked = packed & 4 != 0
             car.counterBurnArmed = packed & 8 != 0
+            car.counterBurnHeld = packed & 32 != 0
             car.railContact = packed & 16 != 0
             car.strikeCooldown = bookkeeping & 15
             car.rutWobbleTicks = (bookkeeping >> 4) & 63

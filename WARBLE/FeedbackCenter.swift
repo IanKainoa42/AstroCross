@@ -68,7 +68,7 @@ final class FeedbackCenter {
     func railHit(severity: Double, angle: Double, positionX: Double) {
         if severity > Self.impactSeverity {
             // Hard impact
-            SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.45 + 0.55 * severity))
+            SoundBank.shared.play(.railScrape, positionX: Float(positionX), volume: Float(0.45 + 0.55 * severity))
             guard hapticsEnabled else { return }
             let band = Self.strikeBand(angle: angle)
             if band > 0 {
@@ -77,7 +77,7 @@ final class FeedbackCenter {
             }
         } else if severity > 0.15 {
             // Shallow graze
-            SoundBank.shared.play(.offsideCyan, positionX: Float(positionX), volume: Float(0.1 + 0.3 * severity))
+            SoundBank.shared.play(.railScrape, positionX: Float(positionX), volume: Float(0.1 + 0.3 * severity))
             // The settings' Glance Haptics slider; 0 leaves glances silent
             // in the hand.
             let strength = UserDefaults.standard.object(forKey: "glanceHaptics") as? Double ?? 1
@@ -117,7 +117,7 @@ final class FeedbackCenter {
 
     /// Hull on hull, with the pilot's ship in it.
     func shipContact(severity: Double, positionX: Double) {
-        SoundBank.shared.play(.offsideOrange, positionX: Float(positionX), volume: Float(0.4 + 0.6 * severity))
+        SoundBank.shared.play(.impactThud, positionX: Float(positionX), volume: Float(0.4 + 0.6 * severity))
         guard hapticsEnabled else { return }
         slam.impactOccurred(intensity: 0.4 + 0.6 * severity)
         slam.prepare()
@@ -138,7 +138,7 @@ final class FeedbackCenter {
     }
 
     func win() {
-        SoundBank.shared.play(.goal)
+        SoundBank.shared.play(.chime)
         guard hapticsEnabled else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
     }

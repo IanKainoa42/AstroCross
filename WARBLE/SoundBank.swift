@@ -9,14 +9,27 @@ final class SoundBank {
     static let shared = SoundBank()
 
     enum Cue: String, CaseIterable {
-        case goal
-        case offsideCyan
-        case offsideOrange
-        case thrusterCyan
+        case chime
+        case railScrape
+        case impactThud
+        case engineLoop
         case thrustersBackgroundLayer = "thrustersbackgroundlayer"
         case thrustersRevAlt = "thrustersrevalt"
         case releaseThrottle = "releasethrottle"
+        case railScrape2, railScrape3, impactThud2, impactThud3
+        case thrustersRevB = "thrustersrevb"
+        case thrustersRevC = "thrustersrevc"
+        case burstCharge, burstFire, burstFire2
     }
+
+    /// Cues that have takes: one is picked at random each time, so the same
+    /// scrape or thud never plays twice in a row.
+    private static let takes: [Cue: [Cue]] = [
+        .railScrape: [.railScrape, .railScrape2, .railScrape3],
+        .impactThud: [.impactThud, .impactThud2, .impactThud3],
+        .burstFire: [.burstFire, .burstFire2],
+    ]
+    private static let revTakes: [Cue] = [.thrustersRevAlt, .thrustersRevB, .thrustersRevC]
 
     var enabled: Bool {
         get { UserDefaults.standard.object(forKey: "soundEnabled") as? Bool ?? true }
@@ -58,6 +71,8 @@ final class SoundBank {
     private var bgSpool: Float = 0
     private var revSustainTime: Float = 0
     private var loaded = false
+    private var revTake: Cue = .thrustersRevAlt
+    private var revJitter: Float = 1
 
     private init() {}
 
@@ -67,7 +82,7 @@ final class SoundBank {
         guard !loaded else { return }
         loaded = true
         let format = SpatialAudioCenter.shared.mixFormat
-        let loopingCues: Set<Cue> = [.thrusterCyan, .thrustersBackgroundLayer, .thrustersRevAlt]
+        let loopingCues: Set<Cue> = [.engineLoop, .thrustersBackgroundLayer, .thrustersRevAlt, .thrustersRevB, .thrustersRevC]
         for cue in Cue.allCases {
             guard let buffer = Self.load(cue.rawValue, into: format, looping: loopingCues.contains(cue))
             else { continue }
@@ -88,12 +103,13 @@ final class SoundBank {
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
     func play(_ cue: Cue, positionX: Float = 0, volume: Float = 1) {
-        guard enabled, let buffer = buffers[cue], !voices.isEmpty else { return }
+        let pick = Self.takes[cue]?.randomElement() ?? cue
+        guard enabled, let buffer = buffers[pick], !voices.isEmpty else { return }
         guard SpatialAudioCenter.shared.ensureRunning() else { return }
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         voice.stop()
-        let categoryVol = Float(cue == .goal ? uiVolume : sfxVolume)
+        let categoryVol = Float(cue == .chime ? uiVolume : sfxVolume)
         voice.volume = volume * Float(masterVolume) * categoryVol
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
@@ -143,7 +159,12 @@ final class SoundBank {
             revSustainTime = 0
         }
 
-        if let rev = revVoice, let buffer = buffers[.thrustersRevAlt] {
+        if revSpool <= 0.001 {
+            // Next press: a different engine voice, a hair off in pitch.
+            revTake = Self.revTakes.randomElement() ?? .thrustersRevAlt
+            revJitter = Float.random(in: 0.94 ... 1.06)
+        }
+        if let rev = revVoice, let buffer = buffers[revTake] ?? buffers[.thrustersRevAlt] {
             if revSpool > 0.001 {
                 rev.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
                 // Punchy initial burst that settles into sustained drone over ~3.5 seconds
@@ -151,7 +172,7 @@ final class SoundBank {
                 let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
                 rev.volume = revVol
                 // Pitch rises slightly with spool up
-                revSpeed?.rate = 0.96 + 0.18 * revSpool
+                revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter
                 if !rev.isPlaying, running {
                     rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     rev.play()

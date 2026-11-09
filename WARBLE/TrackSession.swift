@@ -970,7 +970,7 @@ final class TrackSession {
             // Reuse the hull-on-hull voice: a bolt landing on the pilot is a
             // hard knock, a rope either way a light one.
             case let .boltHit(car, target, position) where car == 0 || target == 0:
-                FeedbackCenter.shared.shipContact(severity: target == 0 ? 0.9 : 0.4, positionX: scene.pan(at: position))
+                FeedbackCenter.shared.shipContact(severity: target == 0 ? 1 : 0.65, positionX: scene.pan(at: position))
             case let .ropeCast(car, target, from, _):
                 var hitsPlayer = car == 0
                 if case .car(let t) = target, t == 0 { hitsPlayer = true }
@@ -1011,7 +1011,7 @@ final class TrackSession {
                     floodGas = true
                 }
             case let .countered(car, holder, zap, from, _) where car == 0 || holder == 0:
-                FeedbackCenter.shared.shipContact(severity: zap ? 0.8 : 0.5, positionX: scene.pan(at: from))
+                FeedbackCenter.shared.shipContact(severity: zap || holder == 0 ? 0.9 : 0.5, positionX: scene.pan(at: from))
                 if zap, holder == 0 {
                     // Zapped down our own beam: flooded, as a jump start is.
                     SpatialAudioCenter.shared.play(frequency: 220, duration: 0.35, positionX: 0)
