@@ -358,9 +358,13 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Acceleration along the nose during a counter-turn burst.
     /// A short, hard shove (wire v54, Ian 2026-11-06: a burst, not a long
     /// soft impulse): the same 1.35 of speed the old 0.45 x 3 s gave, in 0.5 s.
-    public var counterBurnKick = 2.7
+    public var counterBurnKick = 1.2
     /// Duration of the automatic drive burst after a 180°+ turn-in.
-    public var counterTurnBoostDuration = 0.5
+    public var counterTurnBoostDuration = 0.9
+    /// Nose rotation that charges a burst: 270° (was 180°, Ian 2026-11-09).
+    public var counterTurnRadians = 1.5 * Double.pi
+    /// Seconds the burst takes to build from its opening nudge to full push.
+    public var counterBurnRamp = 0.3
     /// Retained for compatibility with older tuning; counter-turns use a
     /// 180° accumulated steering threshold.
     public var counterBurnCosine = -0.5

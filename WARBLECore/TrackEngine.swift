@@ -592,9 +592,10 @@ public struct TrackEngine: Sendable {
             if abs(car.spin) < 0.01 { car.spin = 0 }
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let gear = Gearbox.scales(for: control.gear)
         var acceleration = SIMD2<Double>(0, 0)
         if control.thrust {
-            acceleration += nose * (configuration.thrustAcceleration * power)
+            acceleration += nose * (configuration.thrustAcceleration * gear.thrust * power)
         }
         // Counter-turn: re-arm on a forward-facing line, measure deliberate
         // steering away from travel, then grant a sustained burst once the
@@ -609,7 +610,7 @@ public struct TrackEngine: Sendable {
             if car.counterBurnArmed, abs(torque) > 0.001 {
                 car.counterTurnRadians += torque * configuration.torqueRate * steer * dt
             }
-            if car.counterBurnArmed, abs(car.counterTurnRadians) >= .pi, along < -0.7 {
+            if car.counterBurnArmed, abs(car.counterTurnRadians) >= configuration.counterTurnRadians {
                 car.counterBurnArmed = false
                 car.counterTurnRadians = 0
                 // The flip charges the burst; the pilot's next press fires it.
@@ -623,7 +624,11 @@ public struct TrackEngine: Sendable {
             car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
         }
         if car.counterTurnBoostSeconds > 0 {
-            acceleration += nose * (configuration.counterBurnKick * power)
+            // Catches rather than kicks: a light shove for the first instant,
+            // then it builds to full over `counterBurnRamp` seconds.
+            let elapsed = configuration.counterTurnBoostDuration - car.counterTurnBoostSeconds
+            let ramp = min(1, 0.4 + 0.6 * max(0, elapsed) / configuration.counterBurnRamp)
+            acceleration += nose * (configuration.counterBurnKick * ramp * power)
             car.counterTurnBoostSeconds = max(0, car.counterTurnBoostSeconds - dt)
         }
         if control.tractor {
@@ -635,7 +640,10 @@ public struct TrackEngine: Sendable {
         // a bolt costs nothing (Ian, 2026-10-17: "zero drag" off the gas).
         // Only speed past terminal -- a kicker, a launch, a slope -- still
         // bleeds back while coasting.
-        let cruise = configuration.cruiseSpeed * power
+        let cruise = configuration.cruiseSpeed * power * gear.cruise
+        // Coasting still bleeds only past today's terminal. A taller gear
+        // holds its extra speed while the burn is on; lifting does not
+        // start dragging until the ship is already past full-burn terminal.
         let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
         if speed > limit {
             acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)

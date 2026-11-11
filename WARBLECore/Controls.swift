@@ -17,6 +17,10 @@ public struct PlayerInput: Codable, Equatable, Sendable {
     /// whole round trip -- the green out, the press back. Nil for a pad
     /// whose pilot has not launched, and for the host's own pads.
     public var launchReaction: Double?
+    /// Sequential gear, 1 through `Gearbox.high`. 0 is direct drive: the
+    /// ship with the shifter mode off, and the same thrust and cruise as
+    /// `Gearbox.direct`.
+    public var gear: Int
 
     public init(
         tick: UInt64,
@@ -25,7 +29,8 @@ public struct PlayerInput: Codable, Equatable, Sendable {
         fire: Bool = false,
         tractor: Bool = false,
         rope: Bool = false,
-        launchReaction: Double? = nil
+        launchReaction: Double? = nil,
+        gear: Int = 0
     ) {
         self.tick = tick
         self.torque = max(-1, min(1, torque))
@@ -34,10 +39,32 @@ public struct PlayerInput: Codable, Equatable, Sendable {
         self.tractor = tractor
         self.rope = rope
         self.launchReaction = launchReaction
+        self.gear = min(Gearbox.high, max(0, gear))
     }
 
     public static func idle(tick: UInt64) -> PlayerInput {
         PlayerInput(tick: tick, torque: 0, thrust: false)
+    }
+}
+
+/// A sequential box, like a bike's. Low gear hits sooner and tops out
+/// short. High gear is taller and slower to get there. Third is today's
+/// ship, and so is gear 0, which is what a pad sends with the mode off.
+public enum Gearbox {
+    public static let low = 1
+    public static let high = 4
+    /// Where a fresh shifter starts. Same thrust and cruise as direct drive.
+    public static let direct = 3
+
+    /// Thrust scale, then the cruise the burn holds, relative to the
+    /// configuration. Direct drive and third are both 1, 1.
+    public static func scales(for gear: Int) -> (thrust: Double, cruise: Double) {
+        switch min(high, max(0, gear)) {
+        case 1: (1.45, 0.72)
+        case 2: (1.18, 0.86)
+        case 4: (0.74, 1.22)
+        default: (1, 1)
+        }
     }
 }
 

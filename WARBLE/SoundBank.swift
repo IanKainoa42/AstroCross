@@ -65,6 +65,7 @@ final class SoundBank {
     private var nextVoice = 0
     /// Dedicated loops for propulsion layers.
     private var bgVoice: AVAudioPlayerNode?
+    private var bgSpeed: AVAudioUnitVarispeed?
     private var revVoice: AVAudioPlayerNode?
     private var revSpeed: AVAudioUnitVarispeed?
     private var revSpool: Float = 0
@@ -73,6 +74,11 @@ final class SoundBank {
     private var loaded = false
     private var revTake: Cue = .thrustersRevAlt
     private var revJitter: Float = 1
+    /// A faked turbine note that climbs with the ship's speed.
+    private var rumbleVoice: AVAudioPlayerNode?
+    private var rumbleSpeed: AVAudioUnitVarispeed?
+    private var rumbleBuffer: AVAudioPCMBuffer?
+    private var speedShare: Float = 0
 
     private init() {}
 
@@ -93,12 +99,20 @@ final class SoundBank {
         }
 
         // Dedicated background torch layer loop (clean mono ambient bed)
-        bgVoice = SpatialAudioCenter.shared.makeVoice(format: format)
+        let (bVoice, bSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
+        bgVoice = bVoice
+        bgSpeed = bSpeed
 
         // Dedicated rev burst layer with pitch/speed modulation
         let (rVoice, rSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
         revVoice = rVoice
         revSpeed = rSpeed
+
+        let (wVoice, wSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
+        rumbleVoice = wVoice
+        rumbleSpeed = wSpeed
+        // Rendered from Vital: E1, 6 Hz filter wobble, noise, loops in 4 s.
+        rumbleBuffer = Self.load("engineGrowl", into: format, looping: true)
     }
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
@@ -117,7 +131,8 @@ final class SoundBank {
     }
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
-    func driveThrusters(pressed: Bool, positionX: Float, dt: Double) {
+    /// `speed` is the ship's speed as a share of full-burn terminal.
+    func driveThrusters(pressed: Bool, positionX: Float, dt: Double, speed: Double = 0) {
         guard enabled else {
             stopThrusters()
             return
@@ -127,6 +142,10 @@ final class SoundBank {
         // engine is back.
         let running = SpatialAudioCenter.shared.ensureRunning()
         let step = Float(max(0, min(dt, 0.1)))
+        // Past terminal (a kicker, a slope) still climbs, up to 1.4x.
+        let targetShare = Float(max(0, min(speed / 1.4, 1)))
+        speedShare += (targetShare - speedShare) * min(1, step / 0.12)
+        let speedRate = 1 + Self.speedPitchClimb * speedShare
 
         // 1. Subtle background torch layer
         // Spools up quickly when throttle is pressed; gently coasts down on release
@@ -141,6 +160,7 @@ final class SoundBank {
                 bg.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
                 // Subtle torch layer volume underneath everything
                 bg.volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
+                bgSpeed?.rate = speedRate
                 if !bg.isPlaying, running {
                     bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     bg.play()
@@ -172,13 +192,31 @@ final class SoundBank {
                 let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
                 rev.volume = revVol
                 // Pitch rises slightly with spool up
-                revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter
+                revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
                 if !rev.isPlaying, running {
                     rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     rev.play()
                 }
             } else if rev.isPlaying {
                 rev.stop()
+            }
+        }
+
+        // 3. Growl: the RPM note, heavy at a crawl and climbing with speed.
+        if let rumble = rumbleVoice, let buffer = rumbleBuffer {
+            if bgSpool > 0.001 {
+                rumble.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+                let rumbleRate = 1 + Self.rumblePitchClimb * speedShare
+                // Swell as the note passes a fifth and an octave.
+                let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
+                rumble.volume = 0.6 * bgSpool * (0.45 + 0.55 * speedShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
+                rumbleSpeed?.rate = rumbleRate
+                if !rumble.isPlaying, running {
+                    rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+                    rumble.play()
+                }
+            } else if rumble.isPlaying {
+                rumble.stop()
             }
         }
     }
@@ -200,6 +238,8 @@ final class SoundBank {
     func stopThrusters() {
         bgVoice?.stop()
         revVoice?.stop()
+        rumbleVoice?.stop()
+        speedShare = 0
         bgSpool = 0
         revSpool = 0
         revSustainTime = 0
@@ -221,6 +261,10 @@ final class SoundBank {
             self.triggerThrottleRelease(positionX: 0)
         }
     }
+
+    /// Rate added at the top of the speed range: the recorded layers, then the rumble.
+    private static let speedPitchClimb: Float = 0.35
+    private static let rumblePitchClimb: Float = 1.0 // 6 Hz wobble at a crawl, 12 Hz flat out
 
     /// Throttle response timing for authentic rasp without lag.
     private static let spoolUp: Float = 0.14

@@ -134,7 +134,13 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 56: a finished counter-turn flip is held (`counterBurnHeld`) until the
     /// pilot's next fresh gas press instead of firing at once.
     /// 57: `stunSeconds` rides the laps word; bolts stun and kill head-on.
-    public static let currentVersion: UInt16 = 57
+    /// 58: the starting grid is spread further back (`gridRowSpacing` 1.0).
+    /// 59: counter-turn needs 270 degrees; burst 0.9 s, kick 1.2, ramps in.
+    /// 60: Whoop Yard, Gate Pick and Outer Bowl join the built-ins.
+    /// 61: a gear rides the pads (`PlayerInput.gear`; 0 is direct drive).
+    /// The three supercross laps press toward the right wall the whole way,
+    /// and the jumps sit on that wall.
+    public static let currentVersion: UInt16 = 61
 
     public var version: UInt16
     public var sequence: UInt64

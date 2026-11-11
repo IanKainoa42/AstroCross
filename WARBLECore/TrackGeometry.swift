@@ -880,7 +880,7 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Track units between one grid row and the next. Was 0.34 two abreast
     /// (0.24 before the start lights); four abreast at 0.68 keeps a full
     /// field as long as it was, with each ship a sixth of a unit clear.
-    public static let gridRowSpacing = 0.68
+    public static let gridRowSpacing = 1.0
     /// Ships per grid row.
     public static let gridColumns = 4
 
