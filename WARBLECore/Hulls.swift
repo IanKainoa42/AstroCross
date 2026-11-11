@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Every hull on the grid. Hulls are cosmetic: every ship collides as the same
-/// circle, so a Bulwark and a Lancet take a rail the same way. That is what
+/// circle, so a Rampart and a Javelin take a rail the same way. That is what
 /// keeps online play fair and a hull unlock review-safe: nothing you buy
 /// changes the physics.
 public enum Hull: String, Codable, CaseIterable, Sendable, Identifiable {
@@ -42,14 +42,14 @@ public enum Hull: String, Codable, CaseIterable, Sendable, Identifiable {
     /// every board, so a rival is someone you know by their ship.
     public var botName: String {
         switch self {
-        case .lancet: "NEEDLE"
-        case .anvil: "TANK"
-        case .manta: "STINGRAY"
-        case .kestrel: "TALON"
-        case .bulwark: "BASTION"
-        case .wraith: "SPECTER"
-        case .hornet: "STINGER"
-        case .comet: "HALLEY"
+        case .lancet: "DART"
+        case .anvil: "MULE"
+        case .manta: "SKATE"
+        case .kestrel: "SHRIKE"
+        case .bulwark: "RAMPART"
+        case .wraith: "MIRAGE"
+        case .hornet: "SCARAB"
+        case .comet: "NOVA"
         }
     }
 

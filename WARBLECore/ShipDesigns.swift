@@ -14,18 +14,14 @@ public struct ShipDesign: Codable, Equatable, Sendable {
     public var look: HullLook
 }
 
-/// Every ship either game can draw, read from `Ships.json` in this framework.
-/// The file is shared with ASTROSPIKE: the Ship Workshop there edits it, and
-/// `~/Projects/ASTROSPIKE/scripts/ships.py import` writes it into both games.
-/// Never edit this copy by hand -- `ships.py check` fails when the two differ.
+/// Every ship AstroCross draws, read from `Ships.json` in this framework.
+/// AstroCross-only art: edit the file directly.
 public struct ShipDesignFile: Codable, Equatable, Sendable {
-    public static let schemaName = "astro-ships"
+    public static let schemaName = "astrocross-ships"
 
     public var schema: String
     public var version: Int
     public var hulls: [ShipDesign]
-    /// ASTROSPIKE's unreleased concepts. AstroCross flies only the hulls.
-    public var concepts: [ShipDesign]
 }
 
 public enum ShipDesigns {

@@ -49,8 +49,6 @@ struct HullCatalogTests {
         #expect(Hull.grid(cars: 0, pilots: [0: .comet]).isEmpty)
     }
 
-    /// Shared with ASTROSPIKE: its Ship Workshop exports this file and
-    /// `ships.py import` writes it into both games.
     @Test("Ships.json lists the hulls in catalogue order")
     func shipsFileOrder() {
         let file = ShipDesigns.file

@@ -729,7 +729,7 @@ final class TrackScene: SKScene {
             ship.glow.alpha = car.wrecked ? 0 : 1
             ship.ring?.alpha = car.wrecked ? 0 : 1
             if car.thrusting {
-                // At the Lancet's 0.1 this is the old 0.75...1.2 jump.
+                // At the Javelin's 0.1 this is the old 0.75...1.2 jump.
                 for plume in ship.flame.children {
                     plume.xScale = .random(in: (1 - 2.5 * ship.flicker) ... (1 + 2 * ship.flicker))
                 }
