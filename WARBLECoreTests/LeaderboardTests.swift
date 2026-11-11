@@ -18,14 +18,17 @@ import simd
             "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler.v2",
             "astrocross.bestlap.floopfinity",
+            "astrocross.bestlap.gatepick",
             "astrocross.bestlap.itzakadoozie",
             "astrocross.bestlap.koru",
             "astrocross.bestlap.kraken",
+            "astrocross.bestlap.outerbowl",
             "astrocross.bestlap.sharkbait.v2",
             "astrocross.bestlap.shaveice",
             "astrocross.bestlap.treblecliffs.v2",
             "astrocross.bestlap.warble.v2",
             "astrocross.bestlap.wetzel.v2",
+            "astrocross.bestlap.whoopyard",
             "astrocross.bestlap.wigglywoo",
         ])
         #expect(Leaderboards.winsID == "astrocross.wins")

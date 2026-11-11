@@ -599,7 +599,8 @@ final class TrackSession {
         SoundBank.shared.driveThrusters(
             pressed: isThrusting,
             positionX: 0,
-            dt: elapsed
+            dt: elapsed,
+            speed: state.player.speed / engine.configuration.terminalSpeed
         )
     }
 

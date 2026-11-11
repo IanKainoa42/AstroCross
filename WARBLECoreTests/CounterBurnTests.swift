@@ -34,8 +34,8 @@ import Testing
         #expect(!car.counterBurnHeld)
         #expect(car.counterTurnBoostSeconds > 0)
         #expect(!car.counterBurnArmed)
-        // Only once the nose has come at least half way round.
-        #expect(Double(ticks) * configuration.torqueRate * configuration.stepDuration >= .pi - 1e-6)
+        // Only once the nose has come 270 degrees round.
+        #expect(Double(ticks) * configuration.torqueRate * configuration.stepDuration >= .pi * 1.5 - 1e-6)
         // While it lasts the burst pushes along the nose, gas or not.
         var plain = car
         plain.counterTurnBoostSeconds = 0
@@ -44,7 +44,16 @@ import Testing
         let unboosted = TrackEngine.fly(plain, control: coast, configuration: configuration)
         let nose = SIMD2(cos(boosted.heading), sin(boosted.heading))
         let push = simd_dot(boosted.velocity - unboosted.velocity, nose) / configuration.stepDuration
-        #expect(abs(push - configuration.counterBurnKick) < 0.05, "push \(push)")
+        // Starts light, then builds to the full kick.
+        #expect(abs(push - configuration.counterBurnKick * 0.4) < 0.05, "push \(push)")
+        var built = car
+        built.counterTurnBoostSeconds = configuration.counterTurnBoostDuration - configuration.counterBurnRamp
+        var builtPlain = built
+        builtPlain.counterTurnBoostSeconds = 0
+        let b1 = TrackEngine.fly(built, control: coast, configuration: configuration)
+        let b0 = TrackEngine.fly(builtPlain, control: coast, configuration: configuration)
+        let full = simd_dot(b1.velocity - b0.velocity, SIMD2(cos(b1.heading), sin(b1.heading))) / configuration.stepDuration
+        #expect(abs(full - configuration.counterBurnKick) < 0.05, "full \(full)")
         // And it runs out.
         var spent = car
         spent.counterTurnBoostSeconds = configuration.stepDuration / 2

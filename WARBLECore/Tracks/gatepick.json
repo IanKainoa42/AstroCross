@@ -1,0 +1,436 @@
+{
+  "id": "gatepick",
+  "name": "Gate Pick",
+  "blurb": "Pressed out the whole way. A tabletop, triples, a quad, and whoops you can ride.",
+  "berms": [
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 0
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 0
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 1
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 1
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 2
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 2
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 3
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 3
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 4
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 4
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 5
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 5
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 6
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 6
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 7
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 7
+      }
+    }
+  ],
+  "slopes": [
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 0
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 0
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 1
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 1
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 2
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 2
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 3
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 3
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 4
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 4
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 5
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 5
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 6
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 6
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.75,
+      "from": {
+        "along": 0,
+        "piece": 7
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 7
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "halfWidth": 0.74,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 8.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.56,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 2.8
+        }
+      }
+    },
+    {
+      "halfWidth": 0.6,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.62,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 3.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.68,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.56,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 2.8
+        }
+      }
+    },
+    {
+      "halfWidth": 0.7,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 4.4
+        }
+      }
+    },
+    {
+      "halfWidth": 0.56,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 2.8
+        }
+      }
+    }
+  ],
+  "rhythms": [
+    {
+      "bermed": true,
+      "depth": 0.5,
+      "pockets": [
+        {
+          "along": 0.12,
+          "piece": 0
+        },
+        {
+          "along": 0.46,
+          "piece": 0
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.88,
+      "width": 2.15
+    },
+    {
+      "bermed": true,
+      "depth": 0.28,
+      "pockets": [
+        {
+          "along": 0.62,
+          "piece": 0
+        },
+        {
+          "along": 0.78,
+          "piece": 0
+        },
+        {
+          "along": 0.94,
+          "piece": 0
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.72,
+      "width": 1.4
+    },
+    {
+      "bermed": true,
+      "depth": 0.42,
+      "pockets": [
+        {
+          "along": 0.24,
+          "piece": 2
+        },
+        {
+          "along": 0.76,
+          "piece": 2
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.8,
+      "width": 1.7
+    },
+    {
+      "bermed": true,
+      "depth": 0.32,
+      "pockets": [
+        {
+          "along": 0.18,
+          "piece": 3
+        },
+        {
+          "along": 0.48,
+          "piece": 3
+        },
+        {
+          "along": 0.8,
+          "piece": 3
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.64,
+      "width": 1.45
+    },
+    {
+      "bermed": true,
+      "depth": 0.3,
+      "pockets": [
+        {
+          "along": 0.08,
+          "piece": 4
+        },
+        {
+          "along": 0.2,
+          "piece": 4
+        },
+        {
+          "along": 0.32,
+          "piece": 4
+        },
+        {
+          "along": 0.44,
+          "piece": 4
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.58,
+      "width": 1.15
+    },
+    {
+      "bermed": true,
+      "depth": 0.16,
+      "pockets": [
+        {
+          "along": 0.56,
+          "piece": 4
+        },
+        {
+          "along": 0.64,
+          "piece": 4
+        },
+        {
+          "along": 0.72,
+          "piece": 4
+        },
+        {
+          "along": 0.8,
+          "piece": 4
+        },
+        {
+          "along": 0.88,
+          "piece": 4
+        },
+        {
+          "along": 0.96,
+          "piece": 4
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.32,
+      "width": 0.7
+    },
+    {
+      "bermed": true,
+      "depth": 0.46,
+      "pockets": [
+        {
+          "along": 0.18,
+          "piece": 6
+        },
+        {
+          "along": 0.82,
+          "piece": 6
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.84,
+      "width": 1.95
+    }
+  ]
+}

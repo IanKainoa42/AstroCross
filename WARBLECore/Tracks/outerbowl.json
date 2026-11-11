@@ -1,0 +1,444 @@
+{
+  "id": "outerbowl",
+  "name": "Outer Bowl",
+  "blurb": "The bowl's outer wall is the jumps, even when that wall is up at the top of the screen.",
+  "berms": [
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 0
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 0
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 1
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 1
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 2
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 2
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 3
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 3
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 4
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 4
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 5
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 5
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 6
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 6
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 7
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 7
+      }
+    }
+  ],
+  "slopes": [
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 0
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 0
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 1
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 1
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 2
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 2
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 3
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 3
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 4
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 4
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 5
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 5
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 6
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 6
+      }
+    },
+    {
+      "angle": -90,
+      "depth": 1.7,
+      "from": {
+        "along": 0,
+        "piece": 7
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 7
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "halfWidth": 0.58,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 3.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.54,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 50,
+          "radius": 2.6
+        }
+      }
+    },
+    {
+      "halfWidth": 0.64,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.7,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 160,
+          "radius": 3.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.68,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 7.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.55,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 60,
+          "radius": 2.6
+        }
+      }
+    },
+    {
+      "halfWidth": 0.5,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.55,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 2.6
+        }
+      }
+    }
+  ],
+  "rhythms": [
+    {
+      "bermed": true,
+      "depth": 0.4,
+      "pockets": [
+        {
+          "along": 0.22,
+          "piece": 0
+        },
+        {
+          "along": 0.78,
+          "piece": 0
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.75,
+      "width": 1.5
+    },
+    {
+      "bermed": true,
+      "depth": 0.17,
+      "pockets": [
+        {
+          "along": 0.08,
+          "piece": 2
+        },
+        {
+          "along": 0.18,
+          "piece": 2
+        },
+        {
+          "along": 0.28,
+          "piece": 2
+        },
+        {
+          "along": 0.38,
+          "piece": 2
+        },
+        {
+          "along": 0.48,
+          "piece": 2
+        },
+        {
+          "along": 0.58,
+          "piece": 2
+        },
+        {
+          "along": 0.68,
+          "piece": 2
+        },
+        {
+          "along": 0.78,
+          "piece": 2
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.36,
+      "width": 0.72
+    },
+    {
+      "bermed": true,
+      "depth": 0.22,
+      "pockets": [
+        {
+          "along": 0.06,
+          "piece": 3
+        },
+        {
+          "along": 0.14,
+          "piece": 3
+        },
+        {
+          "along": 0.22,
+          "piece": 3
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.42,
+      "width": 0.85
+    },
+    {
+      "bermed": true,
+      "depth": 0.34,
+      "pockets": [
+        {
+          "along": 0.34,
+          "piece": 3
+        },
+        {
+          "along": 0.48,
+          "piece": 3
+        },
+        {
+          "along": 0.62,
+          "piece": 3
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.68,
+      "width": 1.4
+    },
+    {
+      "bermed": true,
+      "depth": 0.46,
+      "pockets": [
+        {
+          "along": 0.7,
+          "piece": 3
+        },
+        {
+          "along": 0.94,
+          "piece": 3
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.84,
+      "width": 2.0
+    },
+    {
+      "bermed": true,
+      "depth": 0.3,
+      "pockets": [
+        {
+          "along": 0.1,
+          "piece": 4
+        },
+        {
+          "along": 0.24,
+          "piece": 4
+        },
+        {
+          "along": 0.38,
+          "piece": 4
+        },
+        {
+          "along": 0.52,
+          "piece": 4
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.6,
+      "width": 1.2
+    },
+    {
+      "bermed": true,
+      "depth": 0.44,
+      "pockets": [
+        {
+          "along": 0.66,
+          "piece": 4
+        },
+        {
+          "along": 0.9,
+          "piece": 4
+        }
+      ],
+      "startSide": 1,
+      "toss": 0.8,
+      "width": 1.85
+    }
+  ]
+}

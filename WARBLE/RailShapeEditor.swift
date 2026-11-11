@@ -303,6 +303,7 @@ struct RailShapeEditor: View {
                 .accessibilityLabel("Remove rhythm")
             }
             HStack(spacing: 8) {
+                Toggle("One wall", isOn: Binding(get: { rhythm.oneWall }, set: { on in update { $0.oneWall = on } }))
                 Toggle("Berms", isOn: Binding(get: { rhythm.bermed }, set: { on in update { $0.bermed = on } }))
                 Toggle("Chicane", isOn: Binding(get: { rhythm.chicane > 0 }, set: { on in update { $0.chicane = on ? 0.8 : 0 } }))
             }
