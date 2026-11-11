@@ -101,11 +101,16 @@ struct SupercrossTrackTests {
         var race = race(on: track)
         let start = Spot(track, arc: 0.4)
         race.place(0, at: start.point, velocity: start.tangent * race.configuration.cruiseSpeed, heading: atan2(start.tangent.y, start.tangent.x))
-        let gas = PlayerInput(tick: 0, torque: 0, thrust: true, fire: false, tractor: false)
         var ticks = 0
         let limit = Int(track.totalLength / race.configuration.cruiseSpeed * 120) + 240
         while ticks < limit, race.state.player.lapProgress < 1.05, !race.state.player.wrecked {
-            race.step(input: gas)
+            // A berm carries the ship but leaves the nose to the pilot, so
+            // the pilot holds the nose on the lap, full lock either way.
+            let ship = race.state.player
+            let tangent = track.samples[track.placement(of: ship.position, near: ship.sampleIndex).sampleIndex].tangent
+            let error = atan2(sin(atan2(tangent.y, tangent.x) - ship.heading), cos(atan2(tangent.y, tangent.x) - ship.heading))
+            let torque: Double = abs(error) < 0.05 ? 0 : (error > 0 ? 1 : -1)
+            race.step(input: PlayerInput(tick: 0, torque: torque, thrust: true, fire: false, tractor: false))
             ticks += 1
         }
         #expect(!race.state.player.wrecked, "\(id) wrecked a full-burn ship at lap \(race.state.player.lapProgress)")

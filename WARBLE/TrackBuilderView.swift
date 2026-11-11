@@ -792,6 +792,12 @@ public struct TrackBuilderView: View {
                         }
                         .pickerStyle(.segmented)
                         .frame(maxWidth: 140)
+                        Toggle("One wall", isOn: Binding(
+                            get: { rhythm.oneWall },
+                            set: { on in updateRhythm(slot) { $0.oneWall = on } }
+                        ))
+                        .font(.system(size: 12))
+                        .frame(maxWidth: 130)
                         Toggle("Berms", isOn: Binding(
                             get: { rhythm.bermed },
                             set: { on in updateRhythm(slot) { $0.bermed = on } }

@@ -140,7 +140,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 61: a gear rides the pads (`PlayerInput.gear`; 0 is direct drive).
     /// The three supercross laps press toward the right wall the whole way,
     /// and the jumps sit on that wall.
-    public static let currentVersion: UInt16 = 61
+    /// 62: Gate Pick's triple ends in a shallower pocket (0.36 -> 0.28), so a
+    /// ship pressed to the wall no longer wrecks on its exit face; a rhythm
+    /// can keep every pocket on one wall (`Rhythm.oneWall`).
+    public static let currentVersion: UInt16 = 62
 
     public var version: UInt16
     public var sequence: UInt64

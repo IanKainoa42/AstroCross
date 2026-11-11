@@ -180,6 +180,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var pockets: [Spot]
         /// The rail the first pocket in lap order bulges out of.
         public var startSide: RailSide
+        /// Every pocket on `startSide`'s wall (a triple or double down one
+        /// wall), instead of each pocket swapping walls.
+        public var oneWall: Bool
         /// How far each pocket pushes its rail out.
         public var depth: Double
         /// Arc length each pocket runs, centre eased to centre eased.
@@ -196,9 +199,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
 
         public var count: Int { pockets.count }
 
-        public init(pockets: [Spot], startSide: RailSide = .left, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+        public init(pockets: [Spot], startSide: RailSide = .left, oneWall: Bool = false, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
             self.pockets = pockets
             self.startSide = startSide
+            self.oneWall = oneWall
             self.depth = depth
             self.width = width
             self.bermed = bermed
@@ -207,10 +211,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
 
         /// `count` pockets spread evenly along one piece.
-        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, oneWall: Bool = false, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
             self.init(
                 pockets: Self.centres(count: count).map { Spot(piece: piece, along: $0) },
-                startSide: startSide, depth: depth, width: width, bermed: bermed, chicane: chicane, toss: toss
+                startSide: startSide, oneWall: oneWall, depth: depth, width: width, bermed: bermed, chicane: chicane, toss: toss
             )
         }
 
@@ -221,7 +225,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
 
         public func side(ofPocket index: Int) -> RailSide {
-            index.isMultiple(of: 2) ? startSide : (startSide == .left ? .right : .left)
+            oneWall || index.isMultiple(of: 2) ? startSide : (startSide == .left ? .right : .left)
         }
 
         /// Whether any pocket sits on this piece.
@@ -230,7 +234,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case pockets, piece, count, startSide, depth, width, bermed, chicane, toss
+            case pockets, piece, count, startSide, oneWall, depth, width, bermed, chicane, toss
         }
 
         /// A rhythm saved before pockets were pins carries its piece and
@@ -245,6 +249,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                 pockets = Self.centres(count: count).map { Spot(piece: piece, along: $0) }
             }
             startSide = try container.decodeIfPresent(RailSide.self, forKey: .startSide) ?? .left
+            oneWall = try container.decodeIfPresent(Bool.self, forKey: .oneWall) ?? false
             depth = try container.decodeIfPresent(Double.self, forKey: .depth) ?? 0.2
             width = try container.decodeIfPresent(Double.self, forKey: .width) ?? 1.2
             bermed = try container.decodeIfPresent(Bool.self, forKey: .bermed) ?? true
@@ -256,6 +261,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encode(pockets, forKey: .pockets)
             try container.encode(startSide, forKey: .startSide)
+            if oneWall { try container.encode(true, forKey: .oneWall) }
             try container.encode(depth, forKey: .depth)
             try container.encode(width, forKey: .width)
             try container.encode(bermed, forKey: .bermed)
