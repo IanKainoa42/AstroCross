@@ -508,7 +508,8 @@ private struct Table {
         history.acknowledge(through: 1_000)
         #expect(history.isEmpty)
         for tick in 1 ... 5 {
-            #expect(history.record(.idle(tick: UInt64(tick))))
+            let recorded = history.record(.idle(tick: UInt64(tick)))
+            #expect(recorded)
         }
         history.discard(after: 3)
         #expect(history.newestTick == 3)
