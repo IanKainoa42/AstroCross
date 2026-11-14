@@ -536,6 +536,12 @@ private struct Table {
         #expect(history.unacknowledged(after: 300).isEmpty)
         history.acknowledge(through: 1_000)
         #expect(history.isEmpty)
+        for tick in 1 ... 5 {
+            #expect(history.record(.idle(tick: UInt64(tick))))
+        }
+        history.discard(after: 3)
+        #expect(history.newestTick == 3)
+        #expect(history.unacknowledged(after: 0).map(\.tick) == [1, 2, 3])
     }
 
     @Test func theAcknowledgerWalksHeldPadsAndNeverStepsBack() {
