@@ -690,4 +690,22 @@ import simd
         #expect(slowest > speed * 0.7, "stalled to \(slowest)")
         #expect(fastest < speed * 1.3, "surged to \(fastest)")
     }
+
+    @Test func hostFieldSmoothingGlidesRemoteCarsBetweenFrames() {
+        var state = raced(.defaults, seconds: 6).state
+        state.phase = .racing
+        state.cars[1].velocity = SIMD2(2.5, 0)
+        var smoothing = RaceSmoothing()
+        let step = smoothing.stepDuration
+        for frame in 0 ..< 240 {
+            state.tick = UInt64(frame)
+            state.cars[1].position.x = 2.5 * Double(frame) * step
+            smoothing.insert(state, arrivedAt: Double(frame) * step)
+            let shown = smoothing.shown(at: Double(frame) * step, transit: 0.05)!
+            if frame > 1 {
+                let delta = shown.cars[1].position.x - state.cars[1].position.x
+                #expect(abs(delta) < 0.35, "remote car jumped \(delta) at frame \(frame)")
+            }
+        }
+    }
 }

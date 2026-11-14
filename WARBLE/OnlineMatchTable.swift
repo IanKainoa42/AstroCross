@@ -606,6 +606,9 @@ extension OnlineMatchCoordinator {
         inputBuffers = [:]
         snapshotGate.reset()
         eventGate.reset()
+        pendingAuthoritativeSnapshot = nil
+        roundTrip.reset()
+        guestIngress.reset()
         pendingEvents = []
         pendingRails = []
         pendingRuts = []
@@ -791,7 +794,7 @@ extension OnlineMatchCoordinator {
         case let .snapshot(snapshot):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   snapshot.race == race, snapshotGate.accept(tick: snapshot.tick) else { return }
-            onSnapshot?(snapshot)
+            pendingAuthoritativeSnapshot = snapshot
         case let .events(events):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   eventGate.accept(sequence: envelope.sequence) else { return }
@@ -1090,6 +1093,9 @@ extension OnlineMatchCoordinator {
         resetTable()
         role = .automatch
         pingMilliseconds = nil
+        roundTrip.reset()
+        pendingAuthoritativeSnapshot = nil
+        guestIngress.reset()
         pendingPing = nil
         onSnapshot = nil
         onEvents = nil

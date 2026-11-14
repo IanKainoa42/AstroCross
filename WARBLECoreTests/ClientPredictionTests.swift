@@ -148,7 +148,7 @@ private struct Table {
         guard let latest else { return }
         host.step(inputs: [0: latest])
         casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
-        acknowledger.step(inputs: [0: latest])
+        acknowledger.step(inputs: [0: latest], hostTick: UInt64(tick))
         if tick % 4 == 0 {
             snapshotsInFlight.append((tick + delay, RaceSnapshot(host.state, inputTicks: acknowledger.applied)))
         }
@@ -511,20 +511,50 @@ private struct Table {
 
     @Test func theAcknowledgerWalksHeldPadsAndNeverStepsBack() {
         var acknowledger = InputAcknowledger()
-        acknowledger.step(inputs: [1: .idle(tick: 10), 2: .idle(tick: 7)])
+        var hostTick: UInt64 = 0
+        func step(_ inputs: [Int: PlayerInput]) {
+            hostTick += 1
+            acknowledger.step(inputs: inputs, hostTick: hostTick)
+        }
+        step([1: .idle(tick: 10), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 10, 2: 7])
-        acknowledger.step(inputs: [1: .idle(tick: 10), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 10), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 11, 2: 8], "held pads count up a tick at a time")
-        acknowledger.step(inputs: [1: .idle(tick: 14), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 14), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 14, 2: 9], "a newer packet moves on")
-        acknowledger.step(inputs: [1: .idle(tick: 12), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 12), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 15, 2: 10], "a packet behind the walk never moves it back")
-        acknowledger.step(inputs: [1: .idle(tick: 12)])
+        step([1: .idle(tick: 12)])
         #expect(acknowledger.applied == [1: 16], "a quiet seat is forgotten")
-        acknowledger.step(inputs: [1: .idle(tick: 12), 2: .idle(tick: 40)])
-        #expect(acknowledger.applied == [1: 17, 2: 40], "and starts again from its next packet")
+        step([1: .idle(tick: 12), 2: .idle(tick: 40)])
+        #expect(acknowledger.applied == [1: 17, 2: 17], "an early packet cannot acknowledge ticks the host has not reached")
         acknowledger.reset()
         #expect(acknowledger.applied.isEmpty)
+    }
+
+    @Test func correctionAfterSlopeReplayStaysForwardOnItzakadoozie() {
+        var table = Table(trackID: "itzakadoozie", delay: 12)
+        table.run(ticks: 120 * 8)
+        let settled = table.errors.dropFirst(20)
+        #expect((settled.max() ?? 0) < 0.04, "worst prediction error \(settled.max() ?? -1) on slopes")
+        #expect(table.guest.snapCount == 0, "no backward snaps on slope-heavy track")
+        let big = table.corrections.dropFirst(20).filter { $0 > 0.2 }
+        #expect(big.isEmpty, "corrections past snap threshold: \(big.count)")
+    }
+
+    @Test func guestClockBootstrapsBeforeTheFirstPing() {
+        var estimator = RoundTripEstimator()
+        #expect(estimator.milliseconds == nil)
+        #expect(estimator.ticks() == 22)
+        estimator.record(200)
+        #expect(estimator.ticks() == 24)
+    }
+
+    @Test func guestLeadCapsRunawayClockOnHostTick() {
+        #expect(GuestClock.lead(roundTripTicks: 22) == 26)
+        #expect(GuestClock.target(predicted: 200, authoritative: 180, roundTripTicks: 22) == 200)
+        #expect(GuestClock.target(predicted: 220, authoritative: 180, roundTripTicks: 22) == 219)
+        #expect(GuestClock.target(predicted: 150, authoritative: 180, roundTripTicks: 22) == 206)
     }
 
     @Test func theSnapshotCarriesEveryPilotsAcknowledgedTick() throws {

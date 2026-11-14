@@ -54,11 +54,16 @@ public struct InputAcknowledger: Equatable, Sendable {
 
     /// Once per engine tick, with the remote pads that tick flew. A seat
     /// missing from `inputs` (its link went quiet, its car is a bot's) starts
-    /// again from its next packet.
-    public mutating func step(inputs: [Int: PlayerInput]) {
+    /// again from its next packet. Acknowledgements never run past `hostTick`:
+    /// a pad packet that arrives early must not tell a guest the host has flown
+    /// ticks it has not reached yet, which was snapping the guest backwards on
+    /// a bursty link.
+    public mutating func step(inputs: [Int: PlayerInput], hostTick: UInt64) {
         var next: [Int: UInt64] = [:]
         for (seat, input) in inputs {
-            next[seat] = applied[seat].map { max($0 + 1, input.tick) } ?? input.tick
+            let walked = (applied[seat] ?? 0) + 1
+            let uncapped = max(walked, input.tick)
+            next[seat] = min(uncapped, hostTick)
         }
         applied = next
     }
@@ -323,6 +328,16 @@ public struct ShipPredictor: Sendable {
         let factor = exp(-decayRate * max(0, dt))
         positionOffset *= factor
         headingOffset *= factor
+    }
+
+    /// Nudges the guest clock after a snapshot without throwing away the ship.
+    public mutating func alignClock(to newTick: UInt64) {
+        guard newTick != tick else { return }
+        if newTick < tick {
+            history.removeAll { $0.tick > newTick }
+            armsLog.removeAll { $0.tick > newTick }
+        }
+        tick = newTick
     }
 
     /// The ship to draw: the prediction, plus what is left of the last
