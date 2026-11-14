@@ -6,6 +6,8 @@ import SwiftUI
 final class FrameDriver: NSObject {
     private let onFrame: @MainActor (CFTimeInterval) -> Void
     private var displayLink: CADisplayLink?
+    /// Full ProMotion in the race; cap at 60 on the pause card to save power.
+    var racing = true { didSet { applyPreferredRate() } }
 
     init(onFrame: @escaping @MainActor (CFTimeInterval) -> Void) {
         self.onFrame = onFrame
@@ -13,9 +15,16 @@ final class FrameDriver: NSObject {
 
     func start() {
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
+        applyPreferredRate()
+    }
+
+    private func applyPreferredRate() {
+        guard let displayLink else { return }
+        displayLink.preferredFrameRateRange = racing
+            ? CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
     }
 
     func stop() {

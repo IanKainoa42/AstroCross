@@ -94,6 +94,10 @@ final class TrackSession {
     @ObservationIgnored private var frameDriver: FrameDriver?
     @ObservationIgnored private var previousTimestamp: CFTimeInterval?
     @ObservationIgnored private var accumulator = 0.0
+    #if DEBUG
+    private(set) var debugFPS = 0
+    @ObservationIgnored private var debugFrameTimes: [CFTimeInterval] = []
+    #endif
     @ObservationIgnored private var tick: UInt64 = 0
     @ObservationIgnored private var scores = LeaderboardTracker()
     /// Solo: the Grand Prix this grid is a round of, cars as on this grid.
@@ -503,12 +507,14 @@ final class TrackSession {
     func togglePause() {
         guard !isOnline else { return }
         isPaused.toggle()
+        frameDriver?.racing = !isPaused
         if isPaused { SoundBank.shared.stopEverything() }
     }
 
     func resume() {
         refreshPreferences()
         isPaused = false
+        frameDriver?.racing = true
     }
 
     /// Takes the sliders and drops back onto the grid, rails straight again.
@@ -583,6 +589,9 @@ final class TrackSession {
         }
         let elapsed = min(timestamp - previousTimestamp, 0.1)
         self.previousTimestamp = timestamp
+        #if DEBUG
+        recordDebugFPS(timestamp)
+        #endif
         guard !isPaused else { return }
 
         let began = CACurrentMediaTime()
@@ -732,7 +741,7 @@ final class TrackSession {
         // display's rate, not the physics'.
         if let online, online.isAuthoritative, online.pilotNames.count > 1 {
             let step = engine.configuration.stepDuration
-            let simNow = Double(engine.state.tick) * step
+            let simNow = Double(engine.state.tick) * step + accumulator
             fieldSmoothing.insert(engine.state, arrivedAt: simNow)
             let felt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
             let remoteTransit = felt / 2 / 1000
@@ -760,7 +769,7 @@ final class TrackSession {
         }
         refreshTags()
         refreshHulls()
-        scene.snapshot = state
+        pushSceneSnapshot(state)
 
         guard let online else { return }
         if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
@@ -913,7 +922,7 @@ final class TrackSession {
         syncViewState()
         refreshTags()
         refreshHulls()
-        scene.snapshot = state
+        pushSceneSnapshot(state)
     }
 
     /// A guest's own ship is predicted until the flag or a wreck; after that
@@ -1146,6 +1155,42 @@ final class TrackSession {
         }
         return StartingGrid.order(field: field, pilots: 1, series: series, form: PilotFormStore.shared.form.rating ?? 0.5)
     }
+
+    /// Pushes draw positions into SpriteKit. Host/solo advance ships by the
+    /// time since the last fixed tick so motion looks smooth at ProMotion;
+    /// guests already ease between snapshots in `RaceSmoothing`.
+    private func pushSceneSnapshot(_ state: TrackState) {
+        scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+    }
+
+    private static func advanceForDisplay(_ state: TrackState, lead: Double) -> TrackState {
+        guard lead > 0 else { return state }
+        var shown = state
+        for index in shown.cars.indices where !shown.cars[index].wrecked && shown.cars[index].finishSeconds == nil {
+            shown.cars[index].position += shown.cars[index].velocity * lead
+        }
+        for index in shown.bolts.indices {
+            shown.bolts[index].position += shown.bolts[index].velocity * lead
+        }
+        return shown
+    }
+
+    #if DEBUG
+    private func recordDebugFPS(_ timestamp: CFTimeInterval) {
+        debugFrameTimes.append(timestamp)
+        let window = 0.5
+        while let first = debugFrameTimes.first, timestamp - first > window {
+            debugFrameTimes.removeFirst()
+        }
+        guard debugFrameTimes.count >= 2,
+              let first = debugFrameTimes.first,
+              let last = debugFrameTimes.last
+        else { return }
+        let span = last - first
+        guard span > 0 else { return }
+        debugFPS = Int((Double(debugFrameTimes.count - 1) / span).rounded())
+    }
+    #endif
 
     /// Checks lap submissions for a new personal best and updates state.
     private func checkForPersonalBest(_ submissions: [LeaderboardSubmission]) {
