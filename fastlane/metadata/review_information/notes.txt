@@ -1,5 +1,5 @@
 No in-app account or demo login is required. Landscape only. From the garage, select a track and tap RACE for solo play against bots. Game Center is optional for online play and leaderboards; solo play works without sign-in.
 
-First submission includes four non-consumable cosmetic hull purchases: Bulwark, Wraith, Hornet, and Comet. Open HANGAR from the garage, select a locked hull, and tap UNLOCK. Use Restore Purchases in the Hangar to restore ownership. Four free hulls remain playable without a purchase. Hulls change appearance only; handling and collision behavior are identical for all ships.
+The app offers four non-consumable cosmetic hull purchases: Rampart, Mirage, Scarab, and Nova. Open HANGAR from the garage, select a locked hull, and tap UNLOCK. Use Restore Purchases in the Hangar to restore ownership. Four free hulls remain playable without a purchase. Hulls change appearance only; handling and collision behavior are identical for all ships.
 
 The Track Builder creates local custom tracks. The pilot lobby uses iCloud/CloudKit and online races use Game Center.
