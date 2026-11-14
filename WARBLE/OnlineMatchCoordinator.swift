@@ -98,11 +98,7 @@ final class OnlineMatchCoordinator: NSObject,
     }
     /// Smoothed RTT in simulation ticks; bootstrap before the first ping.
     var roundTripTicks: UInt64 { roundTrip.ticks() }
-    #if DEBUG
-    private(set) var guestIngress = GuestIngressStats()
-    #else
-    @ObservationIgnored private var guestIngress = GuestIngressStats()
-    #endif
+    @ObservationIgnored private(set) var guestIngress = GuestIngressStats()
     /// The newest authoritative snapshot; decoded on receive, applied once per
     /// frame so plist work and reconciliation do not run inside `didReceive`.
     @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
@@ -363,6 +359,14 @@ final class OnlineMatchCoordinator: NSObject,
         guard let snapshot = pendingAuthoritativeSnapshot else { return nil }
         pendingAuthoritativeSnapshot = nil
         return snapshot
+    }
+
+    /// Clears guest link counters between races. Lives on the coordinator type
+    /// so match-table code in another file can reset without touching private(set).
+    func resetGuestLinkState() {
+        pendingAuthoritativeSnapshot = nil
+        roundTrip.reset()
+        guestIngress.reset()
     }
 
     // MARK: - Log
