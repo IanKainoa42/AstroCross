@@ -82,6 +82,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
     settings:
       base:
+        INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.ianrichardson.ASTRORACER
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: YES

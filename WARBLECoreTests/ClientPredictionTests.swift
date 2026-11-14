@@ -486,6 +486,35 @@ private struct Table {
 
     // MARK: Bookkeeping
 
+    @Test func reconcileReplayIsCappedInOneCall() {
+        let tuning = soloTuning("oval")
+        let engine = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: engine.state.cars[0]
+        )
+        let total = ShipPredictor.maximumReplayStepsPerReconcile + 20
+        for tick in 1 ... total {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        }
+        #expect(predictor.tick == UInt64(total))
+        #expect(predictor.unacknowledgedCount == total)
+        predictor.reconcile(
+            authoritative: engine.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            on: engine
+        )
+        #expect(predictor.tick == UInt64(ShipPredictor.maximumReplayStepsPerReconcile))
+        #expect(predictor.unacknowledgedCount == total, "unacked inputs stay queued until the host acknowledges them")
+    }
+
     @Test func inputHistoryKeepsOnlyWhatTheHostHasNotFlown() {
         var history = InputHistory(capacity: 240)
         for tick in 1 ... 300 {
