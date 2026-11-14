@@ -17,13 +17,13 @@
       "internalID": "3C7E1B2A-5D4F-4E8B-9A1C-2F6D8E0B4A71",
       "localizations": [
         {
-          "description": "Cosmetic hull. Shield nose, engine skids.",
-          "displayName": "Bulwark Hull",
+          "description": "Cosmetic hull. Six-sided shield plate.",
+          "displayName": "Rampart Hull",
           "locale": "en_US"
         }
       ],
       "productID": "com.ianrichardson.ASTRORACER.hull.bulwark",
-      "referenceName": "AstroCross Bulwark Hull",
+      "referenceName": "AstroCross Rampart Hull",
       "type": "NonConsumable"
     },
     {
@@ -32,13 +32,13 @@
       "internalID": "8B2F4C6D-1E3A-4B7C-8D9E-0F1A2B3C4D52",
       "localizations": [
         {
-          "description": "Cosmetic hull. Faceted diamond, no curves.",
-          "displayName": "Wraith Hull",
+          "description": "Cosmetic hull. Forked crescent.",
+          "displayName": "Mirage Hull",
           "locale": "en_US"
         }
       ],
       "productID": "com.ianrichardson.ASTRORACER.hull.wraith",
-      "referenceName": "AstroCross Wraith Hull",
+      "referenceName": "AstroCross Mirage Hull",
       "type": "NonConsumable"
     },
     {
@@ -47,13 +47,13 @@
       "internalID": "D4E5F6A7-B8C9-4D0E-9F1A-2B3C4D5E6F83",
       "localizations": [
         {
-          "description": "Cosmetic hull. Twin booms, porthole pod.",
-          "displayName": "Hornet Hull",
+          "description": "Cosmetic hull. Round shell on two tail booms.",
+          "displayName": "Scarab Hull",
           "locale": "en_US"
         }
       ],
       "productID": "com.ianrichardson.ASTRORACER.hull.hornet",
-      "referenceName": "AstroCross Hornet Hull",
+      "referenceName": "AstroCross Scarab Hull",
       "type": "NonConsumable"
     },
     {
@@ -62,13 +62,13 @@
       "internalID": "1A2B3C4D-5E6F-4A7B-8C9D-0E1F2A3B4C94",
       "localizations": [
         {
-          "description": "Cosmetic hull. Round pod on three fins.",
-          "displayName": "Comet Hull",
+          "description": "Cosmetic hull. Five-point star.",
+          "displayName": "Nova Hull",
           "locale": "en_US"
         }
       ],
       "productID": "com.ianrichardson.ASTRORACER.hull.comet",
-      "referenceName": "AstroCross Comet Hull",
+      "referenceName": "AstroCross Nova Hull",
       "type": "NonConsumable"
     }
   ],
