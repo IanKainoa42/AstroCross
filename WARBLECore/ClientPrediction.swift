@@ -117,6 +117,12 @@ public struct InputHistory: Equatable, Sendable {
     public mutating func removeAll() {
         entries.removeAll()
     }
+
+    /// Forgets inputs the guest flew after a clock step-back.
+    public mutating func discard(after tick: UInt64) {
+        let keep = entries.prefix { $0.tick <= tick }.count
+        if keep < entries.count { entries.removeSubrange(keep ..< entries.count) }
+    }
 }
 
 /// A guest's own ship, flown at once by its own pads and corrected by the
@@ -334,7 +340,7 @@ public struct ShipPredictor: Sendable {
     public mutating func alignClock(to newTick: UInt64) {
         guard newTick != tick else { return }
         if newTick < tick {
-            history.removeAll { $0.tick > newTick }
+            history.discard(after: newTick)
             armsLog.removeAll { $0.tick > newTick }
         }
         tick = newTick
