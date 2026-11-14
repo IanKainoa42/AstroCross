@@ -169,6 +169,9 @@ final class TrackSession {
     @ObservationIgnored private var rutsTick: UInt64 = 0
     @ObservationIgnored private var hostState: TrackState?
     @ObservationIgnored private var smoothing = RaceSmoothing()
+    /// On the host, smooths remote pilots between snapshots so their ships
+    /// glide instead of stair-stepping when packets bunch up.
+    @ObservationIgnored private var fieldSmoothing = RaceSmoothing()
     @ObservationIgnored private var lastInputTick: UInt64 = 0
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     @ObservationIgnored private var transit = 0.0
@@ -210,6 +213,7 @@ final class TrackSession {
         rails = engine.state.deformation
         ruts = engine.state.rutMap
         smoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
+        fieldSmoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
         let localized = engine.state.localized(for: seat)
         state = localized
         board = localized
@@ -433,7 +437,23 @@ final class TrackSession {
     var linkLine: String? {
         guard let online else { return nil }
         var parts = [online.isAuthoritative ? "HOST" : "GUEST"]
-        if let ping = online.pingMilliseconds { parts.append("\(ping) MS") }
+        if let ping = online.pingMilliseconds {
+            parts.append("\(ping) MS")
+        } else if !online.isAuthoritative {
+            parts.append("RTT ~\(Int(RoundTripEstimator.bootstrapMilliseconds)) MS")
+        }
+        #if DEBUG
+        if !online.isAuthoritative {
+            let ingress = online.guestIngress
+            parts.append(String(format: "BUF %d T", ingress.bufferDepthTicks))
+            if ingress.snapshotRateHz > 0 {
+                parts.append(String(format: "SNAP %.0f/S", ingress.snapshotRateHz))
+            }
+            if ingress.lastCorrection > 0 {
+                parts.append(String(format: "FIX %.2f", ingress.lastCorrection))
+            }
+        }
+        #endif
         if online.isAuthoritative, sharedDelayTicks > 0 {
             parts.append("LAG SHARED \(Int((Double(sharedDelayTicks) * engine.configuration.stepDuration * 1000).rounded())) MS")
         }
@@ -458,7 +478,6 @@ final class TrackSession {
         // callbacks pointing at an object already gone, and the race freezes.
         // Same bug ASTROSPIKE fixed on 2026-09-07.
         if let online, !online.isAuthoritative {
-            online.onSnapshot = { [weak self] in self?.receive($0) }
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
             online.onRuts = { [weak self] in self?.receive($0) }
@@ -691,7 +710,7 @@ final class TrackSession {
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
-            acknowledger.step(inputs: remote)
+            acknowledger.step(inputs: remote, hostTick: engine.state.tick)
             tick &+= 1
             events += engine.lastEvents
             if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
@@ -711,7 +730,24 @@ final class TrackSession {
         if formPending, raceSettled { settleForm() }
         // Published once a frame, not once a tick: the HUD redraws at the
         // display's rate, not the physics'.
-        state = engine.state
+        if let online, online.isAuthoritative, online.pilotNames.count > 1 {
+            let step = engine.configuration.stepDuration
+            let simNow = Double(engine.state.tick) * step
+            fieldSmoothing.insert(engine.state, arrivedAt: simNow)
+            let felt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+            let remoteTransit = felt / 2 / 1000
+            if var shown = fieldSmoothing.shown(at: simNow, transit: remoteTransit) {
+                shown.cars[0] = engine.state.cars[0]
+                shown.deformation = engine.state.deformation
+                shown.rutMap = engine.state.rutMap
+                state = shown
+            } else {
+                state = engine.state
+            }
+            fieldSmoothing.decay(dt: elapsed)
+        } else {
+            state = engine.state
+        }
         syncViewState()
         if !events.isEmpty {
             scene.present(events)
@@ -806,11 +842,16 @@ final class TrackSession {
     /// A guest: pads out and into its own predicted ship at once, the host's
     /// race in for everything else.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
-        accumulator += elapsed
         let step = engine.configuration.stepDuration
+        if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
+            receive(snapshot)
+        }
+        let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
+        let cap = (hostState?.tick ?? 0) + lead
+        accumulator += elapsed
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
-        while accumulator >= step {
+        while accumulator >= step, tick < cap {
             accumulator -= step
             tick &+= 1
             if tick >= lastInputTick + 2 {
@@ -850,7 +891,8 @@ final class TrackSession {
         // a constant one-way trip behind "now". The ping is one raw sample a
         // second, so walk towards it: fed in raw, every ping jump moved
         // every ship on screen.
-        let targetTransit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
+        let feltPing = Double(online?.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+        let targetTransit = feltPing / 2 / 1000
         let slew = Self.transitSlewPerSecond * elapsed
         transit += max(-slew, min(slew, targetTransit - transit))
         var shown = smoothing.shown(at: CACurrentMediaTime(), transit: transit) ?? hostState
@@ -919,11 +961,21 @@ final class TrackSession {
         )
         if let predictor {
             online?.meterCorrected(by: predictor.lastCorrection, snapped: predictor.snapCount > snapsBefore)
-        }
-        if let predicted = predictor?.tick, predicted > tick {
-            // A stall here let the host get ahead of our count: pick up
-            // from where it is, so the next pads carry a tick it can use.
-            tick = predicted
+            #if DEBUG
+            online?.guestIngress.recordSnapshot(
+                authoritativeTick: corrected.tick,
+                guestTick: tick,
+                at: OnlineMatchCoordinator.now,
+                correction: predictor.lastCorrection
+            )
+            #endif
+            let aligned = GuestClock.target(
+                predicted: predictor.tick,
+                authoritative: corrected.tick,
+                roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks()
+            )
+            predictor.alignClock(to: aligned)
+            tick = aligned
         }
     }
 

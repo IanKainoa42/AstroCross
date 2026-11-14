@@ -91,7 +91,22 @@ final class OnlineMatchCoordinator: NSObject,
     /// Seconds left before the table stops holding a seat. Nil when no invite
     /// is outstanding.
     var doorSecondsRemaining: Int?
-    var pingMilliseconds: Int?
+    var pingMilliseconds: Int? {
+        didSet {
+            if let pingMilliseconds { roundTrip.record(Double(pingMilliseconds)) }
+        }
+    }
+    /// Smoothed RTT in simulation ticks; bootstrap before the first ping.
+    var roundTripTicks: UInt64 { roundTrip.ticks() }
+    #if DEBUG
+    private(set) var guestIngress = GuestIngressStats()
+    #else
+    @ObservationIgnored private var guestIngress = GuestIngressStats()
+    #endif
+    /// The newest authoritative snapshot; decoded on receive, applied once per
+    /// frame so plist work and reconciliation do not run inside `didReceive`.
+    @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
+    @ObservationIgnored var roundTrip = RoundTripEstimator()
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
     /// meter. Reset with each race.
     var meter = LinkMeter()
@@ -158,11 +173,13 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    /// Snapshots, events and rails for a guest's race.
+    /// Snapshots, events and rails for a guest's race. Only one snapshot per
+    /// frame is applied; extras waiting in `pendingAuthoritativeSnapshot` are
+    /// coalesced.
     var onSnapshot: ((RaceSnapshot) -> Void)?
     /// Events and rails that beat the race onto the screen are delivered the
     /// moment the race hooks in, instead of being thrown away (ASTROSPIKE's
-    /// `pendingResync`). Snapshots need no buffer: the next one is 1/30 s out.
+    /// `pendingResync`).
     var onEvents: (([TrackEvent]) -> Void)? {
         didSet {
             if let onEvents, !pendingEvents.isEmpty {
@@ -339,6 +356,14 @@ final class OnlineMatchCoordinator: NSObject,
         meter.resumed()
     }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
+
+    /// Returns the latest queued snapshot, if any. Coalesces to one apply per
+    /// frame when several unreliable packets arrive together.
+    func drainPendingSnapshot(guestTick: UInt64) -> RaceSnapshot? {
+        guard let snapshot = pendingAuthoritativeSnapshot else { return nil }
+        pendingAuthoritativeSnapshot = nil
+        return snapshot
+    }
 
     // MARK: - Log
 
