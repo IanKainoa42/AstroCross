@@ -389,10 +389,13 @@ final class OnlineMatchCoordinator: NSObject,
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let device = UIDevice.current
+        let promotion = bundle.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool ?? false
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         var lines = [
             "ASTROCROSS LINK LOG",
             "\(Date.now.formatted(date: .abbreviated, time: .standard))",
             "APP \(version) (\(build)) · WIRE \(WireEnvelope.currentVersion)",
+            "PROMOTION PLIST \(promotion) · LPM \(lowPower)",
             "\(device.model) · iOS \(device.systemVersion)",
             "PILOT \(GKLocalPlayer.local.isAuthenticated ? GKLocalPlayer.local.displayName : "not signed in")",
             "STATE \(status.label ?? "IDLE")",

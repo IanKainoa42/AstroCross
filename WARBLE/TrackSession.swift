@@ -142,7 +142,12 @@ final class TrackSession {
     private static let settleFrameSeconds: CFTimeInterval = 0.003
     private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
+    /// Caps guest prediction steps per display frame so a link spike cannot
+    /// run an entire tick backlog inside one `guestFrame`.
+    private static let maximumGuestStepsPerFrame = 6
     @ObservationIgnored private var settleBudget = TrackSession.settleMaxTicks
+    @ObservationIgnored private var lastReconciledHostTick: UInt64?
+    @ObservationIgnored private var lastReconciledAck: UInt64?
     /// Snapshots keep their racing cadence through the settle; one a frame
     /// doubled the unreliable traffic for nothing.
     @ObservationIgnored private var settleSnapshotAt: CFTimeInterval = 0
@@ -461,6 +466,7 @@ final class TrackSession {
         if online.isAuthoritative, sharedDelayTicks > 0 {
             parts.append("LAG SHARED \(Int((Double(sharedDelayTicks) * engine.configuration.stepDuration * 1000).rounded())) MS")
         }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { parts.append("LPM") }
         if let label = online.status.label { parts.append(label) }
         return parts.joined(separator: " · ")
     }
@@ -562,6 +568,8 @@ final class TrackSession {
         settleBudget = Self.settleMaxTicks
         formPending = false
         isPaused = false
+        lastReconciledHostTick = nil
+        lastReconciledAck = nil
         isNewPersonalBest = false
         newPersonalBestSeconds = nil
         newPersonalBestHundredths = nil
@@ -860,9 +868,11 @@ final class TrackSession {
         accumulator += elapsed
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
-        while accumulator >= step, tick < cap {
+        var stepsThisFrame = 0
+        while accumulator >= step, tick < cap, stepsThisFrame < Self.maximumGuestStepsPerFrame {
             accumulator -= step
             tick &+= 1
+            stepsThisFrame += 1
             if tick >= lastInputTick + 2 {
                 lastInputTick = tick
                 heldPads = pads
@@ -953,14 +963,25 @@ final class TrackSession {
         let arrived = CACurrentMediaTime()
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
-        let snapsBefore = predictor?.snapCount ?? 0
+        let ack = snapshot.inputTick(forCar: seat) ?? 0
         hostState = corrected
-        guard ownShipFlying else { return }
+        if let lastReconciledHostTick,
+           let lastReconciledAck,
+           corrected.tick == lastReconciledHostTick,
+           ack == lastReconciledAck {
+            return
+        }
+        let snapsBefore = predictor?.snapCount ?? 0
+        guard ownShipFlying else {
+            lastReconciledHostTick = corrected.tick
+            lastReconciledAck = ack
+            return
+        }
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
         predictor?.reconcile(
             authoritative: corrected.cars[0],
-            acknowledgedTick: snapshot.inputTick(forCar: seat) ?? 0,
+            acknowledgedTick: ack,
             phase: corrected.phase,
             rails: rails,
             railsTick: railsTick,
@@ -968,6 +989,8 @@ final class TrackSession {
             rutsTick: rutsTick,
             field: corrected
         )
+        lastReconciledHostTick = corrected.tick
+        lastReconciledAck = ack
         if let predictor {
             online?.meterCorrected(by: predictor.lastCorrection, snapped: predictor.snapCount > snapsBefore)
             #if DEBUG

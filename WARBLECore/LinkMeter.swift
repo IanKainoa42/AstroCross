@@ -53,8 +53,8 @@ public struct LinkMeter: Sendable {
         private static func short(_ value: Double) -> String { String(format: "%.2f", value) }
     }
 
-    /// A frame interval past this is a hitch the eye catches at 60 Hz.
-    public var slowFrameSeconds = 0.020
+    /// A frame interval past this is a hitch the eye catches (about 1.5× at 120 Hz).
+    public var slowFrameSeconds = 0.013
     public var windowSeconds = 5.0
 
     private var windowStart: TimeInterval?

@@ -1,5 +1,7 @@
 import QuartzCore
+import SpriteKit
 import SwiftUI
+import UIKit
 
 /// A display link that hands its timestamp back on the main actor.
 @MainActor
@@ -18,16 +20,37 @@ final class FrameDriver: NSObject {
         link.add(to: .main, forMode: .common)
         displayLink = link
         applyPreferredRate()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(powerStateChanged),
+            name: .NSProcessInfoPowerStateDidChange,
+            object: nil
+        )
+    }
+
+    @objc private func powerStateChanged() {
+        applyPreferredRate()
+    }
+
+    /// Re-read Low Power Mode after `start()` if the race loop is already running.
+    func refreshPreferredRate() {
+        applyPreferredRate()
     }
 
     private func applyPreferredRate() {
         guard let displayLink else { return }
-        displayLink.preferredFrameRateRange = racing
-            ? CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-            : CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if !racing || lowPower {
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        } else {
+            // A minimum of 60 tells iOS it may hold ProMotion at 60 Hz for power.
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+            displayLink.preferredFramesPerSecond = 120
+        }
     }
 
     func stop() {
+        NotificationCenter.default.removeObserver(self)
         displayLink?.invalidate()
         displayLink = nil
     }
@@ -83,6 +106,35 @@ enum ArenaLayout {
             width: rect.width,
             height: rect.height
         )
+    }
+}
+
+/// SpriteKit view that asks for ProMotion frame pacing on the render thread.
+struct RaceSpriteView: UIViewRepresentable {
+    var scene: SKScene
+
+    func makeUIView(context: Context) -> SKView {
+        let view = SKView()
+        view.ignoresSiblingOrder = true
+        view.isPaused = false
+        applyFrameRate(to: view)
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateUIView(_ view: SKView, context: Context) {
+        applyFrameRate(to: view)
+        if view.scene !== scene {
+            view.presentScene(scene)
+        }
+    }
+
+    private func applyFrameRate(to view: SKView) {
+        if ProcessInfo.processInfo.isLowPowerModeEnabled {
+            view.preferredFramesPerSecond = 60
+        } else {
+            view.preferredFramesPerSecond = 120
+        }
     }
 }
 

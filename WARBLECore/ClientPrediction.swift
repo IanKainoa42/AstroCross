@@ -122,6 +122,10 @@ public struct InputHistory: Equatable, Sendable {
 /// A guest's own ship, flown at once by its own pads and corrected by the
 /// host's snapshots as they land.
 public struct ShipPredictor: Sendable {
+    /// How many simulation ticks `reconcile` may replay in one snapshot; the
+    /// rest wait for the next frame so a bursty backlog cannot spend a whole
+    /// display frame in `stepShip`.
+    public static let maximumReplayStepsPerReconcile = 32
     public let track: TrackGeometry
     public let configuration: TrackConfiguration
     /// How fast what is left of a correction eases out, per second.
@@ -306,8 +310,11 @@ public struct ShipPredictor: Sendable {
             armsLog.removeAll()
         } else {
             armsLog.removeAll { $0.tick > acknowledgedTick }
+            var replayed = 0
             for input in history.unacknowledged(after: acknowledgedTick) {
+                guard replayed < Self.maximumReplayStepsPerReconcile else { break }
                 _ = fly(input, phase: phase)
+                replayed += 1
             }
         }
 
