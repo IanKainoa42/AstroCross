@@ -609,6 +609,16 @@ private struct Table {
         #expect(frameBudget == 0)
     }
 
+    @Test func inputHistoryDropsPadsPastAClockPullForward() throws {
+        var history = InputHistory(capacity: 240)
+        for tick in 1 ... 10 {
+            #expect(history.record(.idle(tick: UInt64(tick))))
+        }
+        try history.removeAll { $0.tick > 6 }
+        #expect(history.count == 6)
+        #expect(history.newestTick == 6)
+    }
+
     @Test func inputHistoryKeepsOnlyWhatTheHostHasNotFlown() {
         var history = InputHistory(capacity: 240)
         for tick in 1 ... 300 {
