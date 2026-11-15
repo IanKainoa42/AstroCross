@@ -360,6 +360,7 @@ final class OnlineMatchCoordinator: NSObject,
         meter.resumed()
     }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
+    func meterReplayed(steps: Int, inCarryover: Bool) { meter.replayed(steps: steps, inCarryover: inCarryover) }
 
     /// Returns the latest queued snapshot, if any. Coalesces to one apply per
     /// frame when several unreliable packets arrive together.

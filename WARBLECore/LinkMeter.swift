@@ -36,8 +36,10 @@ public struct LinkMeter: Sendable {
         public var decodeMillisecondsMax: Double
         public var encodeMillisecondsP50: Double
         public var encodeMillisecondsMax: Double
+        public var maxReplayStepsPerFrame: Int
+        public var carryoverFrames: Int
 
-        /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0`
+        /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0 · REPLAY 8 CARRY 2`
         public func line(role: String) -> String {
             guard seconds > 0 else { return role }
             let fps = Double(frames) / seconds
@@ -69,6 +71,9 @@ public struct LinkMeter: Sendable {
                     wire += " ENC \(Int(encodeMillisecondsP50.rounded()))/\(Int(encodeMillisecondsMax.rounded())) MS"
                 }
                 parts.append(wire)
+            }
+            if maxReplayStepsPerFrame > 0 || carryoverFrames > 0 {
+                parts.append("REPLAY \(maxReplayStepsPerFrame) CARRY \(carryoverFrames)")
             }
             return parts.joined(separator: " · ")
         }
@@ -112,6 +117,8 @@ public struct LinkMeter: Sendable {
     private var snaps = 0
     private var decodeSamples: [Double] = []
     private var encodeSamples: [Double] = []
+    private var maxReplaySteps = 0
+    private var carryoverFrames = 0
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?
@@ -163,7 +170,9 @@ public struct LinkMeter: Sendable {
             decodeMillisecondsP50: Report.percentile50(decodeSamples.sorted()),
             decodeMillisecondsMax: decodeSamples.max() ?? 0,
             encodeMillisecondsP50: Report.percentile50(encodeSamples.sorted()),
-            encodeMillisecondsMax: encodeSamples.max() ?? 0
+            encodeMillisecondsMax: encodeSamples.max() ?? 0,
+            maxReplayStepsPerFrame: maxReplaySteps,
+            carryoverFrames: carryoverFrames
         )
         latest = report
         self.windowStart = now
@@ -187,6 +196,8 @@ public struct LinkMeter: Sendable {
         snaps = 0
         decodeSamples = []
         encodeSamples = []
+        maxReplaySteps = 0
+        carryoverFrames = 0
         return report
     }
 
@@ -233,6 +244,13 @@ public struct LinkMeter: Sendable {
     public mutating func recordEncode(milliseconds: Double) {
         guard milliseconds > 0 else { return }
         encodeSamples.append(milliseconds)
+    }
+
+    /// Guest reconcile replay work in one display frame, and whether carryover
+    /// was still active after it.
+    public mutating func replayed(steps: Int, inCarryover: Bool) {
+        maxReplaySteps = max(maxReplaySteps, steps)
+        if inCarryover { carryoverFrames += 1 }
     }
 }
 

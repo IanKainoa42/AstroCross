@@ -870,8 +870,10 @@ final class TrackSession {
     /// race in for everything else.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
         let step = engine.configuration.stepDuration
+        var replayBudget = ShipPredictor.maximumReplayStepsPerFrame
+        var replayStepsThisFrame = 0
         if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
-            receive(snapshot)
+            replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
         }
         let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
         let cap = (hostState?.tick ?? 0) + lead
@@ -903,6 +905,12 @@ final class TrackSession {
             if ownShipFlying, let events = predictor?.advance(flown, phase: phase) {
                 predicted += events
             }
+        }
+        if ownShipFlying {
+            replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+        }
+        if replayStepsThisFrame > 0 {
+            online?.meterReplayed(steps: replayStepsThisFrame, inCarryover: predictor?.isReplaying ?? false)
         }
         predictor?.decay(dt: elapsed)
         // The ship hits the rail, fires and casts on this screen the moment
@@ -964,10 +972,11 @@ final class TrackSession {
         }
     }
 
-    private func receive(_ snapshot: RaceSnapshot) {
+    @discardableResult
+    private func receive(_ snapshot: RaceSnapshot, replayBudget: inout Int) -> Int {
         guard snapshot.carCount == engine.state.cars.count else {
             online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
-            return
+            return 0
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
         let arrived = CACurrentMediaTime()
@@ -979,17 +988,17 @@ final class TrackSession {
            let lastReconciledAck,
            corrected.tick == lastReconciledHostTick,
            ack == lastReconciledAck {
-            return
+            return 0
         }
         let snapsBefore = predictor?.snapCount ?? 0
         guard ownShipFlying else {
             lastReconciledHostTick = corrected.tick
             lastReconciledAck = ack
-            return
+            return 0
         }
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
-        predictor?.reconcile(
+        let replayed = predictor?.reconcile(
             authoritative: corrected.cars[0],
             acknowledgedTick: ack,
             phase: corrected.phase,
@@ -997,8 +1006,9 @@ final class TrackSession {
             railsTick: railsTick,
             ruts: ruts,
             rutsTick: rutsTick,
-            field: corrected
-        )
+            field: corrected,
+            replayBudget: &replayBudget
+        ) ?? 0
         lastReconciledHostTick = corrected.tick
         lastReconciledAck = ack
         if let predictor {
@@ -1019,6 +1029,7 @@ final class TrackSession {
             self.predictor?.alignClock(to: aligned)
             tick = aligned
         }
+        return replayed
     }
 
     private func receive(_ events: [TrackEvent]) {

@@ -126,10 +126,9 @@ public struct InputHistory: Equatable, Sendable {
 /// A guest's own ship, flown at once by its own pads and corrected by the
 /// host's snapshots as they land.
 public struct ShipPredictor: Sendable {
-    /// How many simulation ticks `reconcile` may replay in one snapshot; the
-    /// rest wait for the next frame so a bursty backlog cannot spend a whole
-    /// display frame in `stepShip`.
-    public static let maximumReplayStepsPerReconcile = 32
+    /// How many unacknowledged inputs may be replayed per display frame. A
+    /// bursty backlog finishes over subsequent frames instead of stalling one.
+    public static let maximumReplayStepsPerFrame = 8
     public let track: TrackGeometry
     public let configuration: TrackConfiguration
     /// How fast what is left of a correction eases out, per second.
@@ -188,6 +187,21 @@ public struct ShipPredictor: Sendable {
     /// decaying towards zero.
     private var positionOffset = SIMD2<Double>.zero
     private var headingOffset = 0.0
+    /// The tick through which the current reconciliation has replayed
+    /// unacknowledged pads (at or below `acknowledgedTick` when idle).
+    private var replayCursor: UInt64 = 0
+    /// While more replay steps remain for the last snapshot, the ship on
+    /// screen is held at this pose until replay catches up.
+    private struct ReplayCarryover: Equatable {
+        var phase: RacePhase
+        var anchorPosition: SIMD2<Double>
+        var anchorHeading: Double
+    }
+    private var replayCarryover: ReplayCarryover?
+
+    /// True while unacknowledged inputs from the latest reconciliation are
+    /// still being replayed across frames.
+    public var isReplaying: Bool { replayCarryover != nil }
 
     public init(
         track: TrackGeometry,
@@ -226,7 +240,9 @@ public struct ShipPredictor: Sendable {
     /// when the host says so.
     @discardableResult
     public mutating func advance(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
-        guard input.tick > tick, history.record(input) else { return [] }
+        guard history.record(input) else { return [] }
+        if replayCarryover != nil { return [] }
+        guard input.tick > tick else { return [] }
         tick = input.tick
         return fly(input, phase: phase)
     }
@@ -246,6 +262,10 @@ public struct ShipPredictor: Sendable {
     ///
     /// The wire's Float32 rounding means the replay is never bit-exact
     /// against the host; the offset absorbs the sliver.
+    ///
+    /// `- Returns:` how many replay steps ran against `replayBudget`. A newer
+    /// snapshot cancels any in-flight carryover and starts again.
+    @discardableResult
     public mutating func reconcile(
         authoritative: CarState,
         acknowledgedTick: UInt64,
@@ -254,8 +274,10 @@ public struct ShipPredictor: Sendable {
         railsTick: UInt64,
         ruts: TrackRutMap,
         rutsTick: UInt64,
-        field: TrackState? = nil
-    ) {
+        field: TrackState? = nil,
+        replayBudget: inout Int
+    ) -> Int {
+        replayCarryover = nil
         let shownBefore = displayed
         self.acknowledgedTick = acknowledgedTick
         history.acknowledge(through: acknowledgedTick)
@@ -306,36 +328,50 @@ public struct ShipPredictor: Sendable {
         base.railOffset = placement.offset
         car = base
 
+        var replayed = 0
         if acknowledgedTick > tick {
             // The host has flown further than we have ticked (a long stall on
             // this end): nothing to replay, and our clock catches up.
             tick = acknowledgedTick
             history.removeAll()
             armsLog.removeAll()
+            replayCursor = acknowledgedTick
         } else {
             armsLog.removeAll { $0.tick > acknowledgedTick }
-            var replayed = 0
-            for input in history.unacknowledged(after: acknowledgedTick) {
-                guard replayed < Self.maximumReplayStepsPerReconcile else { break }
-                _ = fly(input, phase: phase)
-                replayed += 1
-            }
+            replayCursor = acknowledgedTick
+            replayed = replayPending(phase: phase, budget: &replayBudget)
         }
 
-        let jump = shownBefore.position - car.position
-        lastCorrection = simd_length(jump)
-        if lastCorrection <= snapDistance {
-            positionOffset = jump
-            headingOffset = remainder(shownBefore.heading - car.heading, 2 * .pi)
+        if hasPendingReplay {
+            replayCarryover = ReplayCarryover(
+                phase: phase,
+                anchorPosition: shownBefore.position,
+                anchorHeading: shownBefore.heading
+            )
+            blendToCarryoverAnchor()
         } else {
-            positionOffset = .zero
-            headingOffset = 0
-            snapCount += 1
+            applyCorrection(anchorPosition: shownBefore.position, anchorHeading: shownBefore.heading)
         }
+        return replayed
+    }
+
+    /// Replays any carryover steps left from the last reconciliation.
+    @discardableResult
+    public mutating func continueReplay(phase: RacePhase, budget: inout Int) -> Int {
+        guard replayCarryover != nil, budget > 0 else { return 0 }
+        let replayed = replayPending(phase: phase, budget: &budget)
+        if hasPendingReplay {
+            blendToCarryoverAnchor()
+        } else if let carryover = replayCarryover {
+            replayCarryover = nil
+            applyCorrection(anchorPosition: carryover.anchorPosition, anchorHeading: carryover.anchorHeading)
+        }
+        return replayed
     }
 
     /// Eases what is left of the last correction, once a frame.
     public mutating func decay(dt: Double) {
+        guard replayCarryover == nil else { return }
         let factor = exp(-decayRate * max(0, dt))
         positionOffset *= factor
         headingOffset *= factor
@@ -377,6 +413,44 @@ public struct ShipPredictor: Sendable {
         ownWear.removeAll()
         positionOffset = .zero
         headingOffset = 0
+        replayCursor = 0
+        replayCarryover = nil
+    }
+
+    private var hasPendingReplay: Bool {
+        history.unacknowledged(after: replayCursor).first != nil
+    }
+
+    private mutating func replayPending(phase: RacePhase, budget: inout Int) -> Int {
+        var replayed = 0
+        for input in history.unacknowledged(after: replayCursor) {
+            guard replayed < budget else { break }
+            _ = fly(input, phase: phase)
+            replayCursor = input.tick
+            tick = input.tick
+            replayed += 1
+        }
+        budget -= replayed
+        return replayed
+    }
+
+    private mutating func blendToCarryoverAnchor() {
+        guard let carryover = replayCarryover else { return }
+        positionOffset = carryover.anchorPosition - car.position
+        headingOffset = remainder(carryover.anchorHeading - car.heading, 2 * .pi)
+    }
+
+    private mutating func applyCorrection(anchorPosition: SIMD2<Double>, anchorHeading: Double) {
+        let jump = anchorPosition - car.position
+        lastCorrection = simd_length(jump)
+        if lastCorrection <= snapDistance {
+            positionOffset = jump
+            headingOffset = remainder(anchorHeading - car.heading, 2 * .pi)
+        } else {
+            positionOffset = .zero
+            headingOffset = 0
+            snapCount += 1
+        }
     }
 
     /// One tick through the host's per-ship step. Its dent and its wear go

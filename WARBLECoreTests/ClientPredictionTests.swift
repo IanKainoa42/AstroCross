@@ -122,6 +122,7 @@ private struct Table {
                 rutsTick: rutsTick,
                 field: field
             )
+            guest.finishReplay(phase: .racing)
             corrections.append(guest.lastCorrection)
             errors.append(simd_length(guest.car.position - predicted))
         }
@@ -486,7 +487,56 @@ private struct Table {
 
     // MARK: Bookkeeping
 
-    @Test func reconcileReplayIsCappedInOneCall() {
+    @Test func carryoverReplayConvergesToFullReplay() {
+        let tuning = soloTuning("oval")
+        var host = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        host.state.phase = .racing
+        let total = ShipPredictor.maximumReplayStepsPerFrame * 4
+        var paced = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
+        var budgeted = paced
+        for tick in 1 ... total {
+            let input = PlayerInput(tick: UInt64(tick), torque: sin(Double(tick) / 9), thrust: true)
+            host.step(input: input)
+            paced.advance(input, phase: .racing)
+            budgeted.advance(input, phase: .racing)
+        }
+        let authoritative = host.state.cars[0].withPlacement(on: tuning.track)
+        var fullBudget = Int.max
+        paced.reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0
+        )
+        var sliceBudget = ShipPredictor.maximumReplayStepsPerFrame
+        budgeted.reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0,
+            replayBudget: &sliceBudget
+        )
+        while budgeted.isReplaying {
+            var frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+            _ = budgeted.continueReplay(phase: .racing, budget: &frameBudget)
+        }
+        #expect(paced.car == budgeted.car)
+        #expect(paced.tick == budgeted.tick)
+        #expect(paced.deformation == budgeted.deformation)
+    }
+
+    @Test func newerSnapshotCancelsReplayCarryover() {
         let tuning = soloTuning("oval")
         let engine = TrackEngine(
             track: tuning.track,
@@ -499,20 +549,75 @@ private struct Table {
             configuration: tuning.configuration,
             car: engine.state.cars[0]
         )
-        let total = ShipPredictor.maximumReplayStepsPerReconcile + 20
-        for tick in 1 ... total {
-            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        let backlog = ShipPredictor.maximumReplayStepsPerFrame * 3
+        for tick in 1 ... backlog {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0.4, thrust: true), phase: .racing)
         }
-        #expect(predictor.tick == UInt64(total))
-        #expect(predictor.unacknowledgedCount == total)
+        var budget = ShipPredictor.maximumReplayStepsPerFrame
         predictor.reconcile(
             authoritative: engine.state.cars[0],
             acknowledgedTick: 0,
             phase: .racing,
-            on: engine
+            on: engine,
+            replayBudget: &budget
         )
-        #expect(predictor.tick == UInt64(ShipPredictor.maximumReplayStepsPerReconcile))
-        #expect(predictor.unacknowledgedCount == total, "unacked inputs stay queued until the host acknowledges them")
+        #expect(predictor.isReplaying)
+        let midCar = predictor.car
+        budget = ShipPredictor.maximumReplayStepsPerFrame
+        predictor.reconcile(
+            authoritative: engine.state.cars[0].withPlacement(on: tuning.track),
+            acknowledgedTick: UInt64(backlog / 2),
+            phase: .racing,
+            on: engine,
+            replayBudget: &budget
+        )
+        #expect(predictor.car != midCar)
+        #expect(predictor.isReplaying)
+    }
+
+    @Test func replayBudgetIsRespectedPerFrame() {
+        let tuning = soloTuning("oval")
+        let engine = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: engine.state.cars[0]
+        )
+        let total = ShipPredictor.maximumReplayStepsPerFrame * 3
+        for tick in 1 ... total {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        }
+        var frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+        let first = predictor.reconcile(
+            authoritative: engine.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            on: engine,
+            replayBudget: &frameBudget
+        )
+        #expect(first == ShipPredictor.maximumReplayStepsPerFrame)
+        #expect(frameBudget == 0)
+        #expect(predictor.isReplaying)
+        frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+        let second = predictor.continueReplay(phase: .racing, budget: &frameBudget)
+        #expect(second == ShipPredictor.maximumReplayStepsPerFrame)
+        #expect(frameBudget == 0)
+    }
+
+    @Test func inputHistoryDropsPadsPastAClockPullForward() throws {
+        var history = InputHistory(capacity: 240)
+        for tick in 1 ... 10 {
+            let recorded = history.record(.idle(tick: UInt64(tick)))
+            #expect(recorded)
+        }
+        try history.removeAll { $0.tick > 6 }
+        #expect(history.count == 6)
+        #expect(history.newestTick == 6)
     }
 
     @Test func inputHistoryKeepsOnlyWhatTheHostHasNotFlown() {
@@ -619,7 +724,14 @@ private extension CarState {
 
 private extension ShipPredictor {
     /// Reconciles against a track the host has never sent anew.
-    mutating func reconcile(authoritative: CarState, acknowledgedTick: UInt64, phase: RacePhase, on engine: TrackEngine) {
+    @discardableResult
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        on engine: TrackEngine,
+        replayBudget: inout Int
+    ) -> Int {
         reconcile(
             authoritative: authoritative,
             acknowledgedTick: acknowledgedTick,
@@ -627,8 +739,57 @@ private extension ShipPredictor {
             rails: engine.state.deformation,
             railsTick: 0,
             ruts: engine.state.rutMap,
-            rutsTick: 0
+            rutsTick: 0,
+            replayBudget: &replayBudget
         )
+    }
+
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        on engine: TrackEngine
+    ) {
+        var budget = Int.max
+        reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: acknowledgedTick,
+            phase: phase,
+            on: engine,
+            replayBudget: &budget
+        )
+    }
+
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        rails: RailDeformation,
+        railsTick: UInt64,
+        ruts: TrackRutMap,
+        rutsTick: UInt64,
+        field: TrackState? = nil
+    ) {
+        var budget = Int.max
+        reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: acknowledgedTick,
+            phase: phase,
+            rails: rails,
+            railsTick: railsTick,
+            ruts: ruts,
+            rutsTick: rutsTick,
+            field: field,
+            replayBudget: &budget
+        )
+    }
+
+    /// Drains replay carryover as fast as the test harness allows.
+    mutating func finishReplay(phase: RacePhase) {
+        while isReplaying {
+            var budget = Int.max
+            _ = continueReplay(phase: phase, budget: &budget)
+        }
     }
 }
 
