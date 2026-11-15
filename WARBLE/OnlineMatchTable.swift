@@ -608,7 +608,7 @@ extension OnlineMatchCoordinator {
         eventGate.reset()
         pendingAuthoritativeSnapshot = nil
         roundTrip.reset()
-        guestIngress.reset()
+        resetGuestIngress()
         pendingEvents = []
         pendingRails = []
         pendingRuts = []
@@ -1104,7 +1104,7 @@ extension OnlineMatchCoordinator {
         pingMilliseconds = nil
         roundTrip.reset()
         pendingAuthoritativeSnapshot = nil
-        guestIngress.reset()
+        resetGuestIngress()
         pendingPing = nil
         onSnapshot = nil
         onEvents = nil

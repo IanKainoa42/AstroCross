@@ -103,6 +103,9 @@ final class OnlineMatchCoordinator: NSObject,
     #else
     @ObservationIgnored private var guestIngress = GuestIngressStats()
     #endif
+    func resetGuestIngress() {
+        guestIngress.reset()
+    }
     /// The newest authoritative snapshot; decoded on receive, applied once per
     /// frame so plist work and reconciliation do not run inside `didReceive`.
     @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
