@@ -17,7 +17,8 @@ struct WirePipelineTests {
         let ingress = WireIngress()
         let outcome = await ingress.decode(data: data, playerID: "host")
         #expect(outcome.issue == nil)
-        #expect(outcome.envelope == try codec.decode(data))
+        let decoded = try codec.decode(data)
+        #expect(outcome.envelope == decoded)
     }
 
     @Test func perSenderDecodePreservesArrivalOrder() async throws {
@@ -70,8 +71,10 @@ struct WirePipelineTests {
             Issue.record("Expected snapshot encoding")
             return
         }
-        let sync = try codec.encodeUnreliableSnapshot(sequence: 99, snapshot: snapshot)
+        let sync = try codec.encodeUnreliableSnapshot(sequence: 99, snapshot)
         #expect(encoded == sync)
-        #expect(try codec.decode(encoded.data) == try codec.decode(sync.data))
+        let left = try codec.decode(encoded.data)
+        let right = try codec.decode(sync.data)
+        #expect(left == right)
     }
 }

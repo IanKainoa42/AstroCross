@@ -61,7 +61,7 @@ public actor WireIngress {
             let started = CFAbsoluteTimeGetCurrent()
             let outcome: WireDecodeOutcome
             do {
-                let envelope = try codec.decode(data)
+                let envelope = try self.codec.decode(data)
                 outcome = WireDecodeOutcome(
                     envelope: envelope,
                     decodeMilliseconds: Self.milliseconds(since: started)
@@ -104,7 +104,7 @@ public actor WireEgress {
         await chain {
             let started = CFAbsoluteTimeGetCurrent()
             do {
-                let data = try codec.encode(envelope)
+                let data = try self.codec.encode(envelope)
                 return .success(.envelope(data), encodeMilliseconds: Self.milliseconds(since: started))
             } catch {
                 return .failure(String(describing: error), encodeMilliseconds: Self.milliseconds(since: started))
@@ -116,7 +116,7 @@ public actor WireEgress {
         await chain {
             let started = CFAbsoluteTimeGetCurrent()
             do {
-                let encoded = try codec.encodeUnreliableSnapshot(sequence: sequence, snapshot: snapshot)
+                let encoded = try self.codec.encodeUnreliableSnapshot(sequence: sequence, snapshot)
                 return .success(.unreliableSnapshot(encoded), encodeMilliseconds: Self.milliseconds(since: started))
             } catch {
                 return .failure(String(describing: error), encodeMilliseconds: Self.milliseconds(since: started))
