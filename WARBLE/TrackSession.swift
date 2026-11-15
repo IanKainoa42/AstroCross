@@ -792,7 +792,12 @@ final class TrackSession {
             sentRailRevision = state.deformation.revision
             railsSentAt = timestamp
             sentRails = state.deformation
-            if !dented.isEmpty { wearBudget.spent(online.sendRails(dented), at: timestamp) }
+            if !dented.isEmpty {
+                let spentAt = timestamp
+                online.sendRails(dented) { [weak self] bytes in
+                    self?.wearBudget.spent(bytes, at: spentAt)
+                }
+            }
         }
         if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval,
            wearBudget.allows(at: timestamp) {
@@ -800,7 +805,12 @@ final class TrackSession {
             sentRutRevision = state.rutMap.revision
             rutsSentAt = timestamp
             sentRuts = state.rutMap
-            if !carved.isEmpty { wearBudget.spent(online.sendRuts(carved), at: timestamp) }
+            if !carved.isEmpty {
+                let spentAt = timestamp
+                online.sendRuts(carved) { [weak self] bytes in
+                    self?.wearBudget.spent(bytes, at: spentAt)
+                }
+            }
         }
     }
 

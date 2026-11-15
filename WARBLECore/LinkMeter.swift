@@ -31,6 +31,11 @@ public struct LinkMeter: Sendable {
         public var meanCorrection: Double
         public var largestCorrection: Double
         public var snaps: Int
+        /// Plist / LZFSE decode times this window (ms), when measured off the main thread.
+        public var decodeMillisecondsP50: Double
+        public var decodeMillisecondsMax: Double
+        public var encodeMillisecondsP50: Double
+        public var encodeMillisecondsMax: Double
 
         /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0`
         public func line(role: String) -> String {
@@ -55,6 +60,16 @@ public struct LinkMeter: Sendable {
             if corrections > 0 {
                 parts.append("FIX \(Self.short(meanCorrection)) MAX \(Self.short(largestCorrection)) SNAPS \(snaps)")
             }
+            if decodeMillisecondsMax > 0 || encodeMillisecondsMax > 0 {
+                var wire = "WIRE"
+                if decodeMillisecondsMax > 0 {
+                    wire += " DEC \(Int(decodeMillisecondsP50.rounded()))/\(Int(decodeMillisecondsMax.rounded())) MS"
+                }
+                if encodeMillisecondsMax > 0 {
+                    wire += " ENC \(Int(encodeMillisecondsP50.rounded()))/\(Int(encodeMillisecondsMax.rounded())) MS"
+                }
+                parts.append(wire)
+            }
             return parts.joined(separator: " · ")
         }
 
@@ -63,6 +78,11 @@ public struct LinkMeter: Sendable {
         }
 
         private static func short(_ value: Double) -> String { String(format: "%.2f", value) }
+
+        fileprivate static func percentile50(_ sorted: [Double]) -> Double {
+            guard !sorted.isEmpty else { return 0 }
+            return sorted[sorted.count / 2]
+        }
     }
 
     /// A frame interval past this is a hitch the eye catches (about 1.5× at 120 Hz).
@@ -90,6 +110,8 @@ public struct LinkMeter: Sendable {
     private var correctionSum = 0.0
     private var largestCorrection = 0.0
     private var snaps = 0
+    private var decodeSamples: [Double] = []
+    private var encodeSamples: [Double] = []
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?
@@ -137,7 +159,11 @@ public struct LinkMeter: Sendable {
             corrections: corrections,
             meanCorrection: corrections > 0 ? correctionSum / Double(corrections) : 0,
             largestCorrection: largestCorrection,
-            snaps: snaps
+            snaps: snaps,
+            decodeMillisecondsP50: Report.percentile50(decodeSamples.sorted()),
+            decodeMillisecondsMax: decodeSamples.max() ?? 0,
+            encodeMillisecondsP50: Report.percentile50(encodeSamples.sorted()),
+            encodeMillisecondsMax: encodeSamples.max() ?? 0
         )
         latest = report
         self.windowStart = now
@@ -159,6 +185,8 @@ public struct LinkMeter: Sendable {
         correctionSum = 0
         largestCorrection = 0
         snaps = 0
+        decodeSamples = []
+        encodeSamples = []
         return report
     }
 
@@ -195,6 +223,16 @@ public struct LinkMeter: Sendable {
         correctionSum += distance
         largestCorrection = max(largestCorrection, distance)
         if snapped { snaps += 1 }
+    }
+
+    public mutating func recordDecode(milliseconds: Double) {
+        guard milliseconds > 0 else { return }
+        decodeSamples.append(milliseconds)
+    }
+
+    public mutating func recordEncode(milliseconds: Double) {
+        guard milliseconds > 0 else { return }
+        encodeSamples.append(milliseconds)
     }
 }
 

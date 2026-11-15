@@ -264,7 +264,8 @@ final class OnlineMatchCoordinator: NSObject,
 
     var match: GKMatch?
     @ObservationIgnored var sequence: UInt64 = 0
-    let codec = WireCodec()
+    @ObservationIgnored let wireIngress = WireIngress()
+    @ObservationIgnored let wireEgress = WireEgress()
     @ObservationIgnored var inputBuffers: [Int: RemoteInputBuffer] = [:]
     @ObservationIgnored var liveness = PeerLivenessMonitor(silenceSeconds: OnlineMatchCoordinator.peerSilenceSeconds)
     /// Peers GameKit still lists but who have gone quiet, so the log says so
