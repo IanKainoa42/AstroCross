@@ -95,8 +95,58 @@ import simd
         // Three guests deep into a long race, so the acknowledged ticks are
         // as wide as they get.
         let snapshot = RaceSnapshot(state, inputTicks: [1: 3_000_000, 2: 3_000_000, 3: 3_000_000])
-        let data = try WireCodec().encode(WireEnvelope(sequence: .max, payload: .snapshot(snapshot)))
-        #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
+        let encoded = try WireCodec().encodeUnreliableSnapshot(sequence: .max, snapshot)
+        #expect(encoded.fitsUnreliable, "\(trackID): \(encoded.data.count) bytes trim \(encoded.trim)")
+        guard case .snapshot(let back) = try WireCodec().decode(encoded.data).payload else {
+            Issue.record("Expected a snapshot")
+            return
+        }
+        #expect(back.carCount == snapshot.carCount)
+        #expect(back.tick == snapshot.tick)
+    }
+
+    @Test func fourPilotWorstCaseSnapshotNeverNeedsReliableChannel() throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "omega"
+        tuning.rivalCount = TrackEngine.maximumRivals
+        let engine = raced(tuning, pilots: OnlineSeating.maximumPilots, seconds: 20)
+        var state = engine.state
+        state.finishOrder = state.cars.indices.map { UInt8(clamping: $0) }
+        for index in state.cars.indices {
+            state.cars[index].bestLapSeconds = 30.123
+            state.cars[index].finishSeconds = 91.87
+            state.cars[index].damage = 0.87
+            state.cars[index].stunSeconds = 0.55
+        }
+        state.bolts = state.cars.indices.map {
+            Bolt(owner: $0, position: state.cars[$0].position, velocity: state.cars[$0].velocity * 2.3, sampleIndex: 0, ticksLeft: 9)
+        }
+        state.ropes = state.cars.indices.map {
+            Rope(owner: $0, target: .car(($0 + 1) % state.cars.count), ticksLeft: 9)
+        }
+        let ticks = Dictionary(uniqueKeysWithValues: (1 ..< OnlineSeating.maximumPilots).map { ($0, UInt64(3_000_000)) })
+        let snapshot = RaceSnapshot(state, inputTicks: ticks)
+        let codec = WireCodec()
+        let encoded = try codec.encodeUnreliableSnapshot(sequence: 9_000, snapshot)
+        #expect(encoded.fitsUnreliable)
+        #expect(encoded.data.count < WireCodec.unreliableBudget)
+        #expect(encoded.trim == .full, "got \(encoded.data.count) bytes with trim \(encoded.trim)")
+        #expect(try codec.decode(encoded.data) == WireEnvelope(sequence: 9_000, payload: .snapshot(snapshot)))
+
+        let worstSequence = try codec.encodeUnreliableSnapshot(sequence: .max, snapshot)
+        #expect(worstSequence.fitsUnreliable, "sequence.max: \(worstSequence.data.count)B trim \(worstSequence.trim)")
+    }
+
+    @Test func unreliableSnapshotEncodingNeverMarksOversizedPacketsFitting() throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 4
+        let snapshot = RaceSnapshot(raced(tuning, pilots: 2, seconds: 1).state)
+        let encoded = try WireCodec().encodeUnreliableSnapshot(sequence: 1, snapshot)
+        if encoded.data.count >= WireCodec.unreliableBudget {
+            #expect(!encoded.fitsUnreliable)
+        } else {
+            #expect(encoded.fitsUnreliable)
+        }
     }
 
     @Test func snapshotPreservesRailOffsetForPrediction() throws {

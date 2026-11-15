@@ -167,6 +167,24 @@ public struct WireCodec: Sendable {
 
     public init() {}
 
+    /// How a host trimmed a snapshot so it stayed on the unreliable channel.
+    public enum SnapshotWireTrim: Int, Sendable, Comparable {
+        case full = 0
+        case cappedWeapons = 1
+        case withoutRopes = 2
+        case withoutBolts = 3
+        case withoutWeapons = 4
+        case withoutWeaponsOrStandings = 5
+
+        public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    public struct UnreliableSnapshotEncoding: Sendable, Equatable {
+        public var data: Data
+        public var trim: SnapshotWireTrim
+        public var fitsUnreliable: Bool { data.count < WireCodec.unreliableBudget }
+    }
+
     public func encode(_ envelope: WireEnvelope) throws -> Data {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
@@ -178,6 +196,28 @@ public struct WireCodec: Sendable {
             return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
         }
         return data
+    }
+
+    /// Encodes a snapshot for GKMatch unreliable delivery, progressively
+    /// dropping lower-value fields if entropy still clears the ceiling.
+    /// Uses the same plist shape as `encode(_:)` so older wire-v62 builds
+    /// can still decode packets from a newer host.
+    public func encodeUnreliableSnapshot(sequence: UInt64, _ snapshot: RaceSnapshot) throws -> UnreliableSnapshotEncoding {
+        let trims: [SnapshotWireTrim] = [
+            .full, .cappedWeapons, .withoutRopes, .withoutBolts, .withoutWeapons, .withoutWeaponsOrStandings,
+        ]
+        var smallest: UnreliableSnapshotEncoding?
+        for trim in trims {
+            var trimmed = snapshot
+            trim.apply(to: &trimmed)
+            let data = try encode(WireEnvelope(sequence: sequence, payload: .snapshot(trimmed)))
+            let encoding = UnreliableSnapshotEncoding(data: data, trim: trim)
+            if encoding.fitsUnreliable { return encoding }
+            if smallest == nil || data.count < smallest!.data.count {
+                smallest = encoding
+            }
+        }
+        return smallest!
     }
 
     public func decode(_ data: Data) throws -> WireEnvelope {
@@ -197,6 +237,29 @@ public struct WireCodec: Sendable {
             throw WireProtocolError.unsupportedVersion(envelope.version)
         }
         return envelope
+    }
+}
+
+extension WireCodec.SnapshotWireTrim {
+    fileprivate func apply(to snapshot: inout RaceSnapshot) {
+        switch self {
+        case .full:
+            break
+        case .cappedWeapons:
+            snapshot.bolts = Array(snapshot.bolts.prefix(16))
+            snapshot.ropes = Array(snapshot.ropes.prefix(16))
+        case .withoutRopes:
+            snapshot.ropes = []
+        case .withoutBolts:
+            snapshot.bolts = []
+        case .withoutWeapons:
+            snapshot.bolts = []
+            snapshot.ropes = []
+        case .withoutWeaponsOrStandings:
+            snapshot.bolts = []
+            snapshot.ropes = []
+            snapshot.finishOrder = []
+        }
     }
 }
 
