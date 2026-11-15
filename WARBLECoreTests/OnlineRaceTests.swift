@@ -111,7 +111,7 @@ import simd
         tuning.rivalCount = TrackEngine.maximumRivals
         let engine = raced(tuning, pilots: OnlineSeating.maximumPilots, seconds: 20)
         var state = engine.state
-        state.finishOrder = state.cars.indices.map { UInt8(clamping: $0) }
+        state.finishOrder = Array(state.cars.indices)
         for index in state.cars.indices {
             state.cars[index].bestLapSeconds = 30.123
             state.cars[index].finishSeconds = 91.87

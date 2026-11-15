@@ -1006,7 +1006,7 @@ final class TrackSession {
                 authoritative: corrected.tick,
                 roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks()
             )
-            predictor.alignClock(to: aligned)
+            self.predictor?.alignClock(to: aligned)
             tick = aligned
         }
     }

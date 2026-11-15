@@ -117,6 +117,10 @@ public struct InputHistory: Equatable, Sendable {
     public mutating func removeAll() {
         entries.removeAll()
     }
+
+    public mutating func removeAll(where shouldRemove: (PlayerInput) throws -> Bool) rethrows {
+        try entries.removeAll(where: shouldRemove)
+    }
 }
 
 /// A guest's own ship, flown at once by its own pads and corrected by the
