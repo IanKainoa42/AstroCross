@@ -590,7 +590,7 @@ private struct Table {
         )
         let total = ShipPredictor.maximumReplayStepsPerFrame * 3
         for tick in 1 ... total {
-            predictor.advance(PlayerInput(tick: UInt64(tick), thrust: true), phase: .racing)
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
         }
         var frameBudget = ShipPredictor.maximumReplayStepsPerFrame
         let first = predictor.reconcile(
@@ -612,7 +612,8 @@ private struct Table {
     @Test func inputHistoryDropsPadsPastAClockPullForward() throws {
         var history = InputHistory(capacity: 240)
         for tick in 1 ... 10 {
-            #expect(history.record(.idle(tick: UInt64(tick))))
+            let recorded = history.record(.idle(tick: UInt64(tick)))
+            #expect(recorded)
         }
         try history.removeAll { $0.tick > 6 }
         #expect(history.count == 6)
@@ -723,13 +724,14 @@ private extension CarState {
 
 private extension ShipPredictor {
     /// Reconciles against a track the host has never sent anew.
+    @discardableResult
     mutating func reconcile(
         authoritative: CarState,
         acknowledgedTick: UInt64,
         phase: RacePhase,
         on engine: TrackEngine,
         replayBudget: inout Int
-    ) {
+    ) -> Int {
         reconcile(
             authoritative: authoritative,
             acknowledgedTick: acknowledgedTick,

@@ -906,8 +906,8 @@ final class TrackSession {
                 predicted += events
             }
         }
-        if let predictor, ownShipFlying {
-            replayStepsThisFrame += predictor.continueReplay(phase: phase, budget: &replayBudget)
+        if ownShipFlying {
+            replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
         }
         if replayStepsThisFrame > 0 {
             online?.meterReplayed(steps: replayStepsThisFrame, inCarryover: predictor?.isReplaying ?? false)
