@@ -34,6 +34,23 @@ struct LinkMeterTests {
         #expect(meter.latest == got)
     }
 
+    @Test("Wire encode and decode timings ride the HUD line")
+    func wireTimings() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        for frame in 0 ... 300 {
+            let now = Double(frame) / 60
+            meter.recordDecode(milliseconds: frame % 2 == 0 ? 0.3 : 0.7)
+            meter.recordEncode(milliseconds: frame % 3 == 0 ? 1.2 : 0.4)
+            if let closed = meter.frame(at: now, work: 0.004) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.decodeMillisecondsMax >= 0.7)
+        #expect(got.encodeMillisecondsMax >= 1.2)
+        #expect(got.line(role: "HOST").contains("WIRE DEC"))
+        #expect(got.line(role: "HOST").contains("ENC"))
+    }
+
     @Test("Time away from the app is not a slow frame")
     func resumedAfterInactive() {
         var meter = LinkMeter()
