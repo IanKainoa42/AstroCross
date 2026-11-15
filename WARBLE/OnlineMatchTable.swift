@@ -683,18 +683,27 @@ extension OnlineMatchCoordinator {
         guard let match else { return }
         do {
             sequence &+= 1
-            let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
-            // Snapshot entropy can vary. Never hand Game Center an
-            // oversized unreliable packet: a rare larger one goes reliably.
-            let transport: GKMatch.SendDataMode = mode == .unreliable && data.count >= WireCodec.unreliableBudget ? .reliable : mode
+            let data: Data
+            if case .snapshot(let snapshot) = payload {
+                let encoded = try codec.encodeUnreliableSnapshot(sequence: sequence, snapshot)
+                guard encoded.fitsUnreliable else {
+                    meter.recordSnapshotDropped()
+                    note("SNAPSHOT DROPPED \(encoded.data.count)B · TRIM \(encoded.trim.rawValue)")
+                    return
+                }
+                data = encoded.data
+                meter.recordSnapshotOutbound(bytes: data.count, trimmed: encoded.trim != .full)
+            } else {
+                data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
+            }
             if let playerID {
                 guard let player = match.players.first(where: { $0.gamePlayerID == playerID }) else { return }
-                try match.send(data, to: [player], dataMode: transport)
+                try match.send(data, to: [player], dataMode: mode)
             } else {
                 guard !match.players.isEmpty else { return }
-                try match.sendData(toAllPlayers: data, with: transport)
+                try match.sendData(toAllPlayers: data, with: mode)
             }
-            meter.sent(bytes: data.count, reliable: transport == .reliable)
+            meter.sent(bytes: data.count, reliable: mode == .reliable)
         } catch {
             if !sendFailureNoted {
                 sendFailureNoted = true

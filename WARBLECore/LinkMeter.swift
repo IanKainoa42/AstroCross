@@ -19,6 +19,12 @@ public struct LinkMeter: Sendable {
         public var packetsOut: Int
         public var reliableBytesOut: Int
         public var snapshots: Int
+        /// Largest snapshot payload the host sent this window (unreliable only).
+        public var largestSnapshotBytes: Int
+        /// Snapshots that still cleared the budget after trimming and were dropped.
+        public var snapshotsDropped: Int
+        /// Snapshots sent with bolts or ropes stripped to fit the budget.
+        public var snapshotsTrimmed: Int
         /// The longest wait between two snapshots.
         public var longestSnapshotGapMilliseconds: Double
         public var corrections: Int
@@ -39,6 +45,12 @@ public struct LinkMeter: Sendable {
             ]
             if snapshots > 0 {
                 parts.append("SNAP \(Int((Double(snapshots) / seconds).rounded()))/S GAP \(Int(longestSnapshotGapMilliseconds.rounded())) MS")
+                if largestSnapshotBytes > 0 || snapshotsDropped > 0 || snapshotsTrimmed > 0 {
+                    var snap = "SNAP MAX \(largestSnapshotBytes)B"
+                    if snapshotsTrimmed > 0 { snap += " TRIM \(snapshotsTrimmed)" }
+                    if snapshotsDropped > 0 { snap += " DROP \(snapshotsDropped)" }
+                    parts.append(snap)
+                }
             }
             if corrections > 0 {
                 parts.append("FIX \(Self.short(meanCorrection)) MAX \(Self.short(largestCorrection)) SNAPS \(snaps)")
@@ -70,6 +82,9 @@ public struct LinkMeter: Sendable {
     private var packetsOut = 0
     private var reliableBytesOut = 0
     private var snapshots = 0
+    private var largestSnapshotBytes = 0
+    private var snapshotsDropped = 0
+    private var snapshotsTrimmed = 0
     private var longestSnapshotGap = 0.0
     private var corrections = 0
     private var correctionSum = 0.0
@@ -115,6 +130,9 @@ public struct LinkMeter: Sendable {
             packetsOut: packetsOut,
             reliableBytesOut: reliableBytesOut,
             snapshots: snapshots,
+            largestSnapshotBytes: largestSnapshotBytes,
+            snapshotsDropped: snapshotsDropped,
+            snapshotsTrimmed: snapshotsTrimmed,
             longestSnapshotGapMilliseconds: longestSnapshotGap * 1000,
             corrections: corrections,
             meanCorrection: corrections > 0 ? correctionSum / Double(corrections) : 0,
@@ -133,6 +151,9 @@ public struct LinkMeter: Sendable {
         packetsOut = 0
         reliableBytesOut = 0
         snapshots = 0
+        largestSnapshotBytes = 0
+        snapshotsDropped = 0
+        snapshotsTrimmed = 0
         longestSnapshotGap = 0
         corrections = 0
         correctionSum = 0
@@ -156,6 +177,15 @@ public struct LinkMeter: Sendable {
         snapshots += 1
         if let lastSnapshot { longestSnapshotGap = max(longestSnapshotGap, now - lastSnapshot) }
         lastSnapshot = now
+    }
+
+    public mutating func recordSnapshotOutbound(bytes: Int, trimmed: Bool) {
+        largestSnapshotBytes = max(largestSnapshotBytes, bytes)
+        if trimmed { snapshotsTrimmed += 1 }
+    }
+
+    public mutating func recordSnapshotDropped() {
+        snapshotsDropped += 1
     }
 
     /// A reconciliation of the guest's own ship: how far it moved, and
