@@ -65,6 +65,22 @@ struct LinkMeterTests {
         #expect(got.slowFrames == 0)
         #expect(got.longestFrameMilliseconds < 20)
     }
+
+    @Test("A missed ProMotion vsync is one hitch; 120 Hz frames are not all slow")
+    func aMissedVsyncAt120HzIsOneSlowFrame() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        // 120 Hz for five seconds, one missed vsync at frame 200.
+        for frame in 0 ... 600 {
+            let now = Double(frame) / 120 + (frame == 200 ? 1.0 / 120 : 0)
+            if let closed = meter.frame(at: now, work: 0.002) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.frames == 600)
+        #expect(got.slowFrames == 1)
+        #expect(got.longestFrameMilliseconds > 15 && got.longestFrameMilliseconds < 20)
+        #expect(got.line(role: "HOST").contains("1 SLOW"))
+    }
 }
 
 @Suite("Wear budget")
