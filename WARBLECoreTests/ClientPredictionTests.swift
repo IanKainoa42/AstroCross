@@ -645,7 +645,10 @@ private struct Table {
 
     @Test func theAcknowledgerWalksHeldPadsAndNeverStepsBack() {
         var acknowledger = InputAcknowledger()
-        var hostTick: UInt64 = 0
+        // The host is already past the first packet's tick; incrementing
+        // from 0 capped every walk at 1, 2, 3… and hid the last expect
+        // (early packet 40 must cap at the host's tick, 17).
+        var hostTick: UInt64 = 11
         func step(_ inputs: [Int: PlayerInput]) {
             hostTick += 1
             acknowledger.step(inputs: inputs, hostTick: hostTick)
@@ -702,6 +705,74 @@ private struct Table {
         let aligned = GuestClock.target(predicted: predicted, authoritative: authoritative, roundTripTicks: rtt)
         #expect(aligned == predicted)
         #expect(aligned < cap)
+    }
+
+    /// A GO-sized hitch leaves the guest hundreds of ticks behind the host,
+    /// with a long unacked history. Trickling that backlog at the per-frame
+    /// replay budget never finishes before the next snapshot restarts it
+    /// (build 119: CARRY for the whole window, OUT 0.2–0.3 KB/s). Snap,
+    /// leave room under cap, and keep advancing pads.
+    @Test func largeGapAtGoSnapsAndKeepsInputsFlowing() {
+        let tuning = soloTuning("oval")
+        var host = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        host.state.phase = .racing
+        let startCar = host.state.cars[0]
+        for tick in 1 ... 300 {
+            host.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+        }
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: startCar
+        )
+        for tick in 1 ... 300 {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        }
+        #expect(predictor.unacknowledgedCount == 240)
+        var budget = ShipPredictor.maximumReplayStepsPerFrame
+        let hostTick = host.state.tick
+        predictor.reconcile(
+            authoritative: host.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0,
+            field: host.state,
+            replayBudget: &budget
+        )
+        #expect(!predictor.isReplaying, "a GO-sized backlog snaps instead of carrying")
+        #expect(predictor.snapCount == 1)
+        #expect(predictor.unacknowledgedCount == 0)
+        #expect(predictor.tick == hostTick)
+
+        let rtt: UInt64 = 22
+        let cap = hostTick + GuestClock.lead(roundTripTicks: rtt)
+        var live = GuestClock.target(predicted: predictor.tick, authoritative: hostTick, roundTripTicks: rtt)
+        if live >= cap, cap > 0 { live = cap - 1 }
+        #expect(live < cap)
+        predictor.alignClock(to: live)
+
+        var sessionTick = live
+        var sent = 0
+        var authoritative = hostTick
+        for frame in 1 ... 16 {
+            authoritative += 2
+            let capNow = authoritative + GuestClock.lead(roundTripTicks: rtt)
+            #expect(sessionTick < capNow, "frame \(frame): input loop must still have room under cap")
+            sessionTick += 1
+            predictor.advance(PlayerInput(tick: sessionTick, torque: 0, thrust: true), phase: .racing)
+            #expect(predictor.tick == sessionTick)
+            sent += 1
+        }
+        #expect(sent == 16)
+        #expect(!predictor.isReplaying)
     }
 
     @Test func theSnapshotCarriesEveryPilotsAcknowledgedTick() throws {
