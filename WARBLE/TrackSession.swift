@@ -881,30 +881,37 @@ final class TrackSession {
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
         var stepsThisFrame = 0
-        while accumulator >= step, tick < cap, stepsThisFrame < Self.maximumGuestStepsPerFrame {
-            accumulator -= step
-            tick &+= 1
-            stepsThisFrame += 1
-            if tick >= lastInputTick + 2 {
-                lastInputTick = tick
-                heldPads = pads
+        // Finished or wrecked cars are the host's to fly; do not chase cap
+        // or spray pads (build 119's end-of-race 28–47 KB/s outbound spike).
+        if ownShipFlying {
+            heldPads = pads
+            while accumulator >= step, tick < cap, stepsThisFrame < Self.maximumGuestStepsPerFrame {
+                accumulator -= step
+                tick &+= 1
+                stepsThisFrame += 1
                 if state.phase != .countdown, heldPads.thrust, !guestGasWasOn, guestLaunchReaction == nil {
                     guestLaunchReaction = sinceGreen
                 }
                 guestGasWasOn = heldPads.thrust
-                heldPads.launchReaction = guestLaunchReaction
-                online?.sendInput(heldPads)
+                // The same held pads the host will fly for this tick, applied
+                // here now instead of a round trip from now.
+                var flown = heldPads
+                flown.tick = tick
+                // A flooded engine burns nothing on the host; the pumps still go
+                // out on the wire, but the predicted ship must not fly on them.
+                if flooded { flown.thrust = false }
+                if let events = predictor?.advance(flown, phase: phase) {
+                    predicted += events
+                }
             }
-            // The same held pads the host will fly for this tick, applied
-            // here now instead of a round trip from now.
-            var flown = heldPads
-            flown.tick = tick
-            // A flooded engine burns nothing on the host; the pumps still go
-            // out on the wire, but the predicted ship must not fly on them.
-            if flooded { flown.thrust = false }
-            if ownShipFlying, let events = predictor?.advance(flown, phase: phase) {
-                predicted += events
-            }
+            // One packet a frame, always, even when the clock is already at
+            // cap and the step loop did not run. Sending inside the catch-up
+            // loop (every two ticks, up to six a frame) is what burst the
+            // link at the flag.
+            heldPads.tick = tick
+            heldPads.launchReaction = guestLaunchReaction
+            lastInputTick = tick
+            online?.sendInput(heldPads)
         }
         if ownShipFlying {
             replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
@@ -1021,13 +1028,24 @@ final class TrackSession {
                 correction: predictor.lastCorrection
             )
             #endif
+            // Use the live clock, not a mid-replay cursor: a cursor a few
+            // ticks past ack is always more than slack behind desired, so
+            // target jumped to cap and the step/send loop never ran.
+            let predicted = max(tick, predictor.tick)
             let aligned = GuestClock.target(
-                predicted: predictor.tick,
+                predicted: predicted,
                 authoritative: corrected.tick,
                 roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks()
             )
-            self.predictor?.alignClock(to: aligned)
-            tick = aligned
+            let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
+            let cap = corrected.tick + lead
+            // Leave at least one tick of room under cap so this frame can
+            // still step and send after a jump.
+            let live = (aligned >= cap && cap > 0) ? cap - 1 : aligned
+            if !predictor.isReplaying {
+                self.predictor?.alignClock(to: live)
+            }
+            tick = live
         }
         return replayed
     }

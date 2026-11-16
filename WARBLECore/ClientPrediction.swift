@@ -128,7 +128,13 @@ public struct InputHistory: Equatable, Sendable {
 public struct ShipPredictor: Sendable {
     /// How many unacknowledged inputs may be replayed per display frame. A
     /// bursty backlog finishes over subsequent frames instead of stalling one.
-    public static let maximumReplayStepsPerFrame = 8
+    /// Sized to cover a typical lead (`GuestClock.lead` is ~26, max 90) in one
+    /// or two frames so a 30 Hz snapshot cannot keep restarting a trickle.
+    public static let maximumReplayStepsPerFrame = 64
+    /// A backlog or clock gap past this is snapped to the host instead of
+    /// trickled: at GO a hitch can leave hundreds of unacked pads, and
+    /// carrying them froze the ship and blocked sendInput (build 119).
+    public static let snapReplayThreshold: UInt64 = 240
     public let track: TrackGeometry
     public let configuration: TrackConfiguration
     /// How fast what is left of a correction eases out, per second.
@@ -240,9 +246,12 @@ public struct ShipPredictor: Sendable {
     /// when the host says so.
     @discardableResult
     public mutating func advance(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
+        // Stale pads are ignored, not recorded: after the host pulls the
+        // clock forward, an older tick must not sit in history and inflate
+        // unacknowledgedCount.
+        guard input.tick > tick, input.tick > acknowledgedTick else { return [] }
         guard history.record(input) else { return [] }
         if replayCarryover != nil { return [] }
-        guard input.tick > tick else { return [] }
         tick = input.tick
         return fly(input, phase: phase)
     }
@@ -328,14 +337,35 @@ public struct ShipPredictor: Sendable {
         base.railOffset = placement.offset
         car = base
 
+        // The live prediction clock (`tick`, and any pads still in history)
+        // must not be confused with the replay cursor. Mid-replay `tick` used
+        // to sit at the last flown pad, so a later snapshot whose ack had
+        // merely walked a few steps looked like "the host is ahead" and
+        // wiped history (`newerSnapshotCancelsReplayCarryover`).
+        let newest = history.newestTick ?? tick
         var replayed = 0
-        if acknowledgedTick > tick {
+        if acknowledgedTick > newest {
             // The host has flown further than we have ticked (a long stall on
             // this end): nothing to replay, and our clock catches up.
             tick = acknowledgedTick
             history.removeAll()
             armsLog.removeAll()
             replayCursor = acknowledgedTick
+        } else if shouldHardSnap(hostTick: field?.tick, newest: newest) {
+            // Race-start hitches and stalled clocks leave a backlog that
+            // cannot finish before the next snapshot restarts it. Snap to
+            // the host and realign the live clock so pads can go out again.
+            history.removeAll()
+            armsLog.removeAll()
+            replayCursor = acknowledgedTick
+            tick = field?.tick ?? max(acknowledgedTick, tick)
+            replayCarryover = nil
+            let jump = shownBefore.position - car.position
+            lastCorrection = simd_length(jump)
+            positionOffset = .zero
+            headingOffset = 0
+            snapCount += 1
+            return 0
         } else {
             armsLog.removeAll { $0.tick > acknowledgedTick }
             replayCursor = acknowledgedTick
@@ -421,13 +451,20 @@ public struct ShipPredictor: Sendable {
         history.unacknowledged(after: replayCursor).first != nil
     }
 
+    private func shouldHardSnap(hostTick: UInt64?, newest: UInt64) -> Bool {
+        let threshold = Self.snapReplayThreshold
+        if history.count >= Int(threshold) { return true }
+        if let hostTick, newest + threshold < hostTick { return true }
+        if let hostTick, tick + threshold < hostTick { return true }
+        return false
+    }
+
     private mutating func replayPending(phase: RacePhase, budget: inout Int) -> Int {
         var replayed = 0
         for input in history.unacknowledged(after: replayCursor) {
             guard replayed < budget else { break }
             _ = fly(input, phase: phase)
             replayCursor = input.tick
-            tick = input.tick
             replayed += 1
         }
         budget -= replayed
