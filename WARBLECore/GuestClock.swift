@@ -49,7 +49,7 @@ public enum GuestClock {
     /// ahead, else leave it alone so the clock does not stutter.
     public static func target(predicted: UInt64, authoritative: UInt64, roundTripTicks: UInt64) -> UInt64 {
         let desired = authoritative + lead(roundTripTicks: roundTripTicks)
-        if predicted + 1 < desired { return desired }
+        if predicted + slack < desired { return desired }
         if predicted > desired + slack { return predicted - 1 }
         return predicted
     }

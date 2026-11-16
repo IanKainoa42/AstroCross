@@ -691,6 +691,19 @@ private struct Table {
         #expect(GuestClock.target(predicted: 150, authoritative: 180, roundTripTicks: 22) == 206)
     }
 
+    /// TrackSession sets tick = target(...) and cap = hostTick + lead. If
+    /// target jumped whenever the guest was two ticks behind, tick equalled
+    /// cap and the step/sendInput loop never ran (build 118).
+    @Test func guestClockWithinSlackLeavesRoomToStep() {
+        let rtt: UInt64 = 22
+        let authoritative: UInt64 = 180
+        let cap = authoritative + GuestClock.lead(roundTripTicks: rtt)
+        let predicted = cap - 4
+        let aligned = GuestClock.target(predicted: predicted, authoritative: authoritative, roundTripTicks: rtt)
+        #expect(aligned == predicted)
+        #expect(aligned < cap)
+    }
+
     @Test func theSnapshotCarriesEveryPilotsAcknowledgedTick() throws {
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "oval"
