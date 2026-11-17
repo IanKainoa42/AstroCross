@@ -8,7 +8,7 @@ public struct LinkMeter: Sendable {
     public struct Report: Equatable, Sendable {
         public var seconds: Double
         public var frames: Int
-        /// Frames whose interval ran past `slowFrameSeconds`.
+        /// Frames whose interval ran past 1.5× the window's typical cadence.
         public var slowFrames: Int
         public var longestFrameMilliseconds: Double
         /// The longest a frame's own work (stepping, drawing prep) took.
@@ -90,15 +90,16 @@ public struct LinkMeter: Sendable {
         }
     }
 
-    /// A frame interval past this is a hitch the eye catches (about 1.5× at 120 Hz).
-    public var slowFrameSeconds = 0.013
+    /// A frame is slow when its interval exceeds this times the window's
+    /// typical cadence (the median interval). Fixed 13 ms treated every 60 Hz
+    /// frame as a hitch (build 119's HUD: 298 SLOW at 60 FPS).
+    public var slowFrameMultiplier = 1.5
     public var windowSeconds = 5.0
 
     private var windowStart: TimeInterval?
     private var lastFrame: TimeInterval?
     private var lastSnapshot: TimeInterval?
     private var frames = 0
-    private var slowFrames = 0
     private var longestFrame = 0.0
     private var longestWork = 0.0
     private var bytesIn = 0
@@ -119,6 +120,7 @@ public struct LinkMeter: Sendable {
     private var encodeSamples: [Double] = []
     private var maxReplaySteps = 0
     private var carryoverFrames = 0
+    private var intervals: [Double] = []
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?
@@ -141,12 +143,15 @@ public struct LinkMeter: Sendable {
         if let lastFrame {
             let interval = now - lastFrame
             frames += 1
-            if interval > slowFrameSeconds { slowFrames += 1 }
+            intervals.append(interval)
             longestFrame = max(longestFrame, interval)
         }
         lastFrame = now
         longestWork = max(longestWork, work)
         guard let windowStart, now - windowStart >= windowSeconds else { return nil }
+        let cadence = Report.percentile50(intervals.sorted())
+        let slowLimit = cadence * slowFrameMultiplier
+        let slowFrames = intervals.reduce(0) { $0 + ($1 > slowLimit ? 1 : 0) }
         let report = Report(
             seconds: now - windowStart,
             frames: frames,
@@ -177,7 +182,6 @@ public struct LinkMeter: Sendable {
         latest = report
         self.windowStart = now
         frames = 0
-        slowFrames = 0
         longestFrame = 0
         longestWork = 0
         bytesIn = 0
@@ -198,6 +202,7 @@ public struct LinkMeter: Sendable {
         encodeSamples = []
         maxReplaySteps = 0
         carryoverFrames = 0
+        intervals = []
         return report
     }
 
