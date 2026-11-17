@@ -51,6 +51,7 @@ import simd
         60: "0ba0f7ef05094b40",
         61: "b2cc87db8044193d",
         62: "c322acd546265772",
+        63: "e914c43a14910108",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -177,6 +178,9 @@ import simd
         return [
             .input(seat: 2, race: 3, value: input),
             .snapshot(RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98])),
+            .snapshotDelta(SnapshotDelta(from: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]),
+                                         base: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]))!),
+            .snapshotAck(tick: 100),
             .events(events()),
             .rails(RailSnapshot(bent, since: state.deformation, inputTicks: [2: 98])),
             .ruts(RutSnapshot(carved, since: state.rutMap, inputTicks: [2: 98])),
@@ -242,7 +246,7 @@ import simd
 
     // MARK: Case coverage -- no `default:`, so a new case will not compile here
 
-    static let payloadCases = 14
+    static let payloadCases = 16
     static func payloadCase(_ payload: WirePayload) -> Int {
         switch payload {
         case .input: 0
@@ -259,6 +263,8 @@ import simd
         case .vote: 10
         case .go: 11
         case .profile: 12
+        case .snapshotDelta: 15
+        case .snapshotAck: 16
         }
     }
 

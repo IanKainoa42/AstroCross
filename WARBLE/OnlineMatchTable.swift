@@ -627,6 +627,7 @@ extension OnlineMatchCoordinator {
         onEvents = nil
         onRails = nil
         onRuts = nil
+        onKeyframeAck = nil
         localVote = nil
         meter = LinkMeter()
         stage = .racing
@@ -644,6 +645,18 @@ extension OnlineMatchCoordinator {
         var snapshot = snapshot
         snapshot.race = race
         sendQuietly(.snapshot(snapshot), mode: .unreliable)
+    }
+
+    func sendSnapshotDelta(_ delta: SnapshotDelta) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
+        var delta = delta
+        delta.race = race
+        sendQuietly(.snapshotDelta(delta), mode: .unreliable)
+    }
+
+    func sendSnapshotAck(_ tick: UInt64) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
+        sendQuietly(.snapshotAck(tick: tick), mode: .unreliable)
     }
 
     func sendEvents(_ events: [TrackEvent]) {
@@ -846,12 +859,17 @@ extension OnlineMatchCoordinator {
     }
 
     private func applyEnvelope(_ envelope: WireEnvelope, from playerID: String) {
-        if lifecycle.phase == .configuring, role == .invitee, !toldJoinsNextRace, case .snapshot = envelope.payload {
-            // Someone on this table is already flying a race: the host seats
-            // this phone at the next vote, and the warm-up fills the wait.
-            toldJoinsNextRace = true
-            note("RACE ALREADY ON · SEATED AT THE NEXT VOTE")
-            inviteNotice = .joinsNextRace(hostName: nameOf(playerID))
+        if lifecycle.phase == .configuring, role == .invitee, !toldJoinsNextRace {
+            switch envelope.payload {
+            case .snapshot, .snapshotDelta:
+                // Someone on this table is already flying a race: the host seats
+                // this phone at the next vote, and the warm-up fills the wait.
+                toldJoinsNextRace = true
+                note("RACE ALREADY ON · SEATED AT THE NEXT VOTE")
+                inviteNotice = .joinsNextRace(hostName: nameOf(playerID))
+            default:
+                break
+            }
         }
         switch envelope.payload {
         case let .input(seat, raceNumber, value):
@@ -916,7 +934,17 @@ extension OnlineMatchCoordinator {
         case let .snapshot(snapshot):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   snapshot.race == race, snapshotGate.accept(tick: snapshot.tick) else { return }
-            pendingAuthoritativeSnapshot = snapshot
+            pendingAuthoritativeSnapshot = snapshotInbox.receiveKeyframe(snapshot)
+            pendingKeyframeAck = snapshotInbox.ackTick
+        case let .snapshotDelta(delta):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
+                  delta.race == race else { return }
+            guard let applied = snapshotInbox.receiveDelta(delta),
+                  snapshotGate.accept(tick: applied.tick) else { return }
+            pendingAuthoritativeSnapshot = applied
+        case let .snapshotAck(tick):
+            guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing else { return }
+            onKeyframeAck?(tick)
         case let .events(events):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   eventGate.accept(sequence: envelope.sequence) else { return }
@@ -1231,6 +1259,7 @@ extension OnlineMatchCoordinator {
         onEvents = nil
         onRails = nil
         onRuts = nil
+        onKeyframeAck = nil
         if case .failed = status { return }
         status = .idle
     }

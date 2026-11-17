@@ -131,6 +131,7 @@ final class TrackSession {
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
     @ObservationIgnored private var acknowledger = InputAcknowledger()
+    @ObservationIgnored private var snapshotStream = SnapshotStream()
     /// Once every pilot is in, the rest of the field races on at speed so
     /// a pilot wrecked in the lead is passed by whoever would have passed
     /// them. The fast-forward takes this much of each frame -- a fixed 24
@@ -487,10 +488,16 @@ final class TrackSession {
         // it); a throwaway that hooks the coordinator leaves the guest's
         // callbacks pointing at an object already gone, and the race freezes.
         // Same bug ASTROSPIKE fixed on 2026-09-07.
+        snapshotStream.reset()
         if let online, !online.isAuthoritative {
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
             online.onRuts = { [weak self] in self?.receive($0) }
+        }
+        if let online, online.isAuthoritative {
+            online.onKeyframeAck = { [weak self] tick in
+                self?.snapshotStream.acknowledged(tick)
+            }
         }
         SoundBank.shared.warm()
         GameCenter.shared.setRaceActive(true)
@@ -780,7 +787,15 @@ final class TrackSession {
         pushSceneSnapshot(state)
 
         guard let online else { return }
-        if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
+        if snapshotDue {
+            let snapshot = RaceSnapshot(state, inputTicks: acknowledger.applied)
+            switch snapshotStream.next(from: snapshot) {
+            case .keyframe(let keyframe):
+                online.sendSnapshot(keyframe)
+            case .delta(let delta):
+                online.sendSnapshotDelta(delta)
+            }
+        }
         if !events.isEmpty { online.sendEvents(events) }
         // Once every pilot is in, nobody flies the dents and wear any more:
         // the field's settle carves at 20x and its deltas were what drowned

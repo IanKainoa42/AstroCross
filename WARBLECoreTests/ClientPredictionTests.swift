@@ -679,7 +679,22 @@ private struct Table {
         #expect(big.isEmpty, "corrections past snap threshold: \(big.count)")
     }
 
-    @Test func guestClockBootstrapsBeforeTheFirstPing() {
+        @Test func guestClockTargetUsesTheLiveTickNotTheReplayCursor() {
+        // The build 119 blink: feeding the replay cursor as `predicted`
+        // jumped the live clock to cap and killed sendInput. The live tick
+        // is the one `target` must see.
+        let live: UInt64 = 200
+        let cursor: UInt64 = 150
+        let authoritative: UInt64 = 180
+        let rtt: UInt64 = 22
+        let fromLive = GuestClock.target(predicted: live, authoritative: authoritative, roundTripTicks: rtt)
+        let fromCursor = GuestClock.target(predicted: cursor, authoritative: authoritative, roundTripTicks: rtt)
+        #expect(fromLive == 200)
+        #expect(fromCursor == 206)
+        #expect(fromLive != fromCursor)
+    }
+
+@Test func guestClockBootstrapsBeforeTheFirstPing() {
         var estimator = RoundTripEstimator()
         #expect(estimator.milliseconds == nil)
         #expect(estimator.ticks() == 22)
