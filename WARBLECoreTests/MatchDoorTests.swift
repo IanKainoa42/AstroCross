@@ -3,8 +3,24 @@ import Testing
 
 @Suite("Match door")
 struct MatchDoorTests {
-    @Test func anEmptyMatchWithNoSeatsExpectedIsRejected() {
+    @Test func anEmptyAutomatchWithNoSeatsExpectedIsRejected() {
         #expect(!MatchDoor.shouldConfigure(players: 0, expected: 0))
+        #expect(!MatchDoor.shouldConfigure(players: 0, expected: 0, holdingForPlayers: false))
+        #expect(!MatchDoor.isHoldingForPlayers(role: .automatch, outstandingInvites: false))
+    }
+
+    @Test func anInviteTableWithNoOneHereYetIsKept() {
+        // Build 120: findMatch returned [] · EXPECTING 0 two seconds after
+        // INVITING, and the host tore the match down before the friend joined.
+        #expect(MatchDoor.isHoldingForPlayers(role: .inviter, outstandingInvites: true))
+        #expect(MatchDoor.isHoldingForPlayers(role: .invitee, outstandingInvites: false))
+        #expect(MatchDoor.isHoldingForPlayers(role: .automatch, outstandingInvites: true))
+        #expect(MatchDoor.shouldConfigure(players: 0, expected: 0, holdingForPlayers: true))
+        #expect(MatchDoor.shouldConfigure(
+            players: 0,
+            expected: 0,
+            holdingForPlayers: MatchDoor.isHoldingForPlayers(role: .inviter, outstandingInvites: true)
+        ))
     }
 
     @Test func aTableWithPeersOrExpectedSeatsIsKept() {
