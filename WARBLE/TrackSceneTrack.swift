@@ -13,7 +13,32 @@ extension TrackScene {
     func build() {
         guard !isBuilt, size.width > 1, size.height > 1 else { return }
         if !builtSinceReset, CACurrentMediaTime() < layoutQuietAt { return }
-        isBuilt = true
+        let deadline = CACurrentMediaTime() + Self.buildFrameSeconds
+        if !buildProgress.prepared {
+            prepareBuild()
+            // Backdrop and star-field paint can fill the budget on their
+            // own; chunks wait for the next frame so this one stays short
+            // once scenery has been prewarmed in the lobby.
+            if CACurrentMediaTime() >= deadline { return }
+        }
+        let deformation = buildDeformation
+            ?? snapshot?.deformation
+            ?? RailDeformation(sampleCount: track.samples.count)
+        var built = 0
+        while !buildProgress.isComplete,
+              built < Self.chunksPerBuildFrame,
+              CACurrentMediaTime() < deadline {
+            let slice = buildProgress.take(1)
+            guard let index = slice.first else { break }
+            addBuiltChunk(index: index, deformation: deformation)
+            built += 1
+        }
+        if buildProgress.isComplete {
+            finishBuild(deformation: deformation)
+        }
+    }
+
+    private func prepareBuild() {
         builtSinceReset = true
         frameTrack()
         starLayer.removeAllChildren()
@@ -23,6 +48,7 @@ extension TrackScene {
         ships = []
 
         let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
+        buildDeformation = deformation
         (kickerMask, teethMask, jumpMask) = Self.kickers(on: track)
         buildBackdrop()
         let count = track.samples.count
@@ -31,7 +57,11 @@ extension TrackScene {
         for (index, span) in spans.enumerated() {
             for i in span { chunkOf[i] = index }
         }
-        for (index, span) in spans.enumerated() {
+        buildProgress.prepare(total: spans.count)
+    }
+
+    private func addBuiltChunk(index: Int, deformation: RailDeformation) {
+        let span = spans[index]
             let chunk = Chunk()
             if hasSlope(span) { chunk.addSlopes() }
             style(chunk)
@@ -75,7 +105,10 @@ extension TrackScene {
                 }
             }
             draw(chunk: index, deformation: deformation)
-        }
+
+    }
+
+    private func finishBuild(deformation: RailDeformation) {
         buildLEDs()
         drawnLeft = deformation.left
         drawnRight = deformation.right
@@ -89,7 +122,10 @@ extension TrackScene {
         addIslands()
         addStartLine()
         buildShips()
+        isBuilt = true
+        buildDeformation = nil
     }
+
 
     func buildLEDs() {
         let count = track.samples.count

@@ -214,6 +214,12 @@ final class TrackScene: SKScene {
     /// few hundred ms, and each used to rebuild and repaint the whole track:
     /// the map showed, vanished and showed again before the lights.
     var builtSinceReset = false
+    /// Walks track chunks across display frames so the first race frame
+    /// after GO cannot spend 150–280 ms in `build()` (build 119).
+    var buildProgress = IncrementalBuild()
+    var buildDeformation: RailDeformation?
+    static let chunksPerBuildFrame = IncrementalBuild.defaultLimit
+    static let buildFrameSeconds: CFTimeInterval = 0.004
     var layoutQuietAt: CFTimeInterval = CACurrentMediaTime() + layoutQuietSeconds
     static let layoutQuietSeconds: CFTimeInterval = 0.3
     var lastRenderTime: CFTimeInterval?
@@ -533,6 +539,8 @@ final class TrackScene: SKScene {
         self.shipScale = CGFloat(shipScale)
         isBuilt = false
         builtSinceReset = false
+        buildProgress.reset()
+        buildDeformation = nil
         layoutMoved()
         lastRenderTime = nil
         shake = 0
@@ -626,6 +634,8 @@ final class TrackScene: SKScene {
     /// Repaints every feature in the pilot's current look (`FeatureInk`).
     func restyle() {
         isBuilt = false
+        buildProgress.reset()
+        buildDeformation = nil
         build()
         render()
     }
@@ -633,6 +643,8 @@ final class TrackScene: SKScene {
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
         isBuilt = false
+        buildProgress.reset()
+        buildDeformation = nil
         layoutMoved()
         build()
         render()

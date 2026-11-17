@@ -41,6 +41,14 @@ struct LobbyView: View {
         .padding(.vertical, 12)
         .foregroundStyle(.white)
         .accessibilityIdentifier("online-lobby")
+        .background {
+            GeometryReader { geo in
+                Color.clear.task(id: "prewarm-\(Int(geo.size.width))x\(Int(geo.size.height))") {
+                    TrackCatalog.prewarmOnlineTracks()
+                    await TrackScenePrewarm.scenery(size: geo.size, scale: TrackScenePrewarm.displayScale)
+                }
+            }
+        }
         .confirmationDialog("Leave Match?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive, action: leave)
             Button("Stay", role: .cancel) {}
