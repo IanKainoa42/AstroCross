@@ -1046,7 +1046,7 @@ final class TrackSession {
         if let predictor {
             online?.meterCorrected(by: predictor.lastCorrection, snapped: predictor.snapCount > snapsBefore)
             #if DEBUG
-            online?.guestIngress.recordSnapshot(
+            online?.recordGuestIngressSnapshot(
                 authoritativeTick: corrected.tick,
                 guestTick: tick,
                 at: OnlineMatchCoordinator.now,

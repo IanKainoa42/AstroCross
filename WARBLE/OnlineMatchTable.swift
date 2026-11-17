@@ -1161,7 +1161,7 @@ extension OnlineMatchCoordinator {
         if lifecycle.acceptsGameplayData, MatchDoor.seatMidRaceInviteAtNextVote(hasOpenTable: match != nil) {
             note("INVITE FROM \(senderDisplayName) · SEATED AT THE NEXT VOTE")
             inviteNotice = .pilotSeatedLate(name: senderDisplayName, nextRace: true)
-            invite([invite.sender])
+            self.invite([invite.sender])
             return
         }
         guard !lifecycle.acceptsGameplayData else {

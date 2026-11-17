@@ -100,6 +100,19 @@ final class OnlineMatchCoordinator: NSObject,
     var roundTripTicks: UInt64 { roundTrip.ticks() }
     #if DEBUG
     private(set) var guestIngress = GuestIngressStats()
+    func recordGuestIngressSnapshot(
+        authoritativeTick: UInt64,
+        guestTick: UInt64,
+        at time: TimeInterval,
+        correction: Double
+    ) {
+        guestIngress.recordSnapshot(
+            authoritativeTick: authoritativeTick,
+            guestTick: guestTick,
+            at: time,
+            correction: correction
+        )
+    }
     #else
     @ObservationIgnored private var guestIngress = GuestIngressStats()
     #endif
