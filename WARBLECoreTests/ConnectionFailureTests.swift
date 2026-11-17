@@ -198,6 +198,7 @@ import Testing
             .multiplayerRestricted,
             .cancelledByUser,
             .matchmakingUnavailable,
+            .emptyMatchFound,
             .connectionTimeout,
             .communicationFailure(detail: "test"),
             .communicationFailure(detail: nil),
