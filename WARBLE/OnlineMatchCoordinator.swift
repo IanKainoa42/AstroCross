@@ -898,6 +898,14 @@ final class OnlineMatchCoordinator: NSObject,
                     return
                 }
                 self.note("MATCH FOUND: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount)")
+                if !MatchDoor.shouldConfigure(
+                    players: match.players.count,
+                    expected: Int(match.expectedPlayerCount)
+                ) {
+                    self.note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+                    self.status = .failed(reason: .emptyMatchFound)
+                    return
+                }
                 self.configure(match)
             }
         }

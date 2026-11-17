@@ -571,3 +571,22 @@ public struct RaceSmoothing: Sendable {
         return shown
     }
 }
+
+/// Whether a GameKit table is worth keeping, and what to do with a mid-race
+/// invite. GameKit-free so the empty-match hang and the ignored rejoin have
+/// tests without a simulator.
+public enum MatchDoor: Equatable, Sendable {
+    /// A table with no one on it and no one still expected is dead: configuring
+    /// it used to leave the host on "MATCH FOUND: [] · EXPECTING 0".
+    public static func shouldConfigure(players: Int, expected: Int) -> Bool {
+        players > 0 || expected > 0
+    }
+
+    /// Mid-race incoming invites used to be dropped (`RACE IN PROGRESS`).
+    /// If this phone already has a table, add the sender and seat them at
+    /// the next vote; otherwise the invite can open a new join.
+    public static func seatMidRaceInviteAtNextVote(hasOpenTable: Bool) -> Bool {
+        hasOpenTable
+    }
+}
+

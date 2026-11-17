@@ -6,6 +6,14 @@ extension OnlineMatchCoordinator {
     // MARK: - Seating
 
     func configure(_ match: GKMatch) {
+        if !MatchDoor.shouldConfigure(
+            players: match.players.count,
+            expected: Int(match.expectedPlayerCount)
+        ) {
+            note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+            status = .failed(reason: .emptyMatchFound)
+            return
+        }
         if let stale = self.match, stale !== match { disconnectTransport() }
         self.match = match
         resetTable()
@@ -1122,6 +1130,12 @@ extension OnlineMatchCoordinator {
     }
 
     private func handleInviteAccepted(senderDisplayName: String, invite: GKInvite) {
+        if lifecycle.acceptsGameplayData, MatchDoor.seatMidRaceInviteAtNextVote(hasOpenTable: match != nil) {
+            note("INVITE FROM \(senderDisplayName) · SEATED AT THE NEXT VOTE")
+            inviteNotice = .pilotSeatedLate(name: senderDisplayName, nextRace: true)
+            invite([invite.sender])
+            return
+        }
         guard !lifecycle.acceptsGameplayData else {
             note("INVITE FROM \(senderDisplayName) IGNORED: RACE IN PROGRESS")
             inviteNotice = .inviteWhileRacing(name: senderDisplayName)
