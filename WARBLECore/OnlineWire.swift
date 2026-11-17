@@ -12,8 +12,12 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// from an earlier race are thrown away: their ticks would block the new
     /// race's.
     case input(seat: Int, race: Int, value: PlayerInput)
-    /// Unreliable, ~30 Hz: where every ship is.
+    /// Unreliable, ~30 Hz: a full keyframe of where every ship is.
     case snapshot(RaceSnapshot)
+    /// Unreliable: residuals against an acked keyframe (wire v63).
+    case snapshotDelta(SnapshotDelta)
+    /// Unreliable, guest to host: the keyframe tick this board has applied.
+    case snapshotAck(tick: UInt64)
     /// Reliable: laps, finishes, sparks and knocks, in host car indices.
     case events([TrackEvent])
     /// Reliable, only when a rail has bent since the last one.
@@ -143,7 +147,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 62: Gate Pick's triple ends in a shallower pocket (0.36 -> 0.28), so a
     /// ship pressed to the wall no longer wrecks on its exit face; a rhythm
     /// can keep every pocket on one wall (`Rhythm.oneWall`).
-    public static let currentVersion: UInt16 = 62
+    /// 63: snapshots are a keyframe plus residuals against an acked
+    /// keyframe (`snapshotDelta` / `snapshotAck`); an older peer cannot
+    /// reconstruct the race from a delta.
+    public static let currentVersion: UInt16 = 63
 
     public var version: UInt16
     public var sequence: UInt64
@@ -159,6 +166,12 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
 public enum WireProtocolError: Error, Equatable, Sendable {
     case unsupportedVersion(UInt16)
     case malformed
+}
+
+/// Enough of an envelope to refuse another build before the payload case
+/// is decoded (a v63 delta would otherwise look malformed to v62).
+struct WireVersionHeader: Decodable {
+    var version: UInt16
 }
 
 public struct WireCodec: Sendable {
@@ -189,19 +202,22 @@ public struct WireCodec: Sendable {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(envelope)
-        if case .snapshot = envelope.payload {
+        switch envelope.payload {
+        case .snapshot, .snapshotDelta:
             // The maximum field includes eleven ships, bolts and ropes.
             // Lossless compression keeps that snapshot under Game Center's
             // ceiling without dropping ships or quantizing their motion.
             return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+        default:
+            break
         }
         return data
     }
 
     /// Encodes a snapshot for GKMatch unreliable delivery, progressively
     /// dropping lower-value fields if entropy still clears the ceiling.
-    /// Uses the same plist shape as `encode(_:)` so older wire-v62 builds
-    /// can still decode packets from a newer host.
+    /// Keyframes stay under the unreliable ceiling by dropping lower-value
+    /// fields last. Deltas use `encode` directly and should already fit.
     public func encodeUnreliableSnapshot(sequence: UInt64, _ snapshot: RaceSnapshot) throws -> UnreliableSnapshotEncoding {
         let trims: [SnapshotWireTrim] = [
             .full, .cappedWeapons, .withoutRopes, .withoutBolts, .withoutWeapons, .withoutWeaponsOrStandings,
@@ -221,22 +237,33 @@ public struct WireCodec: Sendable {
     }
 
     public func decode(_ data: Data) throws -> WireEnvelope {
-        let envelope: WireEnvelope
+        let payload: Data
         do {
-            let payload: Data
             if data.starts(with: [0x41, 0x43, 0x32, 0x37]) {
                 payload = try (Data(data.dropFirst(4)) as NSData).decompressed(using: .lzfse) as Data
             } else {
                 payload = data
             }
-            envelope = try PropertyListDecoder().decode(WireEnvelope.self, from: payload)
         } catch {
             throw WireProtocolError.malformed
         }
-        guard envelope.version == WireEnvelope.currentVersion else {
-            throw WireProtocolError.unsupportedVersion(envelope.version)
+        // Read the version before the payload case so a newer shape is
+        // reported as a version mismatch, not an unreadable packet.
+        do {
+            let header = try PropertyListDecoder().decode(WireVersionHeader.self, from: payload)
+            guard header.version == WireEnvelope.currentVersion else {
+                throw WireProtocolError.unsupportedVersion(header.version)
+            }
+        } catch let error as WireProtocolError {
+            throw error
+        } catch {
+            throw WireProtocolError.malformed
         }
-        return envelope
+        do {
+            return try PropertyListDecoder().decode(WireEnvelope.self, from: payload)
+        } catch {
+            throw WireProtocolError.malformed
+        }
     }
 }
 

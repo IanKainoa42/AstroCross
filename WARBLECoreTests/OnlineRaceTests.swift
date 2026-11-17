@@ -45,6 +45,7 @@ import simd
         let payloads: [WirePayload] = [
             .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true)),
             .snapshot(RaceSnapshot(engine.state, race: 3)),
+            .snapshotAck(tick: 12),
             .events([
                 .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, angle: 0.62, impactSpeed: 0.9),
                 .shipContact(first: 0, second: 3, position: SIMD2(1, 2), severity: 0.2),

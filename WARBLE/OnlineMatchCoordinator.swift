@@ -100,15 +100,33 @@ final class OnlineMatchCoordinator: NSObject,
     var roundTripTicks: UInt64 { roundTrip.ticks() }
     #if DEBUG
     private(set) var guestIngress = GuestIngressStats()
+    func recordGuestIngressSnapshot(
+        authoritativeTick: UInt64,
+        guestTick: UInt64,
+        at time: TimeInterval,
+        correction: Double
+    ) {
+        guestIngress.recordSnapshot(
+            authoritativeTick: authoritativeTick,
+            guestTick: guestTick,
+            at: time,
+            correction: correction
+        )
+    }
     #else
     @ObservationIgnored private var guestIngress = GuestIngressStats()
     #endif
     func resetGuestIngress() {
         guestIngress.reset()
+        snapshotInbox.reset()
+        pendingKeyframeAck = nil
     }
     /// The newest authoritative snapshot; decoded on receive, applied once per
     /// frame so plist work and reconciliation do not run inside `didReceive`.
     @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
+    @ObservationIgnored var snapshotInbox = SnapshotInbox()
+    @ObservationIgnored var pendingKeyframeAck: UInt64?
+    var onKeyframeAck: ((UInt64) -> Void)?
     @ObservationIgnored var roundTrip = RoundTripEstimator()
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
     /// meter. Reset with each race.
@@ -367,6 +385,10 @@ final class OnlineMatchCoordinator: NSObject,
     func drainPendingSnapshot(guestTick: UInt64) -> RaceSnapshot? {
         guard let snapshot = pendingAuthoritativeSnapshot else { return nil }
         pendingAuthoritativeSnapshot = nil
+        if let ack = pendingKeyframeAck {
+            pendingKeyframeAck = nil
+            sendSnapshotAck(ack)
+        }
         return snapshot
     }
 
