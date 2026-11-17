@@ -412,6 +412,13 @@ public enum TrackCatalog {
     /// the host's ships on some other track.
     public static var onlineTracks: [TrackGeometry] { builtInTracks }
 
+    /// Forces every online geometry to load now so the first GO after a
+    /// lobby does not pay that cost on a race frame.
+    @discardableResult
+    public static func prewarmOnlineTracks() -> Int {
+        onlineTracks.count
+    }
+
     public static func racesOnline(_ id: String) -> Bool {
         isBuiltIn(id: id)
     }
