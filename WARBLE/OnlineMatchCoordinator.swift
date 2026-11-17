@@ -922,9 +922,15 @@ final class OnlineMatchCoordinator: NSObject,
                 self.note("MATCH FOUND: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount)")
                 if !MatchDoor.shouldConfigure(
                     players: match.players.count,
-                    expected: Int(match.expectedPlayerCount)
+                    expected: Int(match.expectedPlayerCount),
+                    holdingForPlayers: MatchDoor.isHoldingForPlayers(
+                        role: self.role,
+                        outstandingInvites: self.inviteRoster.isAnyoneComing
+                    )
                 ) {
                     self.note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+                    match.disconnect()
+                    GKMatchmaker.shared().cancel()
                     self.status = .failed(reason: .emptyMatchFound)
                     return
                 }

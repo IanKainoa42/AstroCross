@@ -576,10 +576,20 @@ public struct RaceSmoothing: Sendable {
 /// invite. GameKit-free so the empty-match hang and the ignored rejoin have
 /// tests without a simulator.
 public enum MatchDoor: Equatable, Sendable {
-    /// A table with no one on it and no one still expected is dead: configuring
-    /// it used to leave the host on "MATCH FOUND: [] · EXPECTING 0".
-    public static func shouldConfigure(players: Int, expected: Int) -> Bool {
-        players > 0 || expected > 0
+    /// An invite search (or an accepted invite) can arrive from GameKit as
+    /// `[] · EXPECTING 0` before the other phone has connected. That used
+    /// to hang if we configured it with no door to wait on; build 120 then
+    /// rejected it at once and tore the match down while the invite was
+    /// still out. Hold the table when we are still waiting on someone.
+    public static func isHoldingForPlayers(role: OnlineMatchRole, outstandingInvites: Bool) -> Bool {
+        outstandingInvites || role != .automatch
+    }
+
+    /// A truly empty automatch (nobody here, nobody expected, no invite out)
+    /// should not be configured. An invite table with the same 0/0 counts
+    /// must be kept until the door or the connect watch gives up.
+    public static func shouldConfigure(players: Int, expected: Int, holdingForPlayers: Bool = false) -> Bool {
+        players > 0 || expected > 0 || holdingForPlayers
     }
 
     /// Mid-race incoming invites used to be dropped (`RACE IN PROGRESS`).

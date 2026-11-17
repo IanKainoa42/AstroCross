@@ -8,9 +8,14 @@ extension OnlineMatchCoordinator {
     func configure(_ match: GKMatch) {
         if !MatchDoor.shouldConfigure(
             players: match.players.count,
-            expected: Int(match.expectedPlayerCount)
+            expected: Int(match.expectedPlayerCount),
+            holdingForPlayers: MatchDoor.isHoldingForPlayers(
+                role: role,
+                outstandingInvites: inviteRoster.isAnyoneComing
+            )
         ) {
             note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+            match.disconnect()
             status = .failed(reason: .emptyMatchFound)
             return
         }
@@ -77,8 +82,11 @@ extension OnlineMatchCoordinator {
     /// enough to hold the table: an invite sent through the picker must not
     /// die on the plain-automatch clock the way it did for Ian, forty-five
     /// seconds after he sent it.
+    /// GameKit often reports `expectedPlayerCount == 0` on an invite table
+    /// until the first peer attaches. The roster, not that count, is what
+    /// keeps the door open.
     private var isHoldingSeatsForInvitees: Bool {
-        role == .inviter && (match?.expectedPlayerCount ?? 0) > 0
+        role == .inviter && (inviteRoster.isAnyoneComing || (match?.expectedPlayerCount ?? 0) > 0)
     }
 
     func beginDoorWatch() {
