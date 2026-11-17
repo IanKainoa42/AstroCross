@@ -793,9 +793,9 @@ final class TrackSession {
             railsSentAt = timestamp
             sentRails = state.deformation
             if !dented.isEmpty {
-                let spentAt = timestamp
+                let reserved = wearBudget.reserve(dented.reservedWireBytes, at: timestamp)
                 online.sendRails(dented) { [weak self] bytes in
-                    self?.wearBudget.spent(bytes, at: spentAt)
+                    self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
                 }
             }
         }
@@ -806,9 +806,9 @@ final class TrackSession {
             rutsSentAt = timestamp
             sentRuts = state.rutMap
             if !carved.isEmpty {
-                let spentAt = timestamp
+                let reserved = wearBudget.reserve(carved.reservedWireBytes, at: timestamp)
                 online.sendRuts(carved) { [weak self] bytes in
-                    self?.wearBudget.spent(bytes, at: spentAt)
+                    self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
                 }
             }
         }

@@ -289,6 +289,22 @@ public struct WearBudget: Sendable {
         tokens -= Double(bytes)
     }
 
+    /// Debits an estimate when a packet is enqueued, so `allows` cannot
+    /// pass another send while the first is still encoding (#25's deferred
+    /// `spent` let a second packet through).
+    @discardableResult
+    public mutating func reserve(_ bytes: Int, at now: TimeInterval) -> Int {
+        let reserved = max(0, bytes)
+        spent(reserved, at: now)
+        return reserved
+    }
+
+    /// After encode, credit or debit the difference between the reservation
+    /// and the bytes that actually went on the wire (0 if the send failed).
+    public mutating func reconcile(reserved: Int, actual: Int, at now: TimeInterval) {
+        spent(actual - reserved, at: now)
+    }
+
     private mutating func refill(at now: TimeInterval) {
         if let refilledAt, now > refilledAt {
             tokens = min(burstBytes, tokens + (now - refilledAt) * bytesPerSecond)
