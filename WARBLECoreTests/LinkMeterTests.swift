@@ -102,4 +102,26 @@ struct WearBudgetTests {
         budget.spent(2_000, at: 60)
         #expect(!allows(at: 60))
     }
+
+    @Test("A reserved estimate blocks the next packet until encode reconciles")
+    func reserveBlocksUntilReconcile() {
+        var budget = WearBudget(bytesPerSecond: 1_000, burstBytes: 2_000)
+        func allows(at now: TimeInterval) -> Bool { budget.allows(at: now) }
+        #expect(allows(at: 0))
+        let reserved = budget.reserve(1_500, at: 0)
+        #expect(reserved == 1_500)
+        #expect(allows(at: 0), "one packet may still overshoot")
+        _ = budget.reserve(1_500, at: 0)
+        #expect(!allows(at: 0), "the second reservation is already in debt")
+        budget.reconcile(reserved: 1_500, actual: 100, at: 0)
+        #expect(allows(at: 0), "unused reservation is credited back")
+        budget.reconcile(reserved: 1_500, actual: 0, at: 0)
+        #expect(allows(at: 0), "a failed send refunds the reserve")
+    }
+
+    @Test("Rail and rut reservations overestimate a tiny payload")
+    func snapshotReservationsCoverASmallDelta() {
+        #expect(RailSnapshot(RailDeformation(sampleCount: 8)).reservedWireBytes >= 256)
+        #expect(RutSnapshot(TrackRutMap(sampleCount: 8)).reservedWireBytes >= 256)
+    }
 }

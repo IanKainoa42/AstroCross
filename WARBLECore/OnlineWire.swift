@@ -540,6 +540,10 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool { indices.isEmpty }
 
+    /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
+    public var reservedWireBytes: Int { 256 + indices.count * 16 }
+
+
     /// The tick of `car`'s own pads the host had flown when it sent these
     /// rails, in the host's numbering; nil when it had none of them yet.
     public func inputTick(forCar car: Int) -> UInt64? {
@@ -705,6 +709,10 @@ public struct RutSnapshot: Codable, Equatable, Sendable {
     }
 
     public var isEmpty: Bool { indices.isEmpty }
+
+    /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
+    public var reservedWireBytes: Int { 256 + indices.count * 8 }
+
 
     // Raw bytes, as the rails, and the bins as runs: a ship wears a strip of
     // neighbours at once, so a run's start and length beat an index a bin.
