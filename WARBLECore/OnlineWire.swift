@@ -542,6 +542,21 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
 
     /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
     public var reservedWireBytes: Int { 256 + indices.count * 16 }
+    /// One packet stays at or under this so four rail sends a second, plus
+    /// ruts, remain clearly under the 16 KB/s reliable budget.
+    public static let reservedByteCap = 1_536
+
+    /// The leading samples that fit `cap`. `leftover` is true when later
+    /// samples wait for the next interval (the host must not mark those sent).
+    public func fitting(reservedByteCap cap: Int = reservedByteCap) -> (RailSnapshot, leftover: Bool) {
+        let maxCount = max(0, (cap - 256) / 16)
+        guard indices.count > maxCount else { return (self, leftover: false) }
+        var prefix = self
+        prefix.indices = Array(indices.prefix(maxCount))
+        prefix.left = Array(left.prefix(maxCount))
+        prefix.right = Array(right.prefix(maxCount))
+        return (prefix, leftover: true)
+    }
 
 
     /// The tick of `car`'s own pads the host had flown when it sent these
@@ -712,6 +727,19 @@ public struct RutSnapshot: Codable, Equatable, Sendable {
 
     /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
     public var reservedWireBytes: Int { 256 + indices.count * 8 }
+    /// Two of these a second, plus capped rails, stay under the 16 KB/s budget.
+    public static let reservedByteCap = 2_560
+
+    /// The leading bins that fit `cap`. `leftover` is true when later bins
+    /// wait for the next interval (the host must not mark those sent).
+    public func fitting(reservedByteCap cap: Int = reservedByteCap) -> (RutSnapshot, leftover: Bool) {
+        let maxCount = max(0, (cap - 256) / 8)
+        guard indices.count > maxCount else { return (self, leftover: false) }
+        var prefix = self
+        prefix.indices = Array(indices.prefix(maxCount))
+        prefix.wear = Array(wear.prefix(maxCount))
+        return (prefix, leftover: true)
+    }
 
 
     // Raw bytes, as the rails, and the bins as runs: a ship wears a strip of

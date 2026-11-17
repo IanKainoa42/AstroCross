@@ -789,12 +789,17 @@ final class TrackSession {
         if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval,
            wearBudget.allows(at: timestamp) {
             let dented = RailSnapshot(state.deformation, since: sentRails, inputTicks: acknowledger.applied)
-            sentRailRevision = state.deformation.revision
+            let (packet, leftover) = dented.fitting()
             railsSentAt = timestamp
-            sentRails = state.deformation
-            if !dented.isEmpty {
-                let reserved = wearBudget.reserve(dented.reservedWireBytes, at: timestamp)
-                online.sendRails(dented) { [weak self] bytes in
+            if leftover {
+                sentRails = packet.applied(to: sentRails ?? RailDeformation(sampleCount: packet.sampleCount))
+            } else {
+                sentRailRevision = state.deformation.revision
+                sentRails = state.deformation
+            }
+            if !packet.isEmpty {
+                let reserved = wearBudget.reserve(packet.reservedWireBytes, at: timestamp)
+                online.sendRails(packet) { [weak self] bytes in
                     self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
                 }
             }
@@ -802,12 +807,17 @@ final class TrackSession {
         if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval,
            wearBudget.allows(at: timestamp) {
             let carved = RutSnapshot(state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)
-            sentRutRevision = state.rutMap.revision
+            let (packet, leftover) = carved.fitting()
             rutsSentAt = timestamp
-            sentRuts = state.rutMap
-            if !carved.isEmpty {
-                let reserved = wearBudget.reserve(carved.reservedWireBytes, at: timestamp)
-                online.sendRuts(carved) { [weak self] bytes in
+            if leftover {
+                sentRuts = packet.applied(to: sentRuts ?? TrackRutMap(sampleCount: packet.sampleCount))
+            } else {
+                sentRutRevision = state.rutMap.revision
+                sentRuts = state.rutMap
+            }
+            if !packet.isEmpty {
+                let reserved = wearBudget.reserve(packet.reservedWireBytes, at: timestamp)
+                online.sendRuts(packet) { [weak self] bytes in
                     self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
                 }
             }
