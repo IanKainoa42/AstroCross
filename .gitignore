@@ -1,4 +1,10 @@
 DerivedData/
+*.xcarchive/
+*.xcarchive
+*.ipa
+*.dSYM/
+*.dSYM
+*.dSYM.zip
 .build/
 *.xcuserstate
 xcuserdata/
