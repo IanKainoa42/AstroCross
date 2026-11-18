@@ -22,7 +22,7 @@ platform :ios do
     sh("cd .. && xcodebuild archive -scheme WARBLE -destination \"generic/platform=iOS\" -archivePath build/WARBLE.xcarchive")
     sh("cd .. && PATH=/usr/bin:$PATH xcodebuild -exportArchive -archivePath build/WARBLE.xcarchive -exportPath build/export -exportOptionsPlist ExportOptions.plist")
     upload_to_testflight(
-      ipa: "../build/export/WARBLE.ipa",
+      ipa: "build/export/WARBLE.ipa",
       api_key_path: "AuthKey.json",
       skip_waiting_for_build_processing: true
     )
