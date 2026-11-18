@@ -12,7 +12,6 @@ final class SoundBank {
         case chime
         case railScrape
         case impactThud
-        case engineLoop
         case thrustersBackgroundLayer = "thrustersbackgroundlayer"
         case thrustersRevAlt = "thrustersrevalt"
         case releaseThrottle = "releasethrottle"
@@ -88,7 +87,7 @@ final class SoundBank {
         guard !loaded else { return }
         loaded = true
         let format = SpatialAudioCenter.shared.mixFormat
-        let loopingCues: Set<Cue> = [.engineLoop, .thrustersBackgroundLayer, .thrustersRevAlt, .thrustersRevB, .thrustersRevC]
+        let loopingCues: Set<Cue> = [.thrustersBackgroundLayer, .thrustersRevAlt, .thrustersRevB, .thrustersRevC]
         for cue in Cue.allCases {
             guard let buffer = Self.load(cue.rawValue, into: format, looping: loopingCues.contains(cue))
             else { continue }
