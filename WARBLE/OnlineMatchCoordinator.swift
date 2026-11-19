@@ -129,8 +129,15 @@ final class OnlineMatchCoordinator: NSObject,
     var onKeyframeAck: ((UInt64) -> Void)?
     @ObservationIgnored var roundTrip = RoundTripEstimator()
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
-    /// meter. Reset with each race.
-    var meter = LinkMeter()
+    /// meter. Reset with each race. Counted on every frame and every
+    /// packet, so it is not observed: the HUD read it, and each count
+    /// rebuilt the HUD at the display's rate. The HUD reads `meterReport`,
+    /// which moves once a window.
+    @ObservationIgnored var meter = LinkMeter() {
+        didSet { if meter.latest != meterReport { meterReport = meter.latest } }
+    }
+    /// The meter's last closed window, published for the HUD.
+    private(set) var meterReport: LinkMeter.Report?
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     var droppedCars: Set<Int> = []
     /// Every pilot's hull, by host car, as they said it. A pilot who has not

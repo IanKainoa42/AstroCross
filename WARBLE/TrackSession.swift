@@ -475,7 +475,7 @@ final class TrackSession {
     /// The last five seconds of the link in numbers: frames, bytes,
     /// snapshots and corrections. Nil until the first window closes.
     var meterLine: String? {
-        guard let online, let report = online.meter.latest else { return nil }
+        guard let online, let report = online.meterReport else { return nil }
         var line = report.line(role: online.isAuthoritative ? "HOST" : "GUEST")
         if isGuest { line += String(format: " · DELAY %.0f MS", smoothing.delay * 1000) }
         return line
