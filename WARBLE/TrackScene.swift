@@ -112,6 +112,10 @@ final class TrackScene: SKScene {
     /// Chunks whose rails a dent has moved since they were drawn.
     var railDirty: Set<Int> = []
     var railDrawnAt: [Int: TimeInterval] = [:]
+    /// Each chunk's footprint in `trackLayer` points, for culling.
+    var chunkBounds: [CGRect] = []
+    /// Whether each chunk's nodes are in the tree's draw list right now.
+    var chunkShown: [Bool] = []
     /// Damage arcs and smoke are drawn from these, never from fresh nodes.
     var arcPool: [SKShapeNode] = []
     var smokePool: [SKShapeNode] = []
@@ -673,6 +677,7 @@ final class TrackScene: SKScene {
         }
         build()
         guard isBuilt else { return }
+        cullChunks()
         if snapshot.deformation.revision != drawnRevision {
             refreshRails(snapshot.deformation)
         }
