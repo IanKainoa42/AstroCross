@@ -264,27 +264,66 @@ final class TrackScene: SKScene {
     /// A bridge deck is a force field: see-through, lit from inside.
     static var deckColor: SKColor { FeatureInk.lifted(FeatureInk.bridge, by: -0.35).withAlphaComponent(0.26) }
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
-    /// Seconds for a pull's chevrons to march one full step.
+    /// Seconds for the light to run once down a slope's chevrons.
     static let flowPeriod: TimeInterval = 0.9
-    /// Arc length between rows of a slope's chevrons, and between the
-    /// chevrons across a row.
-    static let slopeArrowSpacing = 0.11
-    /// A slope's colour says which way it pulls, round a wheel from the
-    /// travel: onward green, left blue, back-left purple, back red,
-    /// back-right orange, right yellow (Ian, 2026-10-29). Twelve steps, so
-    /// the marks drift through neighbouring hues like pearl.
-    static let slopeHues = 12
-    /// Pulls more than this far round from the travel are a rough patch,
-    /// not a slope: drawn as a field of little cards, like a Guess Who board.
-    static let roughPatchDegrees = 140.0
-    static let slopeWheel: [SKColor] = (0 ..< slopeHues).map { bin in
-        let degrees = -180 + (Double(bin) + 0.5) * 360 / Double(slopeHues)
-        let stops: [(Double, Double)] = [(-180, 0), (-90, 0.15), (0, 0.33), (90, 0.62), (135, 0.78), (180, 1)]
-        let upper = stops.firstIndex { $0.0 >= degrees } ?? stops.count - 1
-        let (a, b) = (stops[max(0, upper - 1)], stops[upper])
-        let hue = a.1 + (b.1 - a.1) * (degrees - a.0) / max(b.0 - a.0, 1e-9)
-        return SKColor(hue: CGFloat(hue.truncatingRemainder(dividingBy: 1)), saturation: 0.62, brightness: 1, alpha: 1)
+    /// Arc length between rows of a slope's marks, and between the marks
+    /// across a row. Sparse on purpose: a mark says which way a slope
+    /// pushes and how hard, nothing more (Ian, 2026-11-19).
+    static let slopeMarkSpacing = 0.28
+    /// A pull weaker than this draws no mark: flat ground stays bare.
+    static let slopeMarkFloor = 0.05
+    /// How hard a pull is, as a count of chevrons: one, two or three.
+    static func slopeMarkLevel(_ felt: Double) -> Int { felt < 0.7 ? 1 : felt < 1.4 ? 2 : 3 }
+    /// A slope mark's chevrons, one frame per level (`slopeMarkLevel`),
+    /// pointing along +x. All three are rows of one image, so every mark
+    /// on the glass shares a texture and SpriteKit draws them in one batch;
+    /// each frame spans the image's full width, so `x` runs uphill (0) to
+    /// downhill (1) in every frame and the flow shader needs no per-mark
+    /// data.
+    static let slopeMarkFrames: [SKTexture] = {
+        let width: CGFloat = 128, row: CGFloat = 64
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: row * 3), format: format).image { context in
+            let cg = context.cgContext
+            cg.setStrokeColor(UIColor.white.cgColor)
+            cg.setLineWidth(9)
+            cg.setLineCap(.round)
+            cg.setLineJoin(.round)
+            // Row 0 (top, in UIKit's y-down) is one chevron, row 2 three.
+            for level in 1 ... 3 {
+                let middle = row * (CGFloat(level) - 0.5)
+                let step: CGFloat = 30, deep: CGFloat = 22, half: CGFloat = 22
+                let first = width / 2 - step * CGFloat(level - 1) / 2
+                for k in 0 ..< level {
+                    let tip = first + step * CGFloat(k) + deep / 2
+                    cg.move(to: CGPoint(x: tip - deep, y: middle - half))
+                    cg.addLine(to: CGPoint(x: tip, y: middle))
+                    cg.addLine(to: CGPoint(x: tip - deep, y: middle + half))
+                }
+            }
+            cg.strokePath()
+        }
+        let atlas = SKTexture(image: image)
+        // SpriteKit's texture rects put y up: level 1 is the top third.
+        return (1 ... 3).map { level in
+            SKTexture(rect: CGRect(x: 0, y: CGFloat(3 - level) / 3, width: 1, height: 1.0 / 3), in: atlas)
+        }
+    }()
+
+    /// The one shader every slope mark wears: a soft light that runs from
+    /// the uphill end of the mark to the downhill end every `flowPeriod`,
+    /// so a mark of three chevrons lights back to front, the way it pushes.
+    /// One shader and `u_time`, no per-node actions.
+    static let slopeMarkShader = SKShader(source: """
+    void main() {
+        vec4 ink = texture2D(u_texture, v_tex_coord);
+        float head = fract(u_time / \(flowPeriod));
+        float behind = fract(head - v_tex_coord.x);
+        float glow = 0.55 + 0.45 * (1.0 - smoothstep(0.0, 0.4, behind));
+        gl_FragColor = ink * v_color_mix * glow;
     }
+    """)
     /// How many chunks' grooves are redrawn in one frame at most.
     static let rutRedrawsPerFrame = 4
     static let rutRedrawInterval: TimeInterval = 0.25
@@ -360,25 +399,17 @@ final class TrackScene: SKScene {
         let centerBerm = SKShapeNode()
         let rutLips = SKShapeNode()
         let ruts = SKShapeNode()
-        /// A pull painted as a glow that deepens toward where it pulls, in
-        /// three overlapping bands, and chevrons that march that way: one
-        /// node per beat of the march.
+        /// A berm's glow, deepening toward its rail in three overlapping
+        /// bands; it lights when a ship rides it, so it stays live.
         let bermBands = (0 ..< 3).map { _ in SKShapeNode() }
-        /// A slope's nodes come in `slopeHues` colours, one per way it can
-        /// pull, indexed `[hue][band/level/beat]`. Only a chunk with a slope
-        /// or pad on it gets them (`addSlopes`).
-        private(set) var slopeBands: [[SKShapeNode]] = []
-        /// A slope's chevrons, pointing the way it pulls: one node per beat
-        /// of the march, so they flow that way too.
-        private(set) var slopeArrows: [[SKShapeNode]] = []
-        /// The downhill half of each ring mark, filled: light, mid or deep
-        /// by how hard the slope pulls there.
-        private(set) var slopeShades: [[SKShapeNode]] = []
-        func addSlopes() {
-            func make() -> [[SKShapeNode]] { (0 ..< TrackScene.slopeHues).map { _ in (0 ..< 3).map { _ in SKShapeNode() } } }
-            (slopeBands, slopeArrows, slopeShades) = (make(), make(), make())
-        }
-        var slopeNodes: [SKShapeNode] { (slopeBands + slopeShades + slopeArrows).flatMap { $0 } }
+        /// A slope's glow toward the rail it pulls to, in three bands, the
+        /// harder the pull the more of them. Still paint: baked into
+        /// `ground` with the tarmac.
+        let slopeBands = (0 ..< 3).map { _ in SKShapeNode() }
+        /// A slope's or pad's chevron marks (`drawSlopeMarks`): sprites that
+        /// share one texture and one shader. Joins the tree only when the
+        /// chunk has any.
+        let slopeMarks = SKNode()
         let bermLip = SKShapeNode()
         /// A berm's mound of dirt, heaped up behind its rail.
         let bermMound = SKShapeNode()
@@ -405,7 +436,7 @@ final class TrackScene: SKScene {
 
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
-                + slopeNodes + bermBands
+                + slopeBands + bermBands
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
 
@@ -435,17 +466,17 @@ final class TrackScene: SKScene {
         }
 
         /// Three paintings a chunk, split where the pulsing nodes (`loose`)
-        /// sit in z: the lattice and slope bands between the tarmac and the
-        /// lines, the berm bands between the kerbs and the rails. Those
-        /// animate every frame, so they stay shape nodes.
+        /// sit in z: the lattice between the tarmac and the lines, the berm
+        /// bands between the kerbs and the rails. Those animate every
+        /// frame, so they stay shape nodes.
         let ground: Painting
         let lines: Painting
         let rails: Painting
         var paintings: [Painting] { [ground, lines, rails] }
-        var loose: [SKShapeNode] { [lattice] + slopeNodes + bermBands }
+        var loose: [SKShapeNode] { [lattice] + bermBands }
 
         init() {
-            ground = Painting(z: 0, [tarmac])
+            ground = Painting(z: 0, [tarmac] + slopeBands)
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite, hairpinMarks, bankMarks])
             rails = Painting(z: 3, [bermMound, hairpinMound, bankMound, halo, core, bermCrest, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
         }
