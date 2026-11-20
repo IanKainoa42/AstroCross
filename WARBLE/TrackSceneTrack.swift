@@ -45,6 +45,8 @@ extension TrackScene {
         trackLayer.removeAllChildren()
         actorLayer.removeAllChildren()
         chunks = []
+        chunkBounds = []
+        chunkShown = []
         ships = []
 
         let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
@@ -68,6 +70,8 @@ extension TrackScene {
             chunk.paintings.forEach { trackLayer.addChild($0.sprite) }
             chunk.loose.forEach { trackLayer.addChild($0) }
             chunks.append(chunk)
+            chunkBounds.append(footprint(of: span))
+            chunkShown.append(true)
             // A chunk up on a bridge draws over the road and ships beneath
             // it, and throws a shadow down onto them. No chunk is part deck
             // and part ground: one that was drew ground over the deck.
@@ -105,6 +109,8 @@ extension TrackScene {
                 }
             }
             draw(chunk: index, deformation: deformation)
+            // After the draw: an empty slope hue stays out of the tree.
+            applyShown(chunk: index)
 
     }
 
@@ -375,6 +381,68 @@ extension TrackScene {
             }
         }
         return (low, high)
+    }
+
+    /// A chunk's road in `trackLayer` points, out past both rails by a
+    /// margin wide enough for a dent, a berm band or a slope ring.
+    func footprint(of span: Range<Int>) -> CGRect {
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for i in span.lowerBound ... min(span.upperBound, track.samples.count - 1) {
+            let sample = track.samples[i]
+            for edge in [sample.point + sample.normal * track.leftWidth[i], sample.point - sample.normal * track.rightWidth[i]] {
+                low = simd_min(low, edge)
+                high = simd_max(high, edge)
+            }
+        }
+        let a = point(low), b = point(high)
+        let margin = max(48, CGFloat(configuration.shipRadius) * pointsPerUnit * 4)
+        return CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y).insetBy(dx: -margin, dy: -margin)
+    }
+
+    /// The glass in `trackLayer` points, with a margin so a chunk is back in
+    /// the tree before it slides into view.
+    func visibleTrackRect() -> CGRect? {
+        guard let view, view.bounds.width > 1, view.bounds.height > 1 else { return nil }
+        let b = view.bounds
+        var rect = CGRect.null
+        for corner in [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY)] {
+            let local = convert(convertPoint(fromView: corner), to: trackLayer)
+            rect = rect.union(CGRect(origin: local, size: .zero))
+        }
+        guard !rect.isNull, rect.width.isFinite, rect.height.isFinite else { return nil }
+        return rect.insetBy(dx: -rect.width * 0.25, dy: -rect.height * 0.25)
+    }
+
+    /// Takes the chunks off the glass out of the draw list. SpriteKit culls
+    /// on its own, but to cull a shape node it strokes the node's whole path
+    /// again (`CGPathCreateCopyByStrokingPath`) on every frame, on the main
+    /// thread -- and every chunk keeps its lattice, slope rings and berm
+    /// bands as live shape nodes, so the whole lap's rings were stroked
+    /// every frame just to learn they were off screen.
+    func cullChunks() {
+        guard let visible = visibleTrackRect() else { return }
+        for index in chunks.indices where index < chunkBounds.count {
+            let show = chunkBounds[index].intersects(visible)
+            guard show != chunkShown[index] else { continue }
+            chunkShown[index] = show
+            applyShown(chunk: index)
+        }
+    }
+
+    /// Puts a chunk's nodes in or out of the draw list. A loose shape node
+    /// with nothing to draw stays out even on screen: most chunks carry a
+    /// dozen hues of slope rings they never use, and SpriteKit visits every
+    /// one of them every frame all the same.
+    func applyShown(chunk index: Int) {
+        guard chunks.indices.contains(index), index < chunkShown.count else { return }
+        let show = chunkShown[index]
+        let chunk = chunks[index]
+        for node in chunk.loose {
+            node.isHidden = !show || (node.path?.isEmpty ?? true)
+        }
+        chunk.paintings.forEach { $0.sprite.isHidden = !show }
+        chunk.shadow.isHidden = !show
     }
 
     /// Chunks of at most `chunkSize` samples, cut again wherever the track
@@ -1037,6 +1105,7 @@ extension TrackScene {
         chunk.ground.dirty = true
         chunk.rails.dirty = true
         if !red.isEmpty || !white.isEmpty { chunk.lines.dirty = true }
+        applyShown(chunk: index)
     }
 
     /// One shape node's path and paint, as a value a bake can carry off
