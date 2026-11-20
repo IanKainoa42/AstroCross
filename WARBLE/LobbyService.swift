@@ -77,23 +77,38 @@ final class LobbyService {
 
     /// CloudKit is resolved on first use, never at construction.
     ///
-    /// `CKContainer(identifier:)` raises rather than throws when the app holds
-    /// no entitlement for that container, and an unsigned build has no
-    /// entitlements at all — so building it in a stored property took the whole
-    /// process down at launch instead of merely costing us the lobby.
+    /// `CKContainer(identifier:)` traps the process when the signed app has no
+    /// entitlement for that container. The garage calls `refresh()` as soon as
+    /// the window opens, so that initializer has to be skipped when the
+    /// signature does not carry the container — a store profile without iCloud
+    /// used to take the whole app down on open.
     ///
     /// Ignored by observation: nothing renders it, and the accessor below
     /// assigns it from a getter SwiftUI may call mid-update.
     @ObservationIgnored private var resolvedContainer: CKContainer?
 
-    private var container: CKContainer {
+    private var container: CKContainer? {
         if let resolvedContainer { return resolvedContainer }
+        guard Self.signatureIncludesCloudKit else { return nil }
         let made = CKContainer(identifier: Self.containerIdentifier)
         resolvedContainer = made
         return made
     }
 
-    private var database: CKDatabase { container.publicCloudDatabase }
+    /// The code signature embeds the entitlements plist in the executable.
+    /// When distribution signing drops iCloud, the container identifier is
+    /// absent from that blob and `CKContainer(identifier:)` must not run.
+    private static let signatureIncludesCloudKit: Bool = {
+        guard let url = Bundle.main.executableURL,
+              let bytes = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
+        return ExecutableEntitlements.contains(
+            key: "com.apple.developer.icloud-container-identifiers",
+            value: containerIdentifier,
+            in: bytes
+        )
+    }()
+
+    private var database: CKDatabase? { container?.publicCloudDatabase }
     private var heartbeatTask: Task<Void, Never>?
     private var isStarted = false
 
@@ -139,6 +154,12 @@ final class LobbyService {
     }
 
     private func checkAccount() async {
+        guard let container else {
+            if case .offline = availability { return }
+            note("ICLOUD: NO ENTITLEMENT")
+            availability = .offline("Lobby unavailable in this build")
+            return
+        }
         do {
             let status = try await container.accountStatus()
             switch status {
@@ -214,6 +235,7 @@ final class LobbyService {
         // A pilot who never signed in to Game Center still gets an iCloud
         // verdict instead of a spinner that never lands.
         if availability == .checking { await checkAccount() }
+        guard container != nil else { return }
         let now = Date.now
         do {
             // Read a week of pilot records so any pilot who has launched a newer
@@ -255,6 +277,7 @@ final class LobbyService {
         var found: [CKRecord] = []
         var results: [(CKRecord.ID, Result<CKRecord, Error>)]
         var cursor: CKQueryOperation.Cursor?
+        guard let database else { return [] }
         do {
             (results, cursor) = try await database.records(matching: query, resultsLimit: 200)
         } catch let error as CKError where error.code == .unknownItem {
@@ -709,6 +732,7 @@ final class LobbyService {
     // MARK: - Plumbing
 
     private func save(_ record: CKRecord, policy: CKModifyRecordsOperation.RecordSavePolicy) async throws -> CKRecord {
+        guard let database else { throw CKError(.notAuthenticated) }
         let (saveResults, _) = try await database.modifyRecords(
             saving: [record], deleting: [], savePolicy: policy, atomically: true
         )
