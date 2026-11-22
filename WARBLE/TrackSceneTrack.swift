@@ -13,7 +13,12 @@ extension TrackScene {
     func build() {
         guard !isBuilt, size.width > 1, size.height > 1 else { return }
         if !builtSinceReset, CACurrentMediaTime() < layoutQuietAt { return }
-        let deadline = CACurrentMediaTime() + Self.buildFrameSeconds
+        // During the lights the grid is still, so a slightly longer slice
+        // finishes the track before the green instead of spilling 50–60 ms
+        // frames into the first seconds of the race (build 123).
+        let budget = snapshot?.phase == .countdown ? 0.010 : Self.buildFrameSeconds
+        let chunkLimit = snapshot?.phase == .countdown ? Self.chunksPerBuildFrame * 2 : Self.chunksPerBuildFrame
+        let deadline = CACurrentMediaTime() + budget
         if !buildProgress.prepared {
             prepareBuild()
             // Backdrop and star-field paint can fill the budget on their
@@ -26,7 +31,7 @@ extension TrackScene {
             ?? RailDeformation(sampleCount: track.samples.count)
         var built = 0
         while !buildProgress.isComplete,
-              built < Self.chunksPerBuildFrame,
+              built < chunkLimit,
               CACurrentMediaTime() < deadline {
             let slice = buildProgress.take(1)
             guard let index = slice.first else { break }
