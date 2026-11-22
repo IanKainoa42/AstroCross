@@ -1,0 +1,338 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 3
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 7
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 7
+      }
+    }
+  ],
+  "blurb" : "Two long straights and two big bends. Flat out, all lines.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.0695811948468108,
+        "piece" : 2
+      },
+      "offset" : 0.13,
+      "reach" : 2.1,
+      "side" : 0
+    }
+  ],
+  "id" : "soggygram",
+  "insideBerms" : [
+
+  ],
+  "name" : "Soggy Gram",
+  "pieces" : [
+    {
+      "halfWidth" : 0.58,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.4
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.5
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "depth" : 0.4,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.6583746992517833,
+          "piece" : 1
+        },
+        {
+          "along" : 0.48038057740498635,
+          "piece" : 3
+        },
+        {
+          "along" : 0.127520434484275,
+          "piece" : 4
+        }
+      ],
+      "startSide" : 1,
+      "width" : 2.2
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.2,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.46013182251577467,
+          "piece" : 4
+        },
+        {
+          "along" : 0.7394211596551276,
+          "piece" : 4
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 1.6
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.31,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.4166486274725794,
+          "piece" : 5
+        },
+        {
+          "along" : 0.9423948728831714,
+          "piece" : 5
+        },
+        {
+          "along" : 0.4377079636240156,
+          "piece" : 7
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 1.3
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.2,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.4880374449091956,
+          "piece" : 8
+        },
+        {
+          "along" : 0.7347617512099464,
+          "piece" : 8
+        },
+        {
+          "along" : 0.5610774397968299,
+          "piece" : 0
+        },
+        {
+          "along" : 0.7899155489632705,
+          "piece" : 0
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 1,
+      "width" : 1.2
+    }
+  ],
+  "slopes" : [
+    {
+      "angle" : -90,
+      "depth" : 1.6,
+      "from" : {
+        "along" : 0.12821092461653175,
+        "piece" : 0
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.7834122037640382,
+        "piece" : 1
+      }
+    },
+    {
+      "angle" : -90,
+      "depth" : 1.4,
+      "from" : {
+        "along" : 0.8114009870668109,
+        "piece" : 4
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.7834122037640395,
+        "piece" : 5
+      }
+    },
+    {
+      "angle" : -75,
+      "depth" : 1.9,
+      "from" : {
+        "along" : 0.7810985884145799,
+        "piece" : 6
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.7500322851241581,
+        "piece" : 7
+      }
+    },
+    {
+      "depth" : 1.75,
+      "from" : {
+        "along" : 0.025701086731273033,
+        "piece" : 8
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.6089609556759508,
+        "piece" : 8
+      }
+    },
+    {
+      "angle" : -105,
+      "depth" : 1.15,
+      "from" : {
+        "along" : 0.18332229138178524,
+        "piece" : 4
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.5900028974787811,
+        "piece" : 4
+      }
+    },
+    {
+      "angle" : -60,
+      "depth" : 1.8,
+      "from" : {
+        "along" : 0.45881179794128785,
+        "piece" : 2
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.066651625698222,
+        "piece" : 4
+      }
+    }
+  ]
+}

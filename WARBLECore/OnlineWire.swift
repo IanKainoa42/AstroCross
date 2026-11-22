@@ -150,7 +150,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 63: snapshots are a keyframe plus residuals against an acked
     /// keyframe (`snapshotDelta` / `snapshotAck`); an older peer cannot
     /// reconstruct the race from a delta.
-    public static let currentVersion: UInt16 = 63
+    public static let currentVersion: UInt16 = 64
 
     public var version: UInt16
     public var sequence: UInt64
