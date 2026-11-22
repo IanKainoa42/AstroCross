@@ -209,6 +209,18 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     /// A zap (the bolt pad) floods the holder's engine; a sling (the beam
     /// pad) flings `car` along its own nose. `from` is `car`, `to` the holder.
     case countered(car: Int, holder: Int, zap: Bool, from: SIMD2<Double>, to: SIMD2<Double>)
+
+    /// Laps, the flag, wrecks and launches must arrive; scrapes and glances
+    /// can drop — they are only sparks on someone else's ship.
+    public var needsReliability: Bool {
+        switch self {
+        case .lapCompleted, .carFinished, .carWrecked, .raceFinished,
+             .launch, .relit, .boltHit, .ropeSnapped, .countered:
+            true
+        case .railStrike, .shipContact, .impact, .boltFired, .ropeCast:
+            false
+        }
+    }
 }
 
 /// A ship's start. The lights hold on red for a random beat, so a launch

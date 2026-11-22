@@ -116,15 +116,15 @@ final class TrackSession {
     /// The rails as the guests have them: each packet is the dents since.
     @ObservationIgnored private var sentRails: RailDeformation?
     @ObservationIgnored private var railsSentAt: CFTimeInterval = 0
-    private static let snapshotEveryTicks: UInt64 = 4
-    private static let railInterval: CFTimeInterval = 0.25
+    private static let snapshotEveryTicks: UInt64 = LinkBudget.snapshotEveryTicks
+    private static let railInterval: CFTimeInterval = LinkBudget.railInterval
     /// Ruts go as deltas against the map as last sent, about once a second:
     /// a guest's own ship is channelled by them on the host, so its
     /// prediction should be too, and it gets to see them.
     @ObservationIgnored private var sentRutRevision: UInt64 = 0
     @ObservationIgnored private var rutsSentAt: CFTimeInterval = 0
     @ObservationIgnored private var sentRuts: TrackRutMap?
-    private static let rutInterval: CFTimeInterval = RutSnapshot.interval
+    private static let rutInterval: CFTimeInterval = LinkBudget.rutInterval
     /// Reliable bytes a second for rails and ruts together (build 109): a
     /// delta over budget waits, and the next packet carries it.
     @ObservationIgnored private var wearBudget = WearBudget()
@@ -183,6 +183,13 @@ final class TrackSession {
     /// glide instead of stair-stepping when packets bunch up.
     @ObservationIgnored private var fieldSmoothing = RaceSmoothing()
     @ObservationIgnored private var lastInputTick: UInt64 = 0
+    /// Wall clock of the last pad packet. Inputs go out at
+    /// `LinkBudget.inputSendHz`, not once a display frame.
+    @ObservationIgnored private var lastInputSentAt: CFTimeInterval = 0
+    /// The launch reaction only needs to cross the wire once.
+    @ObservationIgnored private var sentLaunchReaction = false
+    @ObservationIgnored private var pendingCosmeticEvents: [TrackEvent] = []
+    @ObservationIgnored private var cosmeticEventsSentAt: CFTimeInterval = 0
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     @ObservationIgnored private var transit = 0.0
     private static let transitSlewPerSecond = 0.02
@@ -489,6 +496,10 @@ final class TrackSession {
         // callbacks pointing at an object already gone, and the race freezes.
         // Same bug ASTROSPIKE fixed on 2026-09-07.
         snapshotStream.reset()
+        lastInputSentAt = 0
+        sentLaunchReaction = false
+        pendingCosmeticEvents = []
+        cosmeticEventsSentAt = 0
         if let online, !online.isAuthoritative {
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
@@ -796,7 +807,7 @@ final class TrackSession {
                 online.sendSnapshotDelta(delta)
             }
         }
-        if !events.isEmpty { online.sendEvents(events) }
+        flushEvents(events, to: online, at: timestamp)
         // Once every pilot is in, nobody flies the dents and wear any more:
         // the field's settle carves at 20x and its deltas were what drowned
         // the link at the flag. The next race starts from a clean track.
@@ -836,6 +847,20 @@ final class TrackSession {
                     self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
                 }
             }
+        }
+    }
+
+    /// Durable events go reliable at once. Scrapes and glances wait for a
+    /// short batch on the unreliable channel so a ten-car field cannot
+    /// spend 7 KB/s of reliable traffic on sparks.
+    private func flushEvents(_ events: [TrackEvent], to online: OnlineMatchCoordinator, at timestamp: CFTimeInterval) {
+        let durable = events.filter(\.needsReliability)
+        pendingCosmeticEvents += events.filter { !$0.needsReliability }
+        if !durable.isEmpty { online.sendEvents(durable) }
+        if timestamp - cosmeticEventsSentAt >= LinkBudget.cosmeticEventInterval, !pendingCosmeticEvents.isEmpty {
+            online.sendEventsUnreliable(pendingCosmeticEvents)
+            pendingCosmeticEvents = []
+            cosmeticEventsSentAt = timestamp
         }
     }
 
@@ -929,14 +954,23 @@ final class TrackSession {
                     predicted += events
                 }
             }
-            // One packet a frame, always, even when the clock is already at
-            // cap and the step loop did not run. Sending inside the catch-up
-            // loop (every two ticks, up to six a frame) is what burst the
-            // link at the flag.
-            heldPads.tick = tick
-            heldPads.launchReaction = guestLaunchReaction
-            lastInputTick = tick
-            online?.sendInput(heldPads)
+            // At most 60 packets a second, whatever the display's rate. One
+            // packet a frame on a 120 Hz phone is what jumped guest upload
+            // from ~16 KB/s (build 122, 60 Hz phone) to ~31 KB/s (build 123).
+            // Sending inside the catch-up loop (every two ticks, up to six
+            // a frame) is what burst the link at the flag on earlier builds.
+            if timestamp - lastInputSentAt >= LinkBudget.inputSendInterval {
+                lastInputSentAt = timestamp
+                heldPads.tick = tick
+                if sentLaunchReaction {
+                    heldPads.launchReaction = nil
+                } else {
+                    heldPads.launchReaction = guestLaunchReaction
+                    if guestLaunchReaction != nil { sentLaunchReaction = true }
+                }
+                lastInputTick = tick
+                online?.sendInput(heldPads)
+            }
         }
         if ownShipFlying {
             replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0

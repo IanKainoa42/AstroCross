@@ -45,6 +45,7 @@ struct LobbyView: View {
             GeometryReader { geo in
                 Color.clear.task(id: "prewarm-\(Int(geo.size.width))x\(Int(geo.size.height))") {
                     TrackCatalog.prewarmOnlineTracks()
+                    SoundBank.shared.warm()
                     await TrackScenePrewarm.scenery(size: geo.size, scale: TrackScenePrewarm.displayScale)
                 }
             }
