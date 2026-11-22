@@ -401,7 +401,7 @@ public enum TrackCatalog {
         return builtInTracks.filter { !customIDs.contains($0.id) } + customTracks
     }
 
-    public static let defaultID = "iansmaze"
+    public static let defaultID = "soggygram"
 
     public static func contains(_ id: String) -> Bool {
         blueprints.contains { $0.id == id }
