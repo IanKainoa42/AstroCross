@@ -58,12 +58,19 @@ public struct InputAcknowledger: Equatable, Sendable {
     /// a pad packet that arrives early must not tell a guest the host has flown
     /// ticks it has not reached yet, which was snapping the guest backwards on
     /// a bursty link.
-    public mutating func step(inputs: [Int: PlayerInput], hostTick: UInt64) {
+    public mutating func step(inputs: [Int: PlayerInput], hostTick: UInt64, delay: Int = 0) {
         var next: [Int: UInt64] = [:]
         for (seat, input) in inputs {
-            let walked = (applied[seat] ?? 0) + 1
-            let uncapped = max(walked, input.tick)
-            next[seat] = min(uncapped, hostTick)
+            if delay > 0 {
+                // The pad is the sample flown at hostTick (sample + D).
+                // Walking toward hostTick would ack samples the host has
+                // not flown and wipe the guest's replay history.
+                next[seat] = min(input.tick, hostTick)
+            } else {
+                let walked = (applied[seat] ?? 0) + 1
+                let uncapped = max(walked, input.tick)
+                next[seat] = min(uncapped, hostTick)
+            }
         }
         applied = next
     }
@@ -114,6 +121,12 @@ public struct InputHistory: Equatable, Sendable {
         entries.drop { $0.tick <= tick }
     }
 
+    /// The pad sampled at `tick`, or the last one at or before it (held).
+    public func sample(at tick: UInt64) -> PlayerInput? {
+        if let exact = entries.last(where: { $0.tick == tick }) { return exact }
+        return entries.last(where: { $0.tick <= tick })
+    }
+
     public mutating func removeAll() {
         entries.removeAll()
     }
@@ -142,6 +155,11 @@ public struct ShipPredictor: Sendable {
     /// A correction past this is not eased but snapped: the ship was knocked
     /// somewhere else entirely, and easing it there would look like a slide.
     public var snapDistance: Double
+    /// Shared input delay, in physics ticks. 0 is pre-delay behaviour:
+    /// a sample is flown the tick it is stamped. When D > 0, history still
+    /// records the sample tick (what the host will acknowledge) but the
+    /// ship is flown with the sample from `tick - D`, matching the host.
+    public var inputDelayTicks = 0
 
     /// The ship as the guest's own flying has it, at `tick`, before any
     /// easing. Read `displayed` to draw it.
@@ -253,7 +271,7 @@ public struct ShipPredictor: Sendable {
         guard history.record(input) else { return [] }
         if replayCarryover != nil { return [] }
         tick = input.tick
-        return fly(input, phase: phase)
+        return fly(delayedControl(forApplyTick: input.tick, fallback: input), phase: phase)
     }
 
     /// The host's word on the ship, as it stood once the host had flown the
@@ -290,15 +308,26 @@ public struct ShipPredictor: Sendable {
         let shownBefore = displayed
         self.acknowledgedTick = acknowledgedTick
         history.acknowledge(through: acknowledgedTick)
+        // History is stamped with sample ticks; arms, dents and wear are
+        // stamped with the apply tick the host actually flew (sample + D).
+        let appliedAck: UInt64
+        if inputDelayTicks > 0 {
+            appliedAck = field?.tick ?? SharedInputDelay.applyTick(
+                forSampleTick: acknowledgedTick,
+                delay: inputDelayTicks
+            )
+        } else {
+            appliedAck = acknowledgedTick
+        }
 
         // The trigger and rope as they stood once this ship had flown the
         // acknowledged tick here; the host's snapshot has the last word on
         // whether a rope is out at all.
-        if let flown = armsLog.last(where: { $0.tick == acknowledgedTick }) {
+        if let flown = armsLog.last(where: { $0.tick == appliedAck }) {
             arms = flown.arms
             elapsed = flown.elapsed
         }
-        armsLog.removeAll { $0.tick < acknowledgedTick }
+        armsLog.removeAll { $0.tick < appliedAck }
         if let field {
             self.field = field.cars
             fieldTick = acknowledgedTick
@@ -324,8 +353,14 @@ public struct ShipPredictor: Sendable {
         rutMap = ruts
         self.railsTick = railsTick
         self.rutsTick = rutsTick
-        ownBends.removeAll { $0.tick <= railsTick || $0.tick > acknowledgedTick }
-        ownWear.removeAll { $0.tick <= rutsTick || $0.tick > acknowledgedTick }
+        let railsApply = inputDelayTicks > 0
+            ? SharedInputDelay.applyTick(forSampleTick: railsTick, delay: inputDelayTicks)
+            : railsTick
+        let rutsApply = inputDelayTicks > 0
+            ? SharedInputDelay.applyTick(forSampleTick: rutsTick, delay: inputDelayTicks)
+            : rutsTick
+        ownBends.removeAll { $0.tick <= railsApply || $0.tick > appliedAck }
+        ownWear.removeAll { $0.tick <= rutsApply || $0.tick > appliedAck }
         for own in ownBends { press(own.bend) }
         for own in ownWear { carve(own.wear) }
 
@@ -367,8 +402,15 @@ public struct ShipPredictor: Sendable {
             snapCount += 1
             return 0
         } else {
-            armsLog.removeAll { $0.tick > acknowledgedTick }
-            replayCursor = acknowledgedTick
+            armsLog.removeAll { $0.tick > appliedAck }
+            // With a shared delay the authoritative car is at the host's
+            // apply tick (sample ack plus D). D = 0 keeps the old cursor
+            // so existing prediction tests stay bit-identical.
+            if inputDelayTicks > 0 {
+                replayCursor = appliedAck
+            } else {
+                replayCursor = acknowledgedTick
+            }
             replayed = replayPending(phase: phase, budget: &replayBudget)
         }
 
@@ -448,7 +490,8 @@ public struct ShipPredictor: Sendable {
     }
 
     private var hasPendingReplay: Bool {
-        history.unacknowledged(after: replayCursor).first != nil
+        if inputDelayTicks > 0 { return replayCursor < tick }
+        return history.unacknowledged(after: replayCursor).first != nil
     }
 
     private func shouldHardSnap(hostTick: UInt64?, newest: UInt64) -> Bool {
@@ -461,14 +504,44 @@ public struct ShipPredictor: Sendable {
 
     private mutating func replayPending(phase: RacePhase, budget: inout Int) -> Int {
         var replayed = 0
-        for input in history.unacknowledged(after: replayCursor) {
-            guard replayed < budget else { break }
-            _ = fly(input, phase: phase)
-            replayCursor = input.tick
-            replayed += 1
+        if inputDelayTicks > 0 {
+            while replayCursor < tick, replayed < budget {
+                let apply = replayCursor &+ 1
+                let fallback = history.sample(at: apply) ?? PlayerInput.idle(tick: apply)
+                _ = fly(delayedControl(forApplyTick: apply, fallback: fallback), phase: phase)
+                replayCursor = apply
+                replayed += 1
+            }
+        } else {
+            for input in history.unacknowledged(after: replayCursor) {
+                guard replayed < budget else { break }
+                _ = fly(input, phase: phase)
+                replayCursor = input.tick
+                replayed += 1
+            }
         }
         budget -= replayed
         return replayed
+    }
+
+    /// Control the host will fly at `applyTick`: the sample from D ticks
+    /// ago, stamped with the apply tick so arms and wear line up with the
+    /// engine clock.
+    private func delayedControl(forApplyTick apply: UInt64, fallback: PlayerInput) -> PlayerInput {
+        let sampleAt = SharedInputDelay.sampleTick(forApplyTick: apply, delay: inputDelayTicks)
+        if let found = history.sample(at: sampleAt) {
+            var control = found
+            control.tick = apply
+            return control
+        }
+        // No sample yet at T-D (the first D ticks of a race): fly idle,
+        // matching an empty host buffer, not the live pad.
+        if inputDelayTicks > 0 {
+            return PlayerInput.idle(tick: apply)
+        }
+        var control = fallback
+        control.tick = apply
+        return control
     }
 
     private mutating func blendToCarryoverAnchor() {

@@ -616,9 +616,26 @@ extension OnlineMatchCoordinator {
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
         racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
-        note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
-        send(.go(race: lobby.race, tuning: hostTuning, series: series), mode: .reliable)
+        let rtt = Double(pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+        let delay = SharedInputDelay.resolvedTicks(
+            policy: SharedInputDelay.Policy.load(),
+            rttMilliseconds: rtt
+        )
+        inputDelayTicks = delay
+        lateInputCount = 0
+        hostApplyTick = 0
+        let delayMs = SharedInputDelay.milliseconds(forTicks: delay)
+        note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES · SHARED \(delay)T \(delayMs)MS")
+        send(.go(race: lobby.race, tuning: hostTuning, series: series, inputDelayTicks: delay), mode: .reliable)
         beginRace(lobby.race)
+    }
+
+    func sendInputDelay(_ ticks: Int) {
+        guard isAuthoritative, stage == .racing, lifecycle.acceptsGameplayData else { return }
+        inputDelayTicks = ticks
+        let delayMs = SharedInputDelay.milliseconds(forTicks: ticks)
+        note("SHARED \(ticks)T \(delayMs)MS")
+        send(.inputDelay(ticks: ticks), mode: .reliable)
     }
 
     private func beginRace(_ number: Int) {
@@ -902,6 +919,7 @@ extension OnlineMatchCoordinator {
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
                   seat != 0, seating[playerID] == seat else { return }
             guard reclaimIfBack(playerID, car: seat) else { return }
+            countLateInputs(values)
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
             if buffer.accept(values, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
@@ -919,12 +937,16 @@ extension OnlineMatchCoordinator {
             lobby = update
             series = update.series
             stage = .lobby
-        case let .go(number, tuning, table):
+        case let .go(number, tuning, table, delay):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race,
                   !refuses(tuning, from: playerID) else { return }
             hostTuning = tuning
             series = table
-            note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
+            inputDelayTicks = max(0, delay)
+            lateInputCount = 0
+            hostApplyTick = 0
+            let delayMs = SharedInputDelay.milliseconds(forTicks: inputDelayTicks)
+            note("GO · RACE \(number) · \(tuning.trackID.uppercased()) · SHARED \(inputDelayTicks)T \(delayMs)MS")
             beginRace(number)
         case let .seating(plan, tuning):
             let localID = GKLocalPlayer.local.gamePlayerID
@@ -996,6 +1018,11 @@ extension OnlineMatchCoordinator {
                 sendHandshake()
             }
             startIfEveryoneReady()
+        case let .inputDelay(ticks):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
+            inputDelayTicks = max(0, ticks)
+            let delayMs = SharedInputDelay.milliseconds(forTicks: inputDelayTicks)
+            note("SHARED \(inputDelayTicks)T \(delayMs)MS")
         case let .profile(seat, hull):
             // Only a seated pilot can name a car, and only their own; a
             // profile that lands before the seating plan is dropped and

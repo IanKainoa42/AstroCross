@@ -38,6 +38,10 @@ public struct LinkMeter: Sendable {
         public var encodeMillisecondsMax: Double
         public var maxReplayStepsPerFrame: Int
         public var carryoverFrames: Int
+        /// Agreed shared input delay at the close of the window.
+        public var inputDelayTicks: Int
+        /// Guest samples that arrived after their apply tick this window.
+        public var lateInputs: Int
 
         /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0 · REPLAY 8 CARRY 2`
         public func line(role: String) -> String {
@@ -75,6 +79,9 @@ public struct LinkMeter: Sendable {
             if maxReplayStepsPerFrame > 0 || carryoverFrames > 0 {
                 parts.append("REPLAY \(maxReplayStepsPerFrame) CARRY \(carryoverFrames)")
             }
+            parts.append(
+                "SHARED \(inputDelayTicks)T \(SharedInputDelay.milliseconds(forTicks: inputDelayTicks))MS LATE \(lateInputs)"
+            )
             return parts.joined(separator: " · ")
         }
 
@@ -121,6 +128,8 @@ public struct LinkMeter: Sendable {
     private var maxReplaySteps = 0
     private var carryoverFrames = 0
     private var intervals: [Double] = []
+    private var inputDelayTicks = 0
+    private var lateInputs = 0
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?
@@ -177,7 +186,9 @@ public struct LinkMeter: Sendable {
             encodeMillisecondsP50: Report.percentile50(encodeSamples.sorted()),
             encodeMillisecondsMax: encodeSamples.max() ?? 0,
             maxReplayStepsPerFrame: maxReplaySteps,
-            carryoverFrames: carryoverFrames
+            carryoverFrames: carryoverFrames,
+            inputDelayTicks: inputDelayTicks,
+            lateInputs: lateInputs
         )
         latest = report
         self.windowStart = now
@@ -203,6 +214,7 @@ public struct LinkMeter: Sendable {
         maxReplaySteps = 0
         carryoverFrames = 0
         intervals = []
+        lateInputs = 0
         return report
     }
 
@@ -239,6 +251,14 @@ public struct LinkMeter: Sendable {
         correctionSum += distance
         largestCorrection = max(largestCorrection, distance)
         if snapped { snaps += 1 }
+    }
+
+    public mutating func noteInputDelay(_ ticks: Int) {
+        inputDelayTicks = max(0, ticks)
+    }
+
+    public mutating func noteLateInputs(_ count: Int) {
+        lateInputs += max(0, count)
     }
 
     public mutating func recordDecode(milliseconds: Double) {

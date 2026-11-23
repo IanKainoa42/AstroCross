@@ -104,6 +104,33 @@ final class OnlineMatchCoordinator: NSObject,
     }
     /// Smoothed RTT in simulation ticks; bootstrap before the first ping.
     var roundTripTicks: UInt64 { roundTrip.ticks() }
+    /// Agreed Smash-style shared input delay, in physics ticks. The host
+    /// decides; guests follow `.go` and `.inputDelay`. 0 is pre-delay feel.
+    var inputDelayTicks = 0
+    /// The last tick the host engine has already flown, for late counting.
+    @ObservationIgnored var hostApplyTick: UInt64 = 0
+    /// Guest samples whose apply tick had already passed when they arrived.
+    @ObservationIgnored var lateInputCount = 0
+
+    func noteHostApplyTick(_ tick: UInt64) { hostApplyTick = tick }
+
+    /// Count samples that missed their apply tick. They still go in the
+    /// buffer so the next step can fly them as held.
+    func countLateInputs(_ values: [PlayerInput]) {
+        for input in values where SharedInputDelay.isLate(
+            sampleTick: input.tick,
+            hostApplyTick: hostApplyTick,
+            delay: inputDelayTicks
+        ) {
+            lateInputCount += 1
+        }
+    }
+
+    func takeLateInputs() -> Int {
+        let count = lateInputCount
+        lateInputCount = 0
+        return count
+    }
     #if DEBUG
     private(set) var guestIngress = GuestIngressStats()
     func recordGuestIngressSnapshot(
