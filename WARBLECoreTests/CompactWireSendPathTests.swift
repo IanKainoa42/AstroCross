@@ -135,7 +135,139 @@ struct CompactWireSendPathTests {
         #expect(data.starts(with: ac28))
     }
 
-    private func payloadLabel(_ payload: WirePayload) -> String {
+    @Test func aOneTickTrailingRunStillEncodesAndDecodes() throws {
+        let pad = PlayerInput(tick: 900, torque: 0.5, thrust: true, fire: true).quantized()
+        let data = try WireCodec().encode(WireEnvelope(sequence: 1, payload: .input(seat: 1, race: 1, values: [pad])))
+        #expect(data.starts(with: ac28))
+        let decoded = try WireCodec().decode(data)
+        guard case let .input(_, _, values) = decoded.payload else {
+            Issue.record("expected input")
+            return
+        }
+        #expect(values.map(\.tick) == [900])
+        #expect(values[0].fire)
+    }
+
+    @Test func aClockJumpDropsTheStaleRunAndLatchesAnUnackedFire() {
+        var old = (1 ... 24).map {
+            PlayerInput(tick: UInt64($0), torque: 0.2, thrust: true).quantized()
+        }
+        old[19].fire = true // tick 20, not yet acked
+        let held = PlayerInput(tick: 0, torque: 0.2, thrust: true).quantized()
+        let window = GuestInputWindow.prepared(old, held: held, tick: 500)
+        #expect(window.map(\.tick) == [500], "stale 1...24 should not ship after a jump to 500")
+        #expect(window[0].fire, "the unacked fire on tick 20 must ride the new clock")
+        #expect(window[0].thrust)
+    }
+
+    @Test func anAlreadyAckedFireIsNotReplayedOnAJump() {
+        let old = (1 ... 24).map {
+            PlayerInput(tick: UInt64($0), torque: 0, thrust: true, fire: $0 == 20).quantized()
+        }
+        let held = PlayerInput(tick: 0, torque: 0, thrust: true).quantized()
+        let window = GuestInputWindow.prepared(old, held: held, tick: 500, acknowledgedTick: 24)
+        #expect(window.map(\.tick) == [500])
+        #expect(!window[0].fire)
+    }
+
+    @Test func alreadyAppliedTicksAreTrimmedFromTheWindow() {
+        let pads = (1 ... 24).map {
+            PlayerInput(tick: UInt64($0), torque: 0.1, thrust: true, fire: $0 == 24).quantized()
+        }
+        let held = pads.last!
+        let window = GuestInputWindow.prepared(pads, held: held, tick: 24, acknowledgedTick: 20)
+        #expect(window.map(\.tick) == Array(21 ... 24).map(UInt64.init))
+        #expect(window.last?.fire == true)
+    }
+
+    @Test func sendFailureLoggingBurstsThenRateLimits() {
+        #expect(GuestInputWindow.shouldLogFailure(count: 1, now: 0, lastLoggedAt: nil))
+        #expect(GuestInputWindow.shouldLogFailure(count: 3, now: 0.1, lastLoggedAt: 0))
+        #expect(!GuestInputWindow.shouldLogFailure(count: 4, now: 1, lastLoggedAt: 0))
+        #expect(!GuestInputWindow.shouldLogFailure(count: 30, now: 4.9, lastLoggedAt: 0))
+        #expect(GuestInputWindow.shouldLogFailure(count: 31, now: 5, lastLoggedAt: 0))
+        #expect(GuestInputWindow.shouldLogFailure(count: 100, now: 10, lastLoggedAt: 5))
+    }
+
+    @Test func theHostKeepsTheFirstPadWhenCompactAndPlistShareATick() throws {
+        var buffer = RemoteInputBuffer()
+        let compact = PlayerInput(tick: 500, torque: 0.2, thrust: true, fire: false).quantized()
+        let later = PlayerInput(tick: 500, torque: 0.9, thrust: true, fire: true).quantized()
+        let firstAdded = buffer.accept([compact], at: 1)
+        let secondAdded = buffer.accept([later], at: 2)
+        #expect(firstAdded)
+        #expect(!secondAdded)
+        let flown = buffer.input(forTick: 500, at: 2, expiringAfter: 1)
+        #expect(flown?.fire == false)
+        #expect(flown?.hasSamePackedPad(as: compact) == true)
+    }
+
+    @Test func randomTickWindowsNeverFailTheSendPath() async throws {
+        var state: UInt64 = 42
+        func rand(_ n: UInt64) -> UInt64 {
+            state = state &* 1_664_525 &+ 1_013_904_223
+            return n == 0 ? 0 : state % n
+        }
+        let egress = WireEgress()
+        let codec = WireCodec()
+        var nonempty = 0
+        for caseIndex in 0 ..< 400 {
+            let count = Int(rand(41))
+            let base = rand(50_000)
+            var values: [PlayerInput] = []
+            values.reserveCapacity(count)
+            for _ in 0 ..< count {
+                values.append(
+                    PlayerInput(
+                        tick: base &+ rand(80),
+                        torque: Double(Int(rand(21))) / 10 - 1,
+                        thrust: rand(2) == 0,
+                        fire: rand(7) == 0,
+                        rope: rand(7) == 0,
+                        gear: Int(rand(5))
+                    )
+                )
+            }
+            if values.count > 1 {
+                for i in values.indices {
+                    values.swapAt(i, Int(rand(UInt64(values.count))))
+                }
+            }
+            let expected = GuestInputWindow.sanitized(values)
+            let envelope = WireEnvelope(
+                sequence: UInt64(caseIndex + 1),
+                payload: .input(seat: 1, race: 2, values: values)
+            )
+            if expected.isEmpty {
+                #expect(throws: WireProtocolError.malformed) {
+                    try codec.encode(envelope)
+                }
+                let outcome = await egress.encodeEnvelope(envelope)
+                #expect(outcome.product == nil)
+                continue
+            }
+            nonempty += 1
+            let outcome = await egress.encodeEnvelope(envelope)
+            #expect(outcome.error == nil, "case \(caseIndex) failed as \(outcome.error ?? "nil")")
+            guard case .envelope(let data) = outcome.product else {
+                Issue.record("case \(caseIndex) produced no envelope")
+                continue
+            }
+            #expect(data.starts(with: ac28), "case \(caseIndex) was not AC28")
+            let decoded = try codec.decode(data)
+            guard case let .input(_, _, got) = decoded.payload else {
+                Issue.record("case \(caseIndex) did not decode as input")
+                continue
+            }
+            #expect(got.map(\.tick) == expected.map(\.tick), "case \(caseIndex) ticks")
+            for (a, b) in zip(got, expected.map { $0.quantized() }) {
+                #expect(a.hasSamePackedPad(as: b), "case \(caseIndex) tick \(a.tick) pad mismatch")
+            }
+        }
+        #expect(nonempty > 100)
+    }
+
+        private func payloadLabel(_ payload: WirePayload) -> String {
         switch payload {
         case .input: "input"
         case .snapshotAck: "snapshotAck"

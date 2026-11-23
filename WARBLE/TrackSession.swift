@@ -651,6 +651,9 @@ final class TrackSession {
                 self?.stopInactiveInputHeartbeat()
             }
         }
+        // Do not wait a full interval before the first pulse: host input
+        // expires in 0.5 s, and the display link may already have stopped.
+        timer.fire()
     }
 
     private func inactiveInputPulse() {
@@ -1028,8 +1031,14 @@ final class TrackSession {
             // wait: they already sit in the window. After a resume or a
             // clock jump the window may be empty or gapped: seed a held
             // pad and sanitize so compact encode cannot refuse the send.
-            outgoingPads = GuestInputWindow.seeded(outgoingPads, held: heldPads, tick: tick)
-            let edge = lastSentButtons.map { $0 != heldPads.quantized().packedButtons } ?? true
+            outgoingPads = GuestInputWindow.prepared(
+                outgoingPads,
+                held: heldPads,
+                tick: tick,
+                acknowledgedTick: lastReconciledAck
+            )
+            let sentButtons = outgoingPads.last?.packedButtons ?? heldPads.quantized().packedButtons
+            let edge = lastSentButtons.map { $0 != sentButtons } ?? true
             let flush = inputFlushRequested
             if GuestInputWindow.shouldSend(now: timestamp, lastSentAt: lastInputSentAt, edge: edge, flush: flush) {
                 inputFlushRequested = false
@@ -1179,9 +1188,10 @@ final class TrackSession {
             if !predictor.isReplaying {
                 self.predictor?.alignClock(to: live)
             }
+            let jump = live > tick ? live - tick : tick - live
             tick = live
             outgoingPads.removeAll { $0.tick > live }
-            outgoingPads = GuestInputWindow.sanitized(outgoingPads)
+            if jump > 1 { inputFlushRequested = true }
         }
         return replayed
     }

@@ -65,6 +65,7 @@ extension OnlineMatchCoordinator {
         localCar = 0
         sendFailureNoted = false
         sendFailureCount = 0
+        sendFailureLoggedAt = nil
         arrivals = []
         lateSeats = [:]
         toldJoinsNextRace = false
@@ -642,6 +643,7 @@ extension OnlineMatchCoordinator {
         meter = LinkMeter()
         sendFailureNoted = false
         sendFailureCount = 0
+        sendFailureLoggedAt = nil
         stage = .racing
     }
 
@@ -831,7 +833,9 @@ extension OnlineMatchCoordinator {
     private func noteUnreliableSendFailure(_ detail: String) {
         sendFailureCount += 1
         sendFailureNoted = true
-        if sendFailureCount <= 8 || sendFailureCount.isMultiple(of: 30) {
+        let now = Self.now
+        if GuestInputWindow.shouldLogFailure(count: sendFailureCount, now: now, lastLoggedAt: sendFailureLoggedAt) {
+            sendFailureLoggedAt = now
             note("UNRELIABLE SEND FAILED: \(detail) · \(sendFailureCount)x")
         }
     }
@@ -841,9 +845,9 @@ extension OnlineMatchCoordinator {
         note("UNRELIABLE SEND RECOVERED AFTER \(sendFailureCount)x")
         sendFailureCount = 0
         sendFailureNoted = false
+        sendFailureLoggedAt = nil
     }
 
-    // MARK: - Receiving
     // MARK: - Receiving
 
     private func heardPacket(bytes: Int, from playerID: String) {
