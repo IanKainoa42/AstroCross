@@ -672,11 +672,6 @@ extension OnlineMatchCoordinator {
         send(.events(events), mode: .reliable)
     }
 
-    func sendEventsUnreliable(_ events: [TrackEvent]) {
-        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative, !events.isEmpty else { return }
-        sendQuietly(.events(events), mode: .unreliable)
-    }
-
     /// Both return the bytes put on the wire, for the host's `WearBudget`.
     func sendRails(_ rails: RailSnapshot, onSpent: (@MainActor (Int) -> Void)? = nil) {
         guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else {

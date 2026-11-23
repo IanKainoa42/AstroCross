@@ -94,6 +94,9 @@ public enum OnlineMatchRole: Equatable, Sendable {
 
 public enum OnlineSeating {
     public static let maximumPilots = 4
+    /// Online races always fill to this many ships: pilots plus bots.
+    /// Offline still uses `TrackTuningSnapshot` / `TrackEngine.maximumRivals`.
+    public static let onlineField = 8
 
     public static func localHosts(localID: String, peerIDs: some Sequence<String>, role: OnlineMatchRole) -> Bool {
         switch role {
@@ -131,9 +134,11 @@ public enum OnlineSeating {
 
     /// Every online race flies on the standard feel, not whatever the host's
     /// solo sliders happen to be set to -- only the format (track, laps,
-    /// field size) and the host's cosmetic hull scale are theirs to choose.
-    /// A host sitting on a custom track races the first built-in instead:
-    /// customs stay solo, since no guest has one to draw.
+    /// race count, Crash Out) and the host's cosmetic hull scale are theirs
+    /// to choose. The field is always `onlineField` ships, bots filling
+    /// whatever seats the pilots leave, so long as there is room for every
+    /// seated pilot. A host sitting on a custom track races the first
+    /// built-in instead: customs stay solo, since no guest has one to draw.
     public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
         race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
@@ -143,7 +148,8 @@ public enum OnlineSeating {
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
-        race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
+        let seats = max(pilots, onlineField)
+        race.rivalCount = seats - 1
         return race
     }
 
