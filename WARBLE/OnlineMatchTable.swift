@@ -26,6 +26,7 @@ extension OnlineMatchCoordinator {
         match.delegate = self
         status = .matching
         sayHello()
+        updateLinkSession(opponent: match.players.map(\.displayName).joined(separator: ", "))
         note("TABLE: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount) · \(role)")
         beginDoorWatch()
         tryStartAsHost()
@@ -1185,6 +1186,7 @@ extension OnlineMatchCoordinator {
             self.invite([invite.sender])
             return
         }
+        beginLinkSession(opponent: senderDisplayName)
         note("INVITE ACCEPTED FROM \(senderDisplayName)")
         // Tear the old table down completely before arming the new join.
         // Accepting an invite while waiting on one of your own used to cancel

@@ -17,6 +17,12 @@ final class OnlineMatchCoordinator: NSObject,
     GKLocalPlayerListener {
     static let shared = OnlineMatchCoordinator()
 
+    override init() {
+        super.init()
+        linkLog = LinkLogStore.load(from: LinkLogStore.defaultURL)
+        eventLog = linkLog.chronologicalLines()
+    }
+
     enum Status: Equatable {
         case idle
         case matching
@@ -143,8 +149,11 @@ final class OnlineMatchCoordinator: NSObject,
     /// Every pilot's hull, by host car, as they said it. A pilot who has not
     /// said yet, and every bot, takes the grid order (`Hull.grid`).
     var hulls: [Int: Hull] = [:]
-    /// Rolling on-device log of Game Center events, oldest first.
+    /// Rolling on-device log of Game Center events, oldest session first,
+    /// including session headers. Survives a new match and an app relaunch.
     var eventLog: [String] = []
+    /// Last few sessions, persisted to Application Support.
+    @ObservationIgnored private var linkLog = LinkLogStore()
     /// Opponents from the last completed or failed match, for rematch.
     /// Cleared when a new match starts; kept across app restarts via UserDefaults.
     var lastMatchOpponents: [GKPlayer] = []
@@ -407,8 +416,49 @@ final class OnlineMatchCoordinator: NSObject,
 
     func note(_ message: String) {
         Self.logger.info("\(message, privacy: .public)")
-        eventLog.append("\(Self.clock.string(from: .now)) \(message)")
-        if eventLog.count > Self.logLines { eventLog.removeFirst(eventLog.count - Self.logLines) }
+        linkLog.append("\(Self.clock.string(from: .now)) \(message)", maxLines: Self.logLines)
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog()
+    }
+
+    /// Archives the current match log (if any) and opens a new session so a
+    /// re-invite does not erase the previous host transcript.
+    func beginLinkSession(opponent: String) {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        linkLog.beginSession(
+            at: .now,
+            version: version,
+            build: build,
+            wire: Int(WireEnvelope.currentVersion),
+            role: linkLogRoleLabel,
+            opponent: opponent
+        )
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog()
+    }
+
+    func updateLinkSession(opponent: String) {
+        linkLog.updateSession(role: linkLogRoleLabel, opponent: opponent)
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog()
+    }
+
+    private var linkLogRoleLabel: String {
+        switch role {
+        case .inviter: "HOST"
+        case .invitee: "GUEST"
+        case .automatch: "AUTOMATCH"
+        }
+    }
+
+    private func persistLinkLog() {
+        do {
+            try linkLog.save(to: LinkLogStore.defaultURL)
+        } catch {
+            Self.logger.error("LINK LOG SAVE FAILED: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     /// The whole log with a header on it, as one sendable block: worth
@@ -436,7 +486,8 @@ final class OnlineMatchCoordinator: NSObject,
             "",
             "-- GAME CENTER --",
         ]
-        lines += eventLog.isEmpty ? ["(nothing yet)"] : eventLog
+        let body = linkLog.exportSessionsNewestFirst()
+        lines.append(body.isEmpty ? "(nothing yet)" : body)
         return lines.joined(separator: "\n")
     }
 
@@ -904,8 +955,10 @@ final class OnlineMatchCoordinator: NSObject,
         request.recipientResponseHandler = responseHandler(generation: generation)
         inviteNotice = recipients.map { .inviteSent(name: $0.map(\.displayName).joined(separator: ", ")) }
         if let recipients {
+            beginLinkSession(opponent: recipients.map(\.displayName).joined(separator: ", "))
             note("INVITING \(recipients.map(\.displayName).joined(separator: ", "))")
         } else {
+            beginLinkSession(opponent: "")
             note("QUICK MATCH: SEARCHING")
         }
         status = .matching
