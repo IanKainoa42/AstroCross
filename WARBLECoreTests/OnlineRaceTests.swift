@@ -398,19 +398,21 @@ import simd
         #expect(!OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B"]))
         #expect(OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B", "K"]))
 
-        var solo = TrackTuningSnapshot.defaults
-        solo.rivalCount = 0
-        #expect(OnlineSeating.raceTuning(solo, pilots: 4).rivalCount == 3)
-        solo.rivalCount = 5
-        #expect(OnlineSeating.raceTuning(solo, pilots: 2).rivalCount == 5)
+        #expect(TrackTuningSnapshot.defaults.rivalCount == 9, "offline default stays a 10-car field")
+        for pilots in 1 ... OnlineSeating.maximumPilots {
+            var solo = TrackTuningSnapshot.defaults
+            solo.rivalCount = 0
+            let race = OnlineSeating.raceTuning(solo, pilots: pilots)
+            #expect(race.rivalCount == OnlineSeating.onlineField - 1)
+            #expect(race.rivalCount >= pilots - 1)
+        }
     }
 
     @Test func raceTuningIgnoresTheHostsPersonalFeelSliders() {
         var solo = TrackTuningSnapshot.defaults
         solo.trackID = "serpent"
         solo.laps = 7
-        // Pinned, not defaulted: this test is about which fields survive the
-        // trip, so it must not move when the grid's default size does.
+        // The host's solo field is ignored: online always fills to eight.
         solo.rivalCount = 3
         solo.shipScale = 4.2
         solo.drift = 0.9
@@ -423,10 +425,11 @@ import simd
         let race = OnlineSeating.raceTuning(solo, pilots: 3)
 
         // Race format and the host's cosmetic hull scale still come along.
+        // Field size is the online fill, not the host's solo slider.
         #expect(race.trackID == "serpent")
         #expect(race.laps == 7)
         #expect(race.shipScale == 4.2)
-        #expect(race.rivalCount == 3)
+        #expect(race.rivalCount == OnlineSeating.onlineField - 1)
         #expect(race.crashOutMode, "Crash Out is the race's format, not a feel slider")
 
         // Every feel/physics field is pinned to the standard, not the host's.

@@ -905,6 +905,8 @@ private func onlineTuning(_ trackID: String) -> TrackTuningSnapshot {
     tuning.rivalCount = 0
     tuning.laps = 99
     var race = OnlineSeating.raceTuning(tuning, pilots: 1)
+    // Parity flies one ship; online fill-to-eight is a lobby policy, not a feel.
+    race.rivalCount = 0
     race.hullDamage = false
     race.crashOutMode = false
     return race
@@ -947,6 +949,7 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
     /// a round trip and snaps back.
     @Test(arguments: trackIDs) func theGuestWrecksWhereTheHostDoes(trackID: String) {
         var tuning = OnlineSeating.raceTuning(onlineTuning(trackID), pilots: 1)
+        tuning.rivalCount = 0
         tuning.hullDamage = true
         tuning.crashOutMode = true
         tuning.wreckAtFullDamage = true

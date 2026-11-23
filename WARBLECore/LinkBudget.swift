@@ -4,7 +4,8 @@ import Foundation
 /// meter treats as the budget. A 120 Hz display used to send one guest
 /// input every frame (~31 KB/s on build 123); snapshots at 30 Hz plus a
 /// ten-car field's wear and strike events pushed the host the other way
-/// to ~28 KB/s. These rates are what the budget tests lock in.
+/// to ~28 KB/s. Online races now fill to eight cars and never put
+/// cosmetic VFX on the wire. These rates are what the budget tests lock in.
 public enum LinkBudget {
     /// WearBudget's refill rate, and the per-direction ceiling for racing
     /// traffic (inputs one way, snapshots and wear the other).
@@ -16,7 +17,4 @@ public enum LinkBudget {
     public static let snapshotEveryTicks: UInt64 = 7
     public static let railInterval: TimeInterval = 0.5
     public static let rutInterval: TimeInterval = 1.0
-    /// Cosmetic hits (scrapes, glances) batch to this interval on the
-    /// unreliable channel. Laps, wrecks and the flag stay reliable.
-    public static let cosmeticEventInterval: TimeInterval = 0.25
 }

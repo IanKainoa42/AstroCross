@@ -13,7 +13,7 @@ struct LinkBudgetTests {
         let perSecond = bytes * Int(LinkBudget.inputSendHz)
             + Int((30.0 / Double(SnapshotStream.keyframeEvery)).rounded()) * ack
             + pong
-        print("AFTER 60 Hz guest OUT \(perSecond) B/s (\(String(format: "%.1f", Double(perSecond) / 1024))) KB/s  packet \(bytes)B")
+        print("AFTER 8-car-field guest OUT \(perSecond) B/s (\(String(format: "%.1f", Double(perSecond) / 1024))) KB/s  packet \(bytes)B")
         #expect(bytes <= 264)
         #expect(perSecond <= LinkBudget.bytesPerSecond, "60 Hz guest OUT \(perSecond) B/s")
     }
@@ -26,6 +26,15 @@ struct LinkBudgetTests {
         #expect(perSecond > LinkBudget.bytesPerSecond, "120 Hz display-tied inputs \(perSecond) B/s")
     }
 
+    @Test func anEightCarHostStaysUnderBudgetEachSecond() throws {
+        let result = try simulate(cars: 8, seconds: 10)
+        print("AFTER 8-car host OUT \(result.totalPerSecond) B/s (\(String(format: "%.1f", Double(result.totalPerSecond) / 1024))) KB/s  REL \(result.reliablePerSecond) B/s")
+        #expect(result.cars == 8)
+        #expect(result.totalPerSecond <= LinkBudget.bytesPerSecond, "8-car host OUT \(result.totalPerSecond) B/s")
+        #expect(result.reliablePerSecond <= LinkBudget.bytesPerSecond, "8-car host REL \(result.reliablePerSecond) B/s")
+        #expect(result.reliablePerSecond < 8_192, "8-car host REL \(result.reliablePerSecond) B/s should be well under the ceiling")
+    }
+
     @Test func aTenCarHostStaysUnderBudgetEachSecond() throws {
         let result = try simulate(cars: 10, seconds: 10)
         print("AFTER 10-car host OUT \(result.totalPerSecond) B/s (\(String(format: "%.1f", Double(result.totalPerSecond) / 1024))) KB/s  REL \(result.reliablePerSecond) B/s")
@@ -36,17 +45,22 @@ struct LinkBudgetTests {
     }
 
     @Test func aTwoCarHostStaysUnderBudgetEachSecond() throws {
+
         let result = try simulate(cars: 2, seconds: 10)
         print("AFTER 2-car host OUT \(result.totalPerSecond) B/s (\(String(format: "%.1f", Double(result.totalPerSecond) / 1024))) KB/s")
         #expect(result.totalPerSecond <= LinkBudget.bytesPerSecond, "2-car host OUT \(result.totalPerSecond) B/s")
     }
 
-    @Test func scrapesDoNotNeedAReliableChannel() {
+    @Test func cosmeticEventsStayOffTheReliableChannel() {
         #expect(!TrackEvent.railStrike(car: 0, position: .zero, severity: 0.4, angle: 0.2, impactSpeed: 1).needsReliability)
         #expect(!TrackEvent.shipContact(first: 0, second: 1, position: .zero, severity: 0.2).needsReliability)
+        #expect(!TrackEvent.impact(car: 0, share: 0.4).needsReliability)
+        #expect(!TrackEvent.boltFired(car: 0, position: .zero).needsReliability)
+        #expect(!TrackEvent.ropeCast(car: 0, target: nil, from: .zero, to: .zero).needsReliability)
         #expect(TrackEvent.launch(car: 1, grade: .good, reaction: 0.16).needsReliability)
         #expect(TrackEvent.carFinished(car: 0, place: 1).needsReliability)
         #expect(TrackEvent.carWrecked(car: 1, position: .zero, velocity: .zero, place: 2).needsReliability)
+        #expect(TrackEvent.boltHit(car: 0, target: 1, position: .zero).needsReliability)
     }
 
     private struct Result {
@@ -85,8 +99,6 @@ struct LinkBudgetTests {
         var sentRuts: TrackRutMap?
         var lastRail = -1.0
         var lastRut = -1.0
-        var lastCosmetic = -1.0
-        var pendingCosmetic: [TrackEvent] = []
         let ticks = Int(seconds / dt)
         let snapEvery = Int(LinkBudget.snapshotEveryTicks)
         for tick in 0 ..< ticks {
@@ -97,17 +109,13 @@ struct LinkBudgetTests {
                 inputs[1] = PlayerInput(tick: engine.state.tick, torque: cos(Double(tick) / 9), thrust: true)
             }
             engine.step(inputs: inputs)
+            // Cosmetic events (scrapes, glances, muzzle flashes) stay off
+            // the wire entirely. Only durable racing / combat events go out.
             let durable = engine.lastEvents.filter(\.needsReliability)
-            pendingCosmetic += engine.lastEvents.filter { !$0.needsReliability }
             if !durable.isEmpty {
                 reliable += try size(.events(durable), UInt64(tick))
             }
             let t = Double(tick) * dt
-            if t - lastCosmetic >= LinkBudget.cosmeticEventInterval, !pendingCosmetic.isEmpty {
-                unreliable += try size(.events(pendingCosmetic), UInt64(tick))
-                pendingCosmetic = []
-                lastCosmetic = t
-            }
             if tick % snapEvery == 0 {
                 let snapshot = RaceSnapshot(engine.state, race: 1, inputTicks: [1: engine.state.tick])
                 switch stream.next(from: snapshot) {

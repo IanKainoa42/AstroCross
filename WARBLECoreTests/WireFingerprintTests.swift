@@ -93,7 +93,13 @@ import simd
         encoder.outputFormatting = [.sortedKeys]
         let envelopes = payloads().enumerated().map { WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element) }
         let wire = try encoder.encode(envelopes)
-        let physics = Data(String(describing: OnlineSeating.raceTuning(.defaults, pilots: 2).configuration).utf8)
+        var physicsTuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
+        // Field size is lobby policy (pilots plus bots) and is not a feel
+        // constant a guest predicts against -- flight already leaves bots
+        // off the grid. Pin the historical default so a fill-to-eight
+        // policy change does not move the wire fingerprint.
+        physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
+        let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
         return [

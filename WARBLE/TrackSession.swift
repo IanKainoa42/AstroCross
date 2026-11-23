@@ -188,8 +188,10 @@ final class TrackSession {
     @ObservationIgnored private var lastInputSentAt: CFTimeInterval = 0
     /// The launch reaction only needs to cross the wire once.
     @ObservationIgnored private var sentLaunchReaction = false
-    @ObservationIgnored private var pendingCosmeticEvents: [TrackEvent] = []
-    @ObservationIgnored private var cosmeticEventsSentAt: CFTimeInterval = 0
+    /// Last snapshot's bolts, so a guest can flash a muzzle when a new one
+    /// appears. Scrapes and other VFX already come from snapshot flags.
+    @ObservationIgnored private var lastSeenBolts: [Bolt] = []
+    @ObservationIgnored private var hasSeenBoltSnapshot = false
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     @ObservationIgnored private var transit = 0.0
     private static let transitSlewPerSecond = 0.02
@@ -498,8 +500,8 @@ final class TrackSession {
         snapshotStream.reset()
         lastInputSentAt = 0
         sentLaunchReaction = false
-        pendingCosmeticEvents = []
-        cosmeticEventsSentAt = 0
+        lastSeenBolts = []
+        hasSeenBoltSnapshot = false
         if let online, !online.isAuthoritative {
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
@@ -807,7 +809,7 @@ final class TrackSession {
                 online.sendSnapshotDelta(delta)
             }
         }
-        flushEvents(events, to: online, at: timestamp)
+        flushEvents(events, to: online)
         // Once every pilot is in, nobody flies the dents and wear any more:
         // the field's settle carves at 20x and its deltas were what drowned
         // the link at the flag. The next race starts from a clean track.
@@ -850,18 +852,15 @@ final class TrackSession {
         }
     }
 
-    /// Durable events go reliable at once. Scrapes and glances wait for a
-    /// short batch on the unreliable channel so a ten-car field cannot
-    /// spend 7 KB/s of reliable traffic on sparks.
-    private func flushEvents(_ events: [TrackEvent], to online: OnlineMatchCoordinator, at timestamp: CFTimeInterval) {
+    /// Only racing and combat events go on the wire, and those stay
+    /// reliable: laps, the flag, wrecks, launches, bolt hits, snaps and
+    /// counters. Scrapes, glances, sparks, muzzle flashes and rope flicks
+    /// are local VFX -- each phone already has them from its own engine or
+    /// from snapshot flags, and guests can flash a new bolt when it appears
+    /// in a snapshot. They are never sent.
+    private func flushEvents(_ events: [TrackEvent], to online: OnlineMatchCoordinator) {
         let durable = events.filter(\.needsReliability)
-        pendingCosmeticEvents += events.filter { !$0.needsReliability }
         if !durable.isEmpty { online.sendEvents(durable) }
-        if timestamp - cosmeticEventsSentAt >= LinkBudget.cosmeticEventInterval, !pendingCosmeticEvents.isEmpty {
-            online.sendEventsUnreliable(pendingCosmeticEvents)
-            pendingCosmeticEvents = []
-            cosmeticEventsSentAt = timestamp
-        }
     }
 
     /// The host's pads as they were `sharedDelayTicks` ago. Solo, right now.
@@ -1050,6 +1049,7 @@ final class TrackSession {
         online?.meterSnapshot(at: arrived)
         let ack = snapshot.inputTick(forCar: seat) ?? 0
         hostState = corrected
+        presentDerivedEffects(from: corrected)
         if let lastReconciledHostTick,
            let lastReconciledAck,
            corrected.tick == lastReconciledHostTick,
@@ -1107,6 +1107,31 @@ final class TrackSession {
             tick = live
         }
         return replayed
+    }
+
+    /// Cheap local VFX from snapshot state. Rail contact already heats
+    /// under the hull in the scene; stun and damage already spit sparks
+    /// from car flags; ropes and bolts are drawn from the snapshot.
+    /// A newly appeared remote bolt gets a muzzle flash so a guest can
+    /// see the shot leave, not just the projectile. Other cosmetics
+    /// (scrapes, glances, kicker rings, missed-rope flicks) stay off
+    /// the wire and are dropped here.
+    private func presentDerivedEffects(from state: TrackState) {
+        defer { lastSeenBolts = state.bolts }
+        guard hasSeenBoltSnapshot else {
+            hasSeenBoltSnapshot = true
+            return
+        }
+        let previous = Dictionary(grouping: lastSeenBolts, by: \.owner)
+        var flashes: [TrackEvent] = []
+        for (owner, bolts) in Dictionary(grouping: state.bolts, by: \.owner) where owner != 0 {
+            let grew = bolts.count - (previous[owner]?.count ?? 0)
+            guard grew > 0 else { continue }
+            for bolt in bolts.suffix(grew) {
+                flashes.append(.boltFired(car: bolt.owner, position: bolt.position))
+            }
+        }
+        if !flashes.isEmpty { scene.present(flashes) }
     }
 
     private func receive(_ events: [TrackEvent]) {

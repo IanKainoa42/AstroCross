@@ -205,25 +205,17 @@ struct LobbyView: View {
 
     // MARK: Race setup
 
-    /// Host only: the format of the next go. Ships and race count hold still
-    /// through a Grand Prix, since its points are kept per car.
+    /// Host only: the format of the next go. The field is always eight
+    /// ships; race count holds still through a Grand Prix, since its points
+    /// are kept per car.
     private var raceSetup: some View {
-        let pilots = max(1, online.pilots.filter { !$0.hasLeft }.count)
         let formatOpen = online.formatIsOpen
         return VStack(alignment: .leading, spacing: 6) {
             Text("RACE SETUP")
                 .font(.system(size: 9, weight: .heavy)).tracking(1)
                 .foregroundStyle(.white.opacity(0.5))
-            Stepper(
-                "SHIPS: \(max(tuning.rivalCount, pilots - 1) + 1)",
-                value: Binding(
-                    get: { max(tuning.rivalCount, pilots - 1) },
-                    set: { tuning.rivalCount = $0 }
-                ),
-                in: max(0, pilots - 1) ... TrackEngine.maximumRivals
-            )
-            .disabled(!formatOpen)
-            .accessibilityIdentifier("lobby-ships")
+            Text("SHIPS: \(OnlineSeating.onlineField)")
+                .accessibilityIdentifier("lobby-ships")
             Stepper(
                 tuning.laps == TrackTuningSnapshot.autoLaps ? "LAPS: AUTO" : "LAPS: \(tuning.laps)",
                 value: $tuning.laps,
@@ -242,7 +234,7 @@ struct LobbyView: View {
                 .accessibilityIdentifier("lobby-crash-out")
             Text(tuning.crashOutMode
                  ? "Slam a wall or a ship too hard and you blow up. Furthest along wins."
-                 : formatOpen ? "Bots fill the empty seats." : "Ships and races lock until the Grand Prix ends.")
+                 : formatOpen ? "Bots fill the empty seats." : "Races lock until the Grand Prix ends.")
                 .font(.caption2)
                 .foregroundStyle(tuning.crashOutMode ? .orange : .white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
