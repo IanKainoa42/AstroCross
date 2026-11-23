@@ -45,7 +45,12 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's pick for the next race.
     case vote(trackID: String)
     /// Host to every board, reliable: the vote is over, race on this setup.
-    case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix)
+    /// `inputDelayTicks` is the Smash-style shared delay D the host has
+    /// chosen: every car is applied at sampleTick + D. Default 0 is the
+    /// pre-delay (wire 65) feel, and lets older call sites compile.
+    case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix, inputDelayTicks: Int = 0)
+    /// Host to every board, reliable: mid-race D has stepped (hysteresis).
+    case inputDelay(ticks: Int)
     /// A pilot's hull, by their car on the host's grid. Every board says its
     /// own with the handshake, and again if the hangar changes it at the
     /// table, so every phone draws the ship its pilot chose or bought.
@@ -156,7 +161,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// compact `AC28` framing. Inputs carry a 120 Hz window of packed pads
     /// with run-length compression, so a dropped packet is repaired by the
     /// next one. An older peer cannot read the compact body.
-    public static let currentVersion: UInt16 = 65
+    /// 66: Smash-style shared input delay. `.go` carries `inputDelayTicks`,
+    /// and mid-race updates ride a reliable `.inputDelay`. An older peer
+    /// would apply pads on a different tick and the host would have an
+    /// unfair advantage, so the handshake turns them away.
+    public static let currentVersion: UInt16 = 66
 
     public var version: UInt16
     public var sequence: UInt64
@@ -214,7 +223,7 @@ public struct WireCodec: Sendable {
                 return compact
             }
         } catch {
-            // Last resort: a binary-plist envelope is still legal on wire 65.
+            // Last resort: a binary-plist envelope is still legal as a plist fallback.
             switch envelope.payload {
             case .input(_, _, let values) where !values.isEmpty:
                 break

@@ -73,6 +73,16 @@ private struct Table {
     var sentRuts: TrackRutMap?
     var railsInFlight: [(arrives: Int, rails: RailSnapshot)] = []
     var rutsInFlight: [(arrives: Int, carved: RutSnapshot)] = []
+    /// Smash-style D. 0 keeps the historical table (hold-latest host,
+    /// immediate guest apply) so existing tests stay bit-identical.
+    var inputDelayTicks = 0
+    /// When true, the host flies the sample from `tick - D` (held if late)
+    /// instead of "newest landed".
+    var applyExactDelay = false
+    var lateInputs = 0
+    /// Send a pad every tick (the live 120 Hz path) instead of every other.
+    var padsEveryTick = false
+    var remoteBuffer = RemoteInputBuffer()
 
     init(trackID: String, delay: Int) {
         self.init(tuning: soloTuning(trackID), delay: delay)
@@ -88,6 +98,13 @@ private struct Table {
         guest = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
         rails = host.state.deformation
         ruts = host.state.rutMap
+    }
+
+    mutating func enableSharedDelay(_ ticks: Int) {
+        inputDelayTicks = ticks
+        applyExactDelay = true
+        padsEveryTick = true
+        guest.inputDelayTicks = ticks
     }
 
     mutating func run(ticks: Int) {
@@ -126,7 +143,7 @@ private struct Table {
             corrections.append(guest.lastCorrection)
             errors.append(simd_length(guest.car.position - predicted))
         }
-        if tick % 2 == 0 {
+        if padsEveryTick || tick % 2 == 0 {
             held = pilot?(tick, guest.car) ?? script(tick)
             var arrives = tick + delay
             if let spike, (spike.from ... spike.to).contains(tick) { arrives = spike.to + delay + spike.extra }
@@ -135,6 +152,7 @@ private struct Table {
         }
         var flown = held
         flown.tick = UInt64(tick)
+        guest.inputDelayTicks = inputDelayTicks
         guest.advance(flown, phase: .racing)
         stepHost()
     }
@@ -144,12 +162,39 @@ private struct Table {
     mutating func stepHost() {
         while let first = padsInFlight.first, first.arrives <= tick {
             padsInFlight.removeFirst()
+            if applyExactDelay, SharedInputDelay.isLate(
+                sampleTick: first.input.tick,
+                hostApplyTick: UInt64(max(0, tick - 1)),
+                delay: inputDelayTicks
+            ) {
+                lateInputs += 1
+            }
             latest = first.input
+            if applyExactDelay {
+                _ = remoteBuffer.accept(first.input, at: TimeInterval(tick))
+            }
+        }
+        if applyExactDelay {
+            let sampleAt = SharedInputDelay.sampleTick(forApplyTick: UInt64(tick), delay: inputDelayTicks)
+            let pad = remoteBuffer.input(
+                forTick: sampleAt,
+                at: TimeInterval(tick),
+                expiringAfter: 1_000
+            ) ?? PlayerInput.idle(tick: sampleAt)
+            host.step(inputs: [0: pad])
+            casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
+            acknowledger.step(inputs: [0: pad], hostTick: UInt64(tick), delay: inputDelayTicks)
+            enqueueHostWear()
+            return
         }
         guard let latest else { return }
         host.step(inputs: [0: latest])
         casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
         acknowledger.step(inputs: [0: latest], hostTick: UInt64(tick))
+        enqueueHostWear()
+    }
+
+    mutating func enqueueHostWear() {
         if tick % 4 == 0 {
             snapshotsInFlight.append((tick + delay, RaceSnapshot(host.state, inputTicks: acknowledger.applied)))
         }
@@ -1022,5 +1067,34 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         // The guest has already flown the tick the host wrecked it on.
         #expect(table.guest.car.wrecked)
         #expect(simd_distance(table.guest.car.position, table.host.state.cars[0].position) < 0.02)
+    }
+
+    @Test func sharedDelayCutsGuestCorrectionsAt80msRTT() {
+        // 5 ticks each way is 83 ms RTT at 120 Hz, the 80 ms case.
+        // Auto D for 80 ms RTT is 8 ticks (40 ms one-way + 20 ms jitter).
+        let transit = 5
+        let delayTicks = SharedInputDelay.targetTicks(rttMilliseconds: 80)
+        #expect(delayTicks == 8)
+
+        func run(delayOn: Bool) -> (corrections: Int, mean: Double, late: Int) {
+            var table = Table(trackID: "oval", delay: transit)
+            if delayOn { table.enableSharedDelay(delayTicks) }
+            else {
+                table.applyExactDelay = true
+                table.padsEveryTick = true
+                table.inputDelayTicks = 0
+            }
+            table.run(ticks: 120 * 4)
+            let material = table.corrections.filter { $0 > 0.01 }
+            let mean = material.isEmpty ? 0.0 : material.reduce(0, +) / Double(material.count)
+            return (material.count, mean, table.lateInputs)
+        }
+
+        let off = run(delayOn: false)
+        let on = run(delayOn: true)
+        #expect(on.corrections < off.corrections, "D on \(on.corrections) vs D off \(off.corrections)")
+        #expect(off.corrections > 0, "D off should still be correcting at 80 ms RTT")
+        // Printed for the PR report.
+        print("shared-delay sim 80ms RTT: off corrections=\(off.corrections) mean=\(String(format: "%.4f", off.mean)) late=\(off.late); on corrections=\(on.corrections) mean=\(String(format: "%.4f", on.mean)) late=\(on.late)")
     }
 }
