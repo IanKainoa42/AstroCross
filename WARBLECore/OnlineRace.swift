@@ -247,30 +247,69 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
 // MARK: - Gates and buffers
 
 public struct RemoteInputBuffer: Sendable {
-    public private(set) var latest: PlayerInput?
-    /// When `latest` arrived, on the receiver's own clock.
+    /// Pads by the tick they were sampled on, so the host can fly the exact
+    /// pad the guest flew at that tick. Redundant windows fill holes left
+    /// by a dropped packet.
+    private var byTick: [UInt64: PlayerInput] = [:]
+    public private(set) var newestTick: UInt64 = 0
+    /// When the last packet arrived, on the receiver's own clock.
     public private(set) var receivedAt: TimeInterval = 0
 
     public init() {}
 
+    public var latest: PlayerInput? { byTick[newestTick] }
+
     @discardableResult
     public mutating func accept(_ input: PlayerInput, at time: TimeInterval) -> Bool {
-        if let latest, input.tick <= latest.tick { return false }
-        latest = input
+        accept([input], at: time)
+    }
+
+    /// Merge a window of samples. Older ticks than `newestTick` are kept
+    /// when they fill a hole (a delayed packet repairing a drop). Already
+    /// stored ticks are left as they are.
+    @discardableResult
+    public mutating func accept(_ inputs: [PlayerInput], at time: TimeInterval) -> Bool {
+        guard !inputs.isEmpty else { return false }
+        var added = false
+        for input in inputs {
+            if byTick[input.tick] == nil {
+                byTick[input.tick] = input
+                added = true
+            }
+            if input.tick >= newestTick {
+                newestTick = input.tick
+            }
+        }
         receivedAt = time
-        return true
+        // Two windows plus slack, then the rest can go.
+        let keep = UInt64(LinkBudget.inputWindowTicks * 2 + 8)
+        if newestTick > keep {
+            let floor = newestTick - keep
+            byTick = byTick.filter { $0.key >= floor }
+        }
+        return added
     }
 
     /// The pilot's last input, or nil once it is too old to fly by -- and a
     /// car with no input flies on autopilot, so a dead link hands the ship to
     /// a bot instead of holding a burn into the rail.
     public func current(at time: TimeInterval, expiringAfter timeout: TimeInterval) -> PlayerInput? {
-        guard let latest, time - receivedAt < timeout else { return nil }
-        return latest
+        input(forTick: newestTick, at: time, expiringAfter: timeout)
+    }
+
+    /// The pad sampled at `tick`, or the last one at or before it (held).
+    public func input(forTick tick: UInt64, at time: TimeInterval, expiringAfter timeout: TimeInterval) -> PlayerInput? {
+        guard !byTick.isEmpty, time - receivedAt < timeout else { return nil }
+        if let exact = byTick[tick] { return exact }
+        guard let prior = byTick.keys.filter({ $0 <= tick }).max(),
+              var held = byTick[prior] else { return nil }
+        held.tick = tick
+        return held
     }
 
     public mutating func reset() {
-        latest = nil
+        byTick = [:]
+        newestTick = 0
         receivedAt = 0
     }
 }

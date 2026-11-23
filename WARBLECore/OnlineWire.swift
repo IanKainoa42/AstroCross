@@ -11,7 +11,7 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's pads, keyed by the car they fly on the host's grid. Pads
     /// from an earlier race are thrown away: their ticks would block the new
     /// race's.
-    case input(seat: Int, race: Int, value: PlayerInput)
+    case input(seat: Int, race: Int, values: [PlayerInput])
     /// Unreliable, ~30 Hz: a full keyframe of where every ship is.
     case snapshot(RaceSnapshot)
     /// Unreliable: residuals against an acked keyframe (wire v63).
@@ -150,7 +150,13 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 63: snapshots are a keyframe plus residuals against an acked
     /// keyframe (`snapshotDelta` / `snapshotAck`); an older peer cannot
     /// reconstruct the race from a delta.
-    public static let currentVersion: UInt16 = 64
+    /// 64: Soggy Gram fingerprint only; input packets were still a binary
+    /// plist (~238 B at 60 Hz).
+    /// 65: high-frequency packets (inputs, snapshot acks, ping, pong) use
+    /// compact `AC28` framing. Inputs carry a 120 Hz window of packed pads
+    /// with run-length compression, so a dropped packet is repaired by the
+    /// next one. An older peer cannot read the compact body.
+    public static let currentVersion: UInt16 = 65
 
     public var version: UInt16
     public var sequence: UInt64
@@ -199,6 +205,9 @@ public struct WireCodec: Sendable {
     }
 
     public func encode(_ envelope: WireEnvelope) throws -> Data {
+        if let compact = try CompactWire.encode(envelope) {
+            return compact
+        }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let data = try encoder.encode(envelope)
@@ -237,6 +246,9 @@ public struct WireCodec: Sendable {
     }
 
     public func decode(_ data: Data) throws -> WireEnvelope {
+        if CompactWire.matches(data) {
+            return try CompactWire.decode(data)
+        }
         let payload: Data
         do {
             if data.starts(with: [0x41, 0x43, 0x32, 0x37]) {

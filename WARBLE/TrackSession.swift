@@ -188,6 +188,11 @@ final class TrackSession {
     @ObservationIgnored private var lastInputSentAt: CFTimeInterval = 0
     /// The launch reaction only needs to cross the wire once.
     @ObservationIgnored private var sentLaunchReaction = false
+    /// 120 Hz pads waiting to go out, newest last, capped at the wire window.
+    @ObservationIgnored private var outgoingPads: [PlayerInput] = []
+    /// Buttons on the last packet, so a fire or gear change can go out at
+    /// once instead of waiting for the heartbeat.
+    @ObservationIgnored private var lastSentButtons: UInt8?
     /// Last snapshot's bolts, so a guest can flash a muzzle when a new one
     /// appears. Scrapes and other VFX already come from snapshot flags.
     @ObservationIgnored private var lastSeenBolts: [Bolt] = []
@@ -500,6 +505,8 @@ final class TrackSession {
         snapshotStream.reset()
         lastInputSentAt = 0
         sentLaunchReaction = false
+        outgoingPads = []
+        lastSentButtons = nil
         lastSeenBolts = []
         hasSeenBoltSnapshot = false
         if let online, !online.isAuthoritative {
@@ -733,7 +740,6 @@ final class TrackSession {
         let step = engine.configuration.stepDuration
         var events: [TrackEvent] = []
         var snapshotDue = false
-        let remote = online?.remoteInputs ?? [:]
         adjustSharedDelay(timestamp: timestamp)
         // The grid waits on the paint: lights stay dark until every chunk
         // of track has baked in, or `paintWaitSeconds` has gone by.
@@ -744,6 +750,10 @@ final class TrackSession {
         }
         while accumulator >= step {
             accumulator -= step
+            // Guest pads are stamped with the post-increment tick, which is
+            // `state.tick + 1` at the start of this step.
+            let flownTick = engine.state.tick &+ 1
+            let remote = online?.remoteInputs(forTick: flownTick) ?? [:]
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
@@ -944,31 +954,36 @@ final class TrackSession {
                 guestGasWasOn = heldPads.thrust
                 // The same held pads the host will fly for this tick, applied
                 // here now instead of a round trip from now.
-                var flown = heldPads
+                var flown = heldPads.quantized()
                 flown.tick = tick
                 // A flooded engine burns nothing on the host; the pumps still go
                 // out on the wire, but the predicted ship must not fly on them.
                 if flooded { flown.thrust = false }
+                outgoingPads.append(flown)
+                if outgoingPads.count > LinkBudget.inputWindowTicks {
+                    outgoingPads.removeFirst(outgoingPads.count - LinkBudget.inputWindowTicks)
+                }
                 if let events = predictor?.advance(flown, phase: phase) {
                     predicted += events
                 }
             }
-            // At most 60 packets a second, whatever the display's rate. One
-            // packet a frame on a 120 Hz phone is what jumped guest upload
-            // from ~16 KB/s (build 122, 60 Hz phone) to ~31 KB/s (build 123).
-            // Sending inside the catch-up loop (every two ticks, up to six
-            // a frame) is what burst the link at the flag on earlier builds.
-            if timestamp - lastInputSentAt >= LinkBudget.inputSendInterval {
+            // Heartbeat at 30 Hz carries the last 200 ms of 120 Hz pads.
+            // A fire, rope, gas or gear edge also goes out immediately so a
+            // shot is not waiting on the next heartbeat. Torque-only changes
+            // wait: they already sit in the window.
+            let edge = lastSentButtons.map { $0 != heldPads.quantized().packedButtons } ?? true
+            if !outgoingPads.isEmpty, timestamp - lastInputSentAt >= LinkBudget.inputSendInterval || edge {
                 lastInputSentAt = timestamp
-                heldPads.tick = tick
+                var window = outgoingPads
                 if sentLaunchReaction {
-                    heldPads.launchReaction = nil
-                } else {
-                    heldPads.launchReaction = guestLaunchReaction
-                    if guestLaunchReaction != nil { sentLaunchReaction = true }
+                    for i in window.indices { window[i].launchReaction = nil }
+                } else if let guestLaunchReaction {
+                    window[window.count - 1].launchReaction = guestLaunchReaction
+                    sentLaunchReaction = true
                 }
                 lastInputTick = tick
-                online?.sendInput(heldPads)
+                lastSentButtons = window.last?.packedButtons
+                online?.sendInput(window)
             }
         }
         if ownShipFlying {

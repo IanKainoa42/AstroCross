@@ -26,7 +26,7 @@ struct WirePipelineTests {
         let payloads: [WirePayload] = [
             .ping(nanoseconds: 11),
             .pong(nanoseconds: 11),
-            .input(seat: 2, race: 1, value: PlayerInput(tick: 3, torque: 1, thrust: true)),
+            .input(seat: 2, race: 1, values: [PlayerInput(tick: 3, torque: 1, thrust: true)]),
         ]
         let packets = try payloads.enumerated().map { index, payload in
             try codec.encode(WireEnvelope(sequence: UInt64(index + 1), payload: payload))
