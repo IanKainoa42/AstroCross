@@ -4,26 +4,41 @@ import Testing
 
 @Suite("Link budget")
 struct LinkBudgetTests {
-    @Test func aGuestInputAtSixtyHertzStaysUnderBudget() throws {
+    @Test func aGuestInputWindowAtThirtyHertzStaysUnderBudget() throws {
         let codec = WireCodec()
-        let racing = PlayerInput(tick: 12_345, torque: 0.75, thrust: true, fire: true, gear: 3)
-        let bytes = try codec.encode(WireEnvelope(sequence: 100, payload: .input(seat: 1, race: 1, value: racing))).count
+        // Typical in-race packet: 200 ms of the same held pad, run-length
+        // compressed to one run.
+        let window = (0 ..< LinkBudget.inputWindowTicks).map {
+            PlayerInput(tick: 12_345 + UInt64($0), torque: 0.75, thrust: true, fire: false, gear: 3)
+        }
+        let bytes = try codec.encode(WireEnvelope(sequence: 100, payload: .input(seat: 1, race: 1, values: window))).count
         let ack = try codec.encode(WireEnvelope(sequence: 101, payload: .snapshotAck(tick: 12_345))).count
         let pong = try codec.encode(WireEnvelope(sequence: 102, payload: .pong(nanoseconds: 1))).count
         let perSecond = bytes * Int(LinkBudget.inputSendHz)
             + Int((30.0 / Double(SnapshotStream.keyframeEvery)).rounded()) * ack
             + pong
-        print("AFTER 8-car-field guest OUT \(perSecond) B/s (\(String(format: "%.1f", Double(perSecond) / 1024))) KB/s  packet \(bytes)B")
-        #expect(bytes <= 264)
-        #expect(perSecond <= LinkBudget.bytesPerSecond, "60 Hz guest OUT \(perSecond) B/s")
+        print("AFTER compact 30 Hz guest OUT \(perSecond) B/s (\(String(format: "%.1f", Double(perSecond) / 1024))) KB/s  input \(bytes)B ack \(ack)B pong \(pong)B")
+        #expect(bytes <= 48, "held-pad window \(bytes)B")
+        #expect(ack <= 24)
+        #expect(pong <= 24)
+        #expect(perSecond <= LinkBudget.bytesPerSecond, "30 Hz guest OUT \(perSecond) B/s")
+        #expect(perSecond < 4_096, "compact guest OUT \(perSecond) B/s should be well under the 16 KB/s ceiling")
     }
 
-    @Test func oneInputAFrameAt120HzWouldBreakTheBudget() throws {
+    @Test func aChangingWindowStillFitsTheBudgetAtThirtyHertz() throws {
         let codec = WireCodec()
-        let racing = PlayerInput(tick: 12_345, torque: 0.75, thrust: true, fire: true, gear: 3)
-        let bytes = try codec.encode(WireEnvelope(sequence: 100, payload: .input(seat: 1, race: 1, value: racing))).count
-        let perSecond = bytes * 120
-        #expect(perSecond > LinkBudget.bytesPerSecond, "120 Hz display-tied inputs \(perSecond) B/s")
+        let window = (0 ..< LinkBudget.inputWindowTicks).map {
+            PlayerInput(tick: 12_345 + UInt64($0), torque: Double($0) / 24, thrust: $0 % 2 == 0, fire: $0 % 5 == 0, gear: ($0 % 4) + 1)
+        }
+        let bytes = try codec.encode(WireEnvelope(sequence: 100, payload: .input(seat: 1, race: 1, values: window))).count
+        let ack = try codec.encode(WireEnvelope(sequence: 101, payload: .snapshotAck(tick: 12_345))).count
+        let pong = try codec.encode(WireEnvelope(sequence: 102, payload: .pong(nanoseconds: 1))).count
+        let perSecond = bytes * Int(LinkBudget.inputSendHz)
+            + Int((30.0 / Double(SnapshotStream.keyframeEvery)).rounded()) * ack
+            + pong
+        print("AFTER compact unique-pad guest OUT \(perSecond) B/s (\(String(format: "%.1f", Double(perSecond) / 1024))) KB/s  input \(bytes)B")
+        #expect(bytes <= 160)
+        #expect(perSecond <= LinkBudget.bytesPerSecond)
     }
 
     @Test func anEightCarHostStaysUnderBudgetEachSecond() throws {

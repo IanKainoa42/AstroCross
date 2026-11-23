@@ -53,6 +53,7 @@ import simd
         62: "c322acd546265772",
         63: "e914c43a14910108",
         64: "dff178dd76bd0b75",
+        65: "4b7e8294e67d962a",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -183,7 +184,7 @@ import simd
         var carved = state.rutMap
         carved.deposit(around: 40, normalizedOffset: 0.25, amount: 0.5, radius: 2)
         return [
-            .input(seat: 2, race: 3, value: input),
+            .input(seat: 2, race: 3, values: [input]),
             .snapshot(RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98])),
             .snapshotDelta(SnapshotDelta(from: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]),
                                          base: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]))!),

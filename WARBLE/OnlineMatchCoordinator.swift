@@ -268,6 +268,15 @@ final class OnlineMatchCoordinator: NSObject,
         return inputBuffers.compactMapValues { $0.current(at: now, expiringAfter: Self.inputExpirySeconds) }
     }
 
+    /// The pad each remote pilot sampled at `tick`, or the last one they
+    /// sent at or before it. Missing seats are off the pads this tick.
+    func remoteInputs(forTick tick: UInt64) -> [Int: PlayerInput] {
+        let now = Self.now
+        return inputBuffers.compactMapValues {
+            $0.input(forTick: tick, at: now, expiringAfter: Self.inputExpirySeconds)
+        }
+    }
+
     static let logger = Logger(subsystem: "com.ianrichardson.ASTRORACER", category: "Online")
     static let clock: DateFormatter = {
         let formatter = DateFormatter()

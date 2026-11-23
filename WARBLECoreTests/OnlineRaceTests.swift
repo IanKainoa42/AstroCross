@@ -43,7 +43,7 @@ import simd
         tuning.trackID = "oval"
         let engine = raced(tuning, seconds: 5)
         let payloads: [WirePayload] = [
-            .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true)),
+            .input(seat: 2, race: 3, values: [PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true).quantized()]),
             .snapshot(RaceSnapshot(engine.state, race: 3)),
             .snapshotAck(tick: 12),
             .events([
@@ -566,10 +566,13 @@ import simd
         let burn = PlayerInput(tick: 5, torque: 0.3, thrust: true)
         let r10 = buffer.accept(burn, at: 10)
         #expect(r10)
-        let r11 = buffer.accept(PlayerInput(tick: 4, torque: 0, thrust: false), at: 10.1)
-        #expect(!r11)
-        #expect(buffer.current(at: 10.4, expiringAfter: 0.5) == burn)
-        #expect(buffer.current(at: 10.5, expiringAfter: 0.5) == nil)
+        // A delayed packet with an older tick fills a hole; the newest pad stays.
+        let late = PlayerInput(tick: 4, torque: 0, thrust: false)
+        let r11 = buffer.accept(late, at: 10.1)
+        #expect(r11)
+        #expect(buffer.input(forTick: 4, at: 10.1, expiringAfter: 0.5) == late)
+        #expect(buffer.current(at: 10.5, expiringAfter: 0.5) == burn)
+        #expect(buffer.current(at: 10.6, expiringAfter: 0.5) == nil)
         buffer.reset()
         let r12 = buffer.accept(PlayerInput(tick: 0, torque: 0, thrust: false), at: 11)
         #expect(r12)

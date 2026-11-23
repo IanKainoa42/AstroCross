@@ -644,9 +644,9 @@ extension OnlineMatchCoordinator {
 
     // MARK: - Sending
 
-    func sendInput(_ input: PlayerInput) {
-        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
-        sendQuietly(.input(seat: localCar, race: race, value: input), mode: .unreliable)
+    func sendInput(_ inputs: [PlayerInput]) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative, !inputs.isEmpty else { return }
+        sendQuietly(.input(seat: localCar, race: race, values: inputs), mode: .unreliable)
     }
 
     func sendSnapshot(_ snapshot: RaceSnapshot) {
@@ -881,12 +881,12 @@ extension OnlineMatchCoordinator {
             }
         }
         switch envelope.payload {
-        case let .input(seat, raceNumber, value):
+        case let .input(seat, raceNumber, values):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
                   seat != 0, seating[playerID] == seat else { return }
             guard reclaimIfBack(playerID, car: seat) else { return }
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
-            if buffer.accept(value, at: Self.now) { inputBuffers[seat] = buffer }
+            if buffer.accept(values, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
                   let car = seating[playerID], reclaimIfBack(playerID, car: car),

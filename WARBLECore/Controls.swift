@@ -45,6 +45,61 @@ public struct PlayerInput: Codable, Equatable, Sendable {
     public static func idle(tick: UInt64) -> PlayerInput {
         PlayerInput(tick: tick, torque: 0, thrust: false)
     }
+
+    /// Int16 steps over [-1, 1]. Fine enough that a pad cannot tell, and
+    /// both boards fly the same snapped torque so prediction stays honest.
+    public static let torqueSteps = 32_767
+
+    public var packedTorque: Int16 {
+        Int16((torque * Double(Self.torqueSteps)).rounded().clamped(to: Double(-Self.torqueSteps) ... Double(Self.torqueSteps)))
+    }
+
+    /// thrust, fire, tractor, rope in the low nibble; gear in bits 4...6.
+    public var packedButtons: UInt8 {
+        var bits: UInt8 = 0
+        if thrust { bits |= 1 }
+        if fire { bits |= 1 << 1 }
+        if tractor { bits |= 1 << 2 }
+        if rope { bits |= 1 << 3 }
+        bits |= UInt8(gear & 0x7) << 4
+        return bits
+    }
+
+    public func quantized() -> PlayerInput {
+        PlayerInput(
+            tick: tick,
+            torque: Double(packedTorque) / Double(Self.torqueSteps),
+            thrust: thrust,
+            fire: fire,
+            tractor: tractor,
+            rope: rope,
+            launchReaction: launchReaction,
+            gear: gear
+        )
+    }
+
+    public static func unpacked(tick: UInt64, packedTorque: Int16, packedButtons: UInt8, launchReaction: Double? = nil) -> PlayerInput {
+        PlayerInput(
+            tick: tick,
+            torque: Double(packedTorque) / Double(torqueSteps),
+            thrust: packedButtons & 1 != 0,
+            fire: packedButtons & (1 << 1) != 0,
+            tractor: packedButtons & (1 << 2) != 0,
+            rope: packedButtons & (1 << 3) != 0,
+            launchReaction: launchReaction,
+            gear: Int((packedButtons >> 4) & 0x7)
+        )
+    }
+
+    public func hasSamePackedPad(as other: PlayerInput) -> Bool {
+        packedTorque == other.packedTorque && packedButtons == other.packedButtons
+    }
+}
+
+private extension Comparable {
+    func clamped(to range: ClosedRange<Self>) -> Self {
+        min(max(self, range.lowerBound), range.upperBound)
+    }
 }
 
 /// A sequential box, like a bike's. Low gear hits sooner and tops out
