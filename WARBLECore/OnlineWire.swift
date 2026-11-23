@@ -205,8 +205,23 @@ public struct WireCodec: Sendable {
     }
 
     public func encode(_ envelope: WireEnvelope) throws -> Data {
-        if let compact = try CompactWire.encode(envelope) {
-            return compact
+        do {
+            if let compact = try CompactWire.encode(envelope) {
+                return compact
+            }
+        } catch {
+            // Last resort: the compact encoder refused (an empty window,
+            // or a future packing bug). A binary-plist envelope is still
+            // legal on wire 65, so pads, acks and pings can leave the
+            // phone instead of dying as "UNRELIABLE SEND FAILED: malformed".
+            switch envelope.payload {
+            case .input(_, _, let values) where !GuestInputWindow.sanitized(values).isEmpty:
+                break
+            case .snapshotAck, .ping, .pong:
+                break
+            default:
+                throw error
+            }
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary

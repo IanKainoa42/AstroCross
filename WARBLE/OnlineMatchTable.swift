@@ -64,6 +64,7 @@ extension OnlineMatchCoordinator {
         isAuthoritative = false
         localCar = 0
         sendFailureNoted = false
+        sendFailureCount = 0
         arrivals = []
         lateSeats = [:]
         toldJoinsNextRace = false
@@ -639,6 +640,8 @@ extension OnlineMatchCoordinator {
         onKeyframeAck = nil
         localVote = nil
         meter = LinkMeter()
+        sendFailureNoted = false
+        sendFailureCount = 0
         stage = .racing
     }
 
@@ -774,10 +777,7 @@ extension OnlineMatchCoordinator {
         meter.recordEncode(milliseconds: outcome.encodeMilliseconds)
         guard let match else { return }
         guard let product = outcome.product, case .envelope(let data) = product else {
-            if !sendFailureNoted {
-                sendFailureNoted = true
-                note("UNRELIABLE SEND FAILED: \(outcome.error ?? "encode")")
-            }
+            noteUnreliableSendFailure(outcome.error ?? "encode")
             return
         }
         do {
@@ -789,11 +789,9 @@ extension OnlineMatchCoordinator {
                 try match.sendData(toAllPlayers: data, with: mode)
             }
             meter.sent(bytes: data.count, reliable: mode == .reliable)
+            noteUnreliableSendRecovered()
         } catch {
-            if !sendFailureNoted {
-                sendFailureNoted = true
-                note("UNRELIABLE SEND FAILED: \(describe(error))")
-            }
+            noteUnreliableSendFailure(describe(error))
         }
     }
 
@@ -801,10 +799,7 @@ extension OnlineMatchCoordinator {
         meter.recordEncode(milliseconds: outcome.encodeMilliseconds)
         guard let match else { return }
         guard let product = outcome.product, case .unreliableSnapshot(let encoded) = product else {
-            if !sendFailureNoted {
-                sendFailureNoted = true
-                note("UNRELIABLE SEND FAILED: \(outcome.error ?? "encode")")
-            }
+            noteUnreliableSendFailure(outcome.error ?? "encode")
             return
         }
         guard encoded.fitsUnreliable else {
@@ -823,14 +818,32 @@ extension OnlineMatchCoordinator {
                 try match.sendData(toAllPlayers: data, with: mode)
             }
             meter.sent(bytes: data.count, reliable: false)
+            noteUnreliableSendRecovered()
         } catch {
-            if !sendFailureNoted {
-                sendFailureNoted = true
-                note("UNRELIABLE SEND FAILED: \(describe(error))")
-            }
+            noteUnreliableSendFailure(describe(error))
         }
     }
 
+    /// Build 126 logged this once (`sendFailureNoted`) and then stayed quiet
+    /// while every compact input encode failed as "malformed" and guest
+    /// pads never left the phone. Say it every time for the first few, then
+    /// every 30th, so a stuck send cannot hide.
+    private func noteUnreliableSendFailure(_ detail: String) {
+        sendFailureCount += 1
+        sendFailureNoted = true
+        if sendFailureCount <= 8 || sendFailureCount.isMultiple(of: 30) {
+            note("UNRELIABLE SEND FAILED: \(detail) · \(sendFailureCount)x")
+        }
+    }
+
+    private func noteUnreliableSendRecovered() {
+        guard sendFailureCount > 0 else { return }
+        note("UNRELIABLE SEND RECOVERED AFTER \(sendFailureCount)x")
+        sendFailureCount = 0
+        sendFailureNoted = false
+    }
+
+    // MARK: - Receiving
     // MARK: - Receiving
 
     private func heardPacket(bytes: Int, from playerID: String) {

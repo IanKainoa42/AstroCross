@@ -2,6 +2,7 @@ import WARBLECore
 import Observation
 import QuartzCore
 import SwiftUI
+import UIKit
 import simd
 
 /// A fixed-step pump around `TrackEngine`: pads and keys in, 120 ticks a
@@ -190,6 +191,11 @@ final class TrackSession {
     @ObservationIgnored private var sentLaunchReaction = false
     /// 120 Hz pads waiting to go out, newest last, capped at the wire window.
     @ObservationIgnored private var outgoingPads: [PlayerInput] = []
+    /// Next guest frame should send immediately, even without a new step
+    /// or a button edge: set after an inactive→active transition.
+    @ObservationIgnored private var inputFlushRequested = false
+    @ObservationIgnored private var inactiveInputTimer: Timer?
+    @ObservationIgnored private var inactiveBackgroundTask = UIBackgroundTaskIdentifier.invalid
     /// Buttons on the last packet, so a fire or gear change can go out at
     /// once instead of waiting for the heartbeat.
     @ObservationIgnored private var lastSentButtons: UInt8?
@@ -504,6 +510,7 @@ final class TrackSession {
         // Same bug ASTROSPIKE fixed on 2026-09-07.
         snapshotStream.reset()
         lastInputSentAt = 0
+        inputFlushRequested = false
         sentLaunchReaction = false
         outgoingPads = []
         lastSentButtons = nil
@@ -529,6 +536,7 @@ final class TrackSession {
     }
 
     func stop() {
+        stopInactiveInputHeartbeat()
         frameDriver?.stop()
         frameDriver = nil
         previousTimestamp = nil
@@ -610,9 +618,56 @@ final class TrackSession {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()
             if inactiveSince == nil { inactiveSince = CACurrentMediaTime() }
-        } else if let inactiveSince {
-            self.inactiveSince = nil
-            online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
+            startInactiveInputHeartbeat()
+        } else {
+            stopInactiveInputHeartbeat()
+            if let inactiveSince {
+                self.inactiveSince = nil
+                online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
+            }
+            // Display-link time can stall across an inactive gap, and the
+            // compact window may have been emptied by a clock jump: force
+            // the next frame (and an immediate heartbeat) to sample and send.
+            lastInputSentAt = 0
+            inputFlushRequested = true
+        }
+    }
+
+    /// Keeps sampling and sending pads for a short time while the display
+    /// link is paused (Control Center, app switcher). Host input expires
+    /// after 0.5 s; without this a 2–3 s glance left the host flying a bot.
+    private func startInactiveInputHeartbeat() {
+        guard isOnline, isGuest else { return }
+        stopInactiveInputHeartbeat()
+        let timer = Timer(timeInterval: LinkBudget.inputSendInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.inactiveInputPulse()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        inactiveInputTimer = timer
+        inactiveBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "astrocross-input") { [weak self] in
+            Task { @MainActor in
+                self?.stopInactiveInputHeartbeat()
+            }
+        }
+    }
+
+    private func inactiveInputPulse() {
+        guard isOnline, isGuest, !isPaused else { return }
+        let now = CACurrentMediaTime()
+        if let previousTimestamp, now - previousTimestamp < LinkBudget.inputSendInterval * 0.8 {
+            return
+        }
+        frame(timestamp: now)
+    }
+
+    private func stopInactiveInputHeartbeat() {
+        inactiveInputTimer?.invalidate()
+        inactiveInputTimer = nil
+        if inactiveBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(inactiveBackgroundTask)
+            inactiveBackgroundTask = .invalid
         }
     }
     @ObservationIgnored private var inactiveSince: CFTimeInterval?
@@ -970,9 +1025,14 @@ final class TrackSession {
             // Heartbeat at 30 Hz carries the last 200 ms of 120 Hz pads.
             // A fire, rope, gas or gear edge also goes out immediately so a
             // shot is not waiting on the next heartbeat. Torque-only changes
-            // wait: they already sit in the window.
+            // wait: they already sit in the window. After a resume or a
+            // clock jump the window may be empty or gapped: seed a held
+            // pad and sanitize so compact encode cannot refuse the send.
+            outgoingPads = GuestInputWindow.seeded(outgoingPads, held: heldPads, tick: tick)
             let edge = lastSentButtons.map { $0 != heldPads.quantized().packedButtons } ?? true
-            if !outgoingPads.isEmpty, timestamp - lastInputSentAt >= LinkBudget.inputSendInterval || edge {
+            let flush = inputFlushRequested
+            if GuestInputWindow.shouldSend(now: timestamp, lastSentAt: lastInputSentAt, edge: edge, flush: flush) {
+                inputFlushRequested = false
                 lastInputSentAt = timestamp
                 var window = outgoingPads
                 if sentLaunchReaction {
@@ -1120,6 +1180,8 @@ final class TrackSession {
                 self.predictor?.alignClock(to: live)
             }
             tick = live
+            outgoingPads.removeAll { $0.tick > live }
+            outgoingPads = GuestInputWindow.sanitized(outgoingPads)
         }
         return replayed
     }

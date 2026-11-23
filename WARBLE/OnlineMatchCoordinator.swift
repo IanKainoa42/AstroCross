@@ -341,6 +341,7 @@ final class OnlineMatchCoordinator: NSObject,
     /// Pilots whose packets could not be read, each said once.
     @ObservationIgnored var unreadablePeers: Set<String> = []
     @ObservationIgnored var sendFailureNoted = false
+    @ObservationIgnored var sendFailureCount = 0
     @ObservationIgnored var heartbeatTask: Task<Void, Never>?
     @ObservationIgnored var handshakeTask: Task<Void, Never>?
     /// The request the table was built from, reused to add a pilot later.
