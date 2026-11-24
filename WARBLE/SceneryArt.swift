@@ -120,7 +120,7 @@ enum SceneryArt {
         if let cached = cache[key] { return cached }
         // Soft enough that a quarter-size image scaled up loses nothing.
         let small = CGSize(width: size.width / 4, height: size.height / 4)
-        var seed: UInt64 = UInt64(theme.rawValue.utf8.reduce(7) { $0 &* 31 &+ Int($1) })
+        var seed = UInt64(truncatingIfNeeded: theme.rawValue.utf8.reduce(7) { $0 &* 31 &+ Int($1) })
         let image = UIGraphicsImageRenderer(size: small).image { context in
             let cg = context.cgContext
             for glow in glows {
@@ -198,7 +198,7 @@ enum SceneryArt {
     }
 
     private static func paint(_ kind: Scenery.Kind, hue h: CGFloat, in cg: CGContext, centre c: CGPoint, r: CGFloat) {
-        var seed: UInt64 = UInt64(kind.rawValue.utf8.reduce(11) { $0 &* 131 &+ Int($1) })
+        var seed = UInt64(truncatingIfNeeded: kind.rawValue.utf8.reduce(11) { $0 &* 131 &+ Int($1) })
         switch kind {
         case .planet:
             radial(cg, centre: c, radius: r * 1.2, colors: [
