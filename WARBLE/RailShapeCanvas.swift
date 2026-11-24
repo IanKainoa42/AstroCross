@@ -460,6 +460,11 @@ extension RailShapeEditor {
             let centre = view.screen(landmark.position)
             let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.scale(landmark.kind) * SceneryArt.extent(landmark.kind)
             guard half > 1 else { continue }
+            // Wholly off the glass, whatever its turn (1.5 covers the
+            // square's diagonal): zoomed in, don't paint an image unseen.
+            let reach = half * 1.5
+            guard centre.x + reach > 0, centre.x - reach < view.fit.size.width,
+                  centre.y + reach > 0, centre.y - reach < view.fit.size.height else { continue }
             let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: min(1024, half * 2 * 2))
             var layer = context
             layer.opacity = SceneryArt.alpha(landmark.kind)
