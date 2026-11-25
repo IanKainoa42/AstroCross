@@ -127,7 +127,7 @@ final class SoundBank {
         voice.volume = volume * Float(masterVolume) * categoryVol
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        voice.play()
+        SpatialAudioCenter.shared.start(voice)
     }
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
@@ -163,7 +163,7 @@ final class SoundBank {
                 bgSpeed?.rate = speedRate
                 if !bg.isPlaying, running {
                     bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    bg.play()
+                    SpatialAudioCenter.shared.start(bg)
                 }
             } else if bg.isPlaying {
                 bg.stop()
@@ -195,7 +195,7 @@ final class SoundBank {
                 revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
                 if !rev.isPlaying, running {
                     rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    rev.play()
+                    SpatialAudioCenter.shared.start(rev)
                 }
             } else if rev.isPlaying {
                 rev.stop()
@@ -213,7 +213,7 @@ final class SoundBank {
                 rumbleSpeed?.rate = rumbleRate
                 if !rumble.isPlaying, running {
                     rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    rumble.play()
+                    SpatialAudioCenter.shared.start(rumble)
                 }
             } else if rumble.isPlaying {
                 rumble.stop()
@@ -232,7 +232,7 @@ final class SoundBank {
         voice.volume = 0.65 * Float(masterVolume * engineVolume)
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        voice.play()
+        SpatialAudioCenter.shared.start(voice)
     }
 
     func stopThrusters() {

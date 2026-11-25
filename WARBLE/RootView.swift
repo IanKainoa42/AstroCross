@@ -122,6 +122,7 @@ struct RootView: View {
         }
         .onChange(of: playerShipColor) { _, colour in lobby.localCar = colour }
         .onChange(of: scenePhase) { _, phase in
+            SpatialAudioCenter.shared.setAppActive(phase == .active)
             // A backgrounded app cannot publish a heartbeat, and a presence
             // that simply goes stale is how a pilot fades out of the lobby.
             if phase == .active {
