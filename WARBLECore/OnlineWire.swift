@@ -205,22 +205,62 @@ public struct WireCodec: Sendable {
     }
 
     public func encode(_ envelope: WireEnvelope) throws -> Data {
-        if let compact = try CompactWire.encode(envelope) {
-            return compact
+        // Sanitize before either path so a gapped window never ships as a
+        // raw plist array (first-write-wins on the host would also leave
+        // stale ticks in a mixed compact/plist stream).
+        let envelope = try Self.preparedForSend(envelope)
+        do {
+            if let compact = try CompactWire.encode(envelope) {
+                return compact
+            }
+        } catch {
+            // Last resort: a binary-plist envelope is still legal on wire 65.
+            switch envelope.payload {
+            case .input(_, _, let values) where !values.isEmpty:
+                break
+            case .snapshotAck, .ping, .pong:
+                break
+            default:
+                throw error
+            }
         }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try encoder.encode(envelope)
+        var data = try encoder.encode(envelope)
         switch envelope.payload {
         case .snapshot, .snapshotDelta:
             // The maximum field includes eleven ships, bolts and ropes.
             // Lossless compression keeps that snapshot under Game Center's
             // ceiling without dropping ships or quantizing their motion.
             return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+        case .input(let seat, let race, let values):
+            // A packed 24-tick plist can clear Game Center's unreliable
+            // ceiling; send the live pad only so the fallback still fits.
+            if data.count >= WireCodec.unreliableBudget, values.count > 1, let last = values.last {
+                let slim = WireEnvelope(
+                    version: envelope.version,
+                    sequence: envelope.sequence,
+                    payload: .input(seat: seat, race: race, values: [last])
+                )
+                data = try encoder.encode(slim)
+            }
         default:
             break
         }
         return data
+    }
+
+    /// Legal compact body, or an empty-input refusal.
+    static func preparedForSend(_ envelope: WireEnvelope) throws -> WireEnvelope {
+        guard case let .input(seat, race, values) = envelope.payload else { return envelope }
+        let window = GuestInputWindow.sanitized(values)
+        if window.isEmpty { throw WireProtocolError.malformed }
+        if window == values { return envelope }
+        return WireEnvelope(
+            version: envelope.version,
+            sequence: envelope.sequence,
+            payload: .input(seat: seat, race: race, values: window)
+        )
     }
 
     /// Encodes a snapshot for GKMatch unreliable delivery, progressively

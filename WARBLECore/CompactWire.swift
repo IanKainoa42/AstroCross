@@ -88,15 +88,20 @@ enum CompactWire {
     /// the whole window is one run (four bytes). `launchReaction` is sent
     /// once, when present, not per tick.
     private static func encodeInput(seat: Int, race: Int, values: [PlayerInput], into data: inout Data) throws {
-        let samples = values.sorted { $0.tick < $1.tick }
+        // A gapped or duplicated window (clock jump after a snapshot, or
+        // a resume) is trimmed to the trailing contiguous run instead of
+        // throwing: on build 126 that throw aborted the send, the guest
+        // logged one "UNRELIABLE SEND FAILED: malformed", and pads never
+        // left the phone.
+        let samples = GuestInputWindow.sanitized(values)
         guard !samples.isEmpty, samples.count <= 255,
               let first = samples.first, let last = samples.last,
               last.tick >= first.tick,
               last.tick - first.tick + 1 == UInt64(samples.count) else {
             throw WireProtocolError.malformed
         }
-        // Fill is guaranteed contiguous by the guest; refuse a gap so a
-        // buggy sender cannot shift ticks on the host.
+        // The window is the trailing contiguous run; a gap never ships,
+        // so a buggy sender cannot shift ticks on the host.
         data.append(UInt8(clamping: seat))
         data.appendLE(UInt16(clamping: race))
         var flags: UInt8 = 0
