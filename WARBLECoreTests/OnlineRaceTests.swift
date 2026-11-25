@@ -62,7 +62,8 @@ import simd
             .pong(nanoseconds: 123_456_789),
             .lobby(OnlineLobby(race: 2, votes: ["G:a": "oval", "G:b": "serpent"], secondsLeft: 17)),
             .vote(trackID: "serpent"),
-            .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2)),
+            .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2), inputDelayTicks: 8),
+            .inputDelay(ticks: 8),
             .profile(seat: 1, hull: .wraith),
         ]
         for (sequence, payload) in payloads.enumerated() {

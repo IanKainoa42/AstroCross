@@ -155,20 +155,14 @@ final class TrackSession {
     @ObservationIgnored private var settleSnapshotAt: CFTimeInterval = 0
     /// The pilot wrecked: their form waits for the settled place.
     @ObservationIgnored private var formPending = false
-    /// Shared lag, like Smash: a guest's pad reaches the race a round trip
-    /// late, so the host's own pads wait the same, and nobody flies a
-    /// snappier ship than anyone else. Its pads, newest last.
+    /// Shared input delay, like Smash: every car, the host's included, is
+    /// applied at sampleTick + D. Pads, newest last. Offline is a no-op.
     @ObservationIgnored private var padHistory: [PlayerInput] = []
     private(set) var sharedDelayTicks = 0
     @ObservationIgnored private var delayAdjustedAt: CFTimeInterval = 0
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
-    /// Off since guests predict their own ship (build 21): they feel their
-    /// pads at once, so the host waiting for them would make the host the
-    /// laggy one. The delay machinery stays, should prediction ever be
-    /// turned off.
-    private static let sharesLag = false
 
     // Guest.
     private let seat: Int
@@ -484,8 +478,9 @@ final class TrackSession {
             }
         }
         #endif
-        if online.isAuthoritative, sharedDelayTicks > 0 {
-            parts.append("LAG SHARED \(Int((Double(sharedDelayTicks) * engine.configuration.stepDuration * 1000).rounded())) MS")
+        if isOnline {
+            let delay = online.inputDelayTicks
+            parts.append("SHARED \(delay)T \(SharedInputDelay.milliseconds(forTicks: delay))MS")
         }
         if ProcessInfo.processInfo.isLowPowerModeEnabled { parts.append("LPM") }
         if let label = online.status.label { parts.append(label) }
@@ -509,6 +504,8 @@ final class TrackSession {
         // callbacks pointing at an object already gone, and the race freezes.
         // Same bug ASTROSPIKE fixed on 2026-09-07.
         snapshotStream.reset()
+        delayAdjustedAt = CACurrentMediaTime()
+        syncSharedInputDelay()
         lastInputSentAt = 0
         inputFlushRequested = false
         sentLaunchReaction = false
@@ -798,6 +795,7 @@ final class TrackSession {
         let step = engine.configuration.stepDuration
         var events: [TrackEvent] = []
         var snapshotDue = false
+        syncSharedInputDelay()
         adjustSharedDelay(timestamp: timestamp)
         // The grid waits on the paint: lights stay dark until every chunk
         // of track has baked in, or `paintWaitSeconds` has gone by.
@@ -811,11 +809,13 @@ final class TrackSession {
             // Guest pads are stamped with the post-increment tick, which is
             // `state.tick + 1` at the start of this step.
             let flownTick = engine.state.tick &+ 1
-            let remote = online?.remoteInputs(forTick: flownTick) ?? [:]
+            let sampleTick = SharedInputDelay.sampleTick(forApplyTick: flownTick, delay: sharedDelayTicks)
+            let remote = online?.remoteInputs(forTick: sampleTick) ?? [:]
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
-            acknowledger.step(inputs: remote, hostTick: engine.state.tick)
+            acknowledger.step(inputs: remote, hostTick: engine.state.tick, delay: sharedDelayTicks)
+            online?.noteHostApplyTick(engine.state.tick)
             tick &+= 1
             events += engine.lastEvents
             if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
@@ -937,23 +937,38 @@ final class TrackSession {
         padHistory.append(pads)
         let keep = Self.maximumSharedDelayTicks + 1
         if padHistory.count > keep { padHistory.removeFirst(padHistory.count - keep) }
-        return padHistory[max(0, padHistory.count - 1 - sharedDelayTicks)]
+        let index = padHistory.count - 1 - sharedDelayTicks
+        // The first D ticks have no past sample; fly idle, same as a guest
+        // predictor and an empty remote buffer.
+        if index < 0 { return PlayerInput.idle(tick: pads.tick) }
+        return padHistory[index]
     }
 
-    /// Walks the host's delay towards what a guest feels: the round trip,
-    /// plus a snapshot and a pad packet's worth of waiting. One tick at a
-    /// time, so a ping spike never jerks the host's ship.
+    /// Copy the agreed D onto the session and the guest predictor.
+    private func syncSharedInputDelay() {
+        guard let online else { return }
+        sharedDelayTicks = online.inputDelayTicks
+        predictor?.inputDelayTicks = online.inputDelayTicks
+        online.meter.noteInputDelay(online.inputDelayTicks)
+        let late = online.takeLateInputs()
+        if late > 0 { online.meter.noteLateInputs(late) }
+    }
+
+    /// Mid-race auto D only: one tick per second, and only when the target
+    /// differs by more than the hysteresis. The host decides and tells every
+    /// board. A fixed override stays put. Offline never walks D.
     private func adjustSharedDelay(timestamp: CFTimeInterval) {
-        guard let online, online.isAuthoritative, timestamp - delayAdjustedAt >= 0.1 else { return }
+        guard let online, online.isAuthoritative, isOnline else { return }
+        guard SharedInputDelay.Policy.load() == .auto else { return }
+        guard timestamp - delayAdjustedAt >= SharedInputDelay.adjustInterval else { return }
         delayAdjustedAt = timestamp
-        let hasGuests = Self.sharesLag && online.pilotNames.count > 1
-        guard !hasGuests || online.pingMilliseconds != nil else { return }
-        let felt = Double(online.pingMilliseconds ?? 0) + 50
-        let target = hasGuests
-            ? min(Self.maximumSharedDelayTicks, Int((felt / 1000 / engine.configuration.stepDuration).rounded()))
-            : 0
-        if target > sharedDelayTicks { sharedDelayTicks += 1 }
-        if target < sharedDelayTicks { sharedDelayTicks -= 1 }
+        let rtt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+        let target = SharedInputDelay.targetTicks(rttMilliseconds: rtt)
+        guard let next = SharedInputDelay.stepped(from: sharedDelayTicks, toward: target) else { return }
+        sharedDelayTicks = next
+        online.sendInputDelay(next)
+        predictor?.inputDelayTicks = next
+        online.meter.noteInputDelay(next)
     }
 
     private var pads: PlayerInput {
@@ -986,6 +1001,7 @@ final class TrackSession {
     /// A guest: pads out and into its own predicted ship at once, the host's
     /// race in for everything else.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
+        syncSharedInputDelay()
         let step = engine.configuration.stepDuration
         var replayBudget = ShipPredictor.maximumReplayStepsPerFrame
         var replayStepsThisFrame = 0
@@ -1010,8 +1026,8 @@ final class TrackSession {
                     guestLaunchReaction = sinceGreen
                 }
                 guestGasWasOn = heldPads.thrust
-                // The same held pads the host will fly for this tick, applied
-                // here now instead of a round trip from now.
+                // Stamp the sample tick; the predictor flies it at +D so
+                // this view matches the host.
                 var flown = heldPads.quantized()
                 flown.tick = tick
                 // A flooded engine burns nothing on the host; the pumps still go
