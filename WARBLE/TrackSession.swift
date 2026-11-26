@@ -611,6 +611,7 @@ final class TrackSession {
     /// Solo races pause when the app goes to the background. An online race
     /// cannot: every other board is still flying.
     func setApplicationActive(_ active: Bool) {
+        SpatialAudioCenter.shared.setAppActive(active)
         if !active {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()

@@ -1,4 +1,7 @@
 import AVFAudio
+#if canImport(UIKit)
+import UIKit
+#endif
 
 @MainActor
 final class SpatialAudioCenter {
@@ -8,11 +11,19 @@ final class SpatialAudioCenter {
     private let environment = AVAudioEnvironmentNode()
     private let player = AVAudioPlayerNode()
     private let sampleRate = 44_100.0
+    /// When false, no player node may be started. Under the `.ambient`
+    /// session the engine can still report `isRunning` in the background,
+    /// but `AVAudioPlayerNode.play()` raises an NSException (build 18 and
+    /// build 126: Role Background, `playAndReturnError:`).
+    private(set) var isAppActive = true
 
     private init() {
         #if os(iOS)
+        isAppActive = UIApplication.shared.applicationState == .active
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
+        if isAppActive {
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         #endif
         engine.attach(environment)
         engine.attach(player)
@@ -22,26 +33,56 @@ final class SpatialAudioCenter {
         environment.listenerPosition = AVAudio3DPoint(x: 0, y: 0, z: 0)
         environment.distanceAttenuationParameters.referenceDistance = 1
         player.renderingAlgorithm = .HRTF
-        try? engine.start()
+        if isAppActive { try? engine.start() }
         #if os(iOS)
         // An interruption (a notification sound, a call) stops the engine and
         // leaves it stopped. Start it again when the interruption ends rather
-        // than on the next cue.
+        // than on the next cue — but only if the app is in the foreground.
         NotificationCenter.default.addObserver(
             forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
         ) { [weak self] note in
             guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
             MainActor.assumeIsolated {
-                try? AVAudioSession.sharedInstance().setActive(true)
-                self?.ensureRunning()
+                self?.resumeIfActive()
             }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setAppActive(false) }
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setAppActive(true) }
         }
         #endif
         NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.ensureRunning() }
+            MainActor.assumeIsolated { self?.resumeIfActive() }
+        }
+    }
+
+    /// Scene phase and application notifications both end up here so a race
+    /// that keeps ticking in the background cannot start a player node.
+    /// Gameplay and netcode are not paused by this.
+    func setAppActive(_ active: Bool) {
+        if isAppActive == active { return }
+        isAppActive = active
+        if active {
+            resumeIfActive()
+        } else {
+            // Stop every voice first so a later start is clean, then take
+            // the engine down. Leaving it "running" under `.ambient` is what
+            // made `play()` throw after a few minutes in the background.
+            SoundBank.shared.stopEverything()
+            player.stop()
+            if engine.isRunning { engine.stop() }
+            #if os(iOS)
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            #endif
         }
     }
 
@@ -56,10 +97,24 @@ final class SpatialAudioCenter {
     /// whose engine is stopped raises an Objective-C exception (a crash),
     /// and the engine is stopped for us by any audio interruption or
     /// configuration change -- a notification sound, a call, a route change.
+    /// Also false when the app is not active: `isRunning` is not enough.
     @discardableResult
     func ensureRunning() -> Bool {
+        guard isAppActive else { return false }
         if !engine.isRunning { try? engine.start() }
         return engine.isRunning
+    }
+
+    /// The only call site allowed to invoke `AVAudioPlayerNode.play()`.
+    /// An ObjC exception catcher around `play()` was skipped: `playAndReturnError:`
+    /// still raises `NSException` (not an `NSError`), and catching that can
+    /// leave the engine in an undefined state. The app-active gate plus
+    /// stopping the engine in the background is the fix.
+    @discardableResult
+    func start(_ node: AVAudioPlayerNode) -> Bool {
+        guard ensureRunning() else { return false }
+        node.play()
+        return true
     }
 
     /// Another player node on the same environment, so a caller can hold its
@@ -69,7 +124,7 @@ final class SpatialAudioCenter {
         engine.attach(voice)
         engine.connect(voice, to: environment, format: format)
         voice.renderingAlgorithm = .HRTF
-        ensureRunning()
+        _ = ensureRunning()
         return voice
     }
 
@@ -85,14 +140,13 @@ final class SpatialAudioCenter {
         engine.connect(voice, to: speed, format: format)
         engine.connect(speed, to: environment, format: format)
         voice.renderingAlgorithm = .HRTF
-        ensureRunning()
+        _ = ensureRunning()
         return (voice, speed)
     }
 
     func play(frequency: Double, duration: Double, positionX: Float) {
         guard SoundBank.shared.enabled else { return }
-        if !engine.isRunning { try? engine.start() }
-        guard engine.isRunning else { return }
+        guard ensureRunning() else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
         let frameCount = AVAudioFrameCount(sampleRate * duration)
         guard frameCount > 0,
@@ -108,6 +162,14 @@ final class SpatialAudioCenter {
         player.volume = Float(SoundBank.shared.masterVolume * SoundBank.shared.uiVolume)
         player.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         player.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        player.play()
+        start(player)
+    }
+
+    private func resumeIfActive() {
+        guard isAppActive else { return }
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+        _ = ensureRunning()
     }
 }
