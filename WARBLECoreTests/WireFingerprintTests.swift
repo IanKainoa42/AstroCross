@@ -55,6 +55,7 @@ import simd
         64: "dff178dd76bd0b75",
         65: "4b7e8294e67d962a",
         66: "f00ff30dc39485ec",
+        67: "941fbd76607ec9d9",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -145,7 +146,7 @@ import simd
         }.joined(separator: "\n")
     }
 
-    static let flightSeconds = 150
+    static let flightSeconds = 300
 
     /// Aim at the centreline a little way ahead; gas under a fixed speed.
     static func scriptedPilot(track: TrackGeometry, car: CarState, tick: Int) -> PlayerInput {

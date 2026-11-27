@@ -134,17 +134,19 @@ public enum OnlineSeating {
 
     /// Every online race flies on the standard feel, not whatever the host's
     /// solo sliders happen to be set to -- only the format (track, laps,
-    /// race count, Crash Out) and the host's cosmetic hull scale are theirs
-    /// to choose. The field is always `onlineField` ships, bots filling
-    /// whatever seats the pilots leave, so long as there is room for every
-    /// seated pilot. A host sitting on a custom track races the first
-    /// built-in instead: customs stay solo, since no guest has one to draw.
+    /// race count, Crash Out), the host's terminal speed, and the cosmetic
+    /// hull scale are theirs to choose. The field is always `onlineField`
+    /// ships, bots filling whatever seats the pilots leave, so long as there
+    /// is room for every seated pilot. A host sitting on a custom track
+    /// races the first built-in instead: customs stay solo, since no guest
+    /// has one to draw.
     public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
         race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
         race.laps = tuning.laps
         race.races = tuning.races
         race.shipScale = tuning.shipScale
+        race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed

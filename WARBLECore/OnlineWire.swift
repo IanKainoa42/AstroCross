@@ -165,7 +165,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// and mid-race updates ride a reliable `.inputDelay`. An older peer
     /// would apply pads on a different tick and the host would have an
     /// unfair advantage, so the handshake turns them away.
-    public static let currentVersion: UInt16 = 66
+    /// 67: default terminal speed is 0.5 (half of the previous 1.0 cap),
+    /// and the host's Race Tuning value (clamped 0.1...3.0) is copied into
+    /// the seating/GO snapshot so both boards simulate the same speed.
+    public static let currentVersion: UInt16 = 67
 
     public var version: UInt16
     public var sequence: UInt64
