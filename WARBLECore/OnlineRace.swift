@@ -261,6 +261,11 @@ public struct RemoteInputBuffer: Sendable {
 
     public var latest: PlayerInput? { byTick[newestTick] }
 
+    /// Ticks already stored, so LATE can skip overlapping window samples.
+    public var storedTicks: Set<UInt64> { Set(byTick.keys) }
+
+    public func contains(_ tick: UInt64) -> Bool { byTick[tick] != nil }
+
     @discardableResult
     public mutating func accept(_ input: PlayerInput, at time: TimeInterval) -> Bool {
         accept([input], at: time)

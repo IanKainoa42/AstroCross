@@ -160,6 +160,8 @@ final class TrackSession {
     @ObservationIgnored private var padHistory: [PlayerInput] = []
     private(set) var sharedDelayTicks = 0
     @ObservationIgnored private var delayAdjustedAt: CFTimeInterval = 0
+    @ObservationIgnored private var delayLastRaisedAt: CFTimeInterval = 0
+    @ObservationIgnored private var skipNextFrameGap = false
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
@@ -505,6 +507,7 @@ final class TrackSession {
         // Same bug ASTROSPIKE fixed on 2026-09-07.
         snapshotStream.reset()
         delayAdjustedAt = CACurrentMediaTime()
+        delayLastRaisedAt = delayAdjustedAt
         syncSharedInputDelay()
         lastInputSentAt = 0
         inputFlushRequested = false
@@ -611,7 +614,9 @@ final class TrackSession {
     /// Solo races pause when the app goes to the background. An online race
     /// cannot: every other board is still flying.
     func setApplicationActive(_ active: Bool) {
-        SpatialAudioCenter.shared.setAppActive(active)
+        probe("audio.setAppActive") {
+            SpatialAudioCenter.shared.setAppActive(active)
+        }
         if !active {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()
@@ -621,6 +626,7 @@ final class TrackSession {
             stopInactiveInputHeartbeat()
             if let inactiveSince {
                 self.inactiveSince = nil
+                skipNextFrameGap = true
                 online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
             }
             // Display-link time can stall across an inactive gap, and the
@@ -678,18 +684,24 @@ final class TrackSession {
             self.previousTimestamp = timestamp
             return
         }
-        let elapsed = min(timestamp - previousTimestamp, 0.1)
+        let gap = timestamp - previousTimestamp
+        let elapsed = min(gap, 0.1)
         self.previousTimestamp = timestamp
         #if DEBUG
         recordDebugFPS(timestamp)
         #endif
         guard !isPaused else { return }
+        if skipNextFrameGap {
+            skipNextFrameGap = false
+        } else if FrameHitch.shouldLog(duration: gap) {
+            online?.note(FrameHitch.betweenFramesMessage(milliseconds: Int((gap * 1000).rounded())))
+        }
 
         let began = CACurrentMediaTime()
         if isGuest {
-            guestFrame(timestamp: timestamp, elapsed: elapsed)
+            probe("guestFrame") { guestFrame(timestamp: timestamp, elapsed: elapsed) }
         } else {
-            hostFrame(timestamp: timestamp, elapsed: elapsed)
+            probe("hostFrame") { hostFrame(timestamp: timestamp, elapsed: elapsed) }
         }
         online?.meterFrame(at: timestamp, work: CACurrentMediaTime() - began)
 
@@ -963,9 +975,20 @@ final class TrackSession {
         guard SharedInputDelay.Policy.load() == .auto else { return }
         guard timestamp - delayAdjustedAt >= SharedInputDelay.adjustInterval else { return }
         delayAdjustedAt = timestamp
-        let rtt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
-        let target = SharedInputDelay.targetTicks(rttMilliseconds: rtt)
-        guard let next = SharedInputDelay.stepped(from: sharedDelayTicks, toward: target) else { return }
+        let rtt = online.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        let target = SharedInputDelay.targetTicks(
+            rttMilliseconds: rtt,
+            jitterMilliseconds: online.roundTrip.jitterMilliseconds
+        )
+        let late = max(online.meter.lateInputsInWindow, online.meter.lastReportedLateInputs)
+        let allowDown = !SharedInputDelay.shouldHoldDelay(lateInputs: late)
+            && timestamp - delayLastRaisedAt >= SharedInputDelay.stepDownInterval
+        guard let next = SharedInputDelay.stepped(
+            from: sharedDelayTicks,
+            toward: target,
+            allowDown: allowDown
+        ) else { return }
+        if next > sharedDelayTicks { delayLastRaisedAt = timestamp }
         sharedDelayTicks = next
         online.sendInputDelay(next)
         predictor?.inputDelayTicks = next
@@ -1007,7 +1030,9 @@ final class TrackSession {
         var replayBudget = ShipPredictor.maximumReplayStepsPerFrame
         var replayStepsThisFrame = 0
         if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
-            replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
+            probe("guestFrame.receive") {
+                replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
+            }
         }
         let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
         let cap = (hostState?.tick ?? 0) + lead
@@ -1073,7 +1098,9 @@ final class TrackSession {
             }
         }
         if ownShipFlying {
-            replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+            probe("guestFrame.replay") {
+                replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+            }
         }
         if replayStepsThisFrame > 0 {
             online?.meterReplayed(steps: replayStepsThisFrame, inCarryover: predictor?.isReplaying ?? false)
@@ -1409,8 +1436,22 @@ final class TrackSession {
     /// Pushes draw positions into SpriteKit. Host/solo advance ships by the
     /// time since the last fixed tick so motion looks smooth at ProMotion;
     /// guests already ease between snapshots in `RaceSmoothing`.
+    private func probe(_ location: String, _ body: () -> Void) {
+        let started = CACurrentMediaTime()
+        body()
+        let duration = CACurrentMediaTime() - started
+        if FrameHitch.shouldLog(duration: duration) {
+            online?.note(FrameHitch.message(
+                milliseconds: Int((duration * 1000).rounded()),
+                location: location
+            ))
+        }
+    }
+
     private func pushSceneSnapshot(_ state: TrackState) {
-        scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+        probe("pushSceneSnapshot") {
+            scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+        }
     }
 
     private static func advanceForDisplay(_ state: TrackState, lead: Double) -> TrackState {

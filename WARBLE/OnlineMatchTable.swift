@@ -616,10 +616,11 @@ extension OnlineMatchCoordinator {
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
         racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
-        let rtt = Double(pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+        let rtt = roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
         let delay = SharedInputDelay.resolvedTicks(
             policy: SharedInputDelay.Policy.load(),
-            rttMilliseconds: rtt
+            rttMilliseconds: rtt,
+            jitterMilliseconds: roundTrip.jitterMilliseconds
         )
         inputDelayTicks = delay
         lateInputCount = 0
@@ -919,8 +920,8 @@ extension OnlineMatchCoordinator {
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
                   seat != 0, seating[playerID] == seat else { return }
             guard reclaimIfBack(playerID, car: seat) else { return }
-            countLateInputs(values)
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
+            countLateInputs(values, skipping: buffer.storedTicks)
             if buffer.accept(values, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,

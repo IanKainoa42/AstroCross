@@ -64,9 +64,14 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 if let viewController {
-                    self.logger.info("Auth: showing sign-in")
-                    OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SHOWN")
-                    self.present(viewController)
+                    if self.isRaceActive {
+                        self.logger.info("Auth: suppressing sign-in sheet during race")
+                        OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SUPPRESSED DURING RACE")
+                    } else {
+                        self.logger.info("Auth: showing sign-in")
+                        OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SHOWN")
+                        self.present(viewController)
+                    }
                 } else if GKLocalPlayer.local.isAuthenticated {
                     self.signedIn()
                 } else if let error {

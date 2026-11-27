@@ -9,14 +9,29 @@ public struct RoundTripEstimator: Equatable, Sendable {
     /// Until the first ping lands, assume a typical Game Center cellular RTT
     /// so the guest does not fly with only `GuestClock.margin` of lead.
     public static let bootstrapMilliseconds: Double = 180
+    /// Recent raw pings kept for a jitter estimate.
+    public static let jitterSampleLimit = 8
 
     public private(set) var milliseconds: Double?
+    public private(set) var samples: [Double] = []
 
     public init() {}
+
+    /// Spread of recent raw pings, in milliseconds. Zero until two samples.
+    public var jitterMilliseconds: Double {
+        guard samples.count >= 2 else { return 0 }
+        let mean = samples.reduce(0, +) / Double(samples.count)
+        let variance = samples.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(samples.count)
+        return variance.squareRoot()
+    }
 
     public mutating func record(_ sample: Double) {
         guard sample >= 0 else { return }
         milliseconds = milliseconds.map { $0 + (sample - $0) * Self.weight } ?? sample
+        samples.append(sample)
+        if samples.count > Self.jitterSampleLimit {
+            samples.removeFirst(samples.count - Self.jitterSampleLimit)
+        }
     }
 
     /// The round trip in simulation ticks, rounded up. Before the first ping
@@ -26,7 +41,10 @@ public struct RoundTripEstimator: Equatable, Sendable {
         return UInt64((sample * stepsPerSecond / 1000).rounded(.up))
     }
 
-    public mutating func reset() { milliseconds = nil }
+    public mutating func reset() {
+        milliseconds = nil
+        samples = []
+    }
 }
 
 /// How far ahead of the host's snapshot a guest may run its own prediction

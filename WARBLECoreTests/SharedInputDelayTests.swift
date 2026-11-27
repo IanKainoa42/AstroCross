@@ -167,4 +167,84 @@ struct SharedInputDelayTests {
         }
         #expect(held.applied[0] == 10)
     }
+
+    @Test func autoDelayUsesSmoothedJitterAndAHigherFloor() {
+        #expect(SharedInputDelay.minimumAutoTicks == 8)
+        #expect(SharedInputDelay.milliseconds(forTicks: 8) == 67)
+        // 80 ms RTT, no jitter: 40 + 20 = 60 ms → 8 ticks (the new floor).
+        #expect(SharedInputDelay.targetTicks(rttMilliseconds: 80, jitterMilliseconds: 0) == 8)
+        // Additive jitter: 40 + 20 + 20 = 80 ms → 10 ticks.
+        #expect(SharedInputDelay.targetTicks(rttMilliseconds: 80, jitterMilliseconds: 20) == 10)
+        #expect(SharedInputDelay.targetTicks(rttMilliseconds: 80, jitterMilliseconds: 40) == 12)
+        #expect(SharedInputDelay.resolvedTicks(policy: .auto, rttMilliseconds: 0, jitterMilliseconds: 0) == 8)
+        #expect(SharedInputDelay.resolvedTicks(policy: .fixed(3), rttMilliseconds: 0, jitterMilliseconds: 80) == 3)
+    }
+
+    @Test func midRaceDoesNotStepDownWhileLateIsHighOrDwellIsHeld() {
+        #expect(SharedInputDelay.shouldHoldDelay(lateInputs: 19) == false)
+        #expect(SharedInputDelay.shouldHoldDelay(lateInputs: 20) == true)
+        #expect(SharedInputDelay.shouldHoldDelay(lateInputs: 315) == true)
+        #expect(SharedInputDelay.stepped(from: 10, toward: 8, allowDown: false) == nil)
+        #expect(SharedInputDelay.stepped(from: 8, toward: 10, allowDown: false) == 9)
+        #expect(SharedInputDelay.stepDownInterval == 3.0)
+        // A raw ping jump of two ticks still walks up one at a time.
+        #expect(SharedInputDelay.stepped(from: 8, toward: 11, allowDown: true) == 9)
+    }
+
+    @Test func lateCountSkipsTicksAlreadyInTheBuffer() {
+        let delay = 8
+        let hostApplyTick: UInt64 = 40
+        // Samples 20...25 were due at 28...33, all already flown.
+        let firstWindow = (20...25).map { PlayerInput(tick: UInt64($0), torque: 0.2, thrust: true) }
+        var buffer = RemoteInputBuffer()
+        let firstAccepted = buffer.accept(firstWindow, at: 1)
+        #expect(firstAccepted)
+        let firstLate = SharedInputDelay.lateCount(
+            in: firstWindow,
+            skipping: [],
+            hostApplyTick: hostApplyTick,
+            delay: delay
+        )
+        #expect(firstLate == 6)
+
+        // Next packet overlaps 22...25 and adds 26...29, also late.
+        let secondWindow = (22...29).map { PlayerInput(tick: UInt64($0), torque: 0.3, thrust: true) }
+        let recounted = SharedInputDelay.lateCount(
+            in: secondWindow,
+            skipping: [],
+            hostApplyTick: hostApplyTick,
+            delay: delay
+        )
+        #expect(recounted == 8)
+        let unique = SharedInputDelay.lateCount(
+            in: secondWindow,
+            skipping: buffer.storedTicks,
+            hostApplyTick: hostApplyTick,
+            delay: delay
+        )
+        #expect(unique == 4)
+        let secondAccepted = buffer.accept(secondWindow, at: 1.05)
+        #expect(secondAccepted)
+    }
+
+    @Test func roundTripEstimatorSmoothsAndReportsJitter() {
+        var rtt = RoundTripEstimator()
+        #expect(rtt.milliseconds == nil)
+        #expect(rtt.jitterMilliseconds == 0)
+        rtt.record(50)
+        #expect(rtt.milliseconds == 50)
+        #expect(rtt.jitterMilliseconds == 0)
+        rtt.record(150)
+        #expect(rtt.milliseconds != nil)
+        // EMA: 50 + (150-50)*0.2 = 70.
+        #expect(abs((rtt.milliseconds ?? 0) - 70) < 0.001)
+        #expect(rtt.jitterMilliseconds > 40)
+        #expect(SharedInputDelay.targetTicks(
+            rttMilliseconds: rtt.milliseconds ?? 0,
+            jitterMilliseconds: rtt.jitterMilliseconds
+        ) >= SharedInputDelay.minimumAutoTicks)
+        rtt.reset()
+        #expect(rtt.milliseconds == nil)
+        #expect(rtt.samples.isEmpty)
+    }
 }
