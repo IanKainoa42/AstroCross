@@ -117,10 +117,10 @@ enum SceneryArt {
         let glows = washes(theme).map { (hue: ($0.hue + turn + 1).truncatingRemainder(dividingBy: 1), alpha: min(0.3, $0.alpha * strength)) }
         guard !glows.isEmpty, strength > 0, size.width > 1, size.height > 1 else { return nil }
         let key = "sky-\(theme.rawValue)-\(strength)-\(turn)-\(Int(size.width))x\(Int(size.height))"
-        if let cached = cache[key] { return cached }
+        if let cached = skies[key] { return cached }
         // Soft enough that a quarter-size image scaled up loses nothing.
         let small = CGSize(width: size.width / 4, height: size.height / 4)
-        var seed: UInt64 = UInt64(theme.rawValue.utf8.reduce(7) { $0 &* 31 &+ Int($1) })
+        var seed = UInt64(truncatingIfNeeded: theme.rawValue.utf8.reduce(7) { $0 &* 31 &+ Int($1) })
         let image = UIGraphicsImageRenderer(size: small).image { context in
             let cg = context.cgContext
             for glow in glows {
@@ -132,9 +132,16 @@ enum SceneryArt {
                 ])
             }
         }
-        cache[key] = image
+        if skies.count >= maximumSkies { skies.removeAll() }
+        skies[key] = image
         return image
     }
+
+    /// Skies apart from the landmarks: keyed by glow, tint and glass size,
+    /// so a slider sweep in the builder or a window resize must not pile
+    /// them up. Room for every online track's sky the lobby prewarms.
+    private static var skies: [String: UIImage] = [:]
+    private static let maximumSkies = 32
 
     // MARK: Landmarks
 
@@ -198,7 +205,7 @@ enum SceneryArt {
     }
 
     private static func paint(_ kind: Scenery.Kind, hue h: CGFloat, in cg: CGContext, centre c: CGPoint, r: CGFloat) {
-        var seed: UInt64 = UInt64(kind.rawValue.utf8.reduce(11) { $0 &* 131 &+ Int($1) })
+        var seed = UInt64(truncatingIfNeeded: kind.rawValue.utf8.reduce(11) { $0 &* 131 &+ Int($1) })
         switch kind {
         case .planet:
             radial(cg, centre: c, radius: r * 1.2, colors: [

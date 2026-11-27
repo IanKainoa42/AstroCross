@@ -390,11 +390,35 @@ public enum TrackCatalog {
 
     private static let builtInTracks: [TrackGeometry] = builtInBlueprints.map(TrackGeometry.init(blueprint:))
 
-    public static var all: [TrackGeometry] {
-        let customTracks = customBlueprints.compactMap { bp -> TrackGeometry? in
-            guard TrackGeometry.canSolve(blueprint: bp) else { return nil }
-            return TrackGeometry(blueprint: bp)
+    /// The customs as last solved, next to the blueprints they were solved
+    /// from. `all` and `track(id:)` are read several times a garage render
+    /// and solving a track is the expensive part, so it is redone only when
+    /// `customBlueprints` holds different values.
+    private final class SolvedCustoms: @unchecked Sendable {
+        private let lock = NSLock()
+        private var blueprints: [TrackBlueprint] = []
+        private var tracks: [TrackGeometry] = []
+
+        func tracks(for wanted: [TrackBlueprint]) -> [TrackGeometry] {
+            lock.lock()
+            let hit = wanted == blueprints ? tracks : nil
+            lock.unlock()
+            if let hit { return hit }
+            let solved = wanted.compactMap { bp -> TrackGeometry? in
+                guard TrackGeometry.canSolve(blueprint: bp) else { return nil }
+                return TrackGeometry(blueprint: bp)
+            }
+            lock.lock()
+            (blueprints, tracks) = (wanted, solved)
+            lock.unlock()
+            return solved
         }
+    }
+
+    private static let solvedCustoms = SolvedCustoms()
+
+    public static var all: [TrackGeometry] {
+        let customTracks = solvedCustoms.tracks(for: customBlueprints)
         // Only a custom that actually solves may shadow a built-in, so a
         // half-finished save can never take a stock track off the grid.
         let customIDs = Set(customTracks.map(\.id))
