@@ -79,7 +79,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
-        terminalSpeed: Double = 1.0,
+        terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
         shipScale: Double = 1.85,
@@ -157,6 +157,15 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0
+    /// Full-burn top speed in the original units, where 1.0 was the long-standing
+    /// default. 0.5 is half that speed; Race Tuning can set 0.1...3.0.
+    public static let defaultTerminalSpeed = 0.5
+    public static let terminalSpeedRange: ClosedRange<Double> = 0.1 ... 3.0
+
+    public static func clampedTerminalSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultTerminalSpeed }
+        return min(max(value, terminalSpeedRange.lowerBound), terminalSpeedRange.upperBound)
+    }
     /// What the race is actually run over: the pilot's pick, or on auto
     /// the track's own count (`TrackCatalog.laps(forLength:)`).
     public var racedLaps: Int { laps > 0 ? laps : TrackCatalog.laps(forLength: track.totalLength) }
@@ -165,7 +174,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         var configuration = TrackConfiguration()
         configuration.rivalCount = max(0, min(TrackEngine.maximumRivals, rivalCount))
         configuration.rivalPace = rivalPace
-        configuration.terminalSpeed = terminalSpeed
+        configuration.terminalSpeed = Self.clampedTerminalSpeed(terminalSpeed)
         configuration.driftGrip = drift
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
@@ -252,7 +261,7 @@ public final class TrackTuningStore {
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
-        static let terminalSpeed = "warble.terminalSpeed4"
+        static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
         static let shipScale = "warble.shipScale4"
@@ -300,7 +309,7 @@ public final class TrackTuningStore {
         races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
-        terminalSpeed = read(Keys.terminalSpeed, fallback.terminalSpeed)
+        terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
         shipScale = read(Keys.shipScale, fallback.shipScale)

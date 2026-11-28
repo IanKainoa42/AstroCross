@@ -44,7 +44,7 @@ struct RaceTuningView: View {
                 }
                 GroupBox("Flight") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 0.6 ... 3.0, step: 0.05, detail: "Top speed a ship settles at on full burn. Kickers and slopes can still push past it.")
+                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: TrackTuningSnapshot.terminalSpeedRange, step: 0.05, detail: "Top speed a ship settles at on full burn, relative to the original 1.0 cap. Default is 0.5 (half speed); down to 0.1. Kickers and slopes can still push past it.")
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25, detail: "How fast every ship swings its nose at full lock.")
                         TuningSlider(title: "Counter-turn burst (seconds)", value: $tuning.counterTurnBoostDuration, range: 0 ... 2, step: 0.1, detail: "Turn at least 270° against your travel to charge a forward burst (the flame glows), then press the gas to fire it when you choose. Set to 0 to disable.")
                         TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05, detail: "How hard drag pulls you back to cruise speed while burning above it. Coasting never drags.")

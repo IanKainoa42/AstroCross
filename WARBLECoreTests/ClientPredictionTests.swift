@@ -1077,7 +1077,12 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         #expect(delayTicks == 8)
 
         func run(delayOn: Bool) -> (corrections: Int, mean: Double, late: Int) {
-            var table = Table(trackID: "oval", delay: transit)
+            // Pin the historical 1.0 cap: at the 0.5 default, 80 ms of delay
+            // moves the ship less than the 0.01 correction floor this check
+            // uses, so it would pass or fail for the wrong reason.
+            var tuning = soloTuning("oval")
+            tuning.terminalSpeed = 1.0
+            var table = Table(tuning: tuning, delay: transit)
             if delayOn { table.enableSharedDelay(delayTicks) }
             else {
                 table.applyExactDelay = true
