@@ -83,8 +83,12 @@ public enum GuestInputWindow {
         edge: Bool,
         flush: Bool
     ) -> Bool {
-        flush || edge || lastSentAt == 0 || now - lastSentAt >= interval
+        // 10% slack: at a 30 Hz display each frame is one interval apart,
+        // and a timestamp a hair early must not halve the heartbeat to 15 Hz.
+        flush || edge || lastSentAt == 0 || now - lastSentAt >= interval * heartbeatSlack
     }
+
+    static let heartbeatSlack = 0.9
 
     public static func shouldLogFailure(
         count: Int,

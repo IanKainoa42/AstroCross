@@ -34,8 +34,8 @@ struct PlayerSettingsView: View {
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("padOffsets3") private var padOffsetsData = Data()
-    /// Auto, or a fixed 0...8 tick override (0 is pre-delay feel).
-    @AppStorage("sharedInputDelay") private var sharedInputDelay = "auto"
+    /// Off (default), auto, or a fixed 1...8 tick override.
+    @AppStorage(SharedInputDelay.policyDefaultsKey) private var sharedInputDelay = SharedInputDelay.defaultPolicyStorage
     @State private var arrangingControls = false
 
     var body: some View {
@@ -308,12 +308,12 @@ struct PlayerSettingsView: View {
                         Picker("Shared Input Delay", selection: $sharedInputDelay) {
                             Text("Auto").tag("auto")
                             ForEach(0 ... 8, id: \.self) { ticks in
-                                Text(ticks == 0 ? "0 ticks (off)" : "\(ticks) ticks")
+                                Text(ticks == 0 ? "Off (default)" : "\(ticks) ticks")
                                     .tag("\(ticks)")
                             }
                         }
                         .accessibilityIdentifier("shared-input-delay")
-                        Text("Online only. Auto matches delay to ping, about 50–100 ms, so the host has no advantage and the guest's ship matches the host. 0 is the old immediate-apply feel. Guests follow the host's choice.")
+                        Text("Online only, and off by default: the host applies every pad the moment it lands, as AstroCross always flew. Auto delays everyone's pads to match the ping, about 65–100 ms, so the host has no edge. Guests follow the host's choice.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -346,7 +346,7 @@ struct PlayerSettingsView: View {
                     largeControls = false
                     leftHanded = false
                     padOffsetsData = Data()
-                    sharedInputDelay = "auto"
+                    sharedInputDelay = SharedInputDelay.defaultPolicyStorage
                     FeedbackCenter.shared.tap()
                 }
                 .buttonStyle(.bordered)

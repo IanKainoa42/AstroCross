@@ -144,9 +144,14 @@ final class TrackSession {
     private static let settleFrameSeconds: CFTimeInterval = 0.003
     private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
+    /// The rate this board is drawing at: the host's online pick (after
+    /// any Low Power Mode cap). Only the guest step caps read it.
+    @ObservationIgnored private var renderRate = OnlineFrameRate.defaultValue
+    @ObservationIgnored private var renderRateNoted = false
     /// Caps guest prediction steps per display frame so a link spike cannot
-    /// run an entire tick backlog inside one `guestFrame`.
-    private static let maximumGuestStepsPerFrame = 6
+    /// run an entire tick backlog inside one `guestFrame`: 6 at 60/120 Hz
+    /// as before, 8 at 30 Hz where one frame is four ticks.
+    private var maximumGuestStepsPerFrame: Int { OnlineFrameRate.maximumGuestSteps(at: renderRate) }
     @ObservationIgnored private var settleBudget = TrackSession.settleMaxTicks
     @ObservationIgnored private var lastReconciledHostTick: UInt64?
     @ObservationIgnored private var lastReconciledAck: UInt64?
@@ -531,8 +536,31 @@ final class TrackSession {
         let driver = FrameDriver { [weak self] timestamp in
             self?.frame(timestamp: timestamp)
         }
+        if let rate = onlineFrameRate {
+            driver.onRateApplied = { [weak self] applied, lowPowered in
+                self?.noteRenderRate(applied, chosen: rate, lowPowered: lowPowered)
+            }
+            driver.onlineRate = rate
+        }
         frameDriver = driver
         driver.start()
+    }
+
+    /// Online, the host's render rate for every board (seating/GO carry
+    /// it in the tuning). Solo keeps its own ProMotion behaviour.
+    var onlineFrameRate: Int? {
+        isOnline ? OnlineFrameRate.clamped(tuning.onlineFrameRate) : nil
+    }
+
+    private func noteRenderRate(_ applied: Int, chosen: Int, lowPowered: Bool) {
+        guard applied != renderRate || !renderRateNoted else { return }
+        renderRate = applied
+        renderRateNoted = true
+        if lowPowered {
+            online?.note("FPS: LOW POWER CAPS \(OnlineFrameRate.clamped(chosen)) TO \(applied)")
+        } else {
+            online?.note("FPS: \(applied) (HOST'S PICK)")
+        }
     }
 
     func stop() {
@@ -1027,7 +1055,7 @@ final class TrackSession {
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
         syncSharedInputDelay()
         let step = engine.configuration.stepDuration
-        var replayBudget = ShipPredictor.maximumReplayStepsPerFrame
+        var replayBudget = OnlineFrameRate.replayBudget(at: renderRate, base: ShipPredictor.maximumReplayStepsPerFrame)
         var replayStepsThisFrame = 0
         if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
             probe("guestFrame.receive") {
@@ -1044,7 +1072,7 @@ final class TrackSession {
         // or spray pads (build 119's end-of-race 28–47 KB/s outbound spike).
         if ownShipFlying {
             heldPads = pads
-            while accumulator >= step, tick < cap, stepsThisFrame < Self.maximumGuestStepsPerFrame {
+            while accumulator >= step, tick < cap, stepsThisFrame < maximumGuestStepsPerFrame {
                 accumulator -= step
                 tick &+= 1
                 stepsThisFrame += 1

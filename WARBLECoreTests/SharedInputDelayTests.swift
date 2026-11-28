@@ -87,7 +87,7 @@ struct SharedInputDelayTests {
         #expect(SharedInputDelay.Policy(storage: "auto") == .auto)
         #expect(SharedInputDelay.Policy(storage: "3") == .fixed(3))
         #expect(SharedInputDelay.Policy(storage: "99") == .fixed(8))
-        #expect(SharedInputDelay.Policy(storage: "bogus") == .auto)
+        #expect(SharedInputDelay.Policy(storage: "bogus") == .off)
     }
 
     @Test func midRaceStepsAreHysteresisDamped() {
@@ -130,7 +130,7 @@ struct SharedInputDelayTests {
         } else {
             Issue.record("inputDelay did not decode")
         }
-        #expect(WireEnvelope.currentVersion == 67)
+        #expect(WireEnvelope.currentVersion == 68)
     }
 
     @Test func hostFairnessUsesTheSameApplyTickForEveryCar() {

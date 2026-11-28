@@ -18,6 +18,9 @@ enum CompactWire {
         case snapshotAck = 2
         case ping = 3
         case pong = 4
+        /// Wire v68: snapshot residuals as zigzag varints, not an LZFSE'd
+        /// binary plist, so an eight-car field fits 30 Hz in the budget.
+        case snapshotDelta = 5
     }
 
     static func matches(_ data: Data) -> Bool {
@@ -40,6 +43,10 @@ enum CompactWire {
         case let .pong(nanoseconds):
             type = .pong
             body.appendLE(nanoseconds)
+        case let .snapshotDelta(delta):
+            guard let packed = encodeSnapshotDelta(delta) else { return nil }
+            type = .snapshotDelta
+            body = packed
         default:
             return nil
         }
@@ -79,6 +86,8 @@ enum CompactWire {
         case .pong:
             guard data.count >= offset + 8 else { throw WireProtocolError.malformed }
             payload = .pong(nanoseconds: data.readLE(at: &offset))
+        case .snapshotDelta:
+            payload = .snapshotDelta(try decodeSnapshotDelta(data, at: &offset))
         }
         guard offset == data.count else { throw WireProtocolError.malformed }
         return WireEnvelope(version: version, sequence: sequence, payload: payload)
@@ -180,7 +189,184 @@ enum CompactWire {
     }
 }
 
+// MARK: - Snapshot deltas (wire v68)
+
+extension CompactWire {
+    /// Most entries any one array in a delta may claim; a malformed count
+    /// cannot make the decoder allocate past this.
+    static let maximumDeltaArray = 4096
+    private static let deltaCompressedFlag: UInt8 = 1
+
+    /// The delta's fields as varints: residuals zigzagged so a still or
+    /// slow value is one byte, ticks and counts unsigned, the float
+    /// weapons left exact. LZFSE is applied only when it wins. Lossless:
+    /// a decoded delta equals the one encoded. `nil` (a tick before its
+    /// keyframe) falls back to the plist path.
+    static func encodeSnapshotDelta(_ delta: SnapshotDelta) -> Data? {
+        guard delta.tick >= delta.baseTick, delta.race >= 0, delta.lapsToWin >= 0,
+              delta.finishOrder.count <= maximumDeltaArray,
+              delta.inputTicks.count <= maximumDeltaArray,
+              delta.cars.count <= maximumDeltaArray,
+              delta.bolts.count <= maximumDeltaArray,
+              delta.ropes.count <= maximumDeltaArray,
+              let phase = phaseCode(delta.phase) else { return nil }
+        var raw = Data()
+        raw.reserveCapacity(64 + delta.cars.count * 2)
+        raw.appendVarint(delta.baseTick)
+        raw.appendVarint(delta.tick - delta.baseTick)
+        raw.appendVarint(UInt64(delta.race))
+        raw.append(phase)
+        raw.appendLE(delta.elapsed.bitPattern)
+        raw.appendVarint(UInt64(delta.lapsToWin))
+        raw.appendVarint(UInt64(delta.finishOrder.count))
+        raw.append(contentsOf: delta.finishOrder)
+        raw.appendVarint(UInt64(delta.inputTicks.count))
+        for tick in delta.inputTicks { raw.appendVarint(UInt64(tick)) }
+        raw.appendVarint(UInt64(delta.cars.count))
+        for residual in delta.cars { raw.appendVarint(zigzag(residual)) }
+        for floats in [delta.bolts, delta.ropes] {
+            raw.appendVarint(UInt64(floats.count))
+            for value in floats { raw.appendLE(value.bitPattern) }
+        }
+        if let squeezed = try? (raw as NSData).compressed(using: .lzfse) as Data, squeezed.count < raw.count {
+            return Data([deltaCompressedFlag]) + squeezed
+        }
+        return Data([0]) + raw
+    }
+
+    static func decodeSnapshotDelta(_ data: Data, at offset: inout Int) throws -> SnapshotDelta {
+        guard data.count > offset else { throw WireProtocolError.malformed }
+        let flags = data[offset]
+        offset += 1
+        let body: Data
+        if flags & deltaCompressedFlag != 0 {
+            do {
+                body = try (Data(data[offset...]) as NSData).decompressed(using: .lzfse) as Data
+            } catch {
+                throw WireProtocolError.malformed
+            }
+        } else {
+            body = Data(data[offset...])
+        }
+        offset = data.count
+        var at = 0
+        func varint() throws -> UInt64 {
+            guard let value = body.readVarint(at: &at) else { throw WireProtocolError.malformed }
+            return value
+        }
+        func count() throws -> Int {
+            let value = try varint()
+            guard value <= UInt64(maximumDeltaArray) else { throw WireProtocolError.malformed }
+            return Int(value)
+        }
+        let baseTick = try varint()
+        let (tick, overflow) = baseTick.addingReportingOverflow(try varint())
+        let raceValue = try varint()
+        guard !overflow, raceValue <= UInt64(Int32.max), body.count > at else { throw WireProtocolError.malformed }
+        guard let phase = phaseFromCode(body[at]) else { throw WireProtocolError.malformed }
+        at += 1
+        guard body.count >= at + 8 else { throw WireProtocolError.malformed }
+        let elapsed = Double(bitPattern: body.readLE(at: &at))
+        let laps = try varint()
+        guard laps <= UInt64(Int32.max) else { throw WireProtocolError.malformed }
+        let finishCount = try count()
+        guard body.count >= at + finishCount else { throw WireProtocolError.malformed }
+        let finishOrder = [UInt8](body[at ..< at + finishCount])
+        at += finishCount
+        var inputTicks: [UInt32] = []
+        for _ in 0 ..< (try count()) {
+            let value = try varint()
+            guard value <= UInt64(UInt32.max) else { throw WireProtocolError.malformed }
+            inputTicks.append(UInt32(value))
+        }
+        var cars: [Int16] = []
+        let carCount = try count()
+        cars.reserveCapacity(carCount)
+        for _ in 0 ..< carCount {
+            guard let residual = unzigzag(try varint()) else { throw WireProtocolError.malformed }
+            cars.append(residual)
+        }
+        var floatArrays: [[Float]] = []
+        for _ in 0 ..< 2 {
+            let n = try count()
+            guard body.count >= at + n * 4 else { throw WireProtocolError.malformed }
+            var floats: [Float] = []
+            floats.reserveCapacity(n)
+            for _ in 0 ..< n { floats.append(Float(bitPattern: body.readLE(at: &at))) }
+            floatArrays.append(floats)
+        }
+        guard at == body.count,
+              cars.count.isMultiple(of: RaceSnapshot.fieldsPerCar),
+              floatArrays[0].count.isMultiple(of: 4),
+              floatArrays[1].count.isMultiple(of: 4)
+        else { throw WireProtocolError.malformed }
+        return SnapshotDelta(
+            baseTick: baseTick,
+            race: Int(raceValue),
+            tick: tick,
+            phase: phase,
+            elapsed: elapsed,
+            lapsToWin: Int(laps),
+            finishOrder: finishOrder,
+            inputTicks: inputTicks,
+            cars: cars,
+            bolts: floatArrays[0],
+            ropes: floatArrays[1]
+        )
+    }
+
+    private static func phaseCode(_ phase: RacePhase) -> UInt8? {
+        switch phase {
+        case .countdown: 0
+        case .racing: 1
+        case .finished: 2
+        }
+    }
+
+    private static func phaseFromCode(_ code: UInt8) -> RacePhase? {
+        switch code {
+        case 0: .countdown
+        case 1: .racing
+        case 2: .finished
+        default: nil
+        }
+    }
+
+    static func zigzag(_ value: Int16) -> UInt64 {
+        let wide = Int64(value)
+        return UInt64(bitPattern: (wide << 1) ^ (wide >> 63))
+    }
+
+    static func unzigzag(_ value: UInt64) -> Int16? {
+        let decoded = Int64(bitPattern: value >> 1) ^ -Int64(bitPattern: value & 1)
+        guard decoded >= Int64(Int16.min), decoded <= Int64(Int16.max) else { return nil }
+        return Int16(decoded)
+    }
+}
+
 private extension Data {
+    mutating func appendVarint(_ value: UInt64) {
+        var rest = value
+        while rest >= 0x80 {
+            append(UInt8(truncatingIfNeeded: rest) | 0x80)
+            rest >>= 7
+        }
+        append(UInt8(rest))
+    }
+
+    func readVarint(at offset: inout Int) -> UInt64? {
+        var value: UInt64 = 0
+        var shift: UInt64 = 0
+        while offset < count, shift < 64 {
+            let byte = self[startIndex + offset]
+            offset += 1
+            value |= UInt64(byte & 0x7F) << shift
+            if byte & 0x80 == 0 { return value }
+            shift += 7
+        }
+        return nil
+    }
+
     mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
         var little = value.littleEndian
         Swift.withUnsafeBytes(of: &little) { append(contentsOf: $0) }

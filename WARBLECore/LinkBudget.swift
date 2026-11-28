@@ -19,8 +19,13 @@ public enum LinkBudget {
     /// 200 ms at 120 Hz — more than a 10% loss streak at the heartbeat
     /// rate, and enough slack that a fire press is still in the next packet.
     public static let inputWindowTicks = 24
-    /// Physics is 120 Hz; a snapshot every seven ticks is about 17 Hz.
-    public static let snapshotEveryTicks: UInt64 = 7
+    /// Physics is 120 Hz; a snapshot every four ticks is 30 Hz. Builds
+    /// 124-127 sent every seven ticks (~17 Hz) because a delta was an
+    /// LZFSE'd binary plist (~452 B for eight cars, 17.2 KB/s at 30 Hz).
+    /// Wire v68 packs deltas as varints (~221 B), so 30 Hz is back at
+    /// ~11.0 KB/s for an eight-car host -- what 17 Hz used to cost.
+    public static let snapshotEveryTicks: UInt64 = 4
+    public static var snapshotHz: Double { 120.0 / Double(snapshotEveryTicks) }
     public static let railInterval: TimeInterval = 0.5
     public static let rutInterval: TimeInterval = 1.0
 }

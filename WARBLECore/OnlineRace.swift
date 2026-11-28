@@ -147,6 +147,7 @@ public enum OnlineSeating {
         race.races = tuning.races
         race.shipScale = tuning.shipScale
         race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
+        race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed

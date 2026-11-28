@@ -30,12 +30,20 @@ public enum SharedInputDelay {
     /// and, when two ticks above the current D, allow a step up.
     public static let lateHoldCount = 20
 
-    public static let policyDefaultsKey = "sharedInputDelay"
+    /// Renamed from `sharedInputDelay` (build 127, default auto) so a saved
+    /// auto from that build cannot keep it on: the default is now off.
+    public static let policyDefaultsKey = "sharedInputDelay2"
+    /// Off, as builds 21-126 flew: the host applies every pad on arrival.
+    /// Auto is still a choice in Player Settings.
+    public static let defaultPolicyStorage = "0"
 
-    /// Auto (from RTT) or a fixed 0...8 tick override.
+    /// Auto (from RTT) or a fixed 0...8 tick override; 0 is off.
     public enum Policy: Equatable, Sendable {
         case auto
         case fixed(Int)
+
+        /// No shared delay: the pre-#47 immediate-apply feel and the default.
+        public static let off = Policy.fixed(0)
 
         public var storage: String {
             switch self {
@@ -50,12 +58,12 @@ public enum SharedInputDelay {
             } else if let ticks = Int(storage) {
                 self = .fixed(min(SharedInputDelay.maximumManualTicks, max(0, ticks)))
             } else {
-                self = .auto
+                self = .off
             }
         }
 
         public static func load(from defaults: UserDefaults = .standard) -> Policy {
-            Policy(storage: defaults.string(forKey: SharedInputDelay.policyDefaultsKey) ?? "auto")
+            Policy(storage: defaults.string(forKey: SharedInputDelay.policyDefaultsKey) ?? SharedInputDelay.defaultPolicyStorage)
         }
     }
 

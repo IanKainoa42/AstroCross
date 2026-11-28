@@ -28,6 +28,24 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         4096, 4096, 4096, 256,
     ]
 
+    init(
+        baseTick: UInt64, race: Int, tick: UInt64, phase: RacePhase, elapsed: Double,
+        lapsToWin: Int, finishOrder: [UInt8], inputTicks: [UInt32], cars: [Int16],
+        bolts: [Float], ropes: [Float]
+    ) {
+        self.baseTick = baseTick
+        self.race = race
+        self.tick = tick
+        self.phase = phase
+        self.elapsed = elapsed
+        self.lapsToWin = lapsToWin
+        self.finishOrder = finishOrder
+        self.inputTicks = inputTicks
+        self.cars = cars
+        self.bolts = bolts
+        self.ropes = ropes
+    }
+
     public init?(from snapshot: RaceSnapshot, base keyframe: RaceSnapshot) {
         guard snapshot.race == keyframe.race,
               snapshot.cars.count == keyframe.cars.count,

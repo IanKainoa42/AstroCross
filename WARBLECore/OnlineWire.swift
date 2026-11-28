@@ -168,7 +168,12 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 67: default terminal speed is 0.5 (half of the previous 1.0 cap),
     /// and the host's Race Tuning value (clamped 0.1...3.0) is copied into
     /// the seating/GO snapshot so both boards simulate the same speed.
-    public static let currentVersion: UInt16 = 67
+    /// 68: the host's online frame rate (30/60/120) rides
+    /// `TrackTuningSnapshot.onlineFrameRate` in seating and GO so every
+    /// board draws at one rate, and snapshot deltas are compact `AC28`
+    /// varint packets so an eight-car field gets 30 Hz snapshots in the
+    /// 16 KB/s budget. An older peer cannot decode either.
+    public static let currentVersion: UInt16 = 68
 
     public var version: UInt16
     public var sequence: UInt64

@@ -78,13 +78,78 @@ struct LinkBudgetTests {
         #expect(TrackEvent.boltHit(car: 0, target: 1, position: .zero).needsReliability)
     }
 
+    /// Ian, 2026-11-27: "why are we updating 17 times a second?" Builds
+    /// 124-127 sent every 7 ticks to fit plist deltas in the budget. The
+    /// varint delta (wire v68) brings an eight-car field back to 30 Hz.
+    @Test func anEightCarFieldGetsThirtyHertzSnapshotsUnderBudget() throws {
+        #expect(LinkBudget.snapshotEveryTicks == 4)
+        #expect(LinkBudget.snapshotHz == 30)
+        let result = try simulate(cars: 8, seconds: 10, snapshotEveryTicks: 4)
+        print("AFTER 8-car 30 Hz host OUT \(result.totalPerSecond) B/s snapshots \(result.snapPerSecond) B/s keyframe \(result.keyBytes)B delta \(result.deltaBytes)B")
+        #expect(result.cars == 8)
+        #expect(result.totalPerSecond < LinkBudget.bytesPerSecond, "8-car 30 Hz host OUT \(result.totalPerSecond) B/s")
+        // Headroom for a messier race than the scripted one: under 14 KB/s.
+        #expect(result.totalPerSecond < 14_336, "8-car 30 Hz host OUT \(result.totalPerSecond) B/s")
+        #expect(result.deltaBytes < 300, "8-car delta \(result.deltaBytes)B")
+    }
+
+    @Test func compactDeltasRoundTripExactly() throws {
+        let codec = WireCodec()
+        let tuning = TrackTuningSnapshot(trackID: TrackCatalog.defaultID, rivalCount: 7)
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 2)
+        for tick in 0 ..< 900 {
+            engine.step(inputs: [0: PlayerInput(tick: UInt64(tick), torque: 0.3, thrust: true, fire: tick % 50 == 0)])
+        }
+        let base = RaceSnapshot(engine.state, race: 3, inputTicks: [1: engine.state.tick])
+        for tick in 900 ..< 932 {
+            engine.step(inputs: [0: PlayerInput(tick: UInt64(tick), torque: -0.4, thrust: true, fire: tick % 7 == 0)])
+        }
+        let next = RaceSnapshot(engine.state, race: 3, inputTicks: [1: engine.state.tick])
+        let delta = try #require(SnapshotDelta(from: next, base: base))
+        let data = try codec.encode(WireEnvelope(sequence: 77, payload: .snapshotDelta(delta)))
+        #expect(CompactWire.matches(data))
+        let decoded = try codec.decode(data)
+        #expect(decoded.payload == .snapshotDelta(delta))
+        #expect(decoded.sequence == 77)
+        // The old LZFSE'd plist for the same delta, for the record.
+        let plist = try PropertyListEncoder().encode(WireEnvelope(sequence: 77, payload: .snapshotDelta(delta)))
+        print("AFTER delta compact \(data.count)B vs plist \(plist.count)B")
+        #expect(data.count < plist.count)
+    }
+
+    @Test func compactDeltasRejectTruncation() throws {
+        let codec = WireCodec()
+        let delta = SnapshotDelta(
+            baseTick: 400, race: 1, tick: 412, phase: .racing, elapsed: 3.5, lapsToWin: 3,
+            finishOrder: [1], inputTicks: [0, 411], cars: Array(repeating: -3, count: RaceSnapshot.fieldsPerCar * 2),
+            bolts: [1, 2, 3, 4], ropes: []
+        )
+        let data = try codec.encode(WireEnvelope(sequence: 1, payload: .snapshotDelta(delta)))
+        #expect(try codec.decode(data).payload == .snapshotDelta(delta))
+        for cut in [1, 5, 9] {
+            #expect(throws: (any Error).self) { try codec.decode(data.dropLast(cut)) }
+        }
+    }
+
+    @Test func zigzagCoversInt16() {
+        for value: Int16 in [0, 1, -1, 63, -64, 64, Int16.max, Int16.min] {
+            #expect(CompactWire.unzigzag(CompactWire.zigzag(value)) == value)
+        }
+        #expect(CompactWire.zigzag(0) == 0)
+        #expect(CompactWire.zigzag(-1) == 1)
+        #expect(CompactWire.unzigzag(UInt64(1) << 20) == nil)
+    }
+
     private struct Result {
         var cars: Int
         var totalPerSecond: Int
         var reliablePerSecond: Int
+        var snapPerSecond: Int = 0
+        var keyBytes: Int = 0
+        var deltaBytes: Int = 0
     }
 
-    private func simulate(cars: Int, seconds: Double) throws -> Result {
+    private func simulate(cars: Int, seconds: Double, snapshotEveryTicks: UInt64 = LinkBudget.snapshotEveryTicks) throws -> Result {
         let codec = WireCodec()
         func size(_ payload: WirePayload, _ sequence: UInt64) throws -> Int {
             try codec.encode(WireEnvelope(sequence: sequence, payload: payload)).count
@@ -110,12 +175,14 @@ struct LinkBudgetTests {
         var stream = SnapshotStream()
         var unreliable = 0
         var reliable = 0
+        var keys: [Int] = []
+        var deltas: [Int] = []
         var sentRails: RailDeformation?
         var sentRuts: TrackRutMap?
         var lastRail = -1.0
         var lastRut = -1.0
         let ticks = Int(seconds / dt)
-        let snapEvery = Int(LinkBudget.snapshotEveryTicks)
+        let snapEvery = Int(snapshotEveryTicks)
         for tick in 0 ..< ticks {
             var inputs: [Int: PlayerInput] = [
                 0: PlayerInput(tick: engine.state.tick, torque: sin(Double(tick) / 8), thrust: true, fire: tick % 40 == 0)
@@ -136,9 +203,11 @@ struct LinkBudgetTests {
                 switch stream.next(from: snapshot) {
                 case .keyframe(let frame):
                     stream.acknowledged(frame.tick)
-                    unreliable += try size(.snapshot(frame), UInt64(tick))
+                    let n = try size(.snapshot(frame), UInt64(tick)); keys.append(n)
+                    unreliable += n
                 case .delta(let delta):
-                    unreliable += try size(.snapshotDelta(delta), UInt64(tick))
+                    let n = try size(.snapshotDelta(delta), UInt64(tick)); deltas.append(n)
+                    unreliable += n
                 }
             }
             if engine.state.deformation.revision > 0, t - lastRail >= LinkBudget.railInterval {
@@ -174,7 +243,10 @@ struct LinkBudgetTests {
         return Result(
             cars: engine.state.cars.count,
             totalPerSecond: Int((Double(total) / seconds).rounded()),
-            reliablePerSecond: Int((Double(reliable) / seconds).rounded())
+            reliablePerSecond: Int((Double(reliable) / seconds).rounded()),
+            snapPerSecond: Int((Double(keys.reduce(0, +) + deltas.reduce(0, +)) / seconds).rounded()),
+            keyBytes: keys.isEmpty ? 0 : keys.reduce(0, +) / keys.count,
+            deltaBytes: deltas.isEmpty ? 0 : deltas.reduce(0, +) / deltas.count
         )
     }
 }
