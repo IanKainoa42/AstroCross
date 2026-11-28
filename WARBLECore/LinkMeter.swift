@@ -130,6 +130,9 @@ public struct LinkMeter: Sendable {
     private var intervals: [Double] = []
     private var inputDelayTicks = 0
     private var lateInputs = 0
+    /// Late samples in the still-open window, plus the last closed report.
+    public var lateInputsInWindow: Int { lateInputs }
+    public var lastReportedLateInputs: Int { latest?.lateInputs ?? 0 }
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?

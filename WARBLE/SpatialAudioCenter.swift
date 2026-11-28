@@ -16,6 +16,11 @@ final class SpatialAudioCenter {
     /// but `AVAudioPlayerNode.play()` raises an NSException (build 18 and
     /// build 126: Role Background, `playAndReturnError:`).
     private(set) var isAppActive = true
+    /// Delay before tearing the engine down on resign. A Game Center banner
+    /// or Control Center glance is shorter than this; a real backgrounding
+    /// still stops the engine so a later `play()` cannot fire under `.ambient`.
+    static let resignStopDelay: TimeInterval = 3
+    private var resignStopTask: Task<Void, Never>?
 
     private init() {
         #if os(iOS)
@@ -72,17 +77,28 @@ final class SpatialAudioCenter {
         if isAppActive == active { return }
         isAppActive = active
         if active {
+            resignStopTask?.cancel()
+            resignStopTask = nil
             resumeIfActive()
         } else {
-            // Stop every voice first so a later start is clean, then take
-            // the engine down. Leaving it "running" under `.ambient` is what
-            // made `play()` throw after a few minutes in the background.
+            // Block play() immediately (isAppActive is already false;
+            // `start(_:)` and `ensureRunning()` no-op). Stop voices now so
+            // nothing is mid-buffer, but leave the engine and session up
+            // briefly so a Game Center banner does not pay `engine.stop()`
+            // / `setActive(false)` on the race frame (build 127 mid-race
+            // INACTIVE). After `resignStopDelay` the engine still comes
+            // down, which is the #48 background crash fix.
             SoundBank.shared.stopEverything()
             player.stop()
-            if engine.isRunning { engine.stop() }
-            #if os(iOS)
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-            #endif
+            resignStopTask?.cancel()
+            resignStopTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(Self.resignStopDelay))
+                guard let self, !Task.isCancelled, !self.isAppActive else { return }
+                if self.engine.isRunning { self.engine.stop() }
+                #if os(iOS)
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                #endif
+            }
         }
     }
 

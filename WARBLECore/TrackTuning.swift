@@ -72,6 +72,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var kickerDrive: Double
     /// Duration of the automatic burst after a 180°+ counter-turn.
     public var counterTurnBoostDuration: Double
+    /// Online only: the render rate every board draws at, 30, 60 or 120.
+    /// The host's pick rides seating and GO; solo ignores it.
+    public var onlineFrameRate: Int = OnlineFrameRate.defaultValue
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -110,7 +113,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         railScrape: Double = 0.5,
         kickerLaunch: Double = 0.55,
         kickerDrive: Double = 0.14,
-        counterTurnBoostDuration: Double = 0.9
+        counterTurnBoostDuration: Double = 0.9,
+        onlineFrameRate: Int = OnlineFrameRate.defaultValue
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -149,6 +153,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.kickerLaunch = kickerLaunch
         self.kickerDrive = kickerDrive
         self.counterTurnBoostDuration = counterTurnBoostDuration
+        self.onlineFrameRate = OnlineFrameRate.clamped(onlineFrameRate)
     }
 
     public static let defaults = TrackTuningSnapshot()
@@ -254,6 +259,7 @@ public final class TrackTuningStore {
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
     public var kickerDrive: Double { didSet { defaults.set(kickerDrive, forKey: Keys.kickerDrive) } }
     public var counterTurnBoostDuration: Double { didSet { defaults.set(counterTurnBoostDuration, forKey: Keys.counterTurnBoostDuration) } }
+    public var onlineFrameRate: Int { didSet { defaults.set(onlineFrameRate, forKey: Keys.onlineFrameRate) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -295,6 +301,7 @@ public final class TrackTuningStore {
         static let kickerLaunch = "warble.kickerLaunch4"
         static let kickerDrive = "warble.kickerDrive3"
         static let counterTurnBoostDuration = "warble.counterTurnBoostDuration3"
+        static let onlineFrameRate = "warble.onlineFrameRate1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -341,6 +348,7 @@ public final class TrackTuningStore {
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
         kickerDrive = read(Keys.kickerDrive, fallback.kickerDrive)
         counterTurnBoostDuration = read(Keys.counterTurnBoostDuration, fallback.counterTurnBoostDuration)
+        onlineFrameRate = OnlineFrameRate.clamped(defaults.object(forKey: Keys.onlineFrameRate) as? Int ?? fallback.onlineFrameRate)
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -381,7 +389,8 @@ public final class TrackTuningStore {
             railScrape: railScrape,
             kickerLaunch: kickerLaunch,
             kickerDrive: kickerDrive,
-            counterTurnBoostDuration: counterTurnBoostDuration
+            counterTurnBoostDuration: counterTurnBoostDuration,
+            onlineFrameRate: onlineFrameRate
         )
     }
 
@@ -424,5 +433,6 @@ public final class TrackTuningStore {
         kickerLaunch = fallback.kickerLaunch
         kickerDrive = fallback.kickerDrive
         counterTurnBoostDuration = fallback.counterTurnBoostDuration
+        onlineFrameRate = fallback.onlineFrameRate
     }
 }

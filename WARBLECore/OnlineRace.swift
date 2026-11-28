@@ -147,6 +147,7 @@ public enum OnlineSeating {
         race.races = tuning.races
         race.shipScale = tuning.shipScale
         race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
+        race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
@@ -260,6 +261,11 @@ public struct RemoteInputBuffer: Sendable {
     public init() {}
 
     public var latest: PlayerInput? { byTick[newestTick] }
+
+    /// Ticks already stored, so LATE can skip overlapping window samples.
+    public var storedTicks: Set<UInt64> { Set(byTick.keys) }
+
+    public func contains(_ tick: UInt64) -> Bool { byTick[tick] != nil }
 
     @discardableResult
     public mutating func accept(_ input: PlayerInput, at time: TimeInterval) -> Bool {

@@ -115,15 +115,15 @@ final class OnlineMatchCoordinator: NSObject,
     func noteHostApplyTick(_ tick: UInt64) { hostApplyTick = tick }
 
     /// Count samples that missed their apply tick. They still go in the
-    /// buffer so the next step can fly them as held.
-    func countLateInputs(_ values: [PlayerInput]) {
-        for input in values where SharedInputDelay.isLate(
-            sampleTick: input.tick,
+    /// buffer so the next step can fly them as held. Ticks already stored
+    /// from an earlier overlapping window are not counted again.
+    func countLateInputs(_ values: [PlayerInput], skipping heldTicks: Set<UInt64> = []) {
+        lateInputCount += SharedInputDelay.lateCount(
+            in: values,
+            skipping: heldTicks,
             hostApplyTick: hostApplyTick,
             delay: inputDelayTicks
-        ) {
-            lateInputCount += 1
-        }
+        )
     }
 
     func takeLateInputs() -> Int {
@@ -456,7 +456,7 @@ final class OnlineMatchCoordinator: NSObject,
         Self.logger.info("\(message, privacy: .public)")
         linkLog.append("\(Self.clock.string(from: .now)) \(message)", maxLines: Self.logLines)
         eventLog = linkLog.chronologicalLines()
-        persistLinkLog()
+        persistLinkLog(immediate: false)
     }
 
     /// Archives the current match log (if any) and opens a new session so a
@@ -474,13 +474,13 @@ final class OnlineMatchCoordinator: NSObject,
             opponent: opponent
         )
         eventLog = linkLog.chronologicalLines()
-        persistLinkLog()
+        persistLinkLog(immediate: true)
     }
 
     func updateLinkSession(opponent: String) {
         linkLog.updateSession(role: linkLogRoleLabel, opponent: opponent)
         eventLog = linkLog.chronologicalLines()
-        persistLinkLog()
+        persistLinkLog(immediate: true)
     }
 
     private var linkLogRoleLabel: String {
@@ -491,11 +491,45 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    private func persistLinkLog() {
-        do {
-            try linkLog.save(to: LinkLogStore.defaultURL)
-        } catch {
-            Self.logger.error("LINK LOG SAVE FAILED: \(error.localizedDescription, privacy: .public)")
+    /// Debounce interval so a burst of SHARED / meter lines is one write.
+    static let linkLogPersistInterval: Duration = .milliseconds(250)
+    @ObservationIgnored private var linkLogPersistPending = false
+    @ObservationIgnored private var linkLogPersistTask: Task<Void, Never>?
+
+    /// `#41` wrote the three-session store on the main thread on every
+    /// `note()`. Mid-race that is every SHARED step and every 5 s meter
+    /// line. Coalesce and write off the main thread; `immediate` is for
+    /// session start/end so a launch still has a file if the process dies.
+    private func persistLinkLog(immediate: Bool) {
+        linkLogPersistPending = true
+        if immediate {
+            linkLogPersistTask?.cancel()
+            linkLogPersistTask = nil
+            flushLinkLogOffMain()
+            return
+        }
+        guard linkLogPersistTask == nil else { return }
+        linkLogPersistTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.linkLogPersistInterval)
+            guard let self else { return }
+            self.linkLogPersistTask = nil
+            self.flushLinkLogOffMain()
+        }
+    }
+
+    private func flushLinkLogOffMain() {
+        guard linkLogPersistPending else { return }
+        linkLogPersistPending = false
+        let snapshot = linkLog
+        let url = LinkLogStore.defaultURL
+        Task.detached(priority: .utility) {
+            do {
+                try snapshot.save(to: url)
+            } catch {
+                // Do not bounce through `note()`: that would re-enter persist.
+                Logger(subsystem: "com.ianrichardson.ASTRORACER", category: "LinkLog")
+                    .error("LINK LOG SAVE FAILED: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -612,6 +646,14 @@ final class OnlineMatchCoordinator: NSObject,
         if player.isMultiplayerGamingRestricted {
             pendingMatchmakingIntent = nil
             status = .failed(reason: .multiplayerRestricted)
+            return
+        }
+        // A mid-race authenticateHandler re-fire must not reload the
+        // friends list or start matchmaking; that work and any UI sits on
+        // the main thread during a race (build 127: SIGNED IN / INVITEES
+        // / RESTORED mid-race, then INACTIVE).
+        if GameCenter.shared.isRaceActive {
+            note("AUTH: REFRESH SKIPPED DURING RACE")
             return
         }
         loadInvitees()

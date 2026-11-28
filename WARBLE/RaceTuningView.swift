@@ -40,6 +40,18 @@ struct RaceTuningView: View {
                         )
                         .accessibilityIdentifier("rivals-stepper")
                         TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01, detail: "How fast the bots fly. Higher is a tougher field.")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Online frame rate", selection: $tuning.onlineFrameRate) {
+                                ForEach(OnlineFrameRate.choices, id: \.self) { rate in
+                                    Text("\(rate) FPS").tag(rate)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("online-frame-rate")
+                            Text("Online only. The host's pick is what every phone and iPad in the race draws at; physics stays 120 Hz. Low Power Mode can pull 120 down to 60.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 GroupBox("Flight") {

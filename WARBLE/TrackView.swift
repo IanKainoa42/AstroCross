@@ -54,7 +54,7 @@ struct TrackView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                RaceSpriteView(scene: session.scene)
+                RaceSpriteView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
                 if spectating {
