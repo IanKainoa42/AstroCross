@@ -163,7 +163,7 @@ final class TrackSession {
     /// host's last snapshot on a guest.
     private var clockScale: Double {
         let scale = (online?.isAuthoritative == false ? hostState?.timeScale : engine.state.timeScale) ?? 1
-        return scale.isFinite && scale > 0 ? scale : 1
+        return scale.isFinite ? min(1, max(0.05, scale)) : 1
     }
     /// Round trip in game ticks: at 0.4× a 100 ms ping is 5 ticks, not 12.
     private var roundTripTicks: UInt64 {
