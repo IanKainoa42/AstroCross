@@ -413,6 +413,8 @@ extension RailShapeEditor {
             let arc = placement.progress * track.totalLength
             let spot = track.spot(atArcLength: arc)
             switch drag {
+            case .throwAim:
+                return
             case .handle(let index):
                 guard blueprint.handles.indices.contains(index) else { return }
                 let side = blueprint.handles[index].side
