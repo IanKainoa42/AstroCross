@@ -158,6 +158,17 @@ final class TrackSession {
     /// Snapshots keep their racing cadence through the settle; one a frame
     /// doubled the unreliable traffic for nothing.
     @ObservationIgnored private var settleSnapshotAt: CFTimeInterval = 0
+    @ObservationIgnored private var snapshotSentAt: CFTimeInterval = 0
+    /// Game seconds per real second: the engine's clock solo/host, the
+    /// host's last snapshot on a guest.
+    private var clockScale: Double {
+        let scale = (online?.isAuthoritative == false ? hostState?.timeScale : engine.state.timeScale) ?? 1
+        return scale.isFinite && scale > 0 ? scale : 1
+    }
+    /// Round trip in game ticks: at 0.4× a 100 ms ping is 5 ticks, not 12.
+    private var roundTripTicks: UInt64 {
+        (online?.roundTrip ?? RoundTripEstimator()).ticks(stepsPerSecond: 120 * clockScale)
+    }
     /// The pilot wrecked: their form waits for the settled place.
     @ObservationIgnored private var formPending = false
     /// Shared input delay, like Smash: every car, the host's included, is
@@ -808,11 +819,11 @@ final class TrackSession {
             guestGasWasOn = thrust
         } else if flooded {
             // Pumping: the pad is raw gas, and auto-accelerate waits.
-            sinceGreen += elapsed
+            sinceGreen += elapsed * clockScale
             if thrust, !floodGas { pumpsLeft = max(0, pumpsLeft - 1) }
             floodGas = thrust
         } else {
-            sinceGreen += elapsed
+            sinceGreen += elapsed * clockScale
             if !autoLaunched {
                 if thrust {
                     launchPressed = true
@@ -843,8 +854,11 @@ final class TrackSession {
         if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {
             paintWait += elapsed
         } else {
-            accumulator += elapsed
+            // Slow motion: real time buys fewer game seconds, never a
+            // different tick (`TrackState.timeScale`).
+            accumulator += elapsed * engine.state.timeScale
         }
+        var stepped = false
         while accumulator >= step {
             accumulator -= step
             // Guest pads are stamped with the post-increment tick, which is
@@ -859,7 +873,14 @@ final class TrackSession {
             online?.noteHostApplyTick(engine.state.tick)
             tick &+= 1
             events += engine.lastEvents
-            if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
+            stepped = true
+        }
+        // Snapshots keep their real-time cadence through slow motion; on
+        // ticks they would drop to 12 Hz in bullet time. Half a frame of
+        // slack so 60 Hz frames land every second one.
+        if stepped, timestamp - snapshotSentAt >= Double(Self.snapshotEveryTicks) * step - 0.008 {
+            snapshotSentAt = timestamp
+            snapshotDue = true
         }
         if fieldRacingOn {
             let began = CACurrentMediaTime()
@@ -878,7 +899,7 @@ final class TrackSession {
         // display's rate, not the physics'.
         if let online, online.isAuthoritative, online.pilotNames.count > 1 {
             let step = engine.configuration.stepDuration
-            let simNow = Double(engine.state.tick) * step + accumulator
+            let simNow = engine.state.realSeconds(stepDuration: step) + accumulator / max(engine.state.timeScale, 0.05)
             fieldSmoothing.insert(engine.state, arrivedAt: simNow)
             let felt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
             let remoteTransit = felt / 2 / 1000
@@ -1062,9 +1083,9 @@ final class TrackSession {
                 replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
             }
         }
-        let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
+        let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
         let cap = (hostState?.tick ?? 0) + lead
-        accumulator += elapsed
+        accumulator += elapsed * clockScale
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
         var stepsThisFrame = 0
@@ -1250,9 +1271,9 @@ final class TrackSession {
             let aligned = GuestClock.target(
                 predicted: predicted,
                 authoritative: corrected.tick,
-                roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks()
+                roundTripTicks: roundTripTicks
             )
-            let lead = GuestClock.lead(roundTripTicks: online?.roundTripTicks ?? RoundTripEstimator().ticks())
+            let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
             let cap = corrected.tick + lead
             // Leave at least one tick of room under cap so this frame can
             // still step and send after a jump.

@@ -117,6 +117,7 @@ extension TrackScene {
         buildPullArrow()
         addIslands()
         addStartLine()
+        addBulletZones()
         buildShips()
         isBuilt = true
         buildDeformation = nil

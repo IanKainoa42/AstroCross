@@ -217,6 +217,8 @@ extension CompactWire {
         raw.appendVarint(UInt64(delta.race))
         raw.append(phase)
         raw.appendLE(delta.elapsed.bitPattern)
+        raw.appendLE(delta.timeScale.bitPattern)
+        raw.appendLE(delta.slowSeconds.bitPattern)
         raw.appendVarint(UInt64(delta.lapsToWin))
         raw.appendVarint(UInt64(delta.finishOrder.count))
         raw.append(contentsOf: delta.finishOrder)
@@ -265,8 +267,10 @@ extension CompactWire {
         guard !overflow, raceValue <= UInt64(Int32.max), body.count > at else { throw WireProtocolError.malformed }
         guard let phase = phaseFromCode(body[at]) else { throw WireProtocolError.malformed }
         at += 1
-        guard body.count >= at + 8 else { throw WireProtocolError.malformed }
+        guard body.count >= at + 20 else { throw WireProtocolError.malformed }
         let elapsed = Double(bitPattern: body.readLE(at: &at))
+        let timeScale = Float(bitPattern: body.readLE(at: &at))
+        let slowSeconds = Double(bitPattern: body.readLE(at: &at))
         let laps = try varint()
         guard laps <= UInt64(Int32.max) else { throw WireProtocolError.malformed }
         let finishCount = try count()
@@ -306,6 +310,8 @@ extension CompactWire {
             tick: tick,
             phase: phase,
             elapsed: elapsed,
+            timeScale: timeScale,
+            slowSeconds: slowSeconds,
             lapsToWin: Int(laps),
             finishOrder: finishOrder,
             inputTicks: inputTicks,
