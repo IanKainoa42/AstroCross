@@ -334,6 +334,7 @@ extension RailShapeEditor {
                 if blueprint.rhythms[aim.rhythm].throwAims == nil {
                     blueprint.rhythms[aim.rhythm].ensureThrowAims()
                 }
+                beginThrowAimDrag(rhythm: aim.rhythm, link: aim.link, view: view)
                 return hold(.throwAim(rhythm: aim.rhythm, link: aim.link), at: aim.launch, near: aim.sampleIndex)
             }
             guard let pin = nearestPin(to: start, view) else { return nil }
@@ -767,7 +768,7 @@ extension RailShapeEditor {
             if chosen {
                 let ringRadius = radius + (pinChosen ? 6 : 4)
                 let ring = Path(ellipseIn: CGRect(x: at.x - ringRadius, y: at.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
-                context.stroke(ring, with: .color(pinChosen ? .yellow : .white), lineWidth: pinChosen ? 2.5 : 2)
+                context.stroke(ring, with: .color(.white.opacity(pinChosen ? 1 : 0.75)), lineWidth: pinChosen ? 2.5 : 2)
             }
             if jumping {
                 context.draw(

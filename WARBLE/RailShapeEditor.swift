@@ -21,7 +21,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Two taps: berm · tap berm: hold & squish · drag ends · hold: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
-        case .jumps: "Drag each throw arrow on the map · drag pins to move · tap: select · hold pin: remove"
+        case .jumps: "Drag the throw arrow (rotate to aim) · drag pins to move pockets · tap to select · hold pin: remove"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
@@ -111,6 +111,9 @@ struct RailShapeEditor: View {
     /// Fast arrow while dragging; heavy clamp/snap runs once on release.
     @State var throwAimDragLive: ThrowAimDragLive?
     @State var throwAimSaveTask: Task<Void, Never>?
+    /// Strength at throw-aim grab; rotation is primary, length is secondary.
+    @State var throwAimDragStrength: Double?
+    @State var throwAimDragStartSpan: CGFloat?
 
     /// What a one-finger drag has hold of.
     enum Drag: Equatable {
@@ -266,6 +269,8 @@ struct RailShapeEditor: View {
         throwAimSaveTask?.cancel()
         throwAimSaveTask = nil
         throwAimDragLive = nil
+        throwAimDragStrength = nil
+        throwAimDragStartSpan = nil
         bermStart = nil
         insideStart = nil
         selected = nil
@@ -389,7 +394,7 @@ struct RailShapeEditor: View {
             .toggleStyle(.switch)
             .tint(Self.mint)
             if let aims = rhythm.throwAims {
-                Text("Drag the mint arrow on the map: direction sets aim, length sets power.")
+                Text("Grab the arrow shaft or head and rotate around the launch. Pull length changes power.")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -817,11 +822,13 @@ struct RailShapeEditor: View {
             let flight = mapped.flight
             let toss = flight.toss
             let chosen = bright && focusedRhythm == mapped.rhythm && selectedThrowLink == mapped.link
+            let dragging = bright && drag == .throwAim(rhythm: mapped.rhythm, link: mapped.link)
+            let active = chosen || dragging
             let from2 = view.screen(flight.launch)
             var guide = Path()
             guide.move(to: from2)
             for point in flight.path.dropFirst() { guide.addLine(to: view.screen(point)) }
-            context.stroke(guide, with: .color(Self.mint.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            context.stroke(guide, with: .color(Self.mint.opacity((active ? 0.85 : 0.6) * alpha)), style: StrokeStyle(lineWidth: active ? 2 : 1.5, dash: [5, 4]))
             if let landed = flight.landing {
                 let dot = view.screen(landed)
                 context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
@@ -829,27 +836,25 @@ struct RailShapeEditor: View {
             let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
             let dx = tip.x - from2.x, dy = tip.y - from2.y
             let angle = atan2(dy, dx)
-            let head: CGFloat = 7 + 5 * CGFloat(toss.strength)
+            var head: CGFloat = 7 + 5 * CGFloat(toss.strength)
+            if active { head += 4 }
+            if dragging { head += 3 }
             var arrow = Path()
             arrow.move(to: from2)
             arrow.addLine(to: tip)
             arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
             arrow.addLine(to: tip)
             arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
-            let width = 2 + 3 * CGFloat(toss.strength)
-            let strokeWidth = chosen ? width + 2 : width
-            context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: strokeWidth + 2, lineCap: .round, lineJoin: .round))
-            context.stroke(arrow, with: .color((chosen ? Color.yellow : Self.mint).opacity(alpha)), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
+            let width = (2 + 3 * CGFloat(toss.strength)) + (active ? 2 : 0) + (dragging ? 1 : 0)
+            let strokeWidth = width
+            context.stroke(arrow, with: .color(.black.opacity(0.75 * alpha)), style: StrokeStyle(lineWidth: strokeWidth + 3, lineCap: .round, lineJoin: .round))
+            context.stroke(arrow, with: .color(Self.mint.opacity((active ? 1 : 0.92) * alpha)), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
             if bright {
-                let knob = max(10, CGFloat(7 + 5 * toss.strength) + (chosen ? 5 : 0))
-                let handle = Path(ellipseIn: CGRect(x: tip.x - knob, y: tip.y - knob, width: knob * 2, height: knob * 2))
-                context.fill(handle, with: .color(.white.opacity(chosen ? 1 : 0.85)))
-                context.stroke(handle, with: .color(chosen ? .yellow : Self.mint), lineWidth: chosen ? 3 : 2)
                 let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
                 context.draw(
                     Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(chosen ? .yellow : Self.mint),
+                        .font(.system(size: 10, weight: active ? .heavy : .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(active ? 1 : 0.85)),
                     at: label
                 )
             }
@@ -912,7 +917,9 @@ struct RailShapeEditor: View {
             let from = view.screen(flight.launch)
             let toss = flight.toss
             let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
-            let distance = min(point.distance(to: tip), point.distanceToSegment(from, tip))
+            let along = point.distanceToSegment(from, tip)
+            let head = min(point.distance(to: tip), along)
+            let distance = along * 0.85 + head * 0.35
             if distance < slop, distance < (best?.distance ?? .infinity) {
                 best = (mapped.rhythm, mapped.link, flight.launch, mapped.launchSample, distance)
             }
@@ -926,7 +933,9 @@ struct RailShapeEditor: View {
         finger: CGPoint,
         view: MapView,
         launchWorld: SIMD2<Double>,
-        sampleIndex: Int
+        sampleIndex: Int,
+        baseStrength: Double,
+        baseSpan: CGFloat?
     ) -> TrackBlueprint.ThrowAim {
         let launchScreen = view.screen(launchWorld)
         let sample = track.samples[sampleIndex]
@@ -936,8 +945,25 @@ struct RailShapeEditor: View {
         if heading > 180 { heading -= 360 }
         if heading <= -180 { heading += 360 }
         let span = hypot(finger.x - launchScreen.x, finger.y - launchScreen.y)
-        let strength = min(1, max(0.05, span / max(36, view.perUnit * 0.55)))
+        let scale = max(36, view.perUnit * 0.55)
+        var strength = baseStrength
+        if let baseSpan, abs(span - baseSpan) > max(14, baseSpan * 0.18) {
+            strength = min(1, max(0.12, span / scale))
+        }
         return TrackBlueprint.Rhythm.quantized(TrackBlueprint.ThrowAim(heading: heading, strength: strength))
+    }
+
+    func beginThrowAimDrag(rhythm: Int, link: Int, view: MapView) {
+        let strength = blueprint.rhythms[rhythm].throwAims?[link].strength ?? 0.35
+        throwAimDragStrength = strength
+        if let mapped = mappedTossFlightsForDraw().first(where: { $0.rhythm == rhythm && $0.link == link }) {
+            let toss = mapped.flight.toss
+            let tip = view.screen(mapped.flight.launch + mapped.flight.heading * (0.25 + 0.35 * toss.strength))
+            let from = view.screen(mapped.flight.launch)
+            throwAimDragStartSpan = hypot(tip.x - from.x, tip.y - from.y)
+        } else {
+            throwAimDragStartSpan = CGFloat(0.25 + 0.35 * strength) * max(36, view.perUnit * 0.55)
+        }
     }
 
     /// Live aim while dragging: instant overlay, blueprint commit debounced.
@@ -950,7 +976,14 @@ struct RailShapeEditor: View {
         guard link + 1 < pockets.count else { return }
         let fromPin = pockets[link]
         let toPin = pockets[link + 1]
-        let live = throwAimFromFinger(finger: finger, view: view, launchWorld: launchWorld, sampleIndex: sampleIndex)
+        let live = throwAimFromFinger(
+            finger: finger,
+            view: view,
+            launchWorld: launchWorld,
+            sampleIndex: sampleIndex,
+            baseStrength: throwAimDragStrength ?? aims[link].strength,
+            baseSpan: throwAimDragStartSpan
+        )
         if let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live) {
             throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: fromPin.sampleIndex, flight: flight)
         }
@@ -981,6 +1014,8 @@ struct RailShapeEditor: View {
         throwAimSaveTask = nil
         defer {
             throwAimDragLive = nil
+            throwAimDragStrength = nil
+            throwAimDragStartSpan = nil
             tossCache.blueprint = nil
         }
         guard blueprint.rhythms.indices.contains(rhythm) else { return }
