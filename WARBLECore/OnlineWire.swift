@@ -575,8 +575,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         state.tick = tick
         state.phase = phase
         state.elapsed = elapsed
-        state.timeScale = timeScale.isFinite && timeScale > 0 ? Double(timeScale) : 1
-        state.slowSeconds = slowSeconds.isFinite ? slowSeconds : 0
+        // Peer-supplied: clamp to what a host can produce so a bad packet
+        // can never blow up the guest's tick maths.
+        state.timeScale = timeScale.isFinite ? min(1, max(0.05, Double(timeScale))) : 1
+        state.slowSeconds = slowSeconds.isFinite ? min(1e7, max(0, slowSeconds)) : 0
         state.finishOrder = finishOrder.map(Int.init)
         state.bolts = stride(from: 0, to: bolts.count - 3, by: 4).map { at in
             Bolt(

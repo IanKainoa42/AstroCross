@@ -38,7 +38,10 @@ public struct RoundTripEstimator: Equatable, Sendable {
     /// the bootstrap RTT is used, not zero.
     public func ticks(stepsPerSecond: Double = 120) -> UInt64 {
         let sample = milliseconds ?? Self.bootstrapMilliseconds
-        return UInt64((sample * stepsPerSecond / 1000).rounded(.up))
+        let ticks = (sample * stepsPerSecond / 1000).rounded(.up)
+        // Saturate: a NaN or huge clock must never trap the conversion.
+        guard ticks.isFinite, ticks > 0 else { return 0 }
+        return UInt64(min(ticks, 1e9))
     }
 
     public mutating func reset() {
