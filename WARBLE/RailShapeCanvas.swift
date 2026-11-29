@@ -455,6 +455,9 @@ extension RailShapeEditor {
                 ))
             }
         default:
+            if case .throwAim(let rhythm, let link) = drag {
+                finalizeThrowAimDrag(rhythm: rhythm, link: link)
+            }
             if drag == .stroke { finishStroke() }
             drag = nil
             dragStart = nil

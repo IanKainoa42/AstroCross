@@ -327,7 +327,19 @@ public struct TrackEngine: Sendable {
         return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
     }
 
-    /// A throw arrow the builder can always show: engine flight first, then preview.
+    /// Map overlay and aim tuning: laid toss + coasting preview, no engine sim.
+    public static func builderThrowFlightFast(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim? = nil
+    ) -> TossFlight? {
+        if let flown = previewThrowFlight(on: track, from: pin, to: next) { return flown }
+        if let aim { return aimThrowFlight(on: track, from: pin, to: next, aim: aim) }
+        return nil
+    }
+
+    /// Race-guideline quality: engine first, then the fast builder paths.
     public static func builderThrowFlight(
         on track: TrackGeometry,
         from pin: TrackGeometry.RhythmPocket,
@@ -335,9 +347,7 @@ public struct TrackEngine: Sendable {
         aim: TrackBlueprint.ThrowAim? = nil
     ) -> TossFlight? {
         if let flown = tossFlight(on: track, from: pin, to: next) { return flown }
-        if let flown = previewThrowFlight(on: track, from: pin, to: next) { return flown }
-        if let aim { return aimThrowFlight(on: track, from: pin, to: next, aim: aim) }
-        return nil
+        return builderThrowFlightFast(on: track, from: pin, to: next, aim: aim)
     }
 
     static func landingMisalignment(_ flight: TossFlight, on track: TrackGeometry, pocket pin: TrackGeometry.RhythmPocket) -> Double {
@@ -371,13 +381,13 @@ public struct TrackEngine: Sendable {
             rhythm.syncPocketGeometryFromAims()
             trial.rhythms[rhythmIndex] = rhythm
             let geometry = TrackGeometry(blueprint: trial)
-            guard let flight = builderThrowFlight(on: geometry, from: pin, to: next) else { return nil }
+            guard let flight = builderThrowFlightFast(on: geometry, from: pin, to: next, aim: aim) else { return nil }
             return (geometry, flight)
         }
         func snap(_ aim: TrackBlueprint.ThrowAim) -> TrackBlueprint.ThrowAim {
             var best = TrackBlueprint.Rhythm.quantized(aim)
             var bestMisalign = flown(best).map { landingMisalignment($0.1, on: $0.0, pocket: next) } ?? .infinity
-            for delta in [-20.0, -15, -10, -5, 5, 10, 15, 20] {
+            for delta in [-15.0, -10, -5, 5, 10, 15] {
                 var trial = aim
                 trial.heading += delta
                 let quantized = TrackBlueprint.Rhythm.quantized(trial)
@@ -396,8 +406,8 @@ public struct TrackEngine: Sendable {
         for seed in seeds where flown(seed) != nil {
             return snap(seed)
         }
-        for step in 1 ... 10 {
-            let blend = Double(step) / 10
+        for step in 1 ... 6 {
+            let blend = Double(step) / 6
             let mixed = TrackBlueprint.ThrowAim(
                 heading: proposedQ.heading * (1 - blend) + fallback.heading * blend,
                 strength: proposedQ.strength * (1 - blend) + max(0.35, fallback.strength) * blend
