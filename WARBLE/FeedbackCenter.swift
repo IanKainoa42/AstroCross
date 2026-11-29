@@ -130,8 +130,8 @@ final class FeedbackCenter {
         selection.prepare()
     }
 
-    /// The clock sinks into bullet time: one slow, heavy pulse.
-    func bulletTime() {
+    /// The clock runs up to full speed on a sprint straight: one firm kick.
+    func sprint() {
         guard hapticsEnabled else { return }
         slam.impactOccurred(intensity: 0.7)
         slam.prepare()

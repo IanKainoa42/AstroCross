@@ -239,9 +239,9 @@ struct LobbyView: View {
                 step: 0.1
             )
                 .accessibilityIdentifier("lobby-race-speed")
-            Toggle("BULLET TIME", isOn: $tuning.bulletTime)
-                .tint(.purple)
-                .accessibilityIdentifier("lobby-bullet-time")
+            Toggle("SPRINTS", isOn: $tuning.sprintStraights)
+                .tint(.green)
+                .accessibilityIdentifier("lobby-sprints")
             Picker("FPS", selection: $tuning.onlineFrameRate) {
                 ForEach(OnlineFrameRate.choices, id: \.self) { rate in
                     Text("\(rate) FPS").tag(rate)

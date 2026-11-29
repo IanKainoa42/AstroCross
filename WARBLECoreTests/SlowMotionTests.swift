@@ -3,25 +3,37 @@ import Testing
 import simd
 @testable import WARBLECore
 
-/// The race clock: the whole field flies slow motion, and dips into bullet
-/// time through tight corners. Physics per tick never changes.
+/// The race clock: the whole field flies slow motion, and runs back up to
+/// full speed on long straights. Physics per tick never changes, except that
+/// steering is paid back part of what the clock takes.
 @Suite("Slow motion")
 struct SlowMotionTests {
     static func share(_ track: TrackGeometry) -> Double {
         var zone = 0.0
-        for index in track.samples.indices where track.bulletZone[index] { zone += track.segmentLength[index] }
+        for index in track.samples.indices where track.sprintZone[index] { zone += track.segmentLength[index] }
         return zone / track.totalLength
     }
 
-    static var koru: TrackGeometry {
-        TrackGeometry(blueprint: TrackCatalog.builtInBlueprints.first { $0.id == "koru" }!)
+    static func deepSprint(_ track: TrackGeometry) -> Int? {
+        track.samples.indices.first { index in
+            (-40 ... 40).allSatisfy { track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] }
+        }
     }
+
+    /// The first built-in track with a sprint straight long enough to park in.
+    static let sprintTrack: TrackGeometry = {
+        for blueprint in TrackCatalog.builtInBlueprints {
+            let track = TrackGeometry(blueprint: blueprint)
+            if deepSprint(track) != nil { return track }
+        }
+        fatalError("no built-in track has a sprint straight")
+    }()
 
     /// An engine on the default tuning, already racing, every ship parked.
     static func racing(pilots: Int = 1, configuration: TrackConfiguration? = nil) -> TrackEngine {
         var config = configuration ?? TrackTuningSnapshot.defaults.configuration
         config.rivalCount = 3
-        var engine = TrackEngine(track: koru, configuration: config, laps: 3, pilots: pilots)
+        var engine = TrackEngine(track: sprintTrack, configuration: config, laps: 3, pilots: pilots)
         engine.state.phase = .racing
         return engine
     }
@@ -32,16 +44,11 @@ struct SlowMotionTests {
         engine.state.cars[car].sampleIndex = index
     }
 
-    static func zoneSample(_ track: TrackGeometry) -> Int {
-        // Deep in a zone: a sample whose neighbours either side are zone too.
-        track.samples.indices.first { index in
-            (-40 ... 40).allSatisfy { track.bulletZone[(index + $0 + track.samples.count) % track.samples.count] }
-        }!
-    }
+    static func zoneSample(_ track: TrackGeometry) -> Int { deepSprint(track)! }
 
     static func openSample(_ track: TrackGeometry) -> Int {
         track.samples.indices.first { index in
-            (-200 ... 200).allSatisfy { !track.bulletZone[(index + $0 + track.samples.count) % track.samples.count] }
+            (-200 ... 200).allSatisfy { !track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] }
         }!
     }
 
@@ -52,35 +59,29 @@ struct SlowMotionTests {
         }
     }
 
-    @Test("Tight tracks have bullet-time corners, and they are a minority of every lap")
-    func zonesCoverCorners() {
-        var zoned = 0
+    @Test("Long straights are sprints, and most of every lap stays slow motion")
+    func sprintsAreStraights() {
+        var sprinted = 0
         for blueprint in TrackCatalog.builtInBlueprints {
             let track = TrackGeometry(blueprint: blueprint)
             let share = Self.share(track)
-            if share > 0 { zoned += 1 }
-            #expect(share < 0.4, "\(blueprint.id) is mostly bullet time: \(share)")
-            if track.curvature.map(abs).max()! > 0.6 {
-                #expect(share > 0.03, "\(blueprint.id) has tight corners but no bullet zone")
+            if share > 0 { sprinted += 1 }
+            #expect(share < 0.5, "\(blueprint.id) is mostly sprint: \(share)")
+            for index in track.samples.indices where track.sprintZone[index] {
+                #expect(!track.inHairpin[index], "\(blueprint.id) sprints through a hairpin")
+                #expect(abs(track.curvature[index]) < 0.6, "\(blueprint.id) sprints through a tight corner")
             }
         }
-        #expect(zoned >= TrackCatalog.builtInBlueprints.count * 3 / 4)
-    }
-
-    @Test("A hairpin bowl is always bullet time")
-    func hairpinsAreZones() {
-        let track = Self.koru
-        #expect(track.inHairpin.contains(true))
-        for index in track.samples.indices where track.inHairpin[index] { #expect(track.bulletZone[index]) }
+        #expect(sprinted >= TrackCatalog.builtInBlueprints.count / 2)
     }
 
     @Test("The default race flies at 70%, and an engine built bare at full speed")
     func baseClock() {
         #expect(Self.racing().state.timeScale == 0.7)
-        #expect(TrackEngine(track: Self.koru).state.timeScale == 1)
+        #expect(TrackEngine(track: Self.sprintTrack).state.timeScale == 1)
         var config = TrackTuningSnapshot.defaults.configuration
-        #expect(config.bulletTime)
-        config.bulletTime = false
+        #expect(config.sprintStraights)
+        config.sprintStraights = false
         var engine = Self.racing(configuration: config)
         let zone = Self.zoneSample(engine.track)
         Self.flyIdle(&engine, ticks: 120, pin: [(0, zone)])
@@ -90,31 +91,31 @@ struct SlowMotionTests {
         #expect(abs(real - Double(engine.state.tick) * config.stepDuration / 0.7) < 1e-9)
     }
 
-    @Test("A pilot in a bullet zone eases the clock down, and out again")
-    func bulletEase() {
+    @Test("A pilot on a sprint straight eases the clock up to full, and back down")
+    func sprintEase() {
         var engine = Self.racing()
         let config = engine.configuration
         let zone = Self.zoneSample(engine.track)
         let open = Self.openSample(engine.track)
         var last = engine.state.timeScale
-        let inTicks = Int((config.bulletInSeconds / config.stepDuration).rounded(.up)) + 1
-        for _ in 0 ..< inTicks {
+        let upTicks = Int((config.sprintUpSeconds / config.stepDuration).rounded(.up)) + 1
+        for _ in 0 ..< upTicks {
             Self.flyIdle(&engine, ticks: 1, pin: [(0, zone)])
-            #expect(engine.state.timeScale <= last)
-            last = engine.state.timeScale
-        }
-        #expect(abs(engine.state.timeScale - config.bulletSpeed) < 1e-9)
-        #expect(abs(config.bulletSpeed - 0.7 * TrackConfiguration.bulletShare) < 1e-9)
-        let outTicks = Int((config.bulletOutSeconds / config.stepDuration).rounded(.up)) + 1
-        for _ in 0 ..< outTicks {
-            Self.flyIdle(&engine, ticks: 1, pin: [(0, open)])
             #expect(engine.state.timeScale >= last)
             last = engine.state.timeScale
         }
-        #expect(engine.state.timeScale == config.baseSpeed)
+        #expect(abs(engine.state.timeScale - config.sprintSpeed) < 1e-9)
+        #expect(config.sprintSpeed == 1)
+        let downTicks = Int((config.sprintDownSeconds / config.stepDuration).rounded(.up)) + 1
+        for _ in 0 ..< downTicks {
+            Self.flyIdle(&engine, ticks: 1, pin: [(0, open)])
+            #expect(engine.state.timeScale <= last)
+            last = engine.state.timeScale
+        }
+        #expect(abs(engine.state.timeScale - config.baseSpeed) < 1e-9)
     }
 
-    @Test("A bot in a bullet zone never slows the clock")
+    @Test("A bot on a sprint straight never speeds the clock up")
     func botsDoNotTrigger() {
         var engine = Self.racing()
         let zone = Self.zoneSample(engine.track)
@@ -123,27 +124,47 @@ struct SlowMotionTests {
         #expect(engine.state.timeScale == engine.configuration.baseSpeed)
     }
 
-    @Test("Online, a corner only goes bullet time with a rival close")
-    func onlineNeedsARival() {
+    @Test("Online, the clock sprints only with every pilot on sprint road")
+    func onlineNeedsEveryPilot() {
         var engine = Self.racing(pilots: 2)
         let zone = Self.zoneSample(engine.track)
         let open = Self.openSample(engine.track)
-        // Everyone else parked far down the road.
-        Self.flyIdle(&engine, ticks: 60, pin: [(0, zone), (1, open), (2, open), (3, open)])
+        Self.flyIdle(&engine, ticks: 90, pin: [(0, zone), (1, open), (2, zone), (3, zone)])
         #expect(engine.state.timeScale == engine.configuration.baseSpeed)
-        Self.flyIdle(&engine, ticks: 60, pin: [(0, zone), (1, zone), (2, open), (3, open)])
-        #expect(engine.state.timeScale == engine.configuration.bulletSpeed)
+        Self.flyIdle(&engine, ticks: 90, pin: [(0, zone), (1, zone), (2, open), (3, open)])
+        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 1e-9)
+        // A wrecked pilot no longer holds the field in slow motion.
+        Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone)])
+        #expect(abs(engine.state.timeScale - engine.configuration.baseSpeed) < 1e-9)
+        engine.state.cars[0].wrecked = true
+        Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone)])
+        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 1e-9)
     }
 
-    @Test("The clock never touches the physics: the same pads fly the same race at any speed")
+    @Test("Slow motion takes less of the turn: at 70% a ship turns at 90% of its real-time rate")
+    func turnBoost() {
+        var config = TrackTuningSnapshot.defaults.configuration
+        #expect(config.baseSpeed == 0.7)
+        let realRate = config.turnBoost * 0.7
+        #expect(abs(realRate - pow(0.7, 0.3)) < 1e-12)
+        #expect(realRate > 0.89 && realRate < 0.91)
+        config.baseSpeed = 1
+        #expect(config.turnBoost == 1)
+        config.baseSpeed = .nan
+        #expect(config.turnBoost == 1)
+    }
+
+    /// The live clock (sprints) never reaches a tick of flight, steering
+    /// included, or a guest a ping behind would fly off the host's line.
+    @Test("The live clock never touches the physics")
     func physicsIgnoresTheClock() {
         var slow = TrackTuningSnapshot.defaults.configuration
         slow.rivalCount = 3
+        slow.sprintStraights = false
         var fast = slow
-        fast.baseSpeed = 1
-        fast.bulletSpeed = 1 * TrackConfiguration.bulletShare
-        var a = TrackEngine(track: Self.koru, configuration: slow, laps: 2, pilots: 1)
-        var b = TrackEngine(track: Self.koru, configuration: fast, laps: 2, pilots: 1)
+        fast.sprintStraights = true
+        var a = TrackEngine(track: Self.sprintTrack, configuration: slow, laps: 2, pilots: 1)
+        var b = TrackEngine(track: Self.sprintTrack, configuration: fast, laps: 2, pilots: 1)
         for tick in 0 ..< 2400 {
             var pad = PlayerInput.idle(tick: UInt64(tick))
             pad.thrust = true
@@ -153,6 +174,28 @@ struct SlowMotionTests {
         }
         #expect(a.state.cars == b.state.cars)
         #expect(a.state.timeScale != b.state.timeScale || a.state.slowSeconds != b.state.slowSeconds)
+    }
+
+    @Test("In slow motion a held steer turns the nose further each tick")
+    func slowClockTurnsHarder() {
+        var config = TrackTuningSnapshot.defaults.configuration
+        config.rivalCount = 0
+        config.sprintStraights = false
+        var full = config
+        full.baseSpeed = 1
+        func turned(_ c: TrackConfiguration) -> Double {
+            var engine = TrackEngine(track: Self.sprintTrack, configuration: c, laps: 1, pilots: 1)
+            engine.state.phase = .racing
+            let start = engine.state.cars[0].heading
+            for tick in 0 ..< 10 {
+                var pad = PlayerInput.idle(tick: UInt64(tick))
+                pad.torque = 1
+                engine.step(inputs: [0: pad])
+            }
+            return abs(engine.state.cars[0].heading - start)
+        }
+        let ratio = turned(config) / turned(full)
+        #expect(abs(ratio - config.turnBoost) < 0.05, "ratio \(ratio)")
     }
 
     @Test("Snapshots and deltas carry the clock")

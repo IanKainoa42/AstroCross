@@ -90,7 +90,7 @@ public struct TrackState: Equatable, Sendable {
     public var phase: RacePhase = .countdown
     public var elapsed = 0.0
     /// The race clock against real time: 0.7 flies the field at 70%, and
-    /// bullet time dips it further. Every tick is still `stepDuration` of
+    /// a sprint straight runs it back up to full. Every tick is still `stepDuration` of
     /// game time; this only says how many of them go by a real second.
     public var timeScale = 1.0
     /// Real seconds the slow clock has added over `tick * stepDuration`,
@@ -497,18 +497,32 @@ public struct TrackConfiguration: Equatable, Sendable {
 
     /// The race clock against real time (`TrackState.timeScale`). 1 by
     /// default, so an engine built without tuning flies at full speed.
+    /// Most of a race flies at this clock: slow motion.
     public var baseSpeed = 1.0
-    /// The clock in bullet time.
-    public var bulletSpeed = 1.0 * TrackConfiguration.bulletShare
-    public var bulletTime = false
-    /// Bullet time as a share of the base clock.
-    public static let bulletShare = 0.55
-    /// Game seconds to ease into bullet time, and back out.
-    public var bulletInSeconds = 0.25
-    public var bulletOutSeconds = 0.45
-    /// Online, a pilot's corner only goes bullet time with another ship
-    /// within this many hull radii: windy *and* dicey.
-    public var bulletCloseRadii = 6.0
+    /// The clock on a sprint straight: full speed (Ian, 2026-11-29: "most of
+    /// the race slow mo with some longer straights get a sprint full speed").
+    public var sprintSpeed = 1.0
+    public var sprintStraights = false
+    /// Game seconds to ease up to the sprint clock, and back down to slow
+    /// motion before the corner (`TrackGeometry.sprintBrake` road ahead of it).
+    public var sprintUpSeconds = 0.5
+    public var sprintDownSeconds = 0.35
+    /// How much of the slow base clock the steering makes up: torque per
+    /// game tick is scaled by (1 / baseSpeed)^this, so at 70% a ship turns
+    /// at 0.7^0.3 = 90% of its full-speed rate in real seconds, not 70%
+    /// (Ian, 2026-11-29: "turn rate to not be as effected by the slow mo").
+    /// 0 is plain slow motion, 1 turns exactly as fast as at full speed.
+    public var clockTurnShare = 0.7
+
+    /// Steering scale (`clockTurnShare`). Read off the race's constant
+    /// `baseSpeed`, never the live clock: the clock eases on every pilot's
+    /// road online, and a guest a ping behind cannot know it tick for tick.
+    /// So a sprint straight turns ~28% sharper in real time than a 1.0×
+    /// race did.
+    public var turnBoost: Double {
+        let scale = baseSpeed.isFinite ? min(1, max(0.05, baseSpeed)) : 1
+        return pow(1 / scale, min(1, max(0, clockTurnShare)))
+    }
 
     public init() {}
 

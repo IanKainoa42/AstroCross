@@ -876,7 +876,7 @@ final class TrackSession {
             stepped = true
         }
         // Snapshots keep their real-time cadence through slow motion; on
-        // ticks they would drop to 12 Hz in bullet time. Half a frame of
+        // ticks they would drop to 21 Hz at 70%. Half a frame of
         // slack so 60 Hz frames land every second one.
         if stepped, timestamp - snapshotSentAt >= Double(Self.snapshotEveryTicks) * step - 0.008 {
             snapshotSentAt = timestamp

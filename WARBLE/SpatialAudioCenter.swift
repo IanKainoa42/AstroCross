@@ -155,11 +155,12 @@ final class SpatialAudioCenter {
     /// can climb while it plays. Varispeed moves rate and pitch together,
     /// which is what an engine spooling up actually does. The connection stays
     /// mono end to end because HRTF will not take anything else.
-    /// Bullet time closes a low-pass over the whole mix: the world goes
-    /// thick and far away while the clock is down.
+    /// Slow motion closes a low-pass over the whole mix: the world goes
+    /// thick while the clock is down, and opens again on a sprint. Most of a
+    /// race is slow, so it only takes the top off.
     private let slowFilter = AVAudioUnitEQ(numberOfBands: 1)
     private static let openCutoff: Float = 18_000
-    private static let closedCutoff: Float = 1_300
+    private static let closedCutoff: Float = 5_500
 
     func setSlowMotion(depth: Double) {
         guard let band = slowFilter.bands.first else { return }

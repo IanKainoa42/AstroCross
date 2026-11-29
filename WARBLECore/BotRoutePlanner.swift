@@ -136,7 +136,7 @@ enum BotRoutePlanner {
                 if let anchor = route.anchor, !castOnce {
                     let direction = anchor - ship.position
                     let error = atan2(sin(atan2(direction.y,direction.x)-ship.heading),cos(atan2(direction.y,direction.x)-ship.heading))
-                    input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * dt)))
+                    input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * c.configuration.turnBoost * dt)))
                     input.thrust = abs(error) < 0.25 && input.thrust
                     input.tractor = false
                 }
