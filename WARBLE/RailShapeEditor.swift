@@ -981,7 +981,7 @@ struct RailShapeEditor: View {
             view: view,
             launchWorld: launchWorld,
             sampleIndex: sampleIndex,
-            baseStrength: throwAimDragStrength ?? aims[link].strength,
+            baseStrength: throwAimDragStrength ?? slot.throwAims![link].strength,
             baseSpan: throwAimDragStartSpan
         )
         if let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live) {
