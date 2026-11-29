@@ -940,7 +940,8 @@ struct RailShapeEditor: View {
         let launchScreen = view.screen(launchWorld)
         let sample = track.samples[sampleIndex]
         let ahead = view.screen(sample.point + sample.tangent * 0.08)
-        let road = atan2(Double(ahead.y - launchScreen.y), Double(ahead.x - launchScreen.x))
+        let behind = view.screen(sample.point - sample.tangent * 0.08)
+        let road = atan2(Double(ahead.y - behind.y), Double(ahead.x - behind.x))
         var heading = (road - atan2(Double(finger.y - launchScreen.y), Double(finger.x - launchScreen.x))) * 180 / .pi
         if heading > 180 { heading -= 360 }
         if heading <= -180 { heading += 360 }

@@ -114,6 +114,16 @@ public struct TrackEngine: Sendable {
     /// scaled by the toss's strength.
     public static let tossBoost = 0.1
 
+    /// Unit throw direction for a builder aim on the road frame (same as slope
+    /// pads: degrees from tangent, positive toward the left rail).
+    public static func throwAimDirection(_ aim: TrackBlueprint.ThrowAim, tangent: SIMD2<Double>, normal: SIMD2<Double>) -> SIMD2<Double> {
+        let radians = aim.heading * .pi / 180
+        let direction = tangent * cos(radians) + normal * sin(radians)
+        let length = simd_length(direction)
+        guard length > 1e-9 else { return tangent }
+        return direction / length
+    }
+
     /// The unit heading a toss throws a ship travelling `travel` off its
     /// lip: turned `strength` of the way to the lip's pitch off the road
     /// (`tangent`, `normal` there). Nil for a ship going backwards. Shared
@@ -277,6 +287,8 @@ public struct TrackEngine: Sendable {
         to next: TrackGeometry.RhythmPocket,
         aim: TrackBlueprint.ThrowAim
     ) -> TossFlight? {
+        let launchIndex = throwRampSamples(on: track, from: pin, to: next)?.exit ?? pin.sampleIndex
+        let sample = track.samples[launchIndex]
         let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
         let toss = TrackGeometry.Toss(
             side: pin.side,
@@ -285,7 +297,20 @@ public struct TrackEngine: Sendable {
             strength: max(0.12, aim.strength),
             pitch: pitch
         )
-        return coastingThrowFlight(on: track, from: pin, to: next, toss: toss, launchIndex: pin.sampleIndex)
+        let configuration = TrackConfiguration()
+        let radius = configuration.shipRadius
+        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let heading = throwAimDirection(aim, tangent: sample.tangent, normal: sample.normal)
+        let entry = track.samples[next.sampleIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let span = simd_length(landing - launch)
+        let steps = max(2, Int((span / 0.12).rounded(.up)))
+        var path = [launch]
+        for step in 1 ... steps {
+            let t = Double(step) / steps
+            path.append(launch + (landing - launch) * t)
+        }
+        return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
     static func coastingThrowFlight(
@@ -300,7 +325,7 @@ public struct TrackEngine: Sendable {
         let radius = configuration.shipRadius
         let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
         let throwDir = simd_normalize(
-            sample.tangent * cos(toss.pitch) + sample.normal * (pin.side.sign * sin(toss.pitch))
+            sample.tangent * cos(toss.pitch) - sample.normal * (pin.side.sign * sin(toss.pitch))
         )
         guard simd_length_squared(throwDir) > 1e-9 else { return nil }
         let heading = throwDir
