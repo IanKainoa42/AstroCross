@@ -30,6 +30,10 @@ public struct TrackGeometry: Equatable, Sendable {
     public let rightWidth: [Double]
     /// Signed bend of the centreline in radians per unit, positive left.
     public let curvature: [Double]
+    /// Bullet-time road: tight corners (and every hairpin bowl), padded a
+    /// little before the turn-in so the clock is already slowing as a ship
+    /// commits. Fixed by geometry, so every pilot sees it coming.
+    public let bulletZone: [Bool]
     /// Samples inside a hairpin's bowl, where a rail facing back
     /// against the run is the end wall, not a tooth.
     public let inHairpin: [Bool]
@@ -518,6 +522,7 @@ public struct TrackGeometry: Equatable, Sendable {
         rightWidth = right
         self.curvature = curvature
         self.inHairpin = inHairpin
+        bulletZone = Self.bulletZones(curvature: curvature, inHairpin: inHairpin, segments: segments)
         self.hairpinHill = hairpinHill
         self.bankTurn = bankTurn
         self.height = height
@@ -1074,6 +1079,55 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
         return keys[0].width
+    }
+
+    /// Bullet time picks a track's own tightest road: mean |curvature| over
+    /// `bulletWindow` either side of a sample, above the track's
+    /// `bulletPercentile` -- about its tightest tenth -- so long as that is
+    /// tighter than a gentle sweeper (`bulletBendFloor`, radius ~2.2). An
+    /// oval has none.
+    static let bulletWindow = 0.12
+    static let bulletPercentile = 0.9
+    static let bulletBendFloor = 0.45
+    /// Road ahead of a corner that is already bullet time.
+    static let bulletLeadIn = 0.2
+
+    static func bulletZones(curvature: [Double], inHairpin: [Bool], segments: [Double]) -> [Bool] {
+        let count = curvature.count
+        guard count > 2 else { return Array(repeating: false, count: count) }
+        var mean = Array(repeating: 0.0, count: count)
+        for index in 0 ..< count {
+            var sum = abs(curvature[index]) * segments[index]
+            var walked = segments[index]
+            var back = index
+            var ahead = index
+            var reach = 0.0
+            while reach < bulletWindow {
+                back = (back - 1 + count) % count
+                ahead = (ahead + 1) % count
+                if back == index || ahead == index { break }
+                sum += abs(curvature[back]) * segments[back] + abs(curvature[ahead]) * segments[ahead]
+                walked += segments[back] + segments[ahead]
+                reach += segments[ahead]
+            }
+            mean[index] = sum / max(walked, 1e-9)
+        }
+        let sorted = mean.sorted()
+        let ranked = sorted[min(count - 1, Int(Double(count) * bulletPercentile))]
+        let threshold = max(ranked, bulletBendFloor)
+        let bend = (0 ..< count).map { inHairpin[$0] || mean[$0] > threshold }
+        var zone = bend
+        for index in 0 ..< count where bend[index] && !bend[(index - 1 + count) % count] {
+            var back = index
+            var walked = 0.0
+            while walked < bulletLeadIn {
+                back = (back - 1 + count) % count
+                if back == index { break }
+                walked += segments[back]
+                zone[back] = true
+            }
+        }
+        return zone
     }
 
     static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

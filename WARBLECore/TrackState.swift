@@ -89,6 +89,13 @@ public struct TrackState: Equatable, Sendable {
     public var cars: [CarState]
     public var phase: RacePhase = .countdown
     public var elapsed = 0.0
+    /// The race clock against real time: 0.7 flies the field at 70%, and
+    /// bullet time dips it further. Every tick is still `stepDuration` of
+    /// game time; this only says how many of them go by a real second.
+    public var timeScale = 1.0
+    /// Real seconds the slow clock has added over `tick * stepDuration`,
+    /// summed tick by tick. Zero while the clock runs at 1.
+    public var slowSeconds = 0.0
     public var lapsToWin: Int
     /// Every dent in every rail, kept for the whole race.
     public var deformation: RailDeformation
@@ -111,6 +118,12 @@ public struct TrackState: Equatable, Sendable {
     }
 
     public var player: CarState { cars[0] }
+
+    /// Real seconds since the grid formed, on the host's clock: what a
+    /// guest's smoothing keys its snapshots by.
+    public func realSeconds(stepDuration: Double) -> Double {
+        Double(tick) * stepDuration + slowSeconds
+    }
 
     /// Car indices in race order: finishers first, then by distance flown.
     public var standings: [Int] {
@@ -481,6 +494,21 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var crashOutWallSpeed = 1.5
     /// A hull worn to 100% blows up, Crash Out or not.
     public var wreckAtFullDamage = false
+
+    /// The race clock against real time (`TrackState.timeScale`). 1 by
+    /// default, so an engine built without tuning flies at full speed.
+    public var baseSpeed = 1.0
+    /// The clock in bullet time.
+    public var bulletSpeed = 1.0 * TrackConfiguration.bulletShare
+    public var bulletTime = false
+    /// Bullet time as a share of the base clock.
+    public static let bulletShare = 0.55
+    /// Game seconds to ease into bullet time, and back out.
+    public var bulletInSeconds = 0.25
+    public var bulletOutSeconds = 0.45
+    /// Online, a pilot's corner only goes bullet time with another ship
+    /// within this many hull radii: windy *and* dicey.
+    public var bulletCloseRadii = 6.0
 
     public init() {}
 

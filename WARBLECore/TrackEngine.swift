@@ -108,6 +108,7 @@ public struct TrackEngine: Sendable {
             deformation: RailDeformation(sampleCount: track.samples.count),
             rutMap: TrackRutMap(sampleCount: track.samples.count)
         )
+        state.timeScale = configuration.baseSpeed
     }
 
     /// Speed a full toss adds as it throws a ship off the lip (10%),
@@ -313,6 +314,7 @@ public struct TrackEngine: Sendable {
                 state.phase = .racing
                 goGreen(inputs: inputs, events: &events)
             }
+            advanceClock()
             state.tick &+= 1
             lastEvents = events
             return
@@ -362,8 +364,54 @@ public struct TrackEngine: Sendable {
                 botDrivers[car].noteImpact(at: state.elapsed)
             }
         }
+        advanceClock()
         state.tick &+= 1
         lastEvents = events
+    }
+
+    /// Books this tick's real seconds at the clock it flew at, then eases the
+    /// clock toward `timeScaleTarget`. Deterministic from the state, so a
+    /// guest reads the same clock off the snapshot.
+    private mutating func advanceClock() {
+        let dt = configuration.stepDuration
+        let scale = max(0.05, state.timeScale)
+        state.slowSeconds += dt * (1 / scale - 1)
+        state.timeScale = Self.eased(state.timeScale, toward: timeScaleTarget, configuration: configuration)
+    }
+
+    /// One tick of the clock's ease: in over `bulletInSeconds`, out over
+    /// `bulletOutSeconds` of game time, for the base-to-bullet gap.
+    static func eased(_ scale: Double, toward target: Double, configuration: TrackConfiguration) -> Double {
+        let gap = max(0.01, abs(configuration.baseSpeed - configuration.bulletSpeed))
+        let dt = configuration.stepDuration
+        if scale > target {
+            return max(target, scale - gap * dt / max(dt, configuration.bulletInSeconds))
+        }
+        return min(target, scale + gap * dt / max(dt, configuration.bulletOutSeconds))
+    }
+
+    /// The clock this tick eases toward: bullet time while a pilot -- never
+    /// a bot, or the field would always crawl -- is in a bullet zone, and
+    /// with more than one pilot only with another ship close.
+    public var timeScaleTarget: Double {
+        Self.timeScaleTarget(state: state, track: track, configuration: configuration, pilots: humanSeats)
+    }
+
+    public static func timeScaleTarget(state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, pilots: Int) -> Double {
+        guard configuration.bulletTime, state.phase == .racing else { return configuration.baseSpeed }
+        let close = configuration.bulletCloseRadii * configuration.shipRadius
+        for index in 0 ..< min(pilots, state.cars.count) {
+            let car = state.cars[index]
+            guard !car.wrecked, car.finishSeconds == nil,
+                  track.bulletZone.indices.contains(car.sampleIndex), track.bulletZone[car.sampleIndex] else { continue }
+            if pilots <= 1 { return configuration.bulletSpeed }
+            for other in state.cars.indices where other != index && !state.cars[other].wrecked
+                && state.cars[other].finishSeconds == nil
+                && simd_distance(state.cars[other].position, car.position) < close {
+                return configuration.bulletSpeed
+            }
+        }
+        return configuration.baseSpeed
     }
 
     /// Every ship is in: over the line or wrecked. Nothing left to race.

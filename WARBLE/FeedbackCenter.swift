@@ -130,6 +130,13 @@ final class FeedbackCenter {
         selection.prepare()
     }
 
+    /// The clock sinks into bullet time: one slow, heavy pulse.
+    func bulletTime() {
+        guard hapticsEnabled else { return }
+        slam.impactOccurred(intensity: 0.7)
+        slam.prepare()
+    }
+
     /// A start light: a firm tick for 3, 2, 1 and a full thump for GO.
     func startLight(go: Bool) {
         guard hapticsEnabled else { return }

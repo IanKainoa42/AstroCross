@@ -87,6 +87,12 @@ final class TrackScene: SKScene {
     let trackLayer = SKNode()
     let actorLayer = SKNode()
     let effectLayer = SKNode()
+    /// Slow motion (`TrackSceneSlowMotion.swift`).
+    var slowDepth = 0.0
+    var inBulletTime = false
+    var ghosts: [Ghosts] = []
+    var ghostClock = 0.0
+    let vignette = SKSpriteNode(color: .clear, size: .zero)
     /// Crash Out's near-miss gauge, riding on the pilot's ship.
     let impactMeter = SKNode()
 
@@ -588,6 +594,7 @@ final class TrackScene: SKScene {
         railDirty = []
         railDrawnAt = [:]
         effectLayer.removeAllChildren()
+        resetSlowMotion()
         impactMeter.removeAllChildren()
         effectLayer.addChild(impactMeter)
         pullArrow.isHidden = true
@@ -731,6 +738,7 @@ final class TrackScene: SKScene {
         }
         lastRenderTime = now
 
+        updateSlowMotion(snapshot, dt: dt)
         updateLEDs(snapshot, dt: dt)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         // A worn field used to spawn arcs and smoke without limit: a few a
@@ -883,7 +891,7 @@ final class TrackScene: SKScene {
         }
         if !spectating {
             let smooth = 1.0 - CGFloat(exp(-dt * 6))
-            viewScale += (1 - viewScale) * smooth
+            viewScale += (1 - Self.bulletZoom * CGFloat(slowDepth) - viewScale) * smooth
         }
 
         cameraNode.setScale(viewScale)

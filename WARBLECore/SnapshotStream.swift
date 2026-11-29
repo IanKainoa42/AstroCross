@@ -11,6 +11,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
     public var tick: UInt64
     public var phase: RacePhase
     public var elapsed: Double
+    public var timeScale: Float
+    public var slowSeconds: Double
     public var lapsToWin: Int
     public var finishOrder: [UInt8]
     public var inputTicks: [UInt32]
@@ -30,6 +32,7 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
 
     init(
         baseTick: UInt64, race: Int, tick: UInt64, phase: RacePhase, elapsed: Double,
+        timeScale: Float = 1, slowSeconds: Double = 0,
         lapsToWin: Int, finishOrder: [UInt8], inputTicks: [UInt32], cars: [Int16],
         bolts: [Float], ropes: [Float]
     ) {
@@ -38,6 +41,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         self.tick = tick
         self.phase = phase
         self.elapsed = elapsed
+        self.timeScale = timeScale
+        self.slowSeconds = slowSeconds
         self.lapsToWin = lapsToWin
         self.finishOrder = finishOrder
         self.inputTicks = inputTicks
@@ -57,6 +62,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         tick = snapshot.tick
         phase = snapshot.phase
         elapsed = snapshot.elapsed
+        timeScale = snapshot.timeScale
+        slowSeconds = snapshot.slowSeconds
         lapsToWin = snapshot.lapsToWin
         finishOrder = snapshot.finishOrder
         inputTicks = snapshot.inputTicks
@@ -74,6 +81,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         next.tick = tick
         next.phase = phase
         next.elapsed = elapsed
+        next.timeScale = timeScale
+        next.slowSeconds = slowSeconds
         next.lapsToWin = lapsToWin
         next.finishOrder = finishOrder
         next.inputTicks = inputTicks
@@ -107,6 +116,7 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         case baseTick = "k", race = "r", tick = "t", phase = "p", elapsed = "e"
         case lapsToWin = "l", finishOrder = "f", inputTicks = "i"
         case cars = "c", bolts = "b", ropes = "o"
+        case timeScale = "s", slowSeconds = "w"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -116,6 +126,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         try c.encode(tick, forKey: .tick)
         try c.encode(phase, forKey: .phase)
         try c.encode(elapsed, forKey: .elapsed)
+        try c.encode(timeScale, forKey: .timeScale)
+        try c.encode(slowSeconds, forKey: .slowSeconds)
         try c.encode(lapsToWin, forKey: .lapsToWin)
         try c.encode(finishOrder, forKey: .finishOrder)
         try c.encode(WireBytes.pack(inputTicks), forKey: .inputTicks)
@@ -131,6 +143,8 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         tick = try c.decode(UInt64.self, forKey: .tick)
         phase = try c.decode(RacePhase.self, forKey: .phase)
         elapsed = try c.decode(Double.self, forKey: .elapsed)
+        timeScale = try c.decode(Float.self, forKey: .timeScale)
+        slowSeconds = try c.decode(Double.self, forKey: .slowSeconds)
         lapsToWin = try c.decode(Int.self, forKey: .lapsToWin)
         finishOrder = try c.decode([UInt8].self, forKey: .finishOrder)
         inputTicks = WireBytes.unpack(try c.decode(Data.self, forKey: .inputTicks))
