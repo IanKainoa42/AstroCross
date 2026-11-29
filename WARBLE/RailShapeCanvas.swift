@@ -71,13 +71,29 @@ extension RailShapeEditor {
             ))
             insideStart = nil
         case .jumps:
+            if let aim = nearestThrowAim(to: point, view) {
+                if focusedRhythm == aim.rhythm && selectedThrowLink == aim.link && selectedPocket == nil {
+                    focusedRhythm = nil
+                    selectedThrowLink = nil
+                } else {
+                    focusedRhythm = aim.rhythm
+                    selectedThrowLink = aim.link
+                    selectedPocket = nil
+                    if blueprint.rhythms[aim.rhythm].throwAims == nil {
+                        blueprint.rhythms[aim.rhythm].ensureThrowAims()
+                    }
+                }
+                return
+            }
             if let pin = nearestPin(to: point, view) {
                 if focusedRhythm == pin.rhythm && selectedPocket == pin.pocket {
                     focusedRhythm = nil
                     selectedPocket = nil
+                    selectedThrowLink = nil
                 } else {
                     focusedRhythm = pin.rhythm
                     selectedPocket = pin.pocket
+                    selectedThrowLink = nil
                 }
                 return
             }
@@ -309,8 +325,18 @@ extension RailShapeEditor {
             bermStart = nil
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
         case .jumps:
+            if let aim = nearestThrowAim(to: start, view) {
+                focusedRhythm = aim.rhythm
+                selectedThrowLink = aim.link
+                selectedPocket = nil
+                if blueprint.rhythms[aim.rhythm].throwAims == nil {
+                    blueprint.rhythms[aim.rhythm].ensureThrowAims()
+                }
+                return hold(.throwAim(rhythm: aim.rhythm, link: aim.link), at: aim.launch, near: aim.sampleIndex)
+            }
             guard let pin = nearestPin(to: start, view) else { return nil }
             focusedRhythm = pin.rhythm
+            selectedThrowLink = nil
             selectedPocket = pin.pocket
             return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
         case .islands:
@@ -371,6 +397,11 @@ extension RailShapeEditor {
                     $0.landmarks[index].x = (at.x * 100).rounded() / 100
                     $0.landmarks[index].y = (at.y * 100).rounded() / 100
                 }
+                return
+            }
+            if case .throwAim(let rhythm, let link) = drag {
+                let finger = view.screen(dragGrab + view.world(move))
+                applyThrowAimDrag(rhythm: rhythm, link: link, finger: finger, view: view, launchWorld: dragGrab, sampleIndex: dragHint)
                 return
             }
             // Where the grabbed thing is now: along the lap and across the

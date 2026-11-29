@@ -21,7 +21,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Two taps: berm · tap berm: hold & squish · drag ends · hold: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
-        case .jumps: "Tap a rail: add · drag pins · tap pin or toss arc: edit · Duplicate in panel · hold: remove"
+        case .jumps: "Drag each throw arrow on the map · drag pins to move · tap: select · hold pin: remove"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
@@ -44,9 +44,16 @@ struct ShapePanelOpen: PreferenceKey {
 /// scrapes it off.
 /// The flown tosses for one blueprint, so the map's canvas does not re-fly
 /// them every frame.
+struct MappedThrowFlight {
+    var rhythm: Int
+    var link: Int
+    var launchSample: Int
+    var flight: TrackEngine.TossFlight
+}
+
 final class TossFlightCache {
     var blueprint: TrackBlueprint?
-    var flights: [TrackEngine.TossFlight] = []
+    var mapped: [MappedThrowFlight] = []
 }
 
 struct RailShapeEditor: View {
@@ -79,6 +86,8 @@ struct RailShapeEditor: View {
     /// The handle whose push and reach sliders are up.
     @State var selected: Int?
     @State var selectedPocket: Int?
+    /// Which throw link (0 = first pin → second) is selected for map aiming.
+    @State var selectedThrowLink: Int?
     @State var selectedIsland: Int?
     /// The gravity slope whose strength slider is up.
     @State var selectedSlope: Int?
@@ -96,6 +105,7 @@ struct RailShapeEditor: View {
         case handle(Int)
         case bermEnd(Int, from: Bool)
         case pin(rhythm: Int, pocket: Int)
+        case throwAim(rhythm: Int, link: Int)
         case island(Int)
         case pad(Int)
         case landmark(Int)
@@ -131,6 +141,8 @@ struct RailShapeEditor: View {
     static let maximumZoom: CGFloat = 12
     /// How close, in points, a tap has to land to a rail or a handle.
     static let reach: CGFloat = 26
+    /// Grab slop for a throw arrow on the map (touch and mouse).
+    static let throwReach: CGFloat = 44
 
     var body: some View {
         GeometryReader { proxy in
@@ -242,6 +254,7 @@ struct RailShapeEditor: View {
         selected = nil
         focusedRhythm = nil
         selectedPocket = nil
+        selectedThrowLink = nil
         selectedBerm = nil
         selectedIsland = nil
         selectedSlope = nil
@@ -359,36 +372,20 @@ struct RailShapeEditor: View {
             .toggleStyle(.switch)
             .tint(Self.mint)
             if let aims = rhythm.throwAims {
+                Text("Drag the mint arrow on the map: direction sets aim, length sets power.")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
                 ForEach(aims.indices, id: \.self) { link in
-                    Text("Throw \(link + 1) → \(link + 2)")
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                    SlopeDial(
-                        angle: Binding(
-                            get: { aims[link].heading },
-                            set: { heading in
-                                update {
-                                    $0.ensureThrowAims()
-                                    $0.throwAims?[link].heading = heading
-                                    $0.syncPocketGeometryFromAims()
-                                }
-                            }
-                        ),
-                        road: -.pi / 2
-                    )
-                    slider("Power", value: Binding(
-                        get: { aims[link].strength },
-                        set: { value in
-                            update {
-                                $0.ensureThrowAims()
-                                $0.throwAims?[link].strength = (value * 20).rounded() / 20
-                                $0.syncPocketGeometryFromAims()
-                            }
-                        }
-                    ), in: 0 ... 1, format: "%.0f%%", scale: 100)
+                    let aim = aims[link]
+                    let picked = selectedThrowLink == link
+                    Text("Throw \(link + 1) → \(link + 2): \(Int(aim.heading.rounded()))° · \(Int((aim.strength * 100).rounded()))%\(picked ? " · selected" : "")")
+                        .font(.system(size: 10, weight: picked ? .heavy : .semibold, design: .rounded))
+                        .foregroundStyle(picked ? Self.mint : .white.opacity(0.85))
                 }
                 Text(String(format: "Pocket auto: depth %.2f · width %.2f", rhythm.depth, rhythm.width))
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.45))
             } else {
                 slider("Depth", value: Binding(get: { rhythm.depth }, set: { value in update { $0.depth = (value * 100).rounded() / 100 } }), in: 0.05 ... 0.6, format: "%.2f")
                 slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
@@ -796,8 +793,10 @@ struct RailShapeEditor: View {
         let count = track.samples.count
         guard count > 0, track.toss.count == count else { return }
         let alpha = bright ? 1.0 : 0.5
-        for flight in tossFlights() {
+        for mapped in mappedTossFlights() {
+            let flight = mapped.flight
             let toss = flight.toss
+            let chosen = bright && focusedRhythm == mapped.rhythm && selectedThrowLink == mapped.link
             let from2 = view.screen(flight.launch)
             var guide = Path()
             guide.move(to: from2)
@@ -818,36 +817,88 @@ struct RailShapeEditor: View {
             arrow.addLine(to: tip)
             arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
             let width = 2 + 3 * CGFloat(toss.strength)
-            context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: width + 2, lineCap: .round, lineJoin: .round))
-            context.stroke(arrow, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            let strokeWidth = chosen ? width + 2 : width
+            context.stroke(arrow, with: .color(.black.opacity(0.7 * alpha)), style: StrokeStyle(lineWidth: strokeWidth + 2, lineCap: .round, lineJoin: .round))
+            context.stroke(arrow, with: .color((chosen ? Color.yellow : Self.mint).opacity(alpha)), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
             if bright {
+                let knob = max(10, CGFloat(7 + 5 * toss.strength) + (chosen ? 5 : 0))
+                let handle = Path(ellipseIn: CGRect(x: tip.x - knob, y: tip.y - knob, width: knob * 2, height: knob * 2))
+                context.fill(handle, with: .color(.white.opacity(chosen ? 1 : 0.85)))
+                context.stroke(handle, with: .color(chosen ? .yellow : Self.mint), lineWidth: chosen ? 3 : 2)
                 let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
                 context.draw(
                     Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
                         .font(.system(size: 10, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Self.mint),
+                        .foregroundStyle(chosen ? .yellow : Self.mint),
                     at: label
                 )
             }
         }
     }
 
-    /// Every pocket's flown toss. A flight is a short engine run, so it is
-    /// kept until the blueprint changes rather than flown on every redraw.
-    func tossFlights() -> [TrackEngine.TossFlight] {
-        if tossCache.blueprint == track.blueprint { return tossCache.flights }
+    /// Every pocket's flown toss, keyed for map aiming.
+    func mappedTossFlights() -> [MappedThrowFlight] {
+        if tossCache.blueprint == track.blueprint { return tossCache.mapped }
         var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
         for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
-        var flights: [TrackEngine.TossFlight] = []
+        var mapped: [MappedThrowFlight] = []
         for rhythm in pins.keys.sorted() {
-            let pockets = pins[rhythm] ?? []
+            let pockets = (pins[rhythm] ?? []).sorted { $0.sampleIndex < $1.sampleIndex }
+            var link = 0
             for (from, to) in zip(pockets, pockets.dropFirst()) {
-                if let flight = TrackEngine.tossFlight(on: track, from: from, to: to) { flights.append(flight) }
+                guard let flight = TrackEngine.tossFlight(on: track, from: from, to: to) else { continue }
+                mapped.append(MappedThrowFlight(rhythm: rhythm, link: link, launchSample: from.sampleIndex, flight: flight))
+                link += 1
             }
         }
         tossCache.blueprint = track.blueprint
-        tossCache.flights = flights
-        return flights
+        tossCache.mapped = mapped
+        return mapped
+    }
+
+    func tossFlights() -> [TrackEngine.TossFlight] {
+        mappedTossFlights().map(\.flight)
+    }
+
+    /// Nearest throw arrow on the map for direct manipulation.
+    func nearestThrowAim(to point: CGPoint, _ view: MapView) -> (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int)? {
+        let slop = max(Self.throwReach, Self.reach * 1.5)
+        var best: (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int, distance: CGFloat)?
+        for mapped in mappedTossFlights() {
+            let flight = mapped.flight
+            let from = view.screen(flight.launch)
+            let toss = flight.toss
+            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
+            let distance = min(point.distance(to: tip), point.distanceToSegment(from, tip))
+            if distance < slop, distance < (best?.distance ?? .infinity) {
+                best = (mapped.rhythm, mapped.link, flight.launch, mapped.launchSample, distance)
+            }
+        }
+        guard let best else { return nil }
+        return (best.rhythm, best.link, best.launch, best.sampleIndex)
+    }
+
+    /// Live aim from where the pilot drags the arrow tip on the map.
+    func applyThrowAimDrag(rhythm: Int, link: Int, finger: CGPoint, view: MapView, launchWorld: SIMD2<Double>, sampleIndex: Int) {
+        guard blueprint.rhythms.indices.contains(rhythm) else { return }
+        var slot = blueprint.rhythms[rhythm]
+        if slot.throwAims == nil { slot.ensureThrowAims() }
+        guard var aims = slot.throwAims, aims.indices.contains(link) else { return }
+        let launchScreen = view.screen(launchWorld)
+        let sample = track.samples[sampleIndex]
+        let ahead = view.screen(sample.point + sample.tangent * 0.08)
+        let road = atan2(Double(ahead.y - launchScreen.y), Double(ahead.x - launchScreen.x))
+        var heading = (road - atan2(Double(finger.y - launchScreen.y), Double(finger.x - launchScreen.x))) * 180 / .pi
+        if heading > 180 { heading -= 360 }
+        if heading <= -180 { heading += 360 }
+        let span = hypot(finger.x - launchScreen.x, finger.y - launchScreen.y)
+        let strength = min(1, max(0.05, span / max(36, view.perUnit * 0.55)))
+        aims[link].heading = (heading / 5).rounded() * 5
+        aims[link].strength = (strength * 20).rounded() / 20
+        slot.throwAims = aims
+        slot.syncPocketGeometryFromAims()
+        blueprint.rhythms[rhythm] = slot
+        tossCache.blueprint = nil
     }
 
     /// The pin a rhythm pocket shows on its rail, nearest the point.
