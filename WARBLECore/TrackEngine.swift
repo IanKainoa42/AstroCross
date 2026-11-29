@@ -307,7 +307,7 @@ public struct TrackEngine: Sendable {
         let steps = max(2, Int((span / 0.12).rounded(.up)))
         var path = [launch]
         for step in 1 ... steps {
-            let t = Double(step) / steps
+            let t = Double(step) / Double(steps)
             path.append(launch + (landing - launch) * t)
         }
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
