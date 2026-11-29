@@ -315,14 +315,15 @@ public struct TrackGeometry: Equatable, Sendable {
         // pilot's: a pocket on its rail, and with a chicane the other rail
         // pulled in opposite it.
         let rhythm = Self.layRhythms(blueprint.rhythms, arc: laidArc, length: laid.length) { Self.baseWidth(at: $0, keys: keys, length: laid.length) }
-        let allHandles = blueprint.handles + rhythm.handles
-        let marks = RailSide.allCases.map { side in
-            (allHandles
+        let marks: [[Mark]] = RailSide.allCases.map { side in
+            (blueprint.handles
                 .filter { $0.side == side }
-                .compactMap { handle in
-                    laidArc(handle.at).map { (at: $0, offset: handle.offset, reach: Self.handleReach(for: handle.offset, asked: handle.reach)) }
+                .compactMap { handle -> Mark? in
+                    let reach = Self.handleReach(for: handle.offset, asked: handle.reach)
+                    return laidArc(handle.at).map { (at: $0, offset: handle.offset, before: reach, after: reach) }
                 }
-                + rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach) })
+                + rhythm.marks.filter { $0.side == side }.map(\.mark)
+                + rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, before: $0.reach, after: $0.reach) })
                 .sorted { $0.at < $1.at }
         }
         let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length, adding: rhythm.berms)
@@ -354,7 +355,7 @@ public struct TrackGeometry: Equatable, Sendable {
         let pulled = asked.map { Self.leaningAtMost($0, segments: segments) }
         // Where a chicane pulls a rail, it may come in past `pinchFloor`.
         let floors = RailSide.allCases.map { side in
-            let chicanes = rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach) }.sorted { $0.at < $1.at }
+            let chicanes: [Mark] = rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, before: $0.reach, after: $0.reach) }.sorted { $0.at < $1.at }
             return samples.map { sample in
                 Self.railShape(chicanes, at: sample.arcLength / running * laid.length, length: laid.length) < -1e-6 ? Self.chicaneFloor : Self.pinchFloor
             }
@@ -495,7 +496,7 @@ public struct TrackGeometry: Equatable, Sendable {
 
         var heldLeft = Array(repeating: 0.0, count: count)
         var heldRight = heldLeft
-        if !allHandles.isEmpty || !rhythm.chicanes.isEmpty {
+        if !blueprint.handles.isEmpty || !rhythm.marks.isEmpty || !rhythm.chicanes.isEmpty {
             let unpinchedLeft = naturalLeft
             let unpinchedRight = naturalRight
             Self.pinchInsideWalls(left: &naturalLeft, right: &naturalRight, samples: samples, segments: segments)

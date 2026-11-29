@@ -180,7 +180,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// full speed on long straights, slow motion everywhere else;
     /// `bulletTime` → `sprintStraights` in the race tuning), and steering
     /// makes up part of a slow clock (`TrackConfiguration.turnBoost`).
-    public static let currentVersion: UInt16 = 70
+    /// 71: jump pockets land long and throw short (landing 1.5×, takeoff
+    /// 0.6× of the pocket's half width), painted berms are a face that
+    /// steepens toward the rail (`bermFacePull`/`bermFaceTurn`), and the
+    /// inside berm is a smooth, speed-keeping well (`insideBermWell`).
+    public static let currentVersion: UInt16 = 71
 
     public var version: UInt16
     public var sequence: UInt64

@@ -1167,6 +1167,39 @@ public struct TrackEngine: Sendable {
             }
         }
 
+        // A painted berm is a face that steepens toward its rail (see
+        // `bermFacePull`): the higher a ship climbs, the harder it is pushed
+        // back down and the more of its climb is turned along the road. The
+        // turn keeps the ship's speed, so a berm carries a ship round rather
+        // than braking it. Not on a hairpin hill or bank turn (their own
+        // slopes), nor on the side a toss throws from.
+        let faceBerm = track.berm(wallSide, at: placement.sampleIndex)
+        if faceBerm > 0, hill.height == 0, bankTurn.height == 0,
+           track.toss(at: placement.sampleIndex)?.side != wallSide,
+           !car.wrecked, car.lapProgress >= 0, phase == .racing || phase == .finished {
+            let limit = max(1e-6, track.halfWidth(wallSide, index: placement.sampleIndex, deformation: deformation) - configuration.shipRadius)
+            let up = TrackGeometry.smoothstep(configuration.bermFaceStart, 1.0, abs(placement.offset) / limit)
+            let height = faceBerm * up * up
+            if height > 0 {
+                let outward = placement.normal * wallSide.sign
+                let speed = car.speed
+                car.velocity -= outward * (configuration.bermFacePull * configuration.slopePull * height * dt)
+                let climb = simd_dot(car.velocity, outward)
+                if climb > 0 { car.velocity -= outward * (climb * min(1, configuration.bermFaceTurn * height * dt)) }
+                // What the face took off the climb goes back along the road
+                // -- never more than the ship came in with, and not for a
+                // ship aimed square at the rail, which the face just stops.
+                let across = simd_dot(car.velocity, outward)
+                let road = car.velocity - outward * across
+                let along = simd_length(road)
+                if speed > 1e-9, along > 1e-9 {
+                    let restored = max(along, (max(0, speed * speed - across * across)).squareRoot())
+                    let share = TrackGeometry.smoothstep(0.1, 0.4, along / speed)
+                    car.velocity = outward * across + road * ((along + (restored - along) * share) / along)
+                }
+            }
+        }
+
         // A rut is as wide as a hull whatever the road's width, so its
         // radius in bins moves with the road.
         let rutRadius = max(1.5, min(4.0, configuration.rutHalfWidth / (halfWidth / Double(TrackRutMap.centerBin))))
@@ -1223,37 +1256,46 @@ public struct TrackEngine: Sendable {
         let lineOffset = lane?.offset ?? 0
         let drawn = lineOffset != 0
         let lineU = drawn ? max(-1.0, min(1.0, (placement.offset - lineOffset) / halfWidth)) : normU
-        if cb > 0.05, !car.railContact, abs(lineU) < 0.35 {
+        // The well sits on the line (a corner's inside line on a bend, the
+        // drawn or painted line elsewhere) with a soft rim, so a ship eases
+        // in and out of it instead of catching on an edge. Holding wide,
+        // drawing in and steering onto the line only ever bend the travel:
+        // the speed is handed back, then the drive adds to it.
+        if cb > 0.05, !car.railContact {
             let curv = track.curvature[placement.sampleIndex]
-            let bent = !drawn && abs(curv) > 0.08
-            let isInsideLine = bent
-                ? (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
-                : abs(lineU) <= 0.08
-            do {
-                if isInsideLine {
-                    let outwardVelocity = bent ? simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0) : 0
-                    if outwardVelocity > 0 {
-                        car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * configuration.insideBermHold * dt))
+            let bend = drawn ? 0 : TrackGeometry.smoothstep(0.05, 0.11, abs(curv))
+            let inside: Double = curv > 0 ? -1 : 1
+            let centre = inside * 0.135 * bend
+            let core = 0.08 + 0.135 * bend
+            let depth = 1 - TrackGeometry.smoothstep(core, core + 0.22, abs(lineU - centre))
+            let w = cb * depth
+            if w > 1e-4, car.speed > 1e-6 {
+                let speed = car.speed
+                let lateral = simd_dot(car.velocity, placement.normal)
+                if bend > 0 {
+                    let outward = -lateral * inside
+                    if outward > 0 {
+                        car.velocity += placement.normal * (outward * inside * min(1.0, w * bend * configuration.insideBermHold * dt))
                     }
-                    let travel = atan2(car.velocity.y, car.velocity.x)
-                    let lineDirection = drawn ? track.insideBermDirection(lane: lane?.lane ?? 0, at: placement.sampleIndex) : placement.tangent
-                    let trackDir = atan2(lineDirection.y, lineDirection.x)
-                    var error = trackDir - travel
-                    error = atan2(sin(error), cos(error))
-                    if abs(error) < .pi / 2 {
-                        let correction = error * min(1.0, cb * configuration.insideBermSteer * dt)
-                        let newTravel = travel + correction
-                        let spd = simd_length(car.velocity)
-                        car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * spd
-                    }
-                    let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-                    if car.speed < cap {
-                        let boost = configuration.insideBermDrive * cb * configuration.thrustAcceleration * dt * 0.85
-                        let newSpeed = min(cap, car.speed + boost)
-                        if car.speed > 1e-6 {
-                            car.velocity *= newSpeed / car.speed
-                        }
-                    }
+                }
+                let stiffness = configuration.insideBermWell * w
+                let damping = 1.4 * stiffness.squareRoot()
+                let off = (centre - lineU) * halfWidth
+                car.velocity += placement.normal * ((off * stiffness - simd_dot(car.velocity, placement.normal) * damping) * dt)
+                let travel = atan2(car.velocity.y, car.velocity.x)
+                let lineDirection = drawn ? track.insideBermDirection(lane: lane?.lane ?? 0, at: placement.sampleIndex) : placement.tangent
+                var error = atan2(lineDirection.y, lineDirection.x) - travel
+                error = atan2(sin(error), cos(error))
+                if abs(error) < .pi / 2 {
+                    let newTravel = travel + error * min(1.0, w * configuration.insideBermSteer * dt)
+                    car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * simd_length(car.velocity)
+                }
+                let kept = car.speed
+                if kept > 1e-9 { car.velocity *= speed / kept }
+                let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+                if car.speed < cap {
+                    let boost = configuration.insideBermDrive * w * configuration.thrustAcceleration * dt * 0.85
+                    car.velocity *= min(cap, car.speed + boost) / car.speed
                 }
             }
         }

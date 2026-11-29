@@ -53,6 +53,10 @@ struct RailFeelTests {
         // (wire v70), so `torqueRate` is the nose's rate per tick.
         configuration.clockTurnShare = 0
         configuration.dragRate = 0.4
+        // These pin riding a rail; a painted berm's face (wire v71) keeps
+        // ships off it and is pinned on its own by `BermFaceTests`.
+        configuration.bermFacePull = 0
+        configuration.bermFaceTurn = 0
         tweak(&configuration)
         return configuration
     }

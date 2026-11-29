@@ -393,16 +393,31 @@ extension TrackGeometry {
     /// handle ahead, each easing out over its own reach or the gap between
     /// them, whichever is shorter -- so close handles blend into one line
     /// and far ones each leave a bump. `marks` is sorted, in laid units.
-    typealias Mark = (at: Double, offset: Double, reach: Double)
+    /// `before` is how far the mark eases in ahead of its pin, `after` how
+    /// far it eases out past it (a rhythm pocket's landing and takeoff).
+    typealias Mark = (at: Double, offset: Double, before: Double, after: Double)
 
     static func railShape(_ marks: [Mark], at s: Double, length: Double) -> Double {
         guard let first = marks.first, let last = marks.last else { return 0 }
-        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.reach)
-        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.reach)
+        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.before, first.after)
+        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.before, last.after)
         let gap = ahead.at - behind.at
         guard gap > 1e-9 else { return ahead.offset }
-        return behind.offset * (1 - smoothstep(0, min(gap, behind.reach), s - behind.at))
-            + ahead.offset * (1 - smoothstep(0, min(gap, ahead.reach), ahead.at - s))
+        return behind.offset * (1 - smoothstep(0, min(gap, behind.after), s - behind.at))
+            + ahead.offset * (1 - smoothstep(0, min(gap, ahead.before), ahead.at - s))
+    }
+
+    /// A rhythm pocket's rail is a jump, not a bowl (Ian, 2026-11-29: "the
+    /// landing of the jump to be not as steep as the takeoff"): it eases out
+    /// over a long, flat landing ahead of the pin and climbs back over a
+    /// short, steep lip past it, each a share of the pocket's half width.
+    public static let pocketLanding = 1.5
+    public static let pocketTakeoff = 0.6
+
+    /// How far a pocket's rail runs ahead of its pin (landing) and past it
+    /// (takeoff), never leaning past `handleLean`.
+    static func pocketReach(half: Double, depth: Double) -> (landing: Double, takeoff: Double) {
+        (handleReach(for: depth, asked: half * pocketLanding), handleReach(for: depth, asked: half * pocketTakeoff))
     }
 
     /// A rail's pull eased so the rail leans no steeper than `handleLean`,
@@ -469,6 +484,8 @@ extension TrackGeometry {
         }
         var handles: [TrackBlueprint.RailHandle] = []
         var chicanes: [(side: RailSide, at: Double, offset: Double, reach: Double)] = []
+        /// Each pocket's rail, long landing ahead and short lip past.
+        var marks: [(side: RailSide, mark: Mark)] = []
         var berms: [BermRun] = []
         var pockets: [Pocket] = []
     }
@@ -493,10 +510,12 @@ extension TrackGeometry {
                 let side = rhythm.side(ofPocket: order)
                 let other: RailSide = side == .left ? .right : .left
                 let spot = rhythm.pockets[pocket.pocket]
+                let reach = pocketReach(half: half, depth: rhythm.depth)
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: rhythm.depth, reach: half))
+                laid.marks.append((side, (pocket.at, rhythm.depth, reach.landing, reach.takeoff)))
                 laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
                 if rhythm.bermed {
-                    laid.berms.append(BermRun(side: side, start: pocket.at - half, end: pocket.at + half, depth: bermDepth))
+                    laid.berms.append(BermRun(side: side, start: pocket.at - reach.landing, end: pocket.at + reach.takeoff, depth: bermDepth))
                 }
                 if rhythm.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
@@ -613,10 +632,11 @@ extension TrackGeometry {
             let strength = rhythms[from.rhythm].toss
             guard strength > 0 else { continue }
             let half = max(0.05, rhythms[from.rhythm].width / 2)
+            let reach = pocketReach(half: half, depth: rhythms[from.rhythm].depth)
             let rail = from.side == .left ? left : right
             var pitch = 0.0
             var index = sampleAtLaid(from.at)
-            let lip = sampleAtLaid(from.at + half + bermLead)
+            let lip = sampleAtLaid(from.at + reach.takeoff + bermLead)
             while index != lip {
                 let next = (index + 1) % count
                 var run = samples[next].arcLength - samples[index].arcLength
@@ -627,7 +647,7 @@ extension TrackGeometry {
             let landing = sampleAtLaid(to.at)
             for index in 0 ..< count {
                 let s = samples[index].arcLength / scale
-                for u in [s - laidLength, s, s + laidLength] where u >= from.at - half && u <= from.at + half + bermLead {
+                for u in [s - laidLength, s, s + laidLength] where u >= from.at - reach.landing && u <= from.at + reach.takeoff + bermLead {
                     toss[index] = Toss(side: from.side, landing: landing, landingSide: to.side, strength: min(1, strength), pitch: min(maxTossPitch, pitch))
                 }
             }

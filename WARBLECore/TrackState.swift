@@ -421,6 +421,23 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var insideBermDrive = 0.12
     public var insideBermHold = 8.0
     public var insideBermSteer = 4.0
+    /// How hard the inside berm's well draws a ship onto its line, per
+    /// second squared per unit off it, at full strength. The well is soft
+    /// at its rim and the berm never costs speed: what it bends off the
+    /// travel it hands back along the line (Ian, 2026-11-29: "going in and
+    /// out shouldn't slow you down... a little deeper and a little smoother").
+    public var insideBermWell = 30.0
+    /// A painted (pink) berm is a face, not a strip by the rail: it rises
+    /// from `bermFaceStart` of the way to the rail and steepens toward it
+    /// (height², compact), pushing back down at `bermFacePull` × `slopePull`
+    /// at the top, past the hairpin hill's 6.5 (Ian, 2026-11-29: "the
+    /// closer you get to the edge, the more effect... not let us hit the
+    /// wall. Kind of like the orange, but steeper"). `bermFaceTurn` turns
+    /// the climb along the road, per second at the top, without losing
+    /// speed. Off on a toss's side of the road, so a pocket still throws.
+    public var bermFacePull = 10.0
+    public var bermFaceTurn = 30.0
+    public var bermFaceStart = 0.5
     public var railHold = 1.9
     public var railScrape = 0.2
     public var bermSpeedCap = 0.2
