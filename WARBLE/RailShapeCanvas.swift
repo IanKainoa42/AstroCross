@@ -101,9 +101,11 @@ extension RailShapeEditor {
                 if focusedRhythm == rhythm {
                     focusedRhythm = nil
                     selectedPocket = nil
+                    selectedThrowLink = nil
                 } else {
                     focusedRhythm = rhythm
                     selectedPocket = nil
+                    selectedThrowLink = nil
                 }
                 return
             }
