@@ -78,9 +78,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// The race clock against real time, 0.5–1.0: the whole field flies
     /// slow motion. Physics per tick is untouched; fewer ticks go by a second.
     public var raceSpeed: Double
-    /// Bullet time: the clock dips further while a pilot is in a tight
-    /// corner (and, online, has a rival close).
-    public var bulletTime: Bool
+    /// Sprint straights: the clock runs full speed while every pilot is on
+    /// a long straight; slow motion everywhere else.
+    public var sprintStraights: Bool
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -122,7 +122,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         counterTurnBoostDuration: Double = 0.9,
         onlineFrameRate: Int = OnlineFrameRate.defaultValue,
         raceSpeed: Double = TrackTuningSnapshot.defaultRaceSpeed,
-        bulletTime: Bool = true
+        sprintStraights: Bool = true
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -163,7 +163,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.counterTurnBoostDuration = counterTurnBoostDuration
         self.onlineFrameRate = OnlineFrameRate.clamped(onlineFrameRate)
         self.raceSpeed = Self.clampedRaceSpeed(raceSpeed)
-        self.bulletTime = bulletTime
+        self.sprintStraights = sprintStraights
     }
 
     public static let defaultRaceSpeed = 0.7
@@ -232,8 +232,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
             ? min(max(counterTurnBoostDuration, 0), 5) : 0.9
         // Rides the host's tuning online, like the refire.
         configuration.baseSpeed = Self.clampedRaceSpeed(raceSpeed)
-        configuration.bulletSpeed = configuration.baseSpeed * TrackConfiguration.bulletShare
-        configuration.bulletTime = bulletTime
+        configuration.sprintStraights = sprintStraights
         return configuration
     }
 }
@@ -283,7 +282,7 @@ public final class TrackTuningStore {
     public var counterTurnBoostDuration: Double { didSet { defaults.set(counterTurnBoostDuration, forKey: Keys.counterTurnBoostDuration) } }
     public var onlineFrameRate: Int { didSet { defaults.set(onlineFrameRate, forKey: Keys.onlineFrameRate) } }
     public var raceSpeed: Double { didSet { defaults.set(raceSpeed, forKey: Keys.raceSpeed) } }
-    public var bulletTime: Bool { didSet { defaults.set(bulletTime, forKey: Keys.bulletTime) } }
+    public var sprintStraights: Bool { didSet { defaults.set(sprintStraights, forKey: Keys.sprintStraights) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -327,7 +326,7 @@ public final class TrackTuningStore {
         static let counterTurnBoostDuration = "warble.counterTurnBoostDuration3"
         static let onlineFrameRate = "warble.onlineFrameRate1"
         static let raceSpeed = "warble.raceSpeed1"
-        static let bulletTime = "warble.bulletTime1"
+        static let sprintStraights = "warble.sprintStraights1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -376,7 +375,7 @@ public final class TrackTuningStore {
         counterTurnBoostDuration = read(Keys.counterTurnBoostDuration, fallback.counterTurnBoostDuration)
         onlineFrameRate = OnlineFrameRate.clamped(defaults.object(forKey: Keys.onlineFrameRate) as? Int ?? fallback.onlineFrameRate)
         raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(read(Keys.raceSpeed, fallback.raceSpeed))
-        bulletTime = defaults.object(forKey: Keys.bulletTime) as? Bool ?? fallback.bulletTime
+        sprintStraights = defaults.object(forKey: Keys.sprintStraights) as? Bool ?? fallback.sprintStraights
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -420,7 +419,7 @@ public final class TrackTuningStore {
             counterTurnBoostDuration: counterTurnBoostDuration,
             onlineFrameRate: onlineFrameRate,
             raceSpeed: raceSpeed,
-            bulletTime: bulletTime
+            sprintStraights: sprintStraights
         )
     }
 
@@ -465,6 +464,6 @@ public final class TrackTuningStore {
         counterTurnBoostDuration = fallback.counterTurnBoostDuration
         onlineFrameRate = fallback.onlineFrameRate
         raceSpeed = fallback.raceSpeed
-        bulletTime = fallback.bulletTime
+        sprintStraights = fallback.sprintStraights
     }
 }

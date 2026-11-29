@@ -152,7 +152,7 @@ public enum OnlineSeating {
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
         race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
-        race.bulletTime = tuning.bulletTime
+        race.sprintStraights = tuning.sprintStraights
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race

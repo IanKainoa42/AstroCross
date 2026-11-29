@@ -181,9 +181,9 @@ struct RaceTuningView: View {
                             detail: "How fast the race clock runs. The physics never change, only how many ticks fly each second."
                         )
                         .accessibilityIdentifier("race-speed-slider")
-                        Toggle("Bullet time through tight corners", isOn: $tuning.bulletTime)
-                            .tint(.purple)
-                            .accessibilityIdentifier("bullet-time-toggle")
+                        Toggle("Full-speed sprints on long straights", isOn: $tuning.sprintStraights)
+                            .tint(.green)
+                            .accessibilityIdentifier("sprint-toggle")
                     }
                 }
                 GroupBox("Derby") {

@@ -3,46 +3,47 @@ import WARBLECore
 
 /// What makes a slower clock read as slow motion rather than just slow:
 /// effects hang on the game clock, ships leave hull-coloured afterimages, the
-/// view leans in, the edges dim and the sound sinks. All of it keys off
-/// `TrackState.timeScale`, so a guest sees what the host sees.
+/// view leans in, the edges dim and the sound thickens. A sprint straight
+/// lifts all of it at once: the view pulls back, the sound opens and a
+/// whoosh plays. All of it keys off `TrackState.timeScale`, so a guest sees
+/// what the host sees.
 extension TrackScene {
-    /// How deep into bullet time the clock is: 0 at base speed, 1 at full dip.
-    static func bulletDepth(timeScale: Double, configuration: TrackConfiguration) -> Double {
-        let span = configuration.baseSpeed - configuration.bulletSpeed
-        guard span > 1e-6 else { return 0 }
-        return min(1, max(0, (configuration.baseSpeed - timeScale) / span))
+    /// How slow the clock is: 0 at full speed, 1 at 70% or slower. Most of a
+    /// race sits at 1, so every effect it drives is kept light.
+    static func slowMotionDepth(timeScale: Double) -> Double {
+        min(1, max(0, (1 - timeScale) / 0.3))
     }
 
-    /// Race-view zoom leans in this far at full bullet time.
-    static let bulletZoom: CGFloat = 0.08
-    static let ghostsPerShip = 4
-    static let ghostEvery: Double = 0.06
-    static let ghostLife: Double = 0.32
+    /// Race-view zoom leans in this far in slow motion; a sprint pulls back.
+    static let slowZoom: CGFloat = 0.06
+    static let ghostsPerShip = 3
+    static let ghostEvery: Double = 0.08
+    static let ghostLife: Double = 0.24
 
     func updateSlowMotion(_ snapshot: TrackState, dt: Double) {
         let scale = snapshot.timeScale.isFinite && snapshot.timeScale > 0 ? snapshot.timeScale : 1
-        let depth = Self.bulletDepth(timeScale: scale, configuration: configuration)
+        let depth = Self.slowMotionDepth(timeScale: scale)
         slowDepth = depth
         // Sparks, rings and smoke run on the game clock.
         effectLayer.speed = CGFloat(scale)
         SoundBank.shared.clockRate = Float(scale.squareRoot())
         SpatialAudioCenter.shared.setSlowMotion(depth: depth)
-        if depth > 0.5, !inBulletTime {
-            inBulletTime = true
-            SpatialAudioCenter.shared.play(frequency: 46, duration: 0.55, positionX: 0)
-            FeedbackCenter.shared.bulletTime()
-        } else if depth < 0.15, inBulletTime {
-            inBulletTime = false
-            SpatialAudioCenter.shared.play(frequency: 92, duration: 0.3, positionX: 0)
+        if snapshot.phase == .racing, depth < 0.5, !sprinting {
+            sprinting = true
+            SpatialAudioCenter.shared.play(frequency: 140, duration: 0.35, positionX: 0)
+            FeedbackCenter.shared.sprint()
+        } else if depth > 0.85, sprinting {
+            sprinting = false
+            SpatialAudioCenter.shared.play(frequency: 46, duration: 0.45, positionX: 0)
         }
         updateVignette(depth: depth)
-        starLayer.alpha = 1 - 0.35 * CGFloat(depth)
+        starLayer.alpha = 1 - 0.2 * CGFloat(depth)
         updateGhosts(snapshot, depth: depth, dt: dt)
     }
 
     func resetSlowMotion() {
         slowDepth = 0
-        inBulletTime = false
+        sprinting = false
         ghosts = []
         ghostClock = 0
         effectLayer.speed = 1
@@ -63,7 +64,7 @@ extension TrackScene {
             vignette.texture = Self.vignetteTexture(size: size)
             vignette.size = size
         }
-        vignette.alpha = 0.6 * CGFloat(depth)
+        vignette.alpha = 0.32 * CGFloat(depth)
         vignette.isHidden = depth < 0.01
     }
 
@@ -102,13 +103,13 @@ extension TrackScene {
             }
         }
         ghostClock += dt
-        let drop = depth > 0.25 && ghostClock >= Self.ghostEvery
+        let drop = depth > 0.5 && ghostClock >= Self.ghostEvery
         if drop { ghostClock = 0 }
         for (index, ghost) in ghosts.enumerated() {
             for (slot, node) in ghost.nodes.enumerated() where !node.isHidden {
                 ghost.life[slot] -= dt
                 if ghost.life[slot] <= 0 { node.isHidden = true } else {
-                    node.alpha = CGFloat(0.4 * depth * ghost.life[slot] / Self.ghostLife)
+                    node.alpha = CGFloat(0.22 * depth * ghost.life[slot] / Self.ghostLife)
                 }
             }
             guard drop, index < snapshot.cars.count, !ghost.nodes.isEmpty else { continue }
@@ -121,7 +122,7 @@ extension TrackScene {
             node.zRotation = ship.body.zRotation
             node.xScale = ship.body.xScale
             node.yScale = ship.body.yScale
-            node.alpha = CGFloat(0.4 * depth)
+            node.alpha = CGFloat(0.22 * depth)
             node.isHidden = false
             ghost.life[ghost.next] = Self.ghostLife
             ghost.next = (ghost.next + 1) % ghost.nodes.count
@@ -142,11 +143,11 @@ extension TrackScene {
 
     // MARK: - Zone paint
 
-    /// A faint violet wash over every bullet-time stretch, breathing slowly,
-    /// so the pilot sees the slow corner coming.
-    func addBulletZones() {
-        guard configuration.bulletTime, configuration.bulletSpeed < configuration.baseSpeed else { return }
-        let zone = track.bulletZone
+    /// A faint green wash over every sprint straight, breathing slowly, so
+    /// the pilot sees the full-speed run coming.
+    func addSprintZones() {
+        guard configuration.sprintStraights, configuration.sprintSpeed > configuration.baseSpeed else { return }
+        let zone = track.sprintZone
         let count = min(zone.count, track.samples.count)
         guard count > 2, zone.contains(true) else { return }
         let path = CGMutablePath()
@@ -174,7 +175,7 @@ extension TrackScene {
             path.closeSubpath()
         }
         let wash = SKShapeNode(path: path)
-        wash.fillColor = SKColor(red: 0.62, green: 0.42, blue: 1, alpha: 1)
+        wash.fillColor = SKColor(red: 0.25, green: 1, blue: 0.68, alpha: 1)
         wash.strokeColor = .clear
         wash.alpha = 0.06
         wash.zPosition = 0.5

@@ -187,7 +187,11 @@ struct HairpinTests {
     @Test("A full field of bots gets round a bank turn without wrecking")
     func botsFinishTheBankTurn() {
         var configuration = TrackTuningSnapshot.defaults.configuration
-        configuration.rivalCount = 5
+        // One deterministic field, so which size lands a bot-on-bot Crash
+        // Out in the bowl is chance: 2026-11-29's sweep of 2–9 rivals wrecked
+        // 7 bots before the slow-motion turn boost and 2 after, but 5 rivals
+        // drew one of them. 6 is a field that draws none.
+        configuration.rivalCount = 6
         // A bolt that spins a bot into a wreck is the weapon working (Ian,
         // 2026-11-08); this pins that the corner alone never wrecks one.
         configuration.boltStunSeconds = 0

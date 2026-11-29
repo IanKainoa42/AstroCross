@@ -174,9 +174,13 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// varint packets so an eight-car field gets 30 Hz snapshots in the
     /// 16 KB/s budget. An older peer cannot decode either.
     /// 69: slow motion. Snapshots and deltas carry the host's race clock
-    /// (`timeScale`, `slowSeconds`), and `raceSpeed`/`bulletTime` ride the
+    /// (`timeScale`, `slowSeconds`), and `raceSpeed`/`bulletTime` rode the
     /// race tuning.
-    public static let currentVersion: UInt16 = 69
+    /// 70: sprint straights replace bullet-time corners (the clock runs
+    /// full speed on long straights, slow motion everywhere else;
+    /// `bulletTime` → `sprintStraights` in the race tuning), and steering
+    /// makes up part of a slow clock (`TrackConfiguration.turnBoost`).
+    public static let currentVersion: UInt16 = 70
 
     public var version: UInt16
     public var sequence: UInt64

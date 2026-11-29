@@ -89,7 +89,7 @@ final class TrackScene: SKScene {
     let effectLayer = SKNode()
     /// Slow motion (`TrackSceneSlowMotion.swift`).
     var slowDepth = 0.0
-    var inBulletTime = false
+    var sprinting = false
     var ghosts: [Ghosts] = []
     var ghostClock = 0.0
     let vignette = SKSpriteNode(color: .clear, size: .zero)
@@ -891,7 +891,7 @@ final class TrackScene: SKScene {
         }
         if !spectating {
             let smooth = 1.0 - CGFloat(exp(-dt * 6))
-            viewScale += (1 - Self.bulletZoom * CGFloat(slowDepth) - viewScale) * smooth
+            viewScale += (1 - Self.slowZoom * CGFloat(slowDepth) - viewScale) * smooth
         }
 
         cameraNode.setScale(viewScale)
