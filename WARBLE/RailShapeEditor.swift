@@ -19,7 +19,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     var hint: String {
         switch self {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
-        case .berms: "Tap two points on a rail: berm · drag an end to slide it · hold a berm: remove"
+        case .berms: "Two taps: berm · tap berm: hold & squish · drag ends · hold: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
         case .jumps: "Tap a rail: add · drag pins · tap pin or toss arc: edit · Duplicate in panel · hold: remove"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
@@ -73,6 +73,7 @@ struct RailShapeEditor: View {
     /// rescales under the finger as the rail moves out.
     @State var dragFit: MapFit?
     @State var bermStart: BermMark?
+    @State var selectedBerm: Int?
     /// The first tap of an inside berm being painted, in arc length.
     @State var insideStart: Double?
     /// The handle whose push and reach sliders are up.
@@ -162,6 +163,9 @@ struct RailShapeEditor: View {
                 } else if tool == .jumps, let index = focusedRhythm, blueprint.rhythms.indices.contains(index) {
                     rhythmPanel(index)
                         .padding(10)
+                } else if tool == .berms, let index = selectedBerm, blueprint.berms.indices.contains(index) {
+                    bermPanel(index)
+                        .padding(10)
                 } else if tool == .islands, let index = selectedIsland, blueprint.islands.indices.contains(index) {
                     islandPanel(index)
                         .padding(10)
@@ -203,6 +207,7 @@ struct RailShapeEditor: View {
         // Selections are indices: one dropped (a remap, a removal) can
         // leave them pointing at the wrong entry. An append shifts nothing.
         .onChange(of: blueprint.handles.count) { old, new in if new < old { selected = nil } }
+        .onChange(of: blueprint.berms.count) { old, new in if new < old { selectedBerm = nil } }
         .onChange(of: blueprint.rhythms.count) { old, new in if new < old { focusedRhythm = nil } }
         .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
         .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
@@ -226,7 +231,8 @@ struct RailShapeEditor: View {
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
         case .pads: selectedPad.map(blueprint.pads.indices.contains) ?? false
         case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
-        case .berms, .inside: false
+        case .berms: selectedBerm.map(blueprint.berms.indices.contains) ?? false
+        case .inside: false
         }
     }
 
@@ -236,6 +242,7 @@ struct RailShapeEditor: View {
         selected = nil
         focusedRhythm = nil
         selectedPocket = nil
+        selectedBerm = nil
         selectedIsland = nil
         selectedSlope = nil
         selectedPad = nil
@@ -282,7 +289,12 @@ struct RailShapeEditor: View {
             HStack(spacing: 6) {
                 Picker("Pins", selection: Binding(
                     get: { rhythm.count },
-                    set: { count in update { $0 = track.resizing($0, to: count) } }
+                    set: { count in
+                        update {
+                            $0 = track.resizing($0, to: count)
+                            if $0.throwAims != nil { $0.ensureThrowAims() }
+                        }
+                    }
                 )) {
                     Text("2").tag(2)
                     Text("3").tag(3)
@@ -301,6 +313,7 @@ struct RailShapeEditor: View {
                 Button {
                     blueprint.rhythms.remove(at: index)
                     focusedRhythm = nil
+                    selectedPocket = nil
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -334,12 +347,80 @@ struct RailShapeEditor: View {
             .controlSize(.small)
             .font(.system(size: 10, weight: .semibold))
             .tint(Self.mint)
-            slider("Depth", value: Binding(get: { rhythm.depth }, set: { value in update { $0.depth = (value * 100).rounded() / 100 } }), in: 0.05 ... 0.6, format: "%.2f")
-            slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
+            Toggle("Aim throws", isOn: Binding(
+                get: { rhythm.throwAims != nil },
+                set: { on in
+                    update {
+                        if on { $0.ensureThrowAims() } else { $0.throwAims = nil }
+                    }
+                }
+            ))
+            .font(.system(size: 11, weight: .semibold))
+            .toggleStyle(.switch)
+            .tint(Self.mint)
+            if let aims = rhythm.throwAims {
+                ForEach(aims.indices, id: \.self) { link in
+                    Text("Throw \(link + 1) → \(link + 2)")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                    SlopeDial(
+                        angle: Binding(
+                            get: { aims[link].heading },
+                            set: { heading in
+                                update {
+                                    $0.ensureThrowAims()
+                                    $0.throwAims?[link].heading = heading
+                                    $0.syncPocketGeometryFromAims()
+                                }
+                            }
+                        ),
+                        road: -.pi / 2
+                    )
+                    slider("Power", value: Binding(
+                        get: { aims[link].strength },
+                        set: { value in
+                            update {
+                                $0.ensureThrowAims()
+                                $0.throwAims?[link].strength = (value * 20).rounded() / 20
+                                $0.syncPocketGeometryFromAims()
+                            }
+                        }
+                    ), in: 0 ... 1, format: "%.0f%%", scale: 100)
+                }
+                Text(String(format: "Pocket auto: depth %.2f · width %.2f", rhythm.depth, rhythm.width))
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+            } else {
+                slider("Depth", value: Binding(get: { rhythm.depth }, set: { value in update { $0.depth = (value * 100).rounded() / 100 } }), in: 0.05 ... 0.6, format: "%.2f")
+                slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
+                slider("Toss", value: Binding(get: { rhythm.toss }, set: { value in update { $0.toss = (value * 20).rounded() / 20 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+            }
             if rhythm.chicane > 0 {
                 slider("Close", value: Binding(get: { rhythm.chicane }, set: { value in update { $0.chicane = (value * 20).rounded() / 20 } }), in: 0.05 ... 1, format: "%.0f%%", scale: 100)
             }
-            slider("Toss", value: Binding(get: { rhythm.toss }, set: { value in update { $0.toss = (value * 20).rounded() / 20 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+        }
+    }
+
+    private func bermPanel(_ index: Int) -> some View {
+        let berm = blueprint.berms[index]
+        func update(_ change: (inout TrackBlueprint.BermStretch) -> Void) {
+            guard blueprint.berms.indices.contains(index) else { return }
+            change(&blueprint.berms[index])
+        }
+        return panel("Berm \(index + 1) · \(berm.side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
+            slider("Hold", value: Binding(get: { berm.feltHold }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
+            slider("Squish", value: Binding(get: { berm.feltSquish }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+            Text("Squish adds spring back off the berm; hold scales grab and wall pull.")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.white.opacity(0.55))
+            Button(role: .destructive) {
+                blueprint.berms.remove(at: index)
+                selectedBerm = nil
+            } label: {
+                Label("Remove berm", systemImage: "trash")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
         }
     }
 
@@ -687,6 +768,11 @@ struct RailShapeEditor: View {
         if ahead < 0 { ahead += length }
         guard min(ahead, length - ahead) > 0.1 else { return nil }
         return ahead <= length / 2 ? (start, end) : (end, start)
+    }
+
+    func bermUnder(_ point: CGPoint, _ view: MapView) -> Int? {
+        guard let arc = nearestRail(to: point, view)?.arc else { return nil }
+        return blueprint.berms.indices.last { covers($0, arc) }
     }
 
     func nearestRail(to point: CGPoint, _ view: MapView) -> BermMark? {

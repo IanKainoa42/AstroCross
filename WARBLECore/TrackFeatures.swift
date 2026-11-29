@@ -131,6 +131,18 @@ extension TrackGeometry {
         return values.indices.contains(index) ? values[index] : 0
     }
 
+    public func bermHoldScale(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermHoldLeft : bermHoldRight
+        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] > 0 else { return 1 }
+        return values[index]
+    }
+
+    public func bermSquish(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermSquishLeft : bermSquishRight
+        guard values.indices.contains(index), berm(side, at: index) > 0 else { return 0 }
+        return values[index]
+    }
+
     /// Inside a painted berm, merges and all -- where a berm is drawn. Its
     /// hold eases on past the painted ends, and drawing that too ran the
     /// line over whatever came next, the finish line included.
@@ -319,6 +331,8 @@ extension TrackGeometry {
         var start: Double
         var end: Double
         var depth: Double
+        var hold = 1.0
+        var squish = 0.0
         /// All the way round.
         var ring = false
     }
@@ -337,13 +351,13 @@ extension TrackGeometry {
                 if start >= length { start -= length }
                 if end >= length { end -= length }
                 if end <= start { end += length }
-                return BermRun(side: side, start: start, end: end, depth: stretch.depth)
+                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish)
             }
             // Runs already in laid units, from wherever on the lap they start.
             spans += extra.filter { $0.side == side }.map { run in
                 var start = run.start.truncatingRemainder(dividingBy: length)
                 if start < 0 { start += length }
-                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth)
+                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth, hold: run.hold, squish: run.squish)
             }
             spans.sort { $0.start < $1.start }
             var merged: [BermRun] = []
@@ -351,6 +365,8 @@ extension TrackGeometry {
                 if var last = merged.last, span.start <= last.end + bermJoin {
                     last.end = max(last.end, span.end)
                     last.depth = max(last.depth, span.depth)
+                    last.hold = max(last.hold, span.hold)
+                    last.squish = max(last.squish, span.squish)
                     merged[merged.count - 1] = last
                 } else {
                     merged.append(span)
@@ -360,6 +376,8 @@ extension TrackGeometry {
             if merged.count > 1, let first = merged.first, let last = merged.last, last.end + bermJoin >= first.start + length {
                 merged[merged.count - 1].end = max(last.end, first.end + length)
                 merged[merged.count - 1].depth = max(last.depth, first.depth)
+                merged[merged.count - 1].hold = max(last.hold, first.hold)
+                merged[merged.count - 1].squish = max(last.squish, first.squish)
                 merged.removeFirst()
             }
             for index in merged.indices where merged[index].end - merged[index].start >= length - bermJoin {
@@ -505,21 +523,40 @@ extension TrackGeometry {
                 widest = (placed[index].at - placed[index - 1].at, index)
             }
             let ordered = placed[widest.next...] + placed[..<widest.next].map { ($0.pocket, $0.at + length) }
-            let half = max(0.05, rhythm.width / 2)
+            var working = rhythm
+            if working.throwAims != nil { working.syncPocketGeometryFromAims() }
+            let half = max(0.05, working.width / 2)
+            let depths = ordered.indices.map { order -> Double in
+                guard let aims = working.throwAims, !aims.isEmpty else { return working.depth }
+                let aim = aims[min(order, aims.count - 1)]
+                let pitch = min(maxTossPitch, abs(aim.heading) * .pi / 180)
+                return ((0.08 + 0.45 * aim.strength * sin(pitch)) * 100).rounded() / 100
+            }
             for (order, pocket) in ordered.enumerated() {
-                let side = rhythm.side(ofPocket: order)
+                let side = working.side(ofPocket: order)
                 let other: RailSide = side == .left ? .right : .left
-                let spot = rhythm.pockets[pocket.pocket]
-                laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: rhythm.depth, reach: half))
+                let spot = working.pockets[pocket.pocket]
+                var reach = half
+                if order > 0 {
+                    let gap = pocket.at - ordered[order - 1].at
+                    reach = max(reach, gap * 0.48)
+                }
+                if order + 1 < ordered.count {
+                    let gap = ordered[order + 1].at - pocket.at
+                    reach = max(reach, gap * 0.48)
+                }
+                reach = min(reach, max(0.5, half * 4))
+                let depth = depths[min(order, depths.count - 1)]
+                laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
                 laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
-                if rhythm.bermed {
+                if working.bermed {
                     laid.berms.append(BermRun(side: side, start: pocket.at - half, end: pocket.at + half, depth: bermDepth))
                 }
-                if rhythm.chicane > 0 {
+                if working.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
                     let at = pocket.at.truncatingRemainder(dividingBy: length)
-                    let pull = min(1, rhythm.chicane) * max(0, width(at) - chicaneFloor)
-                    laid.chicanes.append((other, at, -pull, handleReach(for: pull, asked: half)))
+                    let pull = min(1, working.chicane) * max(0, width(at) - chicaneFloor)
+                    laid.chicanes.append((other, at, -pull, handleReach(for: pull, asked: reach)))
                 }
             }
         }
@@ -626,21 +663,31 @@ extension TrackGeometry {
         let count = samples.count
         let scale = running / laidLength
         var toss = [Toss?](repeating: nil, count: count)
+        var link: [Int: Int] = [:]
         for (from, to) in zip(pockets, pockets.dropFirst()) where from.rhythm == to.rhythm {
-            let strength = rhythms[from.rhythm].toss
-            guard strength > 0 else { continue }
-            let half = max(0.05, rhythms[from.rhythm].width / 2)
+            let rhythm = rhythms[from.rhythm]
+            let linkIndex = link[from.rhythm, default: 0]
+            link[from.rhythm] = linkIndex + 1
+            let half = max(0.05, rhythm.width / 2)
             let rail = from.side == .left ? left : right
             var pitch = 0.0
-            var index = sampleAtLaid(from.at)
-            let lip = sampleAtLaid(from.at + half + bermLead)
-            while index != lip {
-                let next = (index + 1) % count
-                var run = samples[next].arcLength - samples[index].arcLength
-                if run <= 0 { run += running }
-                pitch = max(pitch, atan2(rail[index] - rail[next], run))
-                index = next
+            var strength = rhythm.toss
+            if let aims = rhythm.throwAims, linkIndex < aims.count {
+                let aim = aims[linkIndex]
+                pitch = min(maxTossPitch, abs(aim.heading) * .pi / 180)
+                strength = aim.strength
+            } else {
+                var index = sampleAtLaid(from.at)
+                let lip = sampleAtLaid(from.at + half + bermLead)
+                while index != lip {
+                    let next = (index + 1) % count
+                    var run = samples[next].arcLength - samples[index].arcLength
+                    if run <= 0 { run += running }
+                    pitch = max(pitch, atan2(rail[index] - rail[next], run))
+                    index = next
+                }
             }
+            guard strength > 0 else { continue }
             let landing = sampleAtLaid(to.at)
             for index in 0 ..< count {
                 let s = samples[index].arcLength / scale

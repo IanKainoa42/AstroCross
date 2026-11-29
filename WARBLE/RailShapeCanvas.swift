@@ -22,6 +22,10 @@ extension RailShapeEditor {
             blueprint.handles.append(.init(side: mark.side, at: track.spot(atArcLength: mark.arc), offset: 0))
             selected = blueprint.handles.count - 1
         case .berms:
+            if bermStart == nil, let berm = bermUnder(point, view) {
+                selectedBerm = selectedBerm == berm ? nil : berm
+                return
+            }
             guard let mark = nearestRail(to: point, view) else {
                 notice = bermStart == nil ? "Tap on a rail to start a berm" : "Berm cancelled"
                 bermStart = nil
@@ -93,10 +97,12 @@ extension RailShapeEditor {
                 return
             }
             // A double centred on the tap, its first pocket on the tapped rail.
-            blueprint.rhythms.append(.init(
+            var rhythm = TrackBlueprint.Rhythm(
                 pockets: [track.spot(atArcLength: mark.arc - 0.6), track.spot(atArcLength: mark.arc + 0.6)],
                 startSide: mark.side
-            ))
+            )
+            rhythm.ensureThrowAims()
+            blueprint.rhythms.append(rhythm)
             focusedRhythm = blueprint.rhythms.count - 1
             selectedPocket = nil
         case .islands:

@@ -945,9 +945,16 @@ public struct TrackEngine: Sendable {
         let limit = width - configuration.shipRadius
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
+            let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
+            let squish = track.bermSquish(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
-            let into = simd_dot(car.velocity, outward)
+            var into = simd_dot(car.velocity, outward)
+            if b > 0, squish > 0, into > 0 {
+                let spring = min(into, squish * configuration.bermSpring * holdScale)
+                car.velocity += outward * spring
+                into = max(0, into - spring)
+            }
             if into > 0 {
                 strike(
                     car: &car,
@@ -1054,10 +1061,11 @@ public struct TrackEngine: Sendable {
             let wallSide: RailSide = placement.offset >= 0 ? .left : .right
             let toward = placement.normal * wallSide.sign
             let b = track.berm(wallSide, at: placement.sampleIndex)
+            let bermHoldScale = track.bermHoldScale(wallSide, at: placement.sampleIndex)
             let along = simd_dot(car.velocity, placement.tangent)
             let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
             let onHill = hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track).height
-            let hold = max(0, configuration.bermHold * b + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
+            let hold = max(0, configuration.bermHold * b * bermHoldScale + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
             let approach = simd_dot(car.velocity, toward)
             let speed = car.speed
             if approach < Self.reseatSpeed, speed > 1e-9 {
@@ -1278,6 +1286,8 @@ public struct TrackEngine: Sendable {
         events: inout [TrackEvent]
     ) {
         let b = track.berm(side, at: placement.sampleIndex)
+        let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
+        let squish = track.bermSquish(side, at: placement.sampleIndex)
         let speed = max(simd_length(car.velocity), 1e-9)
         let angle = into / speed
         let headOn = configuration.headOn(angle)
@@ -1290,7 +1300,8 @@ public struct TrackEngine: Sendable {
         let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
         let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
-        restitution *= 1 - b * configuration.bermGrab
+        let grab = configuration.bermGrab * holdScale * (1 - squish * 0.75)
+        restitution *= 1 - b * grab
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into

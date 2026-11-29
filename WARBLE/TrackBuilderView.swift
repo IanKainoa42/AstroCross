@@ -907,7 +907,9 @@ public struct TrackBuilderView: View {
                         .frame(width: 70, alignment: .leading)
                     ForEach([(2, "Add Double"), (3, "Add Triple"), (4, "Add Quad")], id: \.0) { count, title in
                         Button(title) {
-                            blueprint.rhythms.append(.init(piece: index, count: count))
+                            var rhythm = TrackBlueprint.Rhythm(piece: index, count: count)
+                            rhythm.ensureThrowAims()
+                            blueprint.rhythms.append(rhythm)
                         }
                         .buttonStyle(.bordered)
                         .tint(RailShapeEditor.mint)

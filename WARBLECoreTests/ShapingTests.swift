@@ -438,6 +438,38 @@ struct RhythmTests {
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
     }
 
+    @Test("Throw aims set pitch on the laid toss without legacy depth tuning")
+    func throwAimsDriveTossPitch() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            pockets: [
+                .init(piece: Self.straight, along: 0.3),
+                .init(piece: Self.straight, along: 0.7),
+            ],
+            throwAims: [.init(heading: 40, strength: 0.8)]
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let tosses = track.toss.compactMap { $0 }
+        #expect(tosses.contains { abs($0.pitch - 40 * .pi / 180) < 0.02 })
+        #expect(tosses.contains { abs($0.strength - 0.8) < 0.02 })
+    }
+
+    @Test("Squishy berms lay a squish sample the ship can read")
+    func squishyBermsLay() {
+        var blueprint = Self.blueprint()
+        blueprint.berms = [.init(
+            side: .left,
+            from: .init(piece: Self.straight, along: 0.2),
+            to: .init(piece: Self.straight, along: 0.8),
+            hold: 1.4,
+            squish: 0.6
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let index = Self.index(track, piece: Self.straight, along: 0.5)
+        #expect(track.bermSquish(.left, at: index) > 0.4)
+        #expect(track.bermHoldScale(.left, at: index) > 1.2)
+    }
+
     @Test("Duplicating a rhythm shifts every pocket forward by its lap span")
     func duplicatingShiftsPockets() {
         var blueprint = Self.blueprint()
