@@ -438,6 +438,25 @@ struct RhythmTests {
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
     }
 
+    @Test("Duplicating a rhythm shifts every pocket forward by its lap span")
+    func duplicatingShiftsPockets() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(pockets: [
+            .init(piece: Self.straight, along: 0.25),
+            .init(piece: Self.straight, along: 0.75),
+        ], toss: 0.4)]
+        let track = TrackGeometry(blueprint: blueprint)
+        let duplicate = track.duplicating(blueprint.rhythms[0])
+        let order = track.lapOrder(of: blueprint.rhythms[0])
+        let shift = order[1].at - order[0].at
+        let dupOrder = track.lapOrder(of: duplicate)
+        #expect(dupOrder.count == 2)
+        #expect(abs(dupOrder[0].at - (order[0].at + shift)) < 0.05)
+        #expect(abs(dupOrder[1].at - (order[1].at + shift)) < 0.05)
+        #expect(duplicate.toss == 0.4)
+        #expect(duplicate.depth == blueprint.rhythms[0].depth)
+    }
+
     @Test("Resizing a rhythm adds pins after the last at its own spacing and drops them off the end")
     func resizingKeepsSpacing() {
         var blueprint = Self.blueprint()

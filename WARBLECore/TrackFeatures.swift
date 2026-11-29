@@ -436,6 +436,23 @@ extension TrackGeometry {
         return Array(placed[widest.next...]) + placed[..<widest.next].map { ($0.pocket, $0.at + totalLength) }
     }
 
+    /// A copy of the rhythm with every pocket shifted forward along the lap
+    /// by its span (last minus first in lap order), so the duplicate lands
+    /// just down the road with the same spacing and feel.
+    public func duplicating(_ rhythm: TrackBlueprint.Rhythm) -> TrackBlueprint.Rhythm {
+        let order = lapOrder(of: rhythm)
+        guard order.count >= 2,
+              let first = order.first,
+              let last = order.last else { return rhythm }
+        let shift = max(0.5, last.at - first.at)
+        var copy = rhythm
+        copy.pockets = rhythm.pockets.compactMap { spot in
+            arcLength(of: spot).map { spot(atArcLength: $0 + shift) }
+        }
+        guard copy.pockets.count >= 2 else { return rhythm }
+        return copy
+    }
+
     /// The same rhythm with `count` pockets: new ones go after the last,
     /// spaced as the rest are; dropped ones come off the end.
     public func resizing(_ rhythm: TrackBlueprint.Rhythm, to count: Int) -> TrackBlueprint.Rhythm {

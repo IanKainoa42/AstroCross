@@ -21,7 +21,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Tap two points on a rail: berm · drag an end to slide it · hold a berm: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
-        case .jumps: "Tap a rail: add a double · drag a pin anywhere · tap a pin: sliders · hold: remove pin"
+        case .jumps: "Tap a rail: add · drag pins · tap pin or toss arc: edit · Duplicate in panel · hold: remove"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
@@ -51,6 +51,7 @@ final class TossFlightCache {
 
 struct RailShapeEditor: View {
     @Binding var blueprint: TrackBlueprint
+    @Binding var focusedRhythm: Int?
     let track: TrackGeometry
     let tool: ShapeTool
     var tint: Color = .cyan
@@ -76,8 +77,7 @@ struct RailShapeEditor: View {
     @State var insideStart: Double?
     /// The handle whose push and reach sliders are up.
     @State var selected: Int?
-    /// The rhythm, or the island, whose sliders are up.
-    @State var selectedRhythm: Int?
+    @State var selectedPocket: Int?
     @State var selectedIsland: Int?
     /// The gravity slope whose strength slider is up.
     @State var selectedSlope: Int?
@@ -159,7 +159,7 @@ struct RailShapeEditor: View {
                 if tool == .rails, let index = selected, blueprint.handles.indices.contains(index) {
                     handlePanel(index)
                         .padding(10)
-                } else if tool == .jumps, let index = selectedRhythm, blueprint.rhythms.indices.contains(index) {
+                } else if tool == .jumps, let index = focusedRhythm, blueprint.rhythms.indices.contains(index) {
                     rhythmPanel(index)
                         .padding(10)
                 } else if tool == .islands, let index = selectedIsland, blueprint.islands.indices.contains(index) {
@@ -203,18 +203,25 @@ struct RailShapeEditor: View {
         // Selections are indices: one dropped (a remap, a removal) can
         // leave them pointing at the wrong entry. An append shifts nothing.
         .onChange(of: blueprint.handles.count) { old, new in if new < old { selected = nil } }
-        .onChange(of: blueprint.rhythms.count) { old, new in if new < old { selectedRhythm = nil } }
+        .onChange(of: blueprint.rhythms.count) { old, new in if new < old { focusedRhythm = nil } }
         .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
         .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
         .onChange(of: blueprint.pads.count) { old, new in if new < old { selectedPad = nil } }
         .onChange(of: scenery.landmarks.count) { old, new in if new < old { selectedLandmark = nil } }
         .onChange(of: selectedLandmark) { _, picked in if picked != nil { tuningSky = false } }
+        .onChange(of: focusedRhythm) { _, index in
+            if let index, let pocket = selectedPocket, blueprint.rhythms.indices.contains(index),
+               !blueprint.rhythms[index].pockets.indices.contains(pocket) {
+                selectedPocket = nil
+            } else if index == nil { selectedPocket = nil }
+        }
+        .onChange(of: blueprint.rhythms) { tossCache.blueprint = nil }
     }
 
     private var panelOpen: Bool {
         switch tool {
         case .rails: selected.map(blueprint.handles.indices.contains) ?? false
-        case .jumps: selectedRhythm.map(blueprint.rhythms.indices.contains) ?? false
+        case .jumps: focusedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
         case .pads: selectedPad.map(blueprint.pads.indices.contains) ?? false
@@ -227,7 +234,8 @@ struct RailShapeEditor: View {
         bermStart = nil
         insideStart = nil
         selected = nil
-        selectedRhythm = nil
+        focusedRhythm = nil
+        selectedPocket = nil
         selectedIsland = nil
         selectedSlope = nil
         selectedPad = nil
@@ -269,7 +277,8 @@ struct RailShapeEditor: View {
             guard blueprint.rhythms.indices.contains(index) else { return }
             change(&blueprint.rhythms[index])
         }
-        return panel("Rhythm \(index + 1) · \(rhythm.count) pins", close: { selectedRhythm = nil }, accent: Self.mint) {
+        let pinLabel = selectedPocket == nil ? "all pins" : "pin \((selectedPocket ?? 0) + 1)"
+        return panel("Jump \(index + 1) · \(rhythm.count) pins · \(pinLabel)", close: { focusedRhythm = nil; selectedPocket = nil }, accent: Self.mint) {
             HStack(spacing: 6) {
                 Picker("Pins", selection: Binding(
                     get: { rhythm.count },
@@ -291,7 +300,7 @@ struct RailShapeEditor: View {
                 .frame(width: 64)
                 Button {
                     blueprint.rhythms.remove(at: index)
-                    selectedRhythm = nil
+                    focusedRhythm = nil
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -301,6 +310,19 @@ struct RailShapeEditor: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.red)
                 .accessibilityLabel("Remove rhythm")
+                Button {
+                    let copy = track.duplicating(rhythm)
+                    blueprint.rhythms.append(copy)
+                    focusedRhythm = blueprint.rhythms.count - 1
+                    selectedPocket = nil
+                } label: {
+                    Image(systemName: "plus.square.on.square")
+                        .font(.system(size: 12))
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Duplicate jump")
             }
             HStack(spacing: 8) {
                 Toggle("One wall", isOn: Binding(get: { rhythm.oneWall }, set: { on in update { $0.oneWall = on } }))
@@ -752,6 +774,37 @@ struct RailShapeEditor: View {
             }
         }
         return best?.pin
+    }
+
+    /// The rhythm whose flown toss passes nearest the point.
+    func nearestRhythm(to point: CGPoint, _ view: MapView) -> Int? {
+        var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
+        for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
+        var best: (rhythm: Int, distance: CGFloat)?
+        let slop = Self.reach * 1.25
+        for rhythm in pins.keys.sorted() {
+            let pockets = (pins[rhythm] ?? []).sorted { $0.sampleIndex < $1.sampleIndex }
+            for pair in zip(pockets, pockets.dropFirst()) {
+                guard let flight = TrackEngine.tossFlight(on: track, from: pair.0, to: pair.1) else { continue }
+                let distance = Self.distance(point, to: flight.path, view: view)
+                if distance < slop, distance < (best?.distance ?? .infinity) {
+                    best = (rhythm, distance)
+                }
+            }
+        }
+        return best?.rhythm
+    }
+
+    static func distance(_ point: CGPoint, to path: [SIMD2<Double>], view: MapView) -> CGFloat {
+        guard path.count > 1 else { return .infinity }
+        var best = CGFloat.infinity
+        var previous = view.screen(path[0])
+        for sample in path.dropFirst() {
+            let here = view.screen(sample)
+            best = min(best, point.distanceToSegment(previous, here))
+            previous = here
+        }
+        return best
     }
 
     /// Where an island's middle sits on the map.

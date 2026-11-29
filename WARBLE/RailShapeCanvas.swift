@@ -68,12 +68,28 @@ extension RailShapeEditor {
             insideStart = nil
         case .jumps:
             if let pin = nearestPin(to: point, view) {
-                selectedRhythm = selectedRhythm == pin.rhythm ? nil : pin.rhythm
+                if focusedRhythm == pin.rhythm && selectedPocket == pin.pocket {
+                    focusedRhythm = nil
+                    selectedPocket = nil
+                } else {
+                    focusedRhythm = pin.rhythm
+                    selectedPocket = pin.pocket
+                }
+                return
+            }
+            if let rhythm = nearestRhythm(to: point, view) {
+                if focusedRhythm == rhythm {
+                    focusedRhythm = nil
+                    selectedPocket = nil
+                } else {
+                    focusedRhythm = rhythm
+                    selectedPocket = nil
+                }
                 return
             }
             guard let mark = nearestRail(to: point, view) else {
-                if selectedRhythm == nil { notice = "Tap on a rail to add a double there" }
-                selectedRhythm = nil
+                if focusedRhythm == nil { notice = "Tap on a rail to add a double there" }
+                focusedRhythm = nil
                 return
             }
             // A double centred on the tap, its first pocket on the tapped rail.
@@ -81,7 +97,8 @@ extension RailShapeEditor {
                 pockets: [track.spot(atArcLength: mark.arc - 0.6), track.spot(atArcLength: mark.arc + 0.6)],
                 startSide: mark.side
             ))
-            selectedRhythm = blueprint.rhythms.count - 1
+            focusedRhythm = blueprint.rhythms.count - 1
+            selectedPocket = nil
         case .islands:
             if let island = nearestIsland(to: point, view, within: Self.islandTapSlop) {
                 selectedIsland = selectedIsland == island ? nil : island
@@ -220,7 +237,7 @@ extension RailShapeEditor {
                 blueprint.rhythms[pin.rhythm].pockets.remove(at: pin.pocket)
             } else {
                 blueprint.rhythms.remove(at: pin.rhythm)
-                selectedRhythm = nil
+                focusedRhythm = nil
             }
             FeedbackCenter.shared.controlPressed()
         case .islands:
@@ -287,6 +304,8 @@ extension RailShapeEditor {
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
         case .jumps:
             guard let pin = nearestPin(to: start, view) else { return nil }
+            focusedRhythm = pin.rhythm
+            selectedPocket = pin.pocket
             return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
@@ -694,15 +713,17 @@ extension RailShapeEditor {
             let order = pinOrder[pin.rhythm, default: 0]
             pinOrder[pin.rhythm] = order + 1
             let at = view.screen(track.railPoint(pin.side, index: pin.sampleIndex))
-            let chosen = jumping && selectedRhythm == pin.rhythm
+            let chosen = jumping && focusedRhythm == pin.rhythm
+            let pinChosen = chosen && selectedPocket == pin.pocket
             let grabbed = drag == .pin(rhythm: pin.rhythm, pocket: pin.pocket)
             let radius: CGFloat = grabbed ? 11 : jumping ? 8 : 5
             let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
             context.fill(dot, with: .color(Self.mint.opacity(jumping ? 1 : 0.6)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
             if chosen {
-                let ring = Path(ellipseIn: CGRect(x: at.x - radius - 4, y: at.y - radius - 4, width: (radius + 4) * 2, height: (radius + 4) * 2))
-                context.stroke(ring, with: .color(.white), lineWidth: 2)
+                let ringRadius = radius + (pinChosen ? 6 : 4)
+                let ring = Path(ellipseIn: CGRect(x: at.x - ringRadius, y: at.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
+                context.stroke(ring, with: .color(pinChosen ? .yellow : .white), lineWidth: pinChosen ? 2.5 : 2)
             }
             if jumping {
                 context.draw(
@@ -812,6 +833,15 @@ extension RailShapeEditor {
 extension CGPoint {
     func distance(to other: CGPoint) -> CGFloat {
         hypot(x - other.x, y - other.y)
+    }
+
+    func distanceToSegment(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 1e-9 else { return distance(to: a) }
+        let t = max(0, min(1, ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared))
+        let projection = CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+        return distance(to: projection)
     }
 }
 

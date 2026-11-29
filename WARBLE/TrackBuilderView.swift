@@ -19,6 +19,8 @@ public struct TrackBuilderView: View {
     @State private var showTemplates = false
     @State private var saveConfirmation = false
     @State private var tool: ShapeTool = .rails
+    /// Which rhythm section is selected for editing on the map (Jumps tool).
+    @State private var focusedRhythm: Int?
     @State private var mapExpanded = false
     @State private var shapePanelOpen = false
     @State private var exporting = false
@@ -255,7 +257,7 @@ public struct TrackBuilderView: View {
             Color.black.opacity(0.4).ignoresSafeArea()
 
             if let track = solvedTrack {
-                RailShapeEditor(blueprint: $blueprint, track: track, tool: tool)
+                RailShapeEditor(blueprint: $blueprint, focusedRhythm: $focusedRhythm, track: track, tool: tool)
                     .onPreferenceChange(ShapePanelOpen.self) { shapePanelOpen = $0 }
             } else {
                 OpenLoopSketch(blueprint: blueprint, selectedPieceID: $selectedPieceID)
@@ -410,6 +412,9 @@ public struct TrackBuilderView: View {
             ScrollViewReader { list in
                 ScrollView {
                     VStack(spacing: 12) {
+                        if !blueprint.rhythms.isEmpty {
+                            jumpsSection
+                        }
                         ForEach(Array(blueprint.pieces.enumerated()), id: \.element.id) { index, piece in
                             pieceRow(index: index, piece: piece)
                         }
@@ -422,6 +427,69 @@ public struct TrackBuilderView: View {
                 }
             }
         }
+    }
+
+    // MARK: - Course jumps
+
+    private var jumpsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Jumps on lap")
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(RailShapeEditor.mint)
+            Text("Pins may sit anywhere on the track. Select one to edit on the map.")
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+            ForEach(blueprint.rhythms.indices, id: \.self) { index in
+                let rhythm = blueprint.rhythms[index]
+                let selected = focusedRhythm == index && tool == .jumps
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        tool = .jumps
+                        focusedRhythm = selected ? nil : index
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "figure.jumprope")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(RailShapeEditor.mint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(jumpSummary(rhythm, index: index))
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .multilineTextAlignment(.leading)
+                            if rhythm.toss > 0 {
+                                Text("Auto-toss \(Int((rhythm.toss * 100).rounded()))%")
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(RailShapeEditor.mint)
+                        }
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(selected ? RailShapeEditor.mint.opacity(0.15) : Color.white.opacity(0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(selected ? RailShapeEditor.mint.opacity(0.55) : Color.white.opacity(0.08), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.03)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(RailShapeEditor.mint.opacity(0.25), lineWidth: 1))
+    }
+
+    private func jumpSummary(_ rhythm: TrackBlueprint.Rhythm, index: Int) -> String {
+        let kind = rhythm.count == 2 ? "Double" : rhythm.count == 3 ? "Triple" : rhythm.count == 4 ? "Quad" : "Rhythm"
+        return "Jump \(index + 1) · \(kind) · \(rhythm.count) pins"
     }
 
     // MARK: - Piece Row & Inspector
