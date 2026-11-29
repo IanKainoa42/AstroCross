@@ -272,17 +272,41 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             syncPocketGeometryFromAims()
         }
 
-        /// Pocket size from throw aims, for laying handles once the pilot
-        /// stops dragging depth/width sliders.
+        /// Per-link pocket depth and width from one throw aim.
+        public static func metrics(for aim: ThrowAim) -> (depth: Double, width: Double) {
+            let pitch = min(maxThrowHeading, abs(aim.heading)) * .pi / 180
+            let depth = ((0.08 + 0.45 * aim.strength * sin(pitch)) * 100).rounded() / 100
+            let width = ((0.6 + 2.0 * aim.strength * (1 - 0.25 * sin(pitch))) * 20).rounded() / 20
+            return (depth, width)
+        }
+
+        /// Legacy `depth`/`width` stay for tracks without `throws`; with aims,
+        /// each pocket takes size from the throw that leaves it or enters it.
+        public func pocketShape(atLapOrder order: Int) -> (depth: Double, width: Double) {
+            let links = max(0, count - 1)
+            guard let throwAims, !throwAims.isEmpty else { return (depth, width) }
+            if order < links, throwAims.indices.contains(order) {
+                return Self.metrics(for: throwAims[order])
+            }
+            if order > 0, throwAims.indices.contains(order - 1) {
+                return Self.metrics(for: throwAims[order - 1])
+            }
+            return (depth, width)
+        }
+
+        public static let maxThrowHeading = 60.0
+
+        public static func quantized(_ aim: ThrowAim) -> ThrowAim {
+            ThrowAim(
+                heading: (min(maxThrowHeading, max(-maxThrowHeading, aim.heading)) / 5).rounded() * 5,
+                strength: (min(1, max(0.12, aim.strength)) * 20).rounded() / 20
+            )
+        }
+
+        /// Keeps legacy `toss` in sync; per-pocket depth/width are laid at solve time.
         public mutating func syncPocketGeometryFromAims() {
-            guard let throwAims, throwAims.count >= 1 else { return }
-            let strengths = throwAims.map(\.strength)
-            let pitches = throwAims.map { min(60, abs($0.heading)) * .pi / 180 }
-            let avgStrength = strengths.reduce(0, +) / Double(strengths.count)
-            let maxPitch = pitches.max() ?? 0
-            depth = ((0.08 + 0.45 * avgStrength * sin(maxPitch)) * 100).rounded() / 100
-            width = ((0.6 + 2.0 * avgStrength * (1 - 0.25 * sin(maxPitch))) * 20).rounded() / 20
-            toss = strengths.max() ?? toss
+            guard let throwAims, !throwAims.isEmpty else { return }
+            toss = throwAims.map(\.strength).max() ?? toss
         }
 
         /// Where along one piece `count` evenly spread pockets sit, 0...1.

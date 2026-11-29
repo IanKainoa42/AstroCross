@@ -233,6 +233,8 @@ struct RailShapeEditor: View {
             } else if index == nil { selectedPocket = nil }
         }
         .onChange(of: blueprint.rhythms) { tossCache.blueprint = nil }
+        .onChange(of: blueprint.handles) { tossCache.blueprint = nil }
+        .onChange(of: blueprint.berms) { tossCache.blueprint = nil }
     }
 
     private var panelOpen: Bool {
@@ -383,9 +385,12 @@ struct RailShapeEditor: View {
                         .font(.system(size: 10, weight: picked ? .heavy : .semibold, design: .rounded))
                         .foregroundStyle(picked ? Self.mint : .white.opacity(0.85))
                 }
-                Text(String(format: "Pocket auto: depth %.2f · width %.2f", rhythm.depth, rhythm.width))
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.45))
+                if let link = selectedThrowLink, aims.indices.contains(link) {
+                    let pocket = TrackBlueprint.Rhythm.metrics(for: aims[link])
+                    Text(String(format: "Jump \(link + 1) pocket: depth %.2f · width %.2f", pocket.depth, pocket.width))
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                }
             } else {
                 slider("Depth", value: Binding(get: { rhythm.depth }, set: { value in update { $0.depth = (value * 100).rounded() / 100 } }), in: 0.05 ... 0.6, format: "%.2f")
                 slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
@@ -845,8 +850,13 @@ struct RailShapeEditor: View {
         for rhythm in pins.keys.sorted() {
             let pockets = (pins[rhythm] ?? []).sorted { $0.sampleIndex < $1.sampleIndex }
             var link = 0
+            let aims = blueprint.rhythms.indices.contains(rhythm) ? blueprint.rhythms[rhythm].throwAims : nil
             for (from, to) in zip(pockets, pockets.dropFirst()) {
-                guard let flight = TrackEngine.tossFlight(on: track, from: from, to: to) else { continue }
+                let aim = aims.flatMap { $0.indices.contains(link) ? $0[link] : nil }
+                guard let flight = TrackEngine.builderThrowFlight(on: track, from: from, to: to, aim: aim) else {
+                    link += 1
+                    continue
+                }
                 mapped.append(MappedThrowFlight(rhythm: rhythm, link: link, launchSample: from.sampleIndex, flight: flight))
                 link += 1
             }
@@ -884,6 +894,11 @@ struct RailShapeEditor: View {
         var slot = blueprint.rhythms[rhythm]
         if slot.throwAims == nil { slot.ensureThrowAims() }
         guard var aims = slot.throwAims, aims.indices.contains(link) else { return }
+        let pockets = track.rhythmPockets.filter { $0.rhythm == rhythm }.sorted { $0.sampleIndex < $1.sampleIndex }
+        guard link + 1 < pockets.count else { return }
+        let fromPin = pockets[link]
+        let toPin = pockets[link + 1]
+        let fallback = aims[link]
         let launchScreen = view.screen(launchWorld)
         let sample = track.samples[sampleIndex]
         let ahead = view.screen(sample.point + sample.tangent * 0.08)
@@ -893,8 +908,17 @@ struct RailShapeEditor: View {
         if heading <= -180 { heading += 360 }
         let span = hypot(finger.x - launchScreen.x, finger.y - launchScreen.y)
         let strength = min(1, max(0.05, span / max(36, view.perUnit * 0.55)))
-        aims[link].heading = (heading / 5).rounded() * 5
-        aims[link].strength = (strength * 20).rounded() / 20
+        let proposed = TrackBlueprint.ThrowAim(heading: heading, strength: strength)
+        let adjusted = TrackEngine.adjustedThrowAim(
+            proposed: proposed,
+            fallback: fallback,
+            link: link,
+            rhythmIndex: rhythm,
+            blueprint: blueprint,
+            from: fromPin,
+            to: toPin
+        )
+        aims[link] = adjusted
         slot.throwAims = aims
         slot.syncPocketGeometryFromAims()
         blueprint.rhythms[rhythm] = slot

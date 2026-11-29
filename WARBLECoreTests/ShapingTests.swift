@@ -438,6 +438,32 @@ struct RhythmTests {
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
     }
 
+    @Test("Each throw aim sizes only its launch pocket")
+    func throwAimsSizePocketsIndependently() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            piece: Self.straight,
+            count: 3,
+            throwAims: [
+                .init(heading: 20, strength: 0.25),
+                .init(heading: 45, strength: 0.9),
+            ]
+        )]
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        let track = TrackGeometry(blueprint: blueprint)
+        let pins = track.rhythmPockets.sorted { $0.sampleIndex < $1.sampleIndex }
+        #expect(pins.count == 3)
+        func bulge(at pocket: TrackGeometry.RhythmPocket) -> Double {
+            let index = pocket.sampleIndex
+            let side = pocket.side
+            let out = side == .left ? track.leftWidth[index] - plain.leftWidth[index] : track.rightWidth[index] - plain.rightWidth[index]
+            return out
+        }
+        let soft = bulge(at: pins[0])
+        let hard = bulge(at: pins[1])
+        #expect(soft < hard - 0.05, "A stronger later throw must not shrink an earlier pocket")
+    }
+
     @Test("Throw aims set pitch on the laid toss without legacy depth tuning")
     func throwAimsDriveTossPitch() {
         var blueprint = Self.blueprint()

@@ -523,19 +523,14 @@ extension TrackGeometry {
                 widest = (placed[index].at - placed[index - 1].at, index)
             }
             let ordered = placed[widest.next...] + placed[..<widest.next].map { ($0.pocket, $0.at + length) }
-            var working = rhythm
-            if working.throwAims != nil { working.syncPocketGeometryFromAims() }
-            let half = max(0.05, working.width / 2)
-            let depths = ordered.indices.map { order -> Double in
-                guard let aims = working.throwAims, !aims.isEmpty else { return working.depth }
-                let aim = aims[min(order, aims.count - 1)]
-                let pitch = min(maxTossPitch, abs(aim.heading) * .pi / 180)
-                return ((0.08 + 0.45 * aim.strength * sin(pitch)) * 100).rounded() / 100
-            }
+            let working = rhythm
             for (order, pocket) in ordered.enumerated() {
                 let side = working.side(ofPocket: order)
                 let other: RailSide = side == .left ? .right : .left
                 let spot = working.pockets[pocket.pocket]
+                let shape = working.pocketShape(atLapOrder: order)
+                let depth = shape.depth
+                let half = max(0.05, shape.width / 2)
                 var reach = half
                 if order > 0 {
                     let gap = pocket.at - ordered[order - 1].at
@@ -546,7 +541,6 @@ extension TrackGeometry {
                     reach = max(reach, gap * 0.48)
                 }
                 reach = min(reach, max(0.5, half * 4))
-                let depth = depths[min(order, depths.count - 1)]
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
                 laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
                 if working.bermed {
@@ -668,7 +662,8 @@ extension TrackGeometry {
             let rhythm = rhythms[from.rhythm]
             let linkIndex = link[from.rhythm, default: 0]
             link[from.rhythm] = linkIndex + 1
-            let half = max(0.05, rhythm.width / 2)
+            let launchShape = rhythm.pocketShape(atLapOrder: linkIndex)
+            let half = max(0.05, launchShape.width / 2)
             let rail = from.side == .left ? left : right
             var pitch = 0.0
             var strength = rhythm.toss

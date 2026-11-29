@@ -239,6 +239,175 @@ public struct TrackEngine: Sendable {
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
+    /// Samples where a pocket's throw is laid toward `next`.
+    static func throwRampSamples(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> (entry: Int, exit: Int, toss: TrackGeometry.Toss)? {
+        let count = track.samples.count
+        guard count > 0, track.toss.count == count else { return nil }
+        func inRun(_ index: Int) -> Bool {
+            guard let toss = track.toss[index] else { return false }
+            return toss.landing == next.sampleIndex && toss.side == pin.side
+        }
+        var entry = pin.sampleIndex
+        var walked = 0
+        while !inRun(entry), walked < count { entry = (entry + 1) % count; walked += 1 }
+        guard inRun(entry) else { return nil }
+        var exit = entry
+        for _ in 0 ..< count {
+            let before = (entry + count - 1) % count
+            guard inRun(before) else { break }
+            entry = before
+        }
+        for _ in 0 ..< count {
+            let after = (exit + 1) % count
+            guard inRun(after) else { break }
+            exit = after
+        }
+        guard let toss = track.toss[exit] else { return nil }
+        return (entry, exit, toss)
+    }
+
+    /// Flies one throw aim on the solved lip toward the next pin, without physics.
+    public static func aimThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim
+    ) -> TossFlight? {
+        let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
+        let toss = TrackGeometry.Toss(
+            side: pin.side,
+            landing: next.sampleIndex,
+            landingSide: next.side,
+            strength: max(0.12, aim.strength),
+            pitch: pitch
+        )
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: toss, launchIndex: pin.sampleIndex)
+    }
+
+    static func coastingThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        toss: TrackGeometry.Toss,
+        launchIndex: Int
+    ) -> TossFlight? {
+        let sample = track.samples[launchIndex]
+        let configuration = TrackConfiguration()
+        let radius = configuration.shipRadius
+        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let throwDir = simd_normalize(
+            sample.tangent * cos(toss.pitch) + sample.normal * (pin.side.sign * sin(toss.pitch))
+        )
+        guard simd_length_squared(throwDir) > 1e-9 else { return nil }
+        let heading = throwDir
+        let entry = track.samples[next.sampleIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let span = simd_length(landing - launch)
+        let steps = max(2, Int((span / 0.12).rounded(.up)))
+        var path = [launch]
+        for step in 1 ... steps {
+            let t = Double(step) / Double(steps)
+            path.append(launch + (landing - launch) * t)
+        }
+        return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
+    /// Builder guideline when the engine sim does not leave the lip in time:
+    /// same toss slab, a coasting path to the next pocket pin.
+    public static func previewThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> TossFlight? {
+        guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
+    }
+
+    /// A throw arrow the builder can always show: engine flight first, then preview.
+    public static func builderThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim? = nil
+    ) -> TossFlight? {
+        if let flown = tossFlight(on: track, from: pin, to: next) { return flown }
+        if let flown = previewThrowFlight(on: track, from: pin, to: next) { return flown }
+        if let aim { return aimThrowFlight(on: track, from: pin, to: next, aim: aim) }
+        return nil
+    }
+
+    static func landingMisalignment(_ flight: TossFlight, on track: TrackGeometry, pocket pin: TrackGeometry.RhythmPocket) -> Double {
+        guard flight.path.count >= 2, flight.landing != nil else { return .infinity }
+        let approach = flight.path[flight.path.count - 1] - flight.path[max(flight.path.count - 2, 0)]
+        guard simd_length_squared(approach) > 1e-9 else { return .infinity }
+        let entry = track.samples[pin.sampleIndex].tangent
+        let fromAngle = atan2(approach.y, approach.x)
+        let toAngle = atan2(entry.y, entry.x)
+        var off = fromAngle - toAngle
+        off = atan2(sin(off), cos(off))
+        return abs(off)
+    }
+
+    public static func adjustedThrowAim(
+        proposed: TrackBlueprint.ThrowAim,
+        fallback: TrackBlueprint.ThrowAim,
+        link: Int,
+        rhythmIndex: Int,
+        blueprint: TrackBlueprint,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> TrackBlueprint.ThrowAim {
+        func flown(_ aim: TrackBlueprint.ThrowAim) -> (TrackGeometry, TossFlight)? {
+            var trial = blueprint
+            guard trial.rhythms.indices.contains(rhythmIndex) else { return nil }
+            var rhythm = trial.rhythms[rhythmIndex]
+            guard var aims = rhythm.throwAims, aims.indices.contains(link) else { return nil }
+            aims[link] = aim
+            rhythm.throwAims = aims
+            rhythm.syncPocketGeometryFromAims()
+            trial.rhythms[rhythmIndex] = rhythm
+            let geometry = TrackGeometry(blueprint: trial)
+            guard let flight = builderThrowFlight(on: geometry, from: pin, to: next) else { return nil }
+            return (geometry, flight)
+        }
+        func snap(_ aim: TrackBlueprint.ThrowAim) -> TrackBlueprint.ThrowAim {
+            var best = TrackBlueprint.Rhythm.quantized(aim)
+            var bestMisalign = flown(best).map { landingMisalignment($0.1, on: $0.0, pocket: next) } ?? .infinity
+            for delta in [-20.0, -15, -10, -5, 5, 10, 15, 20] {
+                var trial = aim
+                trial.heading += delta
+                let quantized = TrackBlueprint.Rhythm.quantized(trial)
+                guard let pair = flown(quantized) else { continue }
+                let misalign = landingMisalignment(pair.1, on: pair.0, pocket: next)
+                if misalign < bestMisalign {
+                    best = quantized
+                    bestMisalign = misalign
+                }
+            }
+            return best
+        }
+        let proposedQ = TrackBlueprint.Rhythm.quantized(proposed)
+        if flown(proposedQ) != nil { return snap(proposedQ) }
+        let seeds = [proposedQ, TrackBlueprint.Rhythm.quantized(fallback), TrackBlueprint.ThrowAim(heading: 28, strength: 0.35)]
+        for seed in seeds where flown(seed) != nil {
+            return snap(seed)
+        }
+        for step in 1 ... 10 {
+            let blend = Double(step) / 10
+            let mixed = TrackBlueprint.ThrowAim(
+                heading: proposedQ.heading * (1 - blend) + fallback.heading * blend,
+                strength: proposedQ.strength * (1 - blend) + max(0.35, fallback.strength) * blend
+            )
+            let quantized = TrackBlueprint.Rhythm.quantized(mixed)
+            if flown(quantized) != nil { return snap(quantized) }
+        }
+        return TrackBlueprint.Rhythm.quantized(fallback)
+    }
+
     /// Ships on a grid built from `configuration`: the pilot and the rivals.
     public static func field(for configuration: TrackConfiguration) -> Int {
         1 + max(0, min(maximumRivals, configuration.rivalCount))
