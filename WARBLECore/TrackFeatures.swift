@@ -464,8 +464,8 @@ extension TrackGeometry {
               let last = order.last else { return rhythm }
         let shift = max(0.5, last.at - first.at)
         var copy = rhythm
-        copy.pockets = rhythm.pockets.compactMap { spot in
-            arcLength(of: spot).map { spot(atArcLength: $0 + shift) }
+        copy.pockets = rhythm.pockets.compactMap { pin in
+            arcLength(of: pin).map { spot(atArcLength: $0 + shift) }
         }
         guard copy.pockets.count >= 2 else { return rhythm }
         return copy

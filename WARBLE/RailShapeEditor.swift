@@ -772,7 +772,7 @@ struct RailShapeEditor: View {
 
     func bermUnder(_ point: CGPoint, _ view: MapView) -> Int? {
         guard let arc = nearestRail(to: point, view)?.arc else { return nil }
-        return blueprint.berms.indices.last { covers($0, arc) }
+        return blueprint.berms.indices.last { covers(blueprint.berms[$0], arc) }
     }
 
     func nearestRail(to point: CGPoint, _ view: MapView) -> BermMark? {
