@@ -164,26 +164,9 @@ public struct TrackEngine: Sendable {
     ) -> TossFlight? {
         let count = track.samples.count
         guard count > 0, track.toss.count == count, track.totalLength > 0 else { return nil }
-        func inRun(_ index: Int) -> Bool {
-            guard let toss = track.toss[index] else { return false }
-            return toss.landing == next.sampleIndex && toss.side == pin.side
-        }
-        var entry = pin.sampleIndex
-        var walked = 0
-        while !inRun(entry), walked < count { entry = (entry + 1) % count; walked += 1 }
-        guard inRun(entry) else { return nil }
-        var exit = entry
-        for _ in 0 ..< count {
-            let before = (entry + count - 1) % count
-            guard inRun(before) else { break }
-            entry = before
-        }
-        for _ in 0 ..< count {
-            let after = (exit + 1) % count
-            guard inRun(after) else { break }
-            exit = after
-        }
-        guard let toss = track.toss[exit] else { return nil }
+        guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
+        let entry = ramp.entry
+        let toss = ramp.toss
 
         var configuration = base
         configuration.rivalCount = 0
@@ -249,34 +232,72 @@ public struct TrackEngine: Sendable {
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
-    /// Samples where a pocket's throw is laid toward `next`.
-    static func throwRampSamples(
+    /// Samples where a pocket's throw is laid toward `next`: entry on the
+    /// approach, exit on the lip downstream along lap travel to `next`.
+    public static func throwRampSamples(
         on track: TrackGeometry,
         from pin: TrackGeometry.RhythmPocket,
         to next: TrackGeometry.RhythmPocket
     ) -> (entry: Int, exit: Int, toss: TrackGeometry.Toss)? {
         let count = track.samples.count
-        guard count > 0, track.toss.count == count else { return nil }
+        guard count > 0, track.toss.count == count, track.totalLength > 0 else { return nil }
         func inRun(_ index: Int) -> Bool {
             guard let toss = track.toss[index] else { return false }
             return toss.landing == next.sampleIndex && toss.side == pin.side
         }
-        var entry = pin.sampleIndex
-        var walked = 0
-        while !inRun(entry), walked < count { entry = (entry + 1) % count; walked += 1 }
-        guard inRun(entry) else { return nil }
-        var exit = entry
-        for _ in 0 ..< count {
-            let before = (entry + count - 1) % count
-            guard inRun(before) else { break }
-            entry = before
+        func forward(from index: Int) -> (next: Int, step: Double) {
+            let next = (index + 1) % count
+            var step = track.samples[next].arcLength - track.samples[index].arcLength
+            if step <= 0 { step += track.totalLength }
+            return (next, step)
         }
-        for _ in 0 ..< count {
-            let after = (exit + 1) % count
-            guard inRun(after) else { break }
-            exit = after
+        func backward(from index: Int) -> (prev: Int, step: Double) {
+            let prev = (index + count - 1) % count
+            var step = track.samples[index].arcLength - track.samples[prev].arcLength
+            if step <= 0 { step += track.totalLength }
+            return (prev, step)
         }
-        guard let toss = track.toss[exit] else { return nil }
+        let pinArc = track.samples[pin.sampleIndex].arcLength
+        var aheadLimit = track.samples[next.sampleIndex].arcLength - pinArc
+        if aheadLimit < 0 { aheadLimit += track.totalLength }
+        aheadLimit += TrackGeometry.bermLead + 0.4
+
+        var idx = pin.sampleIndex
+        var traveled = 0.0
+        var exit: Int?
+        while traveled <= aheadLimit {
+            if inRun(idx) { exit = idx }
+            if idx == next.sampleIndex { break }
+            let hop = forward(from: idx)
+            traveled += hop.step
+            idx = hop.next
+        }
+
+        idx = pin.sampleIndex
+        traveled = 0
+        var entry: Int?
+        let backLimit = 0.45
+        while traveled <= backLimit {
+            if inRun(idx) { entry = idx }
+            let hop = backward(from: idx)
+            traveled += hop.step
+            idx = hop.prev
+        }
+        if entry == nil {
+            idx = pin.sampleIndex
+            traveled = 0
+            while traveled <= aheadLimit {
+                if inRun(idx) {
+                    entry = idx
+                    break
+                }
+                if idx == next.sampleIndex { break }
+                let hop = forward(from: idx)
+                traveled += hop.step
+                idx = hop.next
+            }
+        }
+        guard let exit, let entry, let toss = track.toss[exit] else { return nil }
         return (entry, exit, toss)
     }
 

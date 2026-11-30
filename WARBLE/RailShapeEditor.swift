@@ -880,20 +880,19 @@ struct RailShapeEditor: View {
     }
 
     func buildMappedThrowFlights() -> [MappedThrowFlight] {
-        var pins: [Int: [TrackGeometry.RhythmPocket]] = [:]
-        for pin in track.rhythmPockets { pins[pin.rhythm, default: []].append(pin) }
         var mapped: [MappedThrowFlight] = []
-        for rhythm in pins.keys.sorted() {
-            let pockets = (pins[rhythm] ?? []).sorted { $0.sampleIndex < $1.sampleIndex }
+        for rhythm in blueprint.rhythms.indices {
+            let pockets = track.rhythmPocketsInLapOrder(rhythm)
             var link = 0
-            let aims = blueprint.rhythms.indices.contains(rhythm) ? blueprint.rhythms[rhythm].throwAims : nil
+            let aims = blueprint.rhythms[rhythm].throwAims
             for (from, to) in zip(pockets, pockets.dropFirst()) {
                 let aim = aims.flatMap { $0.indices.contains(link) ? $0[link] : nil }
                 guard let flight = TrackEngine.builderThrowFlightFast(on: track, from: from, to: to, aim: aim) else {
                     link += 1
                     continue
                 }
-                mapped.append(MappedThrowFlight(rhythm: rhythm, link: link, launchSample: from.sampleIndex, flight: flight))
+                let lip = TrackEngine.throwRampSamples(on: track, from: from, to: to)?.exit ?? from.sampleIndex
+                mapped.append(MappedThrowFlight(rhythm: rhythm, link: link, launchSample: lip, flight: flight))
                 link += 1
             }
         }
@@ -905,7 +904,7 @@ struct RailShapeEditor: View {
     }
 
     func rhythmThrowPins(_ rhythm: Int) -> [TrackGeometry.RhythmPocket] {
-        track.rhythmPockets.filter { $0.rhythm == rhythm }.sorted { $0.sampleIndex < $1.sampleIndex }
+        track.rhythmPocketsInLapOrder(rhythm)
     }
 
     /// Nearest throw arrow on the map for direct manipulation.
@@ -985,8 +984,9 @@ struct RailShapeEditor: View {
             baseStrength: throwAimDragStrength ?? slot.throwAims![link].strength,
             baseSpan: throwAimDragStartSpan
         )
+        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit ?? fromPin.sampleIndex
         if let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live) {
-            throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: fromPin.sampleIndex, flight: flight)
+            throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: lip, flight: flight)
         }
         throwAimSaveTask?.cancel()
         let aim = live
@@ -1056,7 +1056,7 @@ struct RailShapeEditor: View {
         var best: (rhythm: Int, distance: CGFloat)?
         let slop = Self.reach * 1.25
         for rhythm in pins.keys.sorted() {
-            let pockets = (pins[rhythm] ?? []).sorted { $0.sampleIndex < $1.sampleIndex }
+            let pockets = pins[rhythm] ?? []
             for pair in zip(pockets, pockets.dropFirst()) {
                 guard let flight = TrackEngine.tossFlight(on: track, from: pair.0, to: pair.1) else { continue }
                 let distance = Self.distance(point, to: flight.path, view: view)

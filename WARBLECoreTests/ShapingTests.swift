@@ -438,6 +438,38 @@ struct RhythmTests {
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
     }
 
+    @Test("Throw links follow lap order and launch from the lip toward the next pin")
+    func throwLinksUseLapOrderAndLip() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            pockets: [
+                .init(piece: Self.straight, along: 0.85),
+                .init(piece: Self.straight, along: 0.15),
+                .init(piece: Self.straight, along: 0.45),
+            ],
+            startSide: .left,
+            throwAims: [
+                .init(heading: 30, strength: 0.5),
+                .init(heading: 36, strength: 0.68),
+            ]
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let order = track.rhythmPocketsInLapOrder(0)
+        #expect(order.count == 3)
+        #expect(order.map(\.pocket) != order.sorted { track.samples[$0.sampleIndex].arcLength < track.samples[$1.sampleIndex].arcLength }.map(\.pocket))
+        let from = order[1]
+        let to = order[2]
+        let ramp = TrackEngine.throwRampSamples(on: track, from: from, to: to)
+        #expect(ramp != nil)
+        guard let ramp else { return }
+        let pinArc = track.samples[from.sampleIndex].arcLength
+        let lipArc = track.samples[ramp.exit].arcLength
+        var ahead = lipArc - pinArc
+        if ahead < 0 { ahead += track.totalLength }
+        #expect(ahead > 0.02, "Launch must sit on the lip past the pin, not on the approach")
+        #expect(track.toss[ramp.exit]?.landing == to.sampleIndex)
+    }
+
     @Test("Each throw aim sizes only its launch pocket")
     func throwAimsSizePocketsIndependently() {
         var blueprint = Self.blueprint()

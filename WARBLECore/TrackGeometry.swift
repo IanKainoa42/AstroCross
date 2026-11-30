@@ -110,6 +110,12 @@ public struct TrackGeometry: Equatable, Sendable {
         across * (across >= 0 ? leftWidth[index] : rightWidth[index])
     }
 
+    /// Pockets for one rhythm in lap flight order -- pin numbers, toss links,
+    /// and `layTosses` all use this order, not raw sample index.
+    public func rhythmPocketsInLapOrder(_ rhythm: Int) -> [RhythmPocket] {
+        rhythmPockets.filter { $0.rhythm == rhythm }
+    }
+
     /// Arc length a bridge takes to climb up or come back down.
     public static let rampLength = 0.5
 
