@@ -414,7 +414,7 @@ public struct TrackEngine: Sendable {
     static func landingMisalignment(_ flight: TossFlight, on track: TrackGeometry, pocket pin: TrackGeometry.RhythmPocket) -> Double {
         guard flight.path.count >= 2, let landed = flight.landing else { return .infinity }
         let configuration = TrackConfiguration()
-        let target = landingTarget(on: track, pocket: pin, side: pocket.side, configuration: configuration)
+        let target = landingTarget(on: track, pocket: pin, side: pin.side, configuration: configuration)
         let approach = flight.path[flight.path.count - 1] - flight.path[max(flight.path.count - 2, 0)]
         guard simd_length_squared(approach) > 1e-9 else { return .infinity }
         let fromAngle = atan2(approach.y, approach.x)
