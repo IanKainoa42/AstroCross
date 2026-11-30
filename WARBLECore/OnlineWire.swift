@@ -180,7 +180,14 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// full speed on long straights, slow motion everywhere else;
     /// `bulletTime` → `sprintStraights` in the race tuning), and steering
     /// makes up part of a slow clock (`TrackConfiguration.turnBoost`).
-    public static let currentVersion: UInt16 = 70
+    /// 71: skipped (an unpublished 131 branch also claimed it).
+    /// 72: editable builder jumps. Throw pockets carry an aim (`throwAim`),
+    /// builder-aimed rhythm pockets blend smoothly into the next, and berms
+    /// carry per-stretch hold and spring (`bermSpring`, bermGrab/bermHold
+    /// scaling). Built-in rhythms and blueprints keep their old geometry, but
+    /// the physics configuration and a custom track's lay-out changed, so an
+    /// older peer would fly different tracks.
+    public static let currentVersion: UInt16 = 72
 
     public var version: UInt16
     public var sequence: UInt64

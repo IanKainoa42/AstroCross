@@ -416,6 +416,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bermGrab = 1.0
     public var bermDrive = 0.12
     public var bermHold = 1.5
+    /// Outward shove when a berm is stuffed into, scaled by squish.
+    public var bermSpring = 1.35
     /// The inside (cyan) berm: a ridge on the corner's inside line, not a
     /// rail. Drive along it, hold against drifting wide, steer onto it.
     public var insideBermDrive = 0.12

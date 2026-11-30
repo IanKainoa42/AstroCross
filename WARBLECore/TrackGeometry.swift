@@ -55,6 +55,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Bank strength on each rail, independent of the inset depth.
     public let bermLeft: [Double]
     public let bermRight: [Double]
+    /// Builder-tuned hold and spring on painted berms, per sample.
+    public let bermHoldLeft: [Double]
+    public let bermHoldRight: [Double]
+    public let bermSquishLeft: [Double]
+    public let bermSquishRight: [Double]
     /// Cross-road bank strength of each outside berm.
     public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
@@ -109,6 +114,12 @@ public struct TrackGeometry: Equatable, Sendable {
     /// The offset from the centreline of a place set `across` the road.
     public func offset(across: Double, at index: Int) -> Double {
         across * (across >= 0 ? leftWidth[index] : rightWidth[index])
+    }
+
+    /// Pockets for one rhythm in lap flight order -- pin numbers, toss links,
+    /// and `layTosses` all use this order, not raw sample index.
+    public func rhythmPocketsInLapOrder(_ rhythm: Int) -> [RhythmPocket] {
+        rhythmPockets.filter { $0.rhythm == rhythm }
     }
 
     /// Arc length a bridge takes to climb up or come back down.
@@ -368,6 +379,10 @@ public struct TrackGeometry: Equatable, Sendable {
         var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
+        var bermHoldLeft = bermLeft
+        var bermHoldRight = bermLeft
+        var bermSquishLeft = bermLeft
+        var bermSquishRight = bermLeft
         var bermBank = bermLeft
         var centerBerm = bermLeft
         var slopeAcross = bermLeft
@@ -405,8 +420,16 @@ public struct TrackGeometry: Equatable, Sendable {
                 let felt = Self.bermRun(run, at: s, length: laid.length)
                 if run.side == .left {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
+                    if felt.strength > 0.01 {
+                        bermHoldLeft[index] = max(bermHoldLeft[index], felt.strength * run.hold)
+                        bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * run.squish)
+                    }
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
+                    if felt.strength > 0.01 {
+                        bermHoldRight[index] = max(bermHoldRight[index], felt.strength * run.hold)
+                        bermSquishRight[index] = max(bermSquishRight[index], felt.strength * run.squish)
+                    }
                 }
                 if insideRuns == nil {
                     centerBerm[index] = max(centerBerm[index], felt.center)
@@ -535,6 +558,10 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
+        self.bermHoldLeft = bermHoldLeft
+        self.bermHoldRight = bermHoldRight
+        self.bermSquishLeft = bermSquishLeft
+        self.bermSquishRight = bermSquishRight
         self.bermBank = bermBank
         self.centerBerm = centerBerm
         slope = slopeAcross

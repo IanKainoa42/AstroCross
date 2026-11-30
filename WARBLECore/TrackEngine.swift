@@ -115,6 +115,16 @@ public struct TrackEngine: Sendable {
     /// scaled by the toss's strength.
     public static let tossBoost = 0.1
 
+    /// Unit throw direction for a builder aim on the road frame (same as slope
+    /// pads: degrees from tangent, positive toward the left rail).
+    public static func throwAimDirection(_ aim: TrackBlueprint.ThrowAim, tangent: SIMD2<Double>, normal: SIMD2<Double>) -> SIMD2<Double> {
+        let radians = aim.heading * .pi / 180
+        let direction = tangent * cos(radians) + normal * sin(radians)
+        let length = simd_length(direction)
+        guard length > 1e-9 else { return tangent }
+        return direction / length
+    }
+
     /// The unit heading a toss throws a ship travelling `travel` off its
     /// lip: turned `strength` of the way to the lip's pitch off the road
     /// (`tangent`, `normal` there). Nil for a ship going backwards. Shared
@@ -155,26 +165,9 @@ public struct TrackEngine: Sendable {
     ) -> TossFlight? {
         let count = track.samples.count
         guard count > 0, track.toss.count == count, track.totalLength > 0 else { return nil }
-        func inRun(_ index: Int) -> Bool {
-            guard let toss = track.toss[index] else { return false }
-            return toss.landing == next.sampleIndex && toss.side == pin.side
-        }
-        var entry = pin.sampleIndex
-        var walked = 0
-        while !inRun(entry), walked < count { entry = (entry + 1) % count; walked += 1 }
-        guard inRun(entry) else { return nil }
-        var exit = entry
-        for _ in 0 ..< count {
-            let before = (entry + count - 1) % count
-            guard inRun(before) else { break }
-            entry = before
-        }
-        for _ in 0 ..< count {
-            let after = (exit + 1) % count
-            guard inRun(after) else { break }
-            exit = after
-        }
-        guard let toss = track.toss[exit] else { return nil }
+        guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
+        let entry = ramp.entry
+        let toss = ramp.toss
 
         var configuration = base
         configuration.rivalCount = 0
@@ -238,6 +231,238 @@ public struct TrackEngine: Sendable {
         }
         guard let launch else { return nil }
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
+    /// Samples where a pocket's throw is laid toward `next`: entry on the
+    /// approach, exit on the lip downstream along lap travel to `next`.
+    public static func throwRampSamples(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> (entry: Int, exit: Int, toss: TrackGeometry.Toss)? {
+        let count = track.samples.count
+        guard count > 0, track.toss.count == count, track.totalLength > 0 else { return nil }
+        func inRun(_ index: Int) -> Bool {
+            guard let toss = track.toss[index] else { return false }
+            return toss.landing == next.sampleIndex && toss.side == pin.side
+        }
+        func forward(from index: Int) -> (next: Int, step: Double) {
+            let next = (index + 1) % count
+            var step = track.samples[next].arcLength - track.samples[index].arcLength
+            if step <= 0 { step += track.totalLength }
+            return (next, step)
+        }
+        func backward(from index: Int) -> (prev: Int, step: Double) {
+            let prev = (index + count - 1) % count
+            var step = track.samples[index].arcLength - track.samples[prev].arcLength
+            if step <= 0 { step += track.totalLength }
+            return (prev, step)
+        }
+        let pinArc = track.samples[pin.sampleIndex].arcLength
+        var aheadLimit = track.samples[next.sampleIndex].arcLength - pinArc
+        if aheadLimit < 0 { aheadLimit += track.totalLength }
+        aheadLimit += TrackGeometry.bermLead + 0.4
+
+        var idx = pin.sampleIndex
+        var traveled = 0.0
+        var exit: Int?
+        while traveled <= aheadLimit {
+            if inRun(idx) { exit = idx }
+            if idx == next.sampleIndex { break }
+            let hop = forward(from: idx)
+            traveled += hop.step
+            idx = hop.next
+        }
+
+        idx = pin.sampleIndex
+        traveled = 0
+        var entry: Int?
+        let backLimit = 0.45
+        while traveled <= backLimit {
+            if inRun(idx) { entry = idx }
+            let hop = backward(from: idx)
+            traveled += hop.step
+            idx = hop.prev
+        }
+        if entry == nil {
+            idx = pin.sampleIndex
+            traveled = 0
+            while traveled <= aheadLimit {
+                if inRun(idx) {
+                    entry = idx
+                    break
+                }
+                if idx == next.sampleIndex { break }
+                let hop = forward(from: idx)
+                traveled += hop.step
+                idx = hop.next
+            }
+        }
+        guard let exit, let entry, let toss = track.toss[exit] else { return nil }
+        return (entry, exit, toss)
+    }
+
+    /// Flies one throw aim on the solved lip toward the next pin, without physics.
+    public static func aimThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim
+    ) -> TossFlight? {
+        let launchIndex = throwRampSamples(on: track, from: pin, to: next)?.exit ?? pin.sampleIndex
+        let sample = track.samples[launchIndex]
+        let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
+        let toss = TrackGeometry.Toss(
+            side: pin.side,
+            landing: next.sampleIndex,
+            landingSide: next.side,
+            strength: max(0.12, aim.strength),
+            pitch: pitch
+        )
+        let configuration = TrackConfiguration()
+        let radius = configuration.shipRadius
+        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let heading = throwAimDirection(aim, tangent: sample.tangent, normal: sample.normal)
+        let entry = track.samples[next.sampleIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let span = simd_length(landing - launch)
+        let steps = max(2, Int((span / 0.12).rounded(.up)))
+        var path = [launch]
+        for step in 1 ... steps {
+            let t = Double(step) / Double(steps)
+            path.append(launch + (landing - launch) * t)
+        }
+        return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
+    static func coastingThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        toss: TrackGeometry.Toss,
+        launchIndex: Int
+    ) -> TossFlight? {
+        let sample = track.samples[launchIndex]
+        let configuration = TrackConfiguration()
+        let radius = configuration.shipRadius
+        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let throwDir = simd_normalize(
+            sample.tangent * cos(toss.pitch) - sample.normal * (pin.side.sign * sin(toss.pitch))
+        )
+        guard simd_length_squared(throwDir) > 1e-9 else { return nil }
+        let heading = throwDir
+        let entry = track.samples[next.sampleIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let span = simd_length(landing - launch)
+        let steps = max(2, Int((span / 0.12).rounded(.up)))
+        var path = [launch]
+        for step in 1 ... steps {
+            let t = Double(step) / Double(steps)
+            path.append(launch + (landing - launch) * t)
+        }
+        return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
+    /// Builder guideline when the engine sim does not leave the lip in time:
+    /// same toss slab, a coasting path to the next pocket pin.
+    public static func previewThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> TossFlight? {
+        guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
+    }
+
+    /// Map overlay and aim tuning: laid toss + coasting preview, no engine sim.
+    public static func builderThrowFlightFast(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim? = nil
+    ) -> TossFlight? {
+        if let flown = previewThrowFlight(on: track, from: pin, to: next) { return flown }
+        if let aim { return aimThrowFlight(on: track, from: pin, to: next, aim: aim) }
+        return nil
+    }
+
+    /// Race-guideline quality: engine first, then the fast builder paths.
+    public static func builderThrowFlight(
+        on track: TrackGeometry,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket,
+        aim: TrackBlueprint.ThrowAim? = nil
+    ) -> TossFlight? {
+        if let flown = tossFlight(on: track, from: pin, to: next) { return flown }
+        return builderThrowFlightFast(on: track, from: pin, to: next, aim: aim)
+    }
+
+    static func landingMisalignment(_ flight: TossFlight, on track: TrackGeometry, pocket pin: TrackGeometry.RhythmPocket) -> Double {
+        guard flight.path.count >= 2, flight.landing != nil else { return .infinity }
+        let approach = flight.path[flight.path.count - 1] - flight.path[max(flight.path.count - 2, 0)]
+        guard simd_length_squared(approach) > 1e-9 else { return .infinity }
+        let entry = track.samples[pin.sampleIndex].tangent
+        let fromAngle = atan2(approach.y, approach.x)
+        let toAngle = atan2(entry.y, entry.x)
+        var off = fromAngle - toAngle
+        off = atan2(sin(off), cos(off))
+        return abs(off)
+    }
+
+    public static func adjustedThrowAim(
+        proposed: TrackBlueprint.ThrowAim,
+        fallback: TrackBlueprint.ThrowAim,
+        link: Int,
+        rhythmIndex: Int,
+        blueprint: TrackBlueprint,
+        from pin: TrackGeometry.RhythmPocket,
+        to next: TrackGeometry.RhythmPocket
+    ) -> TrackBlueprint.ThrowAim {
+        func flown(_ aim: TrackBlueprint.ThrowAim) -> (TrackGeometry, TossFlight)? {
+            var trial = blueprint
+            guard trial.rhythms.indices.contains(rhythmIndex) else { return nil }
+            var rhythm = trial.rhythms[rhythmIndex]
+            guard var aims = rhythm.throwAims, aims.indices.contains(link) else { return nil }
+            aims[link] = aim
+            rhythm.throwAims = aims
+            rhythm.syncPocketGeometryFromAims()
+            trial.rhythms[rhythmIndex] = rhythm
+            let geometry = TrackGeometry(blueprint: trial)
+            guard let flight = builderThrowFlightFast(on: geometry, from: pin, to: next, aim: aim) else { return nil }
+            return (geometry, flight)
+        }
+        func snap(_ aim: TrackBlueprint.ThrowAim) -> TrackBlueprint.ThrowAim {
+            var best = TrackBlueprint.Rhythm.quantized(aim)
+            var bestMisalign = flown(best).map { landingMisalignment($0.1, on: $0.0, pocket: next) } ?? .infinity
+            for delta in [-15.0, -10, -5, 5, 10, 15] {
+                var trial = aim
+                trial.heading += delta
+                let quantized = TrackBlueprint.Rhythm.quantized(trial)
+                guard let pair = flown(quantized) else { continue }
+                let misalign = landingMisalignment(pair.1, on: pair.0, pocket: next)
+                if misalign < bestMisalign {
+                    best = quantized
+                    bestMisalign = misalign
+                }
+            }
+            return best
+        }
+        let proposedQ = TrackBlueprint.Rhythm.quantized(proposed)
+        if flown(proposedQ) != nil { return snap(proposedQ) }
+        let seeds = [proposedQ, TrackBlueprint.Rhythm.quantized(fallback), TrackBlueprint.ThrowAim(heading: 28, strength: 0.35)]
+        for seed in seeds where flown(seed) != nil {
+            return snap(seed)
+        }
+        for step in 1 ... 6 {
+            let blend = Double(step) / 6
+            let mixed = TrackBlueprint.ThrowAim(
+                heading: proposedQ.heading * (1 - blend) + fallback.heading * blend,
+                strength: proposedQ.strength * (1 - blend) + max(0.35, fallback.strength) * blend
+            )
+            let quantized = TrackBlueprint.Rhythm.quantized(mixed)
+            if flown(quantized) != nil { return snap(quantized) }
+        }
+        return TrackBlueprint.Rhythm.quantized(fallback)
     }
 
     /// Ships on a grid built from `configuration`: the pilot and the rivals.
@@ -992,9 +1217,16 @@ public struct TrackEngine: Sendable {
         let limit = width - configuration.shipRadius
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
+            let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
+            let squish = track.bermSquish(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
-            let into = simd_dot(car.velocity, outward)
+            var into = simd_dot(car.velocity, outward)
+            if b > 0, squish > 0, into > 0 {
+                let spring = min(into, squish * configuration.bermSpring * holdScale)
+                car.velocity += outward * spring
+                into = max(0, into - spring)
+            }
             if into > 0 {
                 strike(
                     car: &car,
@@ -1101,10 +1333,11 @@ public struct TrackEngine: Sendable {
             let wallSide: RailSide = placement.offset >= 0 ? .left : .right
             let toward = placement.normal * wallSide.sign
             let b = track.berm(wallSide, at: placement.sampleIndex)
+            let bermHoldScale = track.bermHoldScale(wallSide, at: placement.sampleIndex)
             let along = simd_dot(car.velocity, placement.tangent)
             let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
             let onHill = hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track).height
-            let hold = max(0, configuration.bermHold * b + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
+            let hold = max(0, configuration.bermHold * b * bermHoldScale + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
             let approach = simd_dot(car.velocity, toward)
             let speed = car.speed
             if approach < Self.reseatSpeed, speed > 1e-9 {
@@ -1325,6 +1558,8 @@ public struct TrackEngine: Sendable {
         events: inout [TrackEvent]
     ) {
         let b = track.berm(side, at: placement.sampleIndex)
+        let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
+        let squish = track.bermSquish(side, at: placement.sampleIndex)
         let speed = max(simd_length(car.velocity), 1e-9)
         let angle = into / speed
         let headOn = configuration.headOn(angle)
@@ -1337,7 +1572,8 @@ public struct TrackEngine: Sendable {
         let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
         let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
-        restitution *= 1 - b * configuration.bermGrab
+        let grab = configuration.bermGrab * holdScale * (1 - squish * 0.75)
+        restitution *= 1 - b * grab
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into

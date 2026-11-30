@@ -438,6 +438,119 @@ struct RhythmTests {
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])
     }
 
+    @Test("Throw links follow lap order and launch from the lip toward the next pin")
+    func throwLinksUseLapOrderAndLip() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            pockets: [
+                .init(piece: Self.straight, along: 0.85),
+                .init(piece: Self.straight, along: 0.15),
+                .init(piece: Self.straight, along: 0.45),
+            ],
+            startSide: .left,
+            throwAims: [
+                .init(heading: 30, strength: 0.5),
+                .init(heading: 36, strength: 0.68),
+            ]
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let order = track.rhythmPocketsInLapOrder(0)
+        #expect(order.count == 3)
+        // Lap order is road order (increasing arc length), not the order the
+        // pockets were authored in (0.85, 0.15, 0.45 along the straight).
+        let roadOrder = order.sorted { track.samples[$0.sampleIndex].arcLength < track.samples[$1.sampleIndex].arcLength }.map(\.pocket)
+        #expect(order.map(\.pocket) == roadOrder)
+        #expect(order.map(\.pocket) != [0, 1, 2])
+        let from = order[1]
+        let to = order[2]
+        let ramp = TrackEngine.throwRampSamples(on: track, from: from, to: to)
+        #expect(ramp != nil)
+        guard let ramp else { return }
+        let pinArc = track.samples[from.sampleIndex].arcLength
+        let lipArc = track.samples[ramp.exit].arcLength
+        var ahead = lipArc - pinArc
+        if ahead < 0 { ahead += track.totalLength }
+        #expect(ahead > 0.02, "Launch must sit on the lip past the pin, not on the approach")
+        #expect(track.toss[ramp.exit]?.landing == to.sampleIndex)
+    }
+
+    @Test("Each throw aim sizes only its launch pocket")
+    func throwAimsSizePocketsIndependently() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            piece: Self.straight,
+            count: 3,
+            throwAims: [
+                .init(heading: 20, strength: 0.25),
+                .init(heading: 45, strength: 0.9),
+            ]
+        )]
+        let plain = TrackGeometry(blueprint: Self.blueprint())
+        let track = TrackGeometry(blueprint: blueprint)
+        let pins = track.rhythmPockets.sorted { $0.sampleIndex < $1.sampleIndex }
+        #expect(pins.count == 3)
+        func bulge(at pocket: TrackGeometry.RhythmPocket) -> Double {
+            let index = pocket.sampleIndex
+            let side = pocket.side
+            let out = side == .left ? track.leftWidth[index] - plain.leftWidth[index] : track.rightWidth[index] - plain.rightWidth[index]
+            return out
+        }
+        let soft = bulge(at: pins[0])
+        let hard = bulge(at: pins[1])
+        #expect(soft < hard - 0.05, "A stronger later throw must not shrink an earlier pocket")
+    }
+
+    @Test("Throw aims set pitch on the laid toss without legacy depth tuning")
+    func throwAimsDriveTossPitch() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(
+            pockets: [
+                .init(piece: Self.straight, along: 0.3),
+                .init(piece: Self.straight, along: 0.7),
+            ],
+            throwAims: [.init(heading: 40, strength: 0.8)]
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let tosses = track.toss.compactMap { $0 }
+        #expect(tosses.contains { abs($0.pitch - 40 * .pi / 180) < 0.02 })
+        #expect(tosses.contains { abs($0.strength - 0.8) < 0.02 })
+    }
+
+    @Test("Squishy berms lay a squish sample the ship can read")
+    func squishyBermsLay() {
+        var blueprint = Self.blueprint()
+        blueprint.berms = [.init(
+            side: .left,
+            from: .init(piece: Self.straight, along: 0.2),
+            to: .init(piece: Self.straight, along: 0.8),
+            hold: 1.4,
+            squish: 0.6
+        )]
+        let track = TrackGeometry(blueprint: blueprint)
+        let index = Self.index(track, piece: Self.straight, along: 0.5)
+        #expect(track.bermSquish(.left, at: index) > 0.4)
+        #expect(track.bermHoldScale(.left, at: index) > 1.2)
+    }
+
+    @Test("Duplicating a rhythm shifts every pocket forward by its lap span")
+    func duplicatingShiftsPockets() {
+        var blueprint = Self.blueprint()
+        blueprint.rhythms = [.init(pockets: [
+            .init(piece: Self.straight, along: 0.25),
+            .init(piece: Self.straight, along: 0.75),
+        ], toss: 0.4)]
+        let track = TrackGeometry(blueprint: blueprint)
+        let duplicate = track.duplicating(blueprint.rhythms[0])
+        let order = track.lapOrder(of: blueprint.rhythms[0])
+        let shift = order[1].at - order[0].at
+        let dupOrder = track.lapOrder(of: duplicate)
+        #expect(dupOrder.count == 2)
+        #expect(abs(dupOrder[0].at - (order[0].at + shift)) < 0.05)
+        #expect(abs(dupOrder[1].at - (order[1].at + shift)) < 0.05)
+        #expect(duplicate.toss == 0.4)
+        #expect(duplicate.depth == blueprint.rhythms[0].depth)
+    }
+
     @Test("Resizing a rhythm adds pins after the last at its own spacing and drops them off the end")
     func resizingKeepsSpacing() {
         var blueprint = Self.blueprint()

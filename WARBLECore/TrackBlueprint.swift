@@ -168,6 +168,23 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
     }
 
+    /// How hard one pocket throws toward the next, in the builder's dial:
+    /// degrees from down-road (positive toward the left rail), and strength
+    /// 0...1. When set on a rhythm, pocket depth/width are derived from
+    /// these instead of being the primary controls.
+    public struct ThrowAim: Codable, Equatable, Sendable {
+        /// Degrees from straight down the road: 90 toward the left rail, -90
+        /// the right, same frame as slope pads.
+        public var heading: Double
+        /// How much of the throw the lip pays: 0 is manual, 1 is full auto-toss.
+        public var strength: Double
+
+        public init(heading: Double = 25, strength: Double = 0) {
+            self.heading = heading
+            self.strength = strength
+        }
+    }
+
     /// A rhythm section: pockets bulged out of alternating rails, each a
     /// berm, so a pilot carries one pocket's berm and hops across to the
     /// next. Two is a double, three a triple, four a quad. Each pocket is a
@@ -196,10 +213,25 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// How hard leaving a pocket's berm throws the ship at the next
         /// pocket: 0 leaves it all to the pilot, 1 aims it square at the landing.
         public var toss: Double
+        /// One aim per consecutive pair in lap order. Nil: legacy depth/width/toss.
+        public var throwAims: [ThrowAim]?
 
         public var count: Int { pockets.count }
 
-        public init(pockets: [Spot], startSide: RailSide = .left, oneWall: Bool = false, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+        /// Whether the builder edits throw direction directly.
+        public var aimsThrows: Bool { throwAims != nil }
+
+        public init(
+            pockets: [Spot],
+            startSide: RailSide = .left,
+            oneWall: Bool = false,
+            depth: Double = 0.2,
+            width: Double = 1.2,
+            bermed: Bool = true,
+            chicane: Double = 0,
+            toss: Double = 0,
+            throwAims: [ThrowAim]? = nil
+        ) {
             self.pockets = pockets
             self.startSide = startSide
             self.oneWall = oneWall
@@ -208,14 +240,73 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             self.bermed = bermed
             self.chicane = chicane
             self.toss = toss
+            self.throwAims = throwAims
         }
 
         /// `count` pockets spread evenly along one piece.
-        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, oneWall: Bool = false, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0) {
+        public init(piece: Int, count: Int = 2, startSide: RailSide = .left, oneWall: Bool = false, depth: Double = 0.2, width: Double = 1.2, bermed: Bool = true, chicane: Double = 0, toss: Double = 0, throwAims: [ThrowAim]? = nil) {
             self.init(
                 pockets: Self.centres(count: count).map { Spot(piece: piece, along: $0) },
-                startSide: startSide, oneWall: oneWall, depth: depth, width: width, bermed: bermed, chicane: chicane, toss: toss
+                startSide: startSide, oneWall: oneWall, depth: depth, width: width, bermed: bermed, chicane: chicane, toss: toss, throwAims: throwAims
             )
+        }
+
+        /// One aim per consecutive pair in lap order, creating defaults from
+        /// the legacy toss slider when the pilot switches to aiming.
+        public mutating func ensureThrowAims(defaultHeading: Double = 28) {
+            let links = max(0, count - 1)
+            guard links > 0 else {
+                throwAims = nil
+                return
+            }
+            if throwAims == nil {
+                throwAims = (0 ..< links).map { _ in .init(heading: defaultHeading, strength: toss > 0 ? toss : 0.35) }
+            } else {
+                while throwAims!.count < links {
+                    throwAims!.append(.init(heading: throwAims!.last?.heading ?? defaultHeading, strength: throwAims!.last?.strength ?? toss))
+                }
+                if throwAims!.count > links {
+                    throwAims!.removeLast(throwAims!.count - links)
+                }
+            }
+            syncPocketGeometryFromAims()
+        }
+
+        /// Per-link pocket depth and width from one throw aim.
+        public static func metrics(for aim: ThrowAim) -> (depth: Double, width: Double) {
+            let pitch = min(maxThrowHeading, abs(aim.heading)) * .pi / 180
+            let depth = ((0.08 + 0.45 * aim.strength * sin(pitch)) * 100).rounded() / 100
+            let width = ((0.6 + 2.0 * aim.strength * (1 - 0.25 * sin(pitch))) * 20).rounded() / 20
+            return (depth, width)
+        }
+
+        /// Legacy `depth`/`width` stay for tracks without `throws`; with aims,
+        /// each pocket takes size from the throw that leaves it or enters it.
+        public func pocketShape(atLapOrder order: Int) -> (depth: Double, width: Double) {
+            let links = max(0, count - 1)
+            guard let throwAims, !throwAims.isEmpty else { return (depth, width) }
+            if order < links, throwAims.indices.contains(order) {
+                return Self.metrics(for: throwAims[order])
+            }
+            if order > 0, throwAims.indices.contains(order - 1) {
+                return Self.metrics(for: throwAims[order - 1])
+            }
+            return (depth, width)
+        }
+
+        public static let maxThrowHeading = 60.0
+
+        public static func quantized(_ aim: ThrowAim) -> ThrowAim {
+            ThrowAim(
+                heading: (min(maxThrowHeading, max(-maxThrowHeading, aim.heading)) / 5).rounded() * 5,
+                strength: (min(1, max(0.12, aim.strength)) * 20).rounded() / 20
+            )
+        }
+
+        /// Keeps legacy `toss` in sync; per-pocket depth/width are laid at solve time.
+        public mutating func syncPocketGeometryFromAims() {
+            guard let throwAims, !throwAims.isEmpty else { return }
+            toss = throwAims.map(\.strength).max() ?? toss
         }
 
         /// Where along one piece `count` evenly spread pockets sit, 0...1.
@@ -235,6 +326,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case pockets, piece, count, startSide, oneWall, depth, width, bermed, chicane, toss
+            case throwAims = "throws"
         }
 
         /// A rhythm saved before pockets were pins carries its piece and
@@ -255,6 +347,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             bermed = try container.decodeIfPresent(Bool.self, forKey: .bermed) ?? true
             chicane = try container.decodeIfPresent(Double.self, forKey: .chicane) ?? 0
             toss = try container.decodeIfPresent(Double.self, forKey: .toss) ?? 0
+            throwAims = try container.decodeIfPresent([ThrowAim].self, forKey: .throwAims)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -262,11 +355,14 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             try container.encode(pockets, forKey: .pockets)
             try container.encode(startSide, forKey: .startSide)
             if oneWall { try container.encode(true, forKey: .oneWall) }
-            try container.encode(depth, forKey: .depth)
-            try container.encode(width, forKey: .width)
+            if throwAims == nil {
+                try container.encode(depth, forKey: .depth)
+                try container.encode(width, forKey: .width)
+            }
             try container.encode(bermed, forKey: .bermed)
             if chicane > 0 { try container.encode(chicane, forKey: .chicane) }
-            if toss > 0 { try container.encode(toss, forKey: .toss) }
+            if throwAims == nil, toss > 0 { try container.encode(toss, forKey: .toss) }
+            if let throwAims, !throwAims.isEmpty { try container.encode(throwAims, forKey: .throwAims) }
         }
     }
 
@@ -358,15 +454,34 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// A slope only: pull one fixed way across the whole stretch, the
         /// way `angle` points at its middle, instead of turning with the road.
         public var fixed: Bool?
+        /// How hard the berm grabs, holds, and drives (1 = stock feel).
+        public var hold: Double?
+        /// How springy the berm is when you stuff into it (0 = rigid rail).
+        public var squish: Double?
 
-        public init(side: RailSide, from: Spot, to: Spot, depth: Double = TrackBlueprint.bermDepth, angle: Double? = nil, fixed: Bool? = nil) {
+        public init(
+            side: RailSide,
+            from: Spot,
+            to: Spot,
+            depth: Double = TrackBlueprint.bermDepth,
+            angle: Double? = nil,
+            fixed: Bool? = nil,
+            hold: Double? = nil,
+            squish: Double? = nil
+        ) {
             self.side = side
             self.from = from
             self.to = to
             self.depth = depth
             self.angle = angle
             self.fixed = fixed
+            self.hold = hold
+            self.squish = squish
         }
+
+        /// Hold and squish for physics, with stock defaults.
+        public var feltHold: Double { hold ?? 1 }
+        public var feltSquish: Double { squish ?? 0 }
 
         /// The way a slope pulls, in degrees (see `angle`).
         public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }
@@ -586,7 +701,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                 // The piece after the removed one now sits at `index`.
                 if fromGone { from = Spot(piece: index % count, along: 0) }
                 if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
-                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle)]
+                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)]
             }
         )
     }
@@ -601,7 +716,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
         remapMarks(
             spot: { shift($0) },
-            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle)] }
+            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle, fixed: $0.fixed, hold: $0.hold, squish: $0.squish)] }
         )
     }
 
@@ -629,13 +744,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                       newIndex.indices.contains(stretch.from.piece),
                       newIndex.indices.contains(stretch.to.piece)
                 else {
-                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle)]
+                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)]
                 }
                 let shares = Self.shares(of: stretch, count: count).map {
                     Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
                 }
                 return Self.joined(shares, count: count).map {
-                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle)
+                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)
                 }
             }
         )
