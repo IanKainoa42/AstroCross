@@ -187,7 +187,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// scaling). Built-in rhythms and blueprints keep their old geometry, but
     /// the physics configuration and a custom track's lay-out changed, so an
     /// older peer would fly different tracks.
-    public static let currentVersion: UInt16 = 72
+    public static let currentVersion: UInt16 = 73
 
     public var version: UInt16
     public var sequence: UInt64
