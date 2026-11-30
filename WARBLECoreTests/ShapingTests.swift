@@ -456,7 +456,11 @@ struct RhythmTests {
         let track = TrackGeometry(blueprint: blueprint)
         let order = track.rhythmPocketsInLapOrder(0)
         #expect(order.count == 3)
-        #expect(order.map(\.pocket) != order.sorted { track.samples[$0.sampleIndex].arcLength < track.samples[$1.sampleIndex].arcLength }.map(\.pocket))
+        // Lap order is road order (increasing arc length), not the order the
+        // pockets were authored in (0.85, 0.15, 0.45 along the straight).
+        let roadOrder = order.sorted { track.samples[$0.sampleIndex].arcLength < track.samples[$1.sampleIndex].arcLength }.map(\.pocket)
+        #expect(order.map(\.pocket) == roadOrder)
+        #expect(order.map(\.pocket) != [0, 1, 2])
         let from = order[1]
         let to = order[2]
         let ramp = TrackEngine.throwRampSamples(on: track, from: from, to: to)

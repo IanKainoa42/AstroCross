@@ -532,15 +532,21 @@ extension TrackGeometry {
                 let depth = shape.depth
                 let half = max(0.05, shape.width / 2)
                 var reach = half
-                if order > 0 {
-                    let gap = pocket.at - ordered[order - 1].at
-                    reach = max(reach, gap * 0.48)
+                // Smooth blending into the neighbouring pocket is for rhythms
+                // the builder aims. Every other rhythm (all built-in tracks)
+                // keeps the handle reach it has always had, so online tracks
+                // fly as they did on build 128.
+                if working.throwAims?.isEmpty == false {
+                    if order > 0 {
+                        let gap = pocket.at - ordered[order - 1].at
+                        reach = max(reach, gap * 0.48)
+                    }
+                    if order + 1 < ordered.count {
+                        let gap = ordered[order + 1].at - pocket.at
+                        reach = max(reach, gap * 0.48)
+                    }
+                    reach = min(reach, max(0.5, half * 4))
                 }
-                if order + 1 < ordered.count {
-                    let gap = ordered[order + 1].at - pocket.at
-                    reach = max(reach, gap * 0.48)
-                }
-                reach = min(reach, max(0.5, half * 4))
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
                 laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
                 if working.bermed {
