@@ -144,7 +144,7 @@ final class SoundBank {
         // Past terminal (a kicker, a slope) still climbs, up to 1.4x.
         let targetShare = Float(max(0, min(speed / 1.4, 1)))
         speedShare += (targetShare - speedShare) * min(1, step / 0.12)
-        let speedRate = 1 + Self.speedPitchClimb * speedShare
+        let speedRate = (1 + Self.speedPitchClimb * speedShare) * clockRate
 
         // 1. Subtle background torch layer
         // Spools up quickly when throttle is pressed; gently coasts down on release
@@ -209,7 +209,7 @@ final class SoundBank {
                 // Swell as the note passes a fifth and an octave.
                 let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
                 rumble.volume = 0.6 * bgSpool * (0.45 + 0.55 * speedShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
-                rumbleSpeed?.rate = rumbleRate
+                rumbleSpeed?.rate = rumbleRate * clockRate
                 if !rumble.isPlaying, running {
                     rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
                     SpatialAudioCenter.shared.start(rumble)
@@ -263,6 +263,8 @@ final class SoundBank {
 
     /// Rate added at the top of the speed range: the recorded layers, then the rumble.
     private static let speedPitchClimb: Float = 0.35
+    /// Slow motion sinks the engine: √(timeScale), set by `TrackScene`.
+    var clockRate: Float = 1
     private static let rumblePitchClimb: Float = 1.0 // 6 Hz wobble at a crawl, 12 Hz flat out
 
     private static let loopSeconds = 2.0

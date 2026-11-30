@@ -1082,6 +1082,9 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
             // uses, so it would pass or fail for the wrong reason.
             var tuning = soloTuning("oval")
             tuning.terminalSpeed = 1.0
+            // Likewise the 1.0 clock: at 70% the turn boost steers the
+            // oval's pilot cleaner and D-off corrections drop under the floor.
+            tuning.raceSpeed = 1.0
             var table = Table(tuning: tuning, delay: transit)
             if delayOn { table.enableSharedDelay(delayTicks) }
             else {

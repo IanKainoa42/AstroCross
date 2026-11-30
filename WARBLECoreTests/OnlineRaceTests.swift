@@ -700,6 +700,10 @@ import simd
 
     @Test func smoothingDrawsBetweenSnapshotsAndRunsOnPastTheNewest() {
         var state = raced(.defaults, seconds: 6).state
+        // Pinned to a 1× clock: the run-on scales with the race clock
+        // (SlowMotionTests), this test pins the keyframe timing.
+        state.timeScale = 1
+        state.slowSeconds = 0
         state.cars[1].velocity = SIMD2(1, 0)
         var smoothing = RaceSmoothing(renderDelay: 0, maximumDelay: 0)
         let step = smoothing.stepDuration

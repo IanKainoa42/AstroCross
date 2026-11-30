@@ -34,7 +34,14 @@ final class SpatialAudioCenter {
         engine.attach(player)
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
         engine.connect(player, to: environment, format: format)
-        engine.connect(environment, to: engine.mainMixerNode, format: nil)
+        engine.attach(slowFilter)
+        engine.connect(environment, to: slowFilter, format: nil)
+        engine.connect(slowFilter, to: engine.mainMixerNode, format: nil)
+        if let band = slowFilter.bands.first {
+            band.filterType = .lowPass
+            band.frequency = Self.openCutoff
+            band.bypass = false
+        }
         environment.listenerPosition = AVAudio3DPoint(x: 0, y: 0, z: 0)
         environment.distanceAttenuationParameters.referenceDistance = 1
         player.renderingAlgorithm = .HRTF
@@ -148,6 +155,20 @@ final class SpatialAudioCenter {
     /// can climb while it plays. Varispeed moves rate and pitch together,
     /// which is what an engine spooling up actually does. The connection stays
     /// mono end to end because HRTF will not take anything else.
+    /// Slow motion closes a low-pass over the whole mix: the world goes
+    /// thick while the clock is down, and opens again on a sprint. Most of a
+    /// race is slow, so it only takes the top off.
+    private let slowFilter = AVAudioUnitEQ(numberOfBands: 1)
+    private static let openCutoff: Float = 18_000
+    private static let closedCutoff: Float = 5_500
+
+    func setSlowMotion(depth: Double) {
+        guard let band = slowFilter.bands.first else { return }
+        let d = Float(min(1, max(0, depth)))
+        let cutoff = Self.openCutoff * pow(Self.closedCutoff / Self.openCutoff, d)
+        if abs(band.frequency - cutoff) > 1 { band.frequency = cutoff }
+    }
+
     func makePitchedVoice(format: AVAudioFormat) -> (AVAudioPlayerNode, AVAudioUnitVarispeed) {
         let voice = AVAudioPlayerNode()
         let speed = AVAudioUnitVarispeed()

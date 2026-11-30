@@ -170,6 +170,22 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
                     }
                 }
+                GroupBox("Slow motion") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Race speed",
+                            value: $tuning.raceSpeed,
+                            range: TrackTuningSnapshot.raceSpeedRange,
+                            step: 0.05,
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How fast the race clock runs. The physics never change, only how many ticks fly each second."
+                        )
+                        .accessibilityIdentifier("race-speed-slider")
+                        Toggle("Full-speed sprints on long straights", isOn: $tuning.sprintStraights)
+                            .tint(.green)
+                            .accessibilityIdentifier("sprint-toggle")
+                    }
+                }
                 GroupBox("Derby") {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Weapon refire, solo (seconds)", value: $tuning.refireSeconds, range: 0.3 ... 1.5, step: 0.05, detail: "Wait between shots of bolt or beam. Online races use the default.")

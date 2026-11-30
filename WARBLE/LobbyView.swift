@@ -232,6 +232,16 @@ struct LobbyView: View {
             Toggle("CRASH OUT", isOn: $tuning.crashOutMode)
                 .tint(.orange)
                 .accessibilityIdentifier("lobby-crash-out")
+            Stepper(
+                "SPEED: \(Int((tuning.raceSpeed * 100).rounded()))%",
+                value: $tuning.raceSpeed,
+                in: TrackTuningSnapshot.raceSpeedRange,
+                step: 0.1
+            )
+                .accessibilityIdentifier("lobby-race-speed")
+            Toggle("SPRINTS", isOn: $tuning.sprintStraights)
+                .tint(.green)
+                .accessibilityIdentifier("lobby-sprints")
             Picker("FPS", selection: $tuning.onlineFrameRate) {
                 ForEach(OnlineFrameRate.choices, id: \.self) { rate in
                     Text("\(rate) FPS").tag(rate)

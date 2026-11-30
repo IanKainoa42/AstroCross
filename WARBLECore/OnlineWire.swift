@@ -173,7 +173,18 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// board draws at one rate, and snapshot deltas are compact `AC28`
     /// varint packets so an eight-car field gets 30 Hz snapshots in the
     /// 16 KB/s budget. An older peer cannot decode either.
-    public static let currentVersion: UInt16 = 69
+    /// 69: slow motion. Snapshots and deltas carry the host's race clock
+    /// (`timeScale`, `slowSeconds`), and `raceSpeed`/`bulletTime` rode the
+    /// race tuning.
+    /// 70: sprint straights replace bullet-time corners (the clock runs
+    /// full speed on long straights, slow motion everywhere else;
+    /// `bulletTime` → `sprintStraights` in the race tuning), and steering
+    /// makes up part of a slow clock (`TrackConfiguration.turnBoost`).
+    /// 71: editable builder jumps. Throw pockets carry an aim (`throwAim`),
+    /// rhythm pockets blend smoothly into the next, and berms are springy
+    /// (`bermSpring`, bermGrab/bermHold rework) -- built-in and online
+    /// track physics changed, so an older peer would fly different tracks.
+    public static let currentVersion: UInt16 = 71
 
     public var version: UInt16
     public var sequence: UInt64
@@ -374,6 +385,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     public var tick: UInt64
     public var phase: RacePhase
     public var elapsed: Double
+    /// The host's race clock (`TrackState.timeScale`) and the real seconds
+    /// it has added (`slowSeconds`): a guest runs its own clock on the one
+    /// and keys its smoothing by the other.
+    public var timeScale: Float = 1
+    public var slowSeconds: Double = 0
     public var lapsToWin: Int
     public var finishOrder: [UInt8]
     public var cars: [Float]
@@ -391,6 +407,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         tick = state.tick
         phase = state.phase
         elapsed = state.elapsed
+        timeScale = Float(state.timeScale)
+        // Rounded to what the wire carries, so a decoded snapshot equals it.
+        slowSeconds = Double(Float(state.slowSeconds))
         lapsToWin = state.lapsToWin
         finishOrder = state.finishOrder.map { UInt8(clamping: $0) }
         self.inputTicks = AcknowledgedTicks.packed(inputTicks, cars: state.cars.count)
@@ -451,6 +470,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case race = "r", tick = "t", phase = "p", elapsed = "e", lapsToWin = "l"
         case finishOrder = "f", cars = "c", inputTicks = "i", bolts = "b", ropes = "o"
+        case clock = "s"
     }
 
     // Binary plists store each array number as a separate object. Pack the
@@ -479,6 +499,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         try c.encode(tick, forKey: .tick)
         try c.encode(phase, forKey: .phase)
         try c.encode(elapsed, forKey: .elapsed)
+        // One 8-byte blob, not two plist numbers: a worst-case keyframe sits
+        // a few bytes under Game Center's unreliable ceiling.
+        try c.encode(Self.packed([timeScale.bitPattern, Float(slowSeconds).bitPattern]), forKey: .clock)
         try c.encode(lapsToWin, forKey: .lapsToWin)
         try c.encode(finishOrder, forKey: .finishOrder)
         try c.encode(Self.packed(cars.map(\.bitPattern)), forKey: .cars)
@@ -493,6 +516,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         tick = try c.decode(UInt64.self, forKey: .tick)
         phase = try c.decode(RacePhase.self, forKey: .phase)
         elapsed = try c.decode(Double.self, forKey: .elapsed)
+        let clock = try Self.unpacked(c.decode(Data.self, forKey: .clock))
+        guard clock.count == 2 else { throw WireProtocolError.malformed }
+        timeScale = Float(bitPattern: clock[0])
+        slowSeconds = Double(Float(bitPattern: clock[1]))
         lapsToWin = try c.decode(Int.self, forKey: .lapsToWin)
         finishOrder = try c.decode([UInt8].self, forKey: .finishOrder)
         cars = try Self.unpacked(c.decode(Data.self, forKey: .cars)).map(Float.init(bitPattern:))
@@ -556,6 +583,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         state.tick = tick
         state.phase = phase
         state.elapsed = elapsed
+        // Peer-supplied: clamp to what a host can produce so a bad packet
+        // can never blow up the guest's tick maths.
+        state.timeScale = timeScale.isFinite ? min(1, max(0.05, Double(timeScale))) : 1
+        state.slowSeconds = slowSeconds.isFinite ? min(1e7, max(0, slowSeconds)) : 0
         state.finishOrder = finishOrder.map(Int.init)
         state.bolts = stride(from: 0, to: bolts.count - 3, by: 4).map { at in
             Bolt(

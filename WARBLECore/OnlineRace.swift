@@ -151,6 +151,8 @@ public enum OnlineSeating {
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
+        race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
+        race.sprintStraights = tuning.sprintStraights
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race
@@ -488,7 +490,9 @@ public struct RaceSmoothing: Sendable {
     /// The delay the field is drawn at, for the HUD.
     public var delay: TimeInterval { currentDelay }
 
-    private func hostTime(_ state: TrackState) -> Double { Double(state.tick) * stepDuration }
+    /// Real seconds on the host's clock: a slow-motion race books more of
+    /// them per tick (`TrackState.slowSeconds`).
+    private func hostTime(_ state: TrackState) -> Double { state.realSeconds(stepDuration: stepDuration) }
 
     public mutating func insert(_ state: TrackState, arrivedAt: TimeInterval) {
         let sample = arrivedAt - hostTime(state)
@@ -586,7 +590,9 @@ public struct RaceSmoothing: Sendable {
         let lastTime = hostTime(last.state)
         if target >= lastTime || keyframes.count == 1 {
             var shown = last.state
-            let lead = last.state.phase == .countdown ? 0 : min(max(0, target - lastTime), maximumLead)
+            // Real seconds ahead of the newest snapshot, flown at its clock.
+            let lead = last.state.phase == .countdown ? 0
+                : min(max(0, target - lastTime), maximumLead) * last.state.timeScale
             for index in shown.cars.indices {
                 shown.cars[index].position += shown.cars[index].velocity * lead
             }

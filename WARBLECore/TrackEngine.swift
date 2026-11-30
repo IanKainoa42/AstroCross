@@ -108,6 +108,7 @@ public struct TrackEngine: Sendable {
             deformation: RailDeformation(sampleCount: track.samples.count),
             rutMap: TrackRutMap(sampleCount: track.samples.count)
         )
+        state.timeScale = configuration.baseSpeed
     }
 
     /// Speed a full toss adds as it throws a ship off the lip (10%),
@@ -538,6 +539,7 @@ public struct TrackEngine: Sendable {
                 state.phase = .racing
                 goGreen(inputs: inputs, events: &events)
             }
+            advanceClock()
             state.tick &+= 1
             lastEvents = events
             return
@@ -587,8 +589,52 @@ public struct TrackEngine: Sendable {
                 botDrivers[car].noteImpact(at: state.elapsed)
             }
         }
+        advanceClock()
         state.tick &+= 1
         lastEvents = events
+    }
+
+    /// Books this tick's real seconds at the clock it flew at, then eases the
+    /// clock toward `timeScaleTarget`. Deterministic from the state, so a
+    /// guest reads the same clock off the snapshot.
+    private mutating func advanceClock() {
+        let dt = configuration.stepDuration
+        let scale = max(0.05, state.timeScale)
+        state.slowSeconds += dt * (1 / scale - 1)
+        state.timeScale = Self.eased(state.timeScale, toward: timeScaleTarget, configuration: configuration)
+    }
+
+    /// One tick of the clock's ease: up to the sprint clock over
+    /// `sprintUpSeconds`, back down over `sprintDownSeconds` of game time.
+    static func eased(_ scale: Double, toward target: Double, configuration: TrackConfiguration) -> Double {
+        let gap = max(0.01, abs(configuration.sprintSpeed - configuration.baseSpeed))
+        let dt = configuration.stepDuration
+        if scale > target {
+            return max(target, scale - gap * dt / max(dt, configuration.sprintDownSeconds))
+        }
+        return min(target, scale + gap * dt / max(dt, configuration.sprintUpSeconds))
+    }
+
+    /// The clock this tick eases toward: slow motion, except full speed
+    /// while every pilot still racing -- never a bot, they are not who the
+    /// slow motion is for -- is on a sprint straight. One pilot in a corner
+    /// keeps the whole field slow, so nobody's corner is ever sped up.
+    public var timeScaleTarget: Double {
+        Self.timeScaleTarget(state: state, track: track, configuration: configuration, pilots: humanSeats)
+    }
+
+    public static func timeScaleTarget(state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, pilots: Int) -> Double {
+        guard configuration.sprintStraights, state.phase == .racing else { return configuration.baseSpeed }
+        var racing = 0
+        for index in 0 ..< min(pilots, state.cars.count) {
+            let car = state.cars[index]
+            guard !car.wrecked, car.finishSeconds == nil else { continue }
+            guard track.sprintZone.indices.contains(car.sampleIndex), track.sprintZone[car.sampleIndex] else {
+                return configuration.baseSpeed
+            }
+            racing += 1
+        }
+        return racing > 0 ? configuration.sprintSpeed : configuration.baseSpeed
     }
 
     /// Every ship is in: over the line or wrecked. Nothing left to race.
@@ -791,6 +837,7 @@ public struct TrackEngine: Sendable {
 
     static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration
+        let turnRate = configuration.torqueRate * configuration.turnBoost
         var car = ship
         guard !car.wrecked else {
             car.velocity = .zero
@@ -809,7 +856,7 @@ public struct TrackEngine: Sendable {
             car.heading += sin(car.lapClock * 45) * configuration.stunWobble * dt
             car.stunSeconds = max(0, car.stunSeconds - dt)
         }
-        car.heading += torque * configuration.torqueRate * steer * dt
+        car.heading += torque * turnRate * steer * dt
         car.heading += configuration.wobble(damage: car.damage, lapClock: car.lapClock) * dt
         if car.spin != 0 {
             car.heading += car.spin * dt
@@ -833,7 +880,7 @@ public struct TrackEngine: Sendable {
                 car.counterTurnRadians = 0
             }
             if car.counterBurnArmed, abs(torque) > 0.001 {
-                car.counterTurnRadians += torque * configuration.torqueRate * steer * dt
+                car.counterTurnRadians += torque * turnRate * steer * dt
             }
             if car.counterBurnArmed, abs(car.counterTurnRadians) >= configuration.counterTurnRadians {
                 car.counterBurnArmed = false
@@ -1755,7 +1802,8 @@ public struct TrackEngine: Sendable {
         let wantHeading = atan2(burn.y, burn.x)
         var headingError = wantHeading - car.heading
         headingError = atan2(sin(headingError), cos(headingError))
-        let perTick = configuration.torqueRate * configuration.steering(damage: car.damage) * configuration.stepDuration
+        let perTick = configuration.torqueRate * configuration.turnBoost
+            * configuration.steering(damage: car.damage) * configuration.stepDuration
         let torque = max(-1, min(1, headingError / max(perTick, 1e-9)))
 
         // Burn whenever it is under the speed it wants. The deadband alone
