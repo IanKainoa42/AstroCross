@@ -173,7 +173,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// board draws at one rate, and snapshot deltas are compact `AC28`
     /// varint packets so an eight-car field gets 30 Hz snapshots in the
     /// 16 KB/s budget. An older peer cannot decode either.
-    public static let currentVersion: UInt16 = 68
+    public static let currentVersion: UInt16 = 69
 
     public var version: UInt16
     public var sequence: UInt64
