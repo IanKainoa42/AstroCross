@@ -484,6 +484,7 @@ public extension TrackEngine {
         if !ship.wrecked {
             let grip = slip(ship, track: track, configuration: configuration, deformation: deformation)
             flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
+            flown = tossLandingAssist(flown, track: track, configuration: configuration)
         }
         var events: [TrackEvent] = []
         let pull = pullTrigger(&flown, trigger: &arms.trigger, control: control, roped: arms.rope != nil,

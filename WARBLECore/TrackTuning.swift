@@ -100,8 +100,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bendPerHit: Double = 0.15,
         hullDamage: Bool = true,
         crashOutMode: Bool = true,
-        crashOutWallSpeed: Double = 3.0,
-        crashOutShipSpeed: Double = 4.5,
+        crashOutWallSpeed: Double = 4.2,
+        crashOutShipSpeed: Double = 7.0,
         wreckAtFullDamage: Bool = true,
         refireSeconds: Double = 0.58,
         damagePerHit: Double = 0.02,
@@ -296,8 +296,8 @@ public final class TrackTuningStore {
         static let shipScale = "warble.shipScale4"
         static let hullDamage = "warble.hullDamage3"
         static let crashOutMode = "warble.crashOutMode1"
-        static let crashOutWallSpeed = "warble.crashOutWallSpeed3"
-        static let crashOutShipSpeed = "warble.crashOutShipSpeed2"
+        static let crashOutWallSpeed = "warble.crashOutWallSpeed4"
+        static let crashOutShipSpeed = "warble.crashOutShipSpeed3"
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
         static let refireSeconds = "warble.refireSeconds2"
         static let drift = "warble.drift.v4"
