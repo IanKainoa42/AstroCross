@@ -77,7 +77,12 @@ final class SoundBank {
     private var rumbleVoice: AVAudioPlayerNode?
     private var rumbleSpeed: AVAudioUnitVarispeed?
     private var rumbleBuffer: AVAudioPCMBuffer?
+    private var loopVoice: AVAudioPlayerNode?
+    private var loopSpeed: AVAudioUnitVarispeed?
+    /// Smoothed fraction of terminal speed.
     private var speedShare: Float = 0
+    /// RPM bed: gas pulls it up before speed catches; coasting lets it fall.
+    private var rpmShare: Float = 0
 
     private init() {}
 
@@ -112,6 +117,10 @@ final class SoundBank {
         rumbleSpeed = wSpeed
         // Rendered from Vital: E1, 6 Hz filter wobble, noise, loops in 4 s.
         rumbleBuffer = Self.load("engineGrowl", into: format, looping: true)
+
+        let (lVoice, lSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
+        loopVoice = lVoice
+        loopSpeed = lSpeed
     }
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
@@ -142,17 +151,24 @@ final class SoundBank {
         let running = SpatialAudioCenter.shared.ensureRunning()
         let step = Float(max(0, min(dt, 0.1)))
         // Past terminal (a kicker, a slope) still climbs, up to 1.4x.
-        let targetShare = Float(max(0, min(speed / 1.4, 1)))
-        speedShare += (targetShare - speedShare) * min(1, step / 0.12)
-        let speedRate = (1 + Self.speedPitchClimb * speedShare) * clockRate
+        let targetSpeed = Float(max(0, min(speed / 1.4, 1)))
+        speedShare = Self.approach(speedShare, targetSpeed, step: step, up: Self.speedSpoolUp, down: Self.speedSpoolDown)
 
         // 1. Subtle background torch layer
-        // Spools up quickly when throttle is pressed; gently coasts down on release
         if pressed {
-            bgSpool = min(1.0, bgSpool + step / 0.10)
+            bgSpool = min(1.0, bgSpool + step / Self.spoolUp)
         } else {
-            bgSpool = max(0.0, bgSpool - step / 0.16)
+            bgSpool = max(0.0, bgSpool - step / Self.spoolDown)
         }
+
+        // Throttle winds RPM before the ship is fast; speed still wins on long
+        // straights and coasting bleeds the note down after lifting.
+        let throttleRPM = pow(bgSpool, 0.72) * 0.95
+        let targetRPM = pressed ? max(speedShare, throttleRPM) : speedShare
+        rpmShare = Self.approach(rpmShare, targetRPM, step: step, up: Self.rpmSpoolUp, down: Self.rpmSpoolDown)
+        let speedRate = (1 + Self.speedPitchClimb * rpmShare) * clockRate
+        let engineOn = rpmShare > 0.02 || bgSpool > 0.001
+        let presence = max(rpmShare, bgSpool * 0.22)
 
         if let bg = bgVoice, let buffer = buffers[.thrustersBackgroundLayer] {
             if bgSpool > 0.001 {
@@ -201,14 +217,14 @@ final class SoundBank {
             }
         }
 
-        // 3. Growl: the RPM note, heavy at a crawl and climbing with speed.
+        // 3. Growl: the RPM note, heavy at a crawl and climbing with rpmShare.
         if let rumble = rumbleVoice, let buffer = rumbleBuffer {
-            if bgSpool > 0.001 {
+            if engineOn {
                 rumble.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-                let rumbleRate = 1 + Self.rumblePitchClimb * speedShare
+                let rumbleRate = 1 + Self.rumblePitchClimb * rpmShare
                 // Swell as the note passes a fifth and an octave.
                 let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
-                rumble.volume = 0.6 * bgSpool * (0.45 + 0.55 * speedShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
+                rumble.volume = 0.6 * presence * (0.4 + 0.6 * rpmShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
                 rumbleSpeed?.rate = rumbleRate * clockRate
                 if !rumble.isPlaying, running {
                     rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
@@ -216,6 +232,21 @@ final class SoundBank {
                 }
             } else if rumble.isPlaying {
                 rumble.stop()
+            }
+        }
+
+        // 4. Two-stroke bed: slow idle to flat-out under the growl.
+        if let loop = loopVoice, let buffer = buffers[.engineLoop] {
+            if engineOn {
+                loop.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+                loop.volume = Self.loopPeakVolume * pow(presence, 0.82) * Float(masterVolume * engineVolume) * 0.5
+                loopSpeed?.rate = (Self.loopBaseRate + Self.loopRateClimb * rpmShare) * clockRate
+                if !loop.isPlaying, running {
+                    loop.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+                    loop.play()
+                }
+            } else if loop.isPlaying {
+                loop.stop()
             }
         }
     }
@@ -238,7 +269,9 @@ final class SoundBank {
         bgVoice?.stop()
         revVoice?.stop()
         rumbleVoice?.stop()
+        loopVoice?.stop()
         speedShare = 0
+        rpmShare = 0
         bgSpool = 0
         revSpool = 0
         revSustainTime = 0
@@ -266,6 +299,24 @@ final class SoundBank {
     /// Slow motion sinks the engine: √(timeScale), set by `TrackScene`.
     var clockRate: Float = 1
     private static let rumblePitchClimb: Float = 1.0 // 6 Hz wobble at a crawl, 12 Hz flat out
+
+    private static func approach(_ current: Float, _ target: Float, step: Float, up: Float, down: Float) -> Float {
+        let tau = target > current ? up : down
+        return current + (target - current) * min(1, step / max(tau, 1e-4))
+    }
+
+    /// Throttle on/off for the torch and rev layers.
+    private static let spoolUp: Float = 0.16
+    private static let spoolDown: Float = 0.22
+    /// Speed and RPM note: slower climbs, gentler coasts.
+    private static let speedSpoolUp: Float = 0.34
+    private static let speedSpoolDown: Float = 0.28
+    private static let rpmSpoolUp: Float = 0.42
+    private static let rpmSpoolDown: Float = 0.32
+    private static let loopPeakVolume: Float = 0.88
+    /// Loop pitch and playback speed climb for the two-stroke engine sound.
+    private static let loopBaseRate: Float = 0.95
+    private static let loopRateClimb: Float = 0.45
 
     private static let loopSeconds = 2.0
     private static let loopFadeSeconds = 0.03
