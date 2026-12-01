@@ -1,0 +1,116 @@
+import Foundation
+
+/// A steadied round-trip time. A ping is one sample a second and a single
+/// slow one is noise; steering the guest's clock by every sample made the
+/// lead jump about with it.
+public struct RoundTripEstimator: Equatable, Sendable {
+    /// How much of each new sample is taken in.
+    public static let weight = 0.2
+    /// Until the first ping lands, assume a typical Game Center cellular RTT
+    /// so the guest does not fly with only `GuestClock.margin` of lead.
+    public static let bootstrapMilliseconds: Double = 180
+    /// Recent raw pings kept for a jitter estimate.
+    public static let jitterSampleLimit = 8
+
+    public private(set) var milliseconds: Double?
+    public private(set) var samples: [Double] = []
+
+    public init() {}
+
+    /// Spread of recent raw pings, in milliseconds. Zero until two samples.
+    public var jitterMilliseconds: Double {
+        guard samples.count >= 2 else { return 0 }
+        let mean = samples.reduce(0, +) / Double(samples.count)
+        let variance = samples.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(samples.count)
+        return variance.squareRoot()
+    }
+
+    public mutating func record(_ sample: Double) {
+        guard sample >= 0 else { return }
+        milliseconds = milliseconds.map { $0 + (sample - $0) * Self.weight } ?? sample
+        samples.append(sample)
+        if samples.count > Self.jitterSampleLimit {
+            samples.removeFirst(samples.count - Self.jitterSampleLimit)
+        }
+    }
+
+    /// The round trip in simulation ticks, rounded up. Before the first ping
+    /// the bootstrap RTT is used, not zero.
+    public func ticks(stepsPerSecond: Double = 120) -> UInt64 {
+        let sample = milliseconds ?? Self.bootstrapMilliseconds
+        let ticks = (sample * stepsPerSecond / 1000).rounded(.up)
+        // Saturate: a NaN or huge clock must never trap the conversion.
+        guard ticks.isFinite, ticks > 0 else { return 0 }
+        return UInt64(min(ticks, 1e9))
+    }
+
+    public mutating func reset() {
+        milliseconds = nil
+        samples = []
+    }
+}
+
+/// How far ahead of the host's snapshot a guest may run its own prediction
+/// clock before corrections pull it back.
+public enum GuestClock {
+    /// Ticks of headroom on top of the round trip so a slightly late pad
+    /// packet still matches what the host will fly.
+    public static let margin: UInt64 = 4
+    /// How far past its target the guest may drift before it is eased back.
+    public static let slack: UInt64 = 6
+    /// The longest lead ever asked for, whatever the round trip claims.
+    public static let maximumLead: UInt64 = 90
+
+    public static func lead(roundTripTicks: UInt64) -> UInt64 {
+        min(roundTripTicks + margin, maximumLead)
+    }
+
+    /// The tick the guest should carry after a snapshot lands: jump forward
+    /// if it has fallen behind, creep back one tick if it has run too far
+    /// ahead, else leave it alone so the clock does not stutter.
+    public static func target(predicted: UInt64, authoritative: UInt64, roundTripTicks: UInt64) -> UInt64 {
+        let desired = authoritative + lead(roundTripTicks: roundTripTicks)
+        if predicted + slack < desired { return desired }
+        if predicted > desired + slack { return predicted - 1 }
+        return predicted
+    }
+}
+
+/// Counters a guest board uses to see how the link is behaving on-device.
+public struct GuestIngressStats: Equatable, Sendable {
+    public private(set) var snapshotsReceived: UInt64 = 0
+    public private(set) var lastSnapshotTick: UInt64?
+    /// Smoothed snapshots per second from recent arrivals.
+    public private(set) var snapshotRateHz: Double = 0
+    /// How far the guest's clock has run past the latest authoritative tick.
+    public private(set) var bufferDepthTicks: UInt64 = 0
+    public private(set) var lastCorrection: Double = 0
+    private var recentArrivals: [TimeInterval] = []
+
+    public init() {}
+
+    public mutating func recordSnapshot(authoritativeTick: UInt64, guestTick: UInt64, at time: TimeInterval, correction: Double = 0) {
+        snapshotsReceived &+= 1
+        lastSnapshotTick = authoritativeTick
+        bufferDepthTicks = guestTick > authoritativeTick ? guestTick - authoritativeTick : 0
+        if correction > 0 { lastCorrection = correction }
+        recentArrivals.append(time)
+        if recentArrivals.count > 8 { recentArrivals.removeFirst(recentArrivals.count - 8) }
+        guard recentArrivals.count >= 2,
+              let first = recentArrivals.first,
+              let last = recentArrivals.last,
+              last > first else { return }
+        let span = last - first
+        let arrivals = Double(recentArrivals.count - 1)
+        snapshotRateHz = span > 0 ? arrivals / span : 0
+    }
+
+    public mutating func reset() {
+        snapshotsReceived = 0
+        lastSnapshotTick = nil
+        snapshotRateHz = 0
+        bufferDepthTicks = 0
+        lastCorrection = 0
+        recentArrivals = []
+    }
+}

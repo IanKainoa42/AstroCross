@@ -30,6 +30,10 @@ public struct TrackGeometry: Equatable, Sendable {
     public let rightWidth: [Double]
     /// Signed bend of the centreline in radians per unit, positive left.
     public let curvature: [Double]
+    /// Sprint strength 0...1 per sample: how far toward full race-clock speed
+    /// this road eases. Straights and sweepers paint greener and run faster;
+    /// tight corners stay bare. Baked from curvature, fixed per track.
+    public let sprintZone: [Double]
     /// Samples inside a hairpin's bowl, where a rail facing back
     /// against the run is the end wall, not a tooth.
     public let inHairpin: [Bool]
@@ -49,6 +53,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Bank strength on each rail, independent of the inset depth.
     public let bermLeft: [Double]
     public let bermRight: [Double]
+    /// Builder-tuned hold and spring on painted berms, per sample.
+    public let bermHoldLeft: [Double]
+    public let bermHoldRight: [Double]
+    public let bermSquishLeft: [Double]
+    public let bermSquishRight: [Double]
     /// Cross-road bank strength of each outside berm.
     public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
@@ -103,6 +112,12 @@ public struct TrackGeometry: Equatable, Sendable {
     /// The offset from the centreline of a place set `across` the road.
     public func offset(across: Double, at index: Int) -> Double {
         across * (across >= 0 ? leftWidth[index] : rightWidth[index])
+    }
+
+    /// Pockets for one rhythm in lap flight order -- pin numbers, toss links,
+    /// and `layTosses` all use this order, not raw sample index.
+    public func rhythmPocketsInLapOrder(_ rhythm: Int) -> [RhythmPocket] {
+        rhythmPockets.filter { $0.rhythm == rhythm }
     }
 
     /// Arc length a bridge takes to climb up or come back down.
@@ -362,6 +377,10 @@ public struct TrackGeometry: Equatable, Sendable {
         var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
+        var bermHoldLeft = bermLeft
+        var bermHoldRight = bermLeft
+        var bermSquishLeft = bermLeft
+        var bermSquishRight = bermLeft
         var bermBank = bermLeft
         var centerBerm = bermLeft
         var slopeAcross = bermLeft
@@ -399,8 +418,16 @@ public struct TrackGeometry: Equatable, Sendable {
                 let felt = Self.bermRun(run, at: s, length: laid.length)
                 if run.side == .left {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
+                    if felt.strength > 0.01 {
+                        bermHoldLeft[index] = max(bermHoldLeft[index], felt.strength * run.hold)
+                        bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * run.squish)
+                    }
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
+                    if felt.strength > 0.01 {
+                        bermHoldRight[index] = max(bermHoldRight[index], felt.strength * run.hold)
+                        bermSquishRight[index] = max(bermSquishRight[index], felt.strength * run.squish)
+                    }
                 }
                 if insideRuns == nil {
                     centerBerm[index] = max(centerBerm[index], felt.center)
@@ -518,6 +545,7 @@ public struct TrackGeometry: Equatable, Sendable {
         rightWidth = right
         self.curvature = curvature
         self.inHairpin = inHairpin
+        sprintZone = Self.sprintZones(curvature: curvature, inHairpin: inHairpin, segments: segments)
         self.hairpinHill = hairpinHill
         self.bankTurn = bankTurn
         self.height = height
@@ -528,6 +556,10 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         self.bermLeft = bermLeft
         self.bermRight = bermRight
+        self.bermHoldLeft = bermHoldLeft
+        self.bermHoldRight = bermHoldRight
+        self.bermSquishLeft = bermSquishLeft
+        self.bermSquishRight = bermSquishRight
         self.bermBank = bermBank
         self.centerBerm = centerBerm
         slope = slopeAcross
@@ -1074,6 +1106,75 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
         return keys[0].width
+    }
+
+    /// Smoothed |bend| over `sprintWindow` either side sets how straight a
+    /// sample is. Straights and wide sweepers sprint; hairpins never do.
+    /// Run length scales strength (short straights are a little green); taper
+    /// after corners and before the next turn-in lines up with clock ease.
+    static let sprintWindow = 0.12
+    /// Bend at or below this reads as full straightness; above `sprintBendCeiling` is tight corner.
+    static let sprintBendLo = 0.03
+    static let sprintBendCeiling = 0.26
+    static let sprintMinShort = 1.0
+    static let sprintMinFull = 4.0
+    static let sprintSweeperShare = 0.38
+    static let sprintExit = 0.5
+    static let sprintBrake = 1.2
+    static let sprintStrengthFloor = 0.02
+
+    static func sprintZones(curvature: [Double], inHairpin: [Bool], segments: [Double]) -> [Double] {
+        let count = curvature.count
+        guard count > 2 else { return Array(repeating: 0, count: count) }
+        var bendShare = Array(repeating: 0.0, count: count)
+        for index in 0 ..< count {
+            guard !inHairpin[index] else { continue }
+            var sum = abs(curvature[index]) * segments[index]
+            var walked = segments[index]
+            var back = index
+            var ahead = index
+            var reach = 0.0
+            while reach < sprintWindow {
+                back = (back - 1 + count) % count
+                ahead = (ahead + 1) % count
+                if back == index || ahead == index { break }
+                sum += abs(curvature[back]) * segments[back] + abs(curvature[ahead]) * segments[ahead]
+                walked += segments[back] + segments[ahead]
+                reach += segments[ahead]
+            }
+            let avgBend = sum / max(walked, 1e-9)
+            let straight = 1 - smoothstep(sprintBendLo, sprintBendCeiling, avgBend)
+            bendShare[index] = straight
+        }
+        let open = bendShare.map { $0 > sprintStrengthFloor }
+        var strength = Array(repeating: 0.0, count: count)
+        guard let corner = (0 ..< count).first(where: { !open[$0] }) else { return strength }
+        var offset = 1
+        while offset <= count {
+            let first = (corner + offset) % count
+            guard open[first] else { offset += 1; continue }
+            var run: [Int] = []
+            while offset <= count, open[(corner + offset) % count] {
+                run.append((corner + offset) % count)
+                offset += 1
+            }
+            let runLength = run.reduce(0.0) { $0 + segments[$1] }
+            let lengthShare = sprintSweeperShare
+                + (1 - sprintSweeperShare) * smoothstep(sprintMinShort, sprintMinFull, runLength)
+            var along = 0.0
+            for index in run {
+                let enter = smoothstep(0, sprintExit, along)
+                let exit = smoothstep(0, sprintBrake, runLength - along - segments[index])
+                let sample = bendShare[index] * lengthShare * enter * exit
+                strength[index] = max(strength[index], sample)
+                along += segments[index]
+            }
+        }
+        for index in 0 ..< count where bendShare[index] > sprintStrengthFloor {
+            let sweeper = bendShare[index] * sprintSweeperShare
+            strength[index] = max(strength[index], sweeper)
+        }
+        return strength.map { min(1, max(0, $0)) }
     }
 
     static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

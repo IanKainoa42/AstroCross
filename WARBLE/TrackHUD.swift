@@ -135,6 +135,20 @@ struct TrackHUD: View {
                 .accessibilityIdentifier("hud-link")
             }
         }
+        #if DEBUG
+        .overlay(alignment: .bottomLeading) {
+            if session.debugFPS > 0 {
+                Text("\(session.debugFPS) FPS")
+                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(.green.opacity(0.9))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("hud-fps")
+            }
+        }
+        #endif
         .padding(.horizontal, 18)
         .padding(.top, 8)
         .foregroundStyle(.white)

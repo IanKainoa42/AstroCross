@@ -1,11 +1,22 @@
 import QuartzCore
+import SpriteKit
 import SwiftUI
+import UIKit
+import WARBLECore
 
 /// A display link that hands its timestamp back on the main actor.
 @MainActor
 final class FrameDriver: NSObject {
     private let onFrame: @MainActor (CFTimeInterval) -> Void
     private var displayLink: CADisplayLink?
+    /// Full ProMotion in the race; cap at 60 on the pause card to save power.
+    var racing = true { didSet { applyPreferredRate() } }
+    /// Online: the host's pick (30/60/120), held as a fixed rate on every
+    /// board, iPad included. `nil` is solo's ProMotion behaviour.
+    var onlineRate: Int? { didSet { applyPreferredRate() } }
+    /// The rate this board settled on, and whether Low Power Mode lowered
+    /// it, each time it is applied.
+    var onRateApplied: (@MainActor (_ rate: Int, _ lowPowered: Bool) -> Void)?
 
     init(onFrame: @escaping @MainActor (CFTimeInterval) -> Void) {
         self.onFrame = onFrame
@@ -13,12 +24,48 @@ final class FrameDriver: NSObject {
 
     func start() {
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
+        applyPreferredRate()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(powerStateChanged),
+            name: .NSProcessInfoPowerStateDidChange,
+            object: nil
+        )
+    }
+
+    @objc private func powerStateChanged() {
+        applyPreferredRate()
+    }
+
+    /// Re-read Low Power Mode after `start()` if the race loop is already running.
+    func refreshPreferredRate() {
+        applyPreferredRate()
+    }
+
+    private func applyPreferredRate() {
+        guard let displayLink else { return }
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        if let onlineRate {
+            let rate = OnlineFrameRate.effective(chosen: onlineRate, lowPowerMode: lowPower)
+            let fixed = Float(rate)
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: fixed, maximum: fixed, preferred: fixed)
+            displayLink.preferredFramesPerSecond = rate
+            onRateApplied?(rate, rate < OnlineFrameRate.clamped(onlineRate))
+            return
+        }
+        if !racing || lowPower {
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        } else {
+            // A minimum of 60 tells iOS it may hold ProMotion at 60 Hz for power.
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+            displayLink.preferredFramesPerSecond = 120
+        }
     }
 
     func stop() {
+        NotificationCenter.default.removeObserver(self)
         displayLink?.invalidate()
         displayLink = nil
     }
@@ -74,6 +121,42 @@ enum ArenaLayout {
             width: rect.width,
             height: rect.height
         )
+    }
+}
+
+/// SpriteKit view that asks for ProMotion frame pacing on the render thread.
+struct RaceSpriteView: UIViewRepresentable {
+    var scene: SKScene
+    /// Online: the host's rate, so SpriteKit draws no faster than the link.
+    var onlineFrameRate: Int? = nil
+
+    func makeUIView(context: Context) -> SKView {
+        let view = SKView()
+        view.ignoresSiblingOrder = true
+        view.isPaused = false
+        applyFrameRate(to: view)
+        view.presentScene(scene)
+        return view
+    }
+
+    func updateUIView(_ view: SKView, context: Context) {
+        applyFrameRate(to: view)
+        if view.scene !== scene {
+            view.presentScene(scene)
+        }
+    }
+
+    private func applyFrameRate(to view: SKView) {
+        if let onlineFrameRate {
+            view.preferredFramesPerSecond = OnlineFrameRate.effective(
+                chosen: onlineFrameRate,
+                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+            )
+        } else if ProcessInfo.processInfo.isLowPowerModeEnabled {
+            view.preferredFramesPerSecond = 60
+        } else {
+            view.preferredFramesPerSecond = 120
+        }
     }
 }
 

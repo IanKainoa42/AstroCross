@@ -72,6 +72,15 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var kickerDrive: Double
     /// Duration of the automatic burst after a 180°+ counter-turn.
     public var counterTurnBoostDuration: Double
+    /// Online only: the render rate every board draws at, 30, 60 or 120.
+    /// The host's pick rides seating and GO; solo ignores it.
+    public var onlineFrameRate: Int = OnlineFrameRate.defaultValue
+    /// The race clock against real time, 0.5–1.0: the whole field flies
+    /// slow motion. Physics per tick is untouched; fewer ticks go by a second.
+    public var raceSpeed: Double
+    /// Sprint straights: the clock runs full speed while every pilot is on
+    /// a long straight; slow motion everywhere else.
+    public var sprintStraights: Bool
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -79,7 +88,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
-        terminalSpeed: Double = 1.0,
+        terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
         shipScale: Double = 1.85,
@@ -110,7 +119,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         railScrape: Double = 0.5,
         kickerLaunch: Double = 0.55,
         kickerDrive: Double = 0.14,
-        counterTurnBoostDuration: Double = 0.9
+        counterTurnBoostDuration: Double = 0.9,
+        onlineFrameRate: Int = OnlineFrameRate.defaultValue,
+        raceSpeed: Double = TrackTuningSnapshot.defaultRaceSpeed,
+        sprintStraights: Bool = true
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -149,6 +161,17 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.kickerLaunch = kickerLaunch
         self.kickerDrive = kickerDrive
         self.counterTurnBoostDuration = counterTurnBoostDuration
+        self.onlineFrameRate = OnlineFrameRate.clamped(onlineFrameRate)
+        self.raceSpeed = Self.clampedRaceSpeed(raceSpeed)
+        self.sprintStraights = sprintStraights
+    }
+
+    public static let defaultRaceSpeed = 0.7
+    public static let raceSpeedRange: ClosedRange<Double> = 0.5 ... 1.0
+
+    public static func clampedRaceSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultRaceSpeed }
+        return min(max(value, raceSpeedRange.lowerBound), raceSpeedRange.upperBound)
     }
 
     public static let defaults = TrackTuningSnapshot()
@@ -157,6 +180,15 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0
+    /// Full-burn top speed in the original units, where 1.0 was the long-standing
+    /// default. 0.5 is half that speed; Race Tuning can set 0.1...3.0.
+    public static let defaultTerminalSpeed = 0.5
+    public static let terminalSpeedRange: ClosedRange<Double> = 0.1 ... 3.0
+
+    public static func clampedTerminalSpeed(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultTerminalSpeed }
+        return min(max(value, terminalSpeedRange.lowerBound), terminalSpeedRange.upperBound)
+    }
     /// What the race is actually run over: the pilot's pick, or on auto
     /// the track's own count (`TrackCatalog.laps(forLength:)`).
     public var racedLaps: Int { laps > 0 ? laps : TrackCatalog.laps(forLength: track.totalLength) }
@@ -165,7 +197,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         var configuration = TrackConfiguration()
         configuration.rivalCount = max(0, min(TrackEngine.maximumRivals, rivalCount))
         configuration.rivalPace = rivalPace
-        configuration.terminalSpeed = terminalSpeed
+        configuration.terminalSpeed = Self.clampedTerminalSpeed(terminalSpeed)
         configuration.driftGrip = drift
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
@@ -198,6 +230,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.kickerDrive = kickerDrive
         configuration.counterTurnBoostDuration = counterTurnBoostDuration.isFinite
             ? min(max(counterTurnBoostDuration, 0), 5) : 0.9
+        // Rides the host's tuning online, like the refire.
+        configuration.baseSpeed = Self.clampedRaceSpeed(raceSpeed)
+        configuration.sprintStraights = sprintStraights
         return configuration
     }
 }
@@ -245,6 +280,9 @@ public final class TrackTuningStore {
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
     public var kickerDrive: Double { didSet { defaults.set(kickerDrive, forKey: Keys.kickerDrive) } }
     public var counterTurnBoostDuration: Double { didSet { defaults.set(counterTurnBoostDuration, forKey: Keys.counterTurnBoostDuration) } }
+    public var onlineFrameRate: Int { didSet { defaults.set(onlineFrameRate, forKey: Keys.onlineFrameRate) } }
+    public var raceSpeed: Double { didSet { defaults.set(raceSpeed, forKey: Keys.raceSpeed) } }
+    public var sprintStraights: Bool { didSet { defaults.set(sprintStraights, forKey: Keys.sprintStraights) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -252,7 +290,7 @@ public final class TrackTuningStore {
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
-        static let terminalSpeed = "warble.terminalSpeed4"
+        static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
         static let shipScale = "warble.shipScale4"
@@ -286,6 +324,9 @@ public final class TrackTuningStore {
         static let kickerLaunch = "warble.kickerLaunch4"
         static let kickerDrive = "warble.kickerDrive3"
         static let counterTurnBoostDuration = "warble.counterTurnBoostDuration3"
+        static let onlineFrameRate = "warble.onlineFrameRate1"
+        static let raceSpeed = "warble.raceSpeed1"
+        static let sprintStraights = "warble.sprintStraights1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -300,7 +341,7 @@ public final class TrackTuningStore {
         races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
-        terminalSpeed = read(Keys.terminalSpeed, fallback.terminalSpeed)
+        terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
         shipScale = read(Keys.shipScale, fallback.shipScale)
@@ -332,6 +373,9 @@ public final class TrackTuningStore {
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
         kickerDrive = read(Keys.kickerDrive, fallback.kickerDrive)
         counterTurnBoostDuration = read(Keys.counterTurnBoostDuration, fallback.counterTurnBoostDuration)
+        onlineFrameRate = OnlineFrameRate.clamped(defaults.object(forKey: Keys.onlineFrameRate) as? Int ?? fallback.onlineFrameRate)
+        raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(read(Keys.raceSpeed, fallback.raceSpeed))
+        sprintStraights = defaults.object(forKey: Keys.sprintStraights) as? Bool ?? fallback.sprintStraights
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -372,7 +416,10 @@ public final class TrackTuningStore {
             railScrape: railScrape,
             kickerLaunch: kickerLaunch,
             kickerDrive: kickerDrive,
-            counterTurnBoostDuration: counterTurnBoostDuration
+            counterTurnBoostDuration: counterTurnBoostDuration,
+            onlineFrameRate: onlineFrameRate,
+            raceSpeed: raceSpeed,
+            sprintStraights: sprintStraights
         )
     }
 
@@ -415,5 +462,8 @@ public final class TrackTuningStore {
         kickerLaunch = fallback.kickerLaunch
         kickerDrive = fallback.kickerDrive
         counterTurnBoostDuration = fallback.counterTurnBoostDuration
+        onlineFrameRate = fallback.onlineFrameRate
+        raceSpeed = fallback.raceSpeed
+        sprintStraights = fallback.sprintStraights
     }
 }

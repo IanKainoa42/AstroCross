@@ -25,6 +25,7 @@ import simd
             "astrocross.bestlap.outerbowl",
             "astrocross.bestlap.sharkbait.v2",
             "astrocross.bestlap.shaveice",
+            "astrocross.bestlap.soggygram",
             "astrocross.bestlap.treblecliffs.v2",
             "astrocross.bestlap.warble.v2",
             "astrocross.bestlap.wetzel.v2",

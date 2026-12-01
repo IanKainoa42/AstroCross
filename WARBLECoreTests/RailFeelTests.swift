@@ -49,6 +49,9 @@ struct RailFeelTests {
         // defaults (wire v53) would test the fixtures, not the rail.
         configuration.terminalSpeed = 1.35
         configuration.torqueRate = 5.0
+        // And at the turn rate they were authored at: no slow-motion boost
+        // (wire v70), so `torqueRate` is the nose's rate per tick.
+        configuration.clockTurnShare = 0
         configuration.dragRate = 0.4
         tweak(&configuration)
         return configuration

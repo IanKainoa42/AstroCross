@@ -94,6 +94,9 @@ public enum OnlineMatchRole: Equatable, Sendable {
 
 public enum OnlineSeating {
     public static let maximumPilots = 4
+    /// Online races always fill to this many ships: pilots plus bots.
+    /// Offline still uses `TrackTuningSnapshot` / `TrackEngine.maximumRivals`.
+    public static let onlineField = 8
 
     public static func localHosts(localID: String, peerIDs: some Sequence<String>, role: OnlineMatchRole) -> Bool {
         switch role {
@@ -131,19 +134,27 @@ public enum OnlineSeating {
 
     /// Every online race flies on the standard feel, not whatever the host's
     /// solo sliders happen to be set to -- only the format (track, laps,
-    /// field size) and the host's cosmetic hull scale are theirs to choose.
-    /// A host sitting on a custom track races the first built-in instead:
-    /// customs stay solo, since no guest has one to draw.
+    /// race count, Crash Out), the host's terminal speed, and the cosmetic
+    /// hull scale are theirs to choose. The field is always `onlineField`
+    /// ships, bots filling whatever seats the pilots leave, so long as there
+    /// is room for every seated pilot. A host sitting on a custom track
+    /// races the first built-in instead: customs stay solo, since no guest
+    /// has one to draw.
     public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
         race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
         race.laps = tuning.laps
         race.races = tuning.races
         race.shipScale = tuning.shipScale
+        race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
+        race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
-        race.rivalCount = min(TrackEngine.maximumRivals, max(tuning.rivalCount, pilots - 1))
+        race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
+        race.sprintStraights = tuning.sprintStraights
+        let seats = max(pilots, onlineField)
+        race.rivalCount = seats - 1
         return race
     }
 
@@ -241,30 +252,74 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
 // MARK: - Gates and buffers
 
 public struct RemoteInputBuffer: Sendable {
-    public private(set) var latest: PlayerInput?
-    /// When `latest` arrived, on the receiver's own clock.
+    /// Pads by the tick they were sampled on, so the host can fly the exact
+    /// pad the guest flew at that tick. Redundant windows fill holes left
+    /// by a dropped packet.
+    private var byTick: [UInt64: PlayerInput] = [:]
+    public private(set) var newestTick: UInt64 = 0
+    /// When the last packet arrived, on the receiver's own clock.
     public private(set) var receivedAt: TimeInterval = 0
 
     public init() {}
 
+    public var latest: PlayerInput? { byTick[newestTick] }
+
+    /// Ticks already stored, so LATE can skip overlapping window samples.
+    public var storedTicks: Set<UInt64> { Set(byTick.keys) }
+
+    public func contains(_ tick: UInt64) -> Bool { byTick[tick] != nil }
+
     @discardableResult
     public mutating func accept(_ input: PlayerInput, at time: TimeInterval) -> Bool {
-        if let latest, input.tick <= latest.tick { return false }
-        latest = input
+        accept([input], at: time)
+    }
+
+    /// Merge a window of samples. Older ticks than `newestTick` are kept
+    /// when they fill a hole (a delayed packet repairing a drop). Already
+    /// stored ticks are left as they are.
+    @discardableResult
+    public mutating func accept(_ inputs: [PlayerInput], at time: TimeInterval) -> Bool {
+        guard !inputs.isEmpty else { return false }
+        var added = false
+        for input in inputs {
+            if byTick[input.tick] == nil {
+                byTick[input.tick] = input
+                added = true
+            }
+            if input.tick >= newestTick {
+                newestTick = input.tick
+            }
+        }
         receivedAt = time
-        return true
+        // Two windows plus slack, then the rest can go.
+        let keep = UInt64(LinkBudget.inputWindowTicks * 2 + 8)
+        if newestTick > keep {
+            let floor = newestTick - keep
+            byTick = byTick.filter { $0.key >= floor }
+        }
+        return added
     }
 
     /// The pilot's last input, or nil once it is too old to fly by -- and a
     /// car with no input flies on autopilot, so a dead link hands the ship to
     /// a bot instead of holding a burn into the rail.
     public func current(at time: TimeInterval, expiringAfter timeout: TimeInterval) -> PlayerInput? {
-        guard let latest, time - receivedAt < timeout else { return nil }
-        return latest
+        input(forTick: newestTick, at: time, expiringAfter: timeout)
+    }
+
+    /// The pad sampled at `tick`, or the last one at or before it (held).
+    public func input(forTick tick: UInt64, at time: TimeInterval, expiringAfter timeout: TimeInterval) -> PlayerInput? {
+        guard !byTick.isEmpty, time - receivedAt < timeout else { return nil }
+        if let exact = byTick[tick] { return exact }
+        guard let prior = byTick.keys.filter({ $0 <= tick }).max(),
+              var held = byTick[prior] else { return nil }
+        held.tick = tick
+        return held
     }
 
     public mutating func reset() {
-        latest = nil
+        byTick = [:]
+        newestTick = 0
         receivedAt = 0
     }
 }
@@ -435,7 +490,9 @@ public struct RaceSmoothing: Sendable {
     /// The delay the field is drawn at, for the HUD.
     public var delay: TimeInterval { currentDelay }
 
-    private func hostTime(_ state: TrackState) -> Double { Double(state.tick) * stepDuration }
+    /// Real seconds on the host's clock: a slow-motion race books more of
+    /// them per tick (`TrackState.slowSeconds`).
+    private func hostTime(_ state: TrackState) -> Double { state.realSeconds(stepDuration: stepDuration) }
 
     public mutating func insert(_ state: TrackState, arrivedAt: TimeInterval) {
         let sample = arrivedAt - hostTime(state)
@@ -533,7 +590,9 @@ public struct RaceSmoothing: Sendable {
         let lastTime = hostTime(last.state)
         if target >= lastTime || keyframes.count == 1 {
             var shown = last.state
-            let lead = last.state.phase == .countdown ? 0 : min(max(0, target - lastTime), maximumLead)
+            // Real seconds ahead of the newest snapshot, flown at its clock.
+            let lead = last.state.phase == .countdown ? 0
+                : min(max(0, target - lastTime), maximumLead) * last.state.timeScale
             for index in shown.cars.indices {
                 shown.cars[index].position += shown.cars[index].velocity * lead
             }
@@ -571,3 +630,32 @@ public struct RaceSmoothing: Sendable {
         return shown
     }
 }
+
+/// Whether a GameKit table is worth keeping, and what to do with a mid-race
+/// invite. GameKit-free so the empty-match hang and the ignored rejoin have
+/// tests without a simulator.
+public enum MatchDoor: Equatable, Sendable {
+    /// An invite search (or an accepted invite) can arrive from GameKit as
+    /// `[] · EXPECTING 0` before the other phone has connected. That used
+    /// to hang if we configured it with no door to wait on; build 120 then
+    /// rejected it at once and tore the match down while the invite was
+    /// still out. Hold the table when we are still waiting on someone.
+    public static func isHoldingForPlayers(role: OnlineMatchRole, outstandingInvites: Bool) -> Bool {
+        outstandingInvites || role != .automatch
+    }
+
+    /// A truly empty automatch (nobody here, nobody expected, no invite out)
+    /// should not be configured. An invite table with the same 0/0 counts
+    /// must be kept until the door or the connect watch gives up.
+    public static func shouldConfigure(players: Int, expected: Int, holdingForPlayers: Bool = false) -> Bool {
+        players > 0 || expected > 0 || holdingForPlayers
+    }
+
+    /// Mid-race incoming invites used to be dropped (`RACE IN PROGRESS`).
+    /// If this phone already has a table, add the sender and seat them at
+    /// the next vote; otherwise the invite can open a new join.
+    public static func seatMidRaceInviteAtNextVote(hasOpenTable: Bool) -> Bool {
+        hasOpenTable
+    }
+}
+

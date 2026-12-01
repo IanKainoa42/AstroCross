@@ -8,7 +8,7 @@ public struct LinkMeter: Sendable {
     public struct Report: Equatable, Sendable {
         public var seconds: Double
         public var frames: Int
-        /// Frames whose interval ran past `slowFrameSeconds`.
+        /// Frames whose interval ran past 1.5× the window's typical cadence.
         public var slowFrames: Int
         public var longestFrameMilliseconds: Double
         /// The longest a frame's own work (stepping, drawing prep) took.
@@ -19,14 +19,31 @@ public struct LinkMeter: Sendable {
         public var packetsOut: Int
         public var reliableBytesOut: Int
         public var snapshots: Int
+        /// Largest snapshot payload the host sent this window (unreliable only).
+        public var largestSnapshotBytes: Int
+        /// Snapshots that still cleared the budget after trimming and were dropped.
+        public var snapshotsDropped: Int
+        /// Snapshots sent with bolts or ropes stripped to fit the budget.
+        public var snapshotsTrimmed: Int
         /// The longest wait between two snapshots.
         public var longestSnapshotGapMilliseconds: Double
         public var corrections: Int
         public var meanCorrection: Double
         public var largestCorrection: Double
         public var snaps: Int
+        /// Plist / LZFSE decode times this window (ms), when measured off the main thread.
+        public var decodeMillisecondsP50: Double
+        public var decodeMillisecondsMax: Double
+        public var encodeMillisecondsP50: Double
+        public var encodeMillisecondsMax: Double
+        public var maxReplayStepsPerFrame: Int
+        public var carryoverFrames: Int
+        /// Agreed shared input delay at the close of the window.
+        public var inputDelayTicks: Int
+        /// Guest samples that arrived after their apply tick this window.
+        public var lateInputs: Int
 
-        /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0`
+        /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0 · REPLAY 8 CARRY 2`
         public func line(role: String) -> String {
             guard seconds > 0 else { return role }
             let fps = Double(frames) / seconds
@@ -39,10 +56,32 @@ public struct LinkMeter: Sendable {
             ]
             if snapshots > 0 {
                 parts.append("SNAP \(Int((Double(snapshots) / seconds).rounded()))/S GAP \(Int(longestSnapshotGapMilliseconds.rounded())) MS")
+                if largestSnapshotBytes > 0 || snapshotsDropped > 0 || snapshotsTrimmed > 0 {
+                    var snap = "SNAP MAX \(largestSnapshotBytes)B"
+                    if snapshotsTrimmed > 0 { snap += " TRIM \(snapshotsTrimmed)" }
+                    if snapshotsDropped > 0 { snap += " DROP \(snapshotsDropped)" }
+                    parts.append(snap)
+                }
             }
             if corrections > 0 {
                 parts.append("FIX \(Self.short(meanCorrection)) MAX \(Self.short(largestCorrection)) SNAPS \(snaps)")
             }
+            if decodeMillisecondsMax > 0 || encodeMillisecondsMax > 0 {
+                var wire = "WIRE"
+                if decodeMillisecondsMax > 0 {
+                    wire += " DEC \(Int(decodeMillisecondsP50.rounded()))/\(Int(decodeMillisecondsMax.rounded())) MS"
+                }
+                if encodeMillisecondsMax > 0 {
+                    wire += " ENC \(Int(encodeMillisecondsP50.rounded()))/\(Int(encodeMillisecondsMax.rounded())) MS"
+                }
+                parts.append(wire)
+            }
+            if maxReplayStepsPerFrame > 0 || carryoverFrames > 0 {
+                parts.append("REPLAY \(maxReplayStepsPerFrame) CARRY \(carryoverFrames)")
+            }
+            parts.append(
+                "SHARED \(inputDelayTicks)T \(SharedInputDelay.milliseconds(forTicks: inputDelayTicks))MS LATE \(lateInputs)"
+            )
             return parts.joined(separator: " · ")
         }
 
@@ -51,17 +90,23 @@ public struct LinkMeter: Sendable {
         }
 
         private static func short(_ value: Double) -> String { String(format: "%.2f", value) }
+
+        fileprivate static func percentile50(_ sorted: [Double]) -> Double {
+            guard !sorted.isEmpty else { return 0 }
+            return sorted[sorted.count / 2]
+        }
     }
 
-    /// A frame interval past this is a hitch the eye catches at 60 Hz.
-    public var slowFrameSeconds = 0.020
+    /// A frame is slow when its interval exceeds this times the window's
+    /// typical cadence (the median interval). Fixed 13 ms treated every 60 Hz
+    /// frame as a hitch (build 119's HUD: 298 SLOW at 60 FPS).
+    public var slowFrameMultiplier = 1.5
     public var windowSeconds = 5.0
 
     private var windowStart: TimeInterval?
     private var lastFrame: TimeInterval?
     private var lastSnapshot: TimeInterval?
     private var frames = 0
-    private var slowFrames = 0
     private var longestFrame = 0.0
     private var longestWork = 0.0
     private var bytesIn = 0
@@ -70,11 +115,24 @@ public struct LinkMeter: Sendable {
     private var packetsOut = 0
     private var reliableBytesOut = 0
     private var snapshots = 0
+    private var largestSnapshotBytes = 0
+    private var snapshotsDropped = 0
+    private var snapshotsTrimmed = 0
     private var longestSnapshotGap = 0.0
     private var corrections = 0
     private var correctionSum = 0.0
     private var largestCorrection = 0.0
     private var snaps = 0
+    private var decodeSamples: [Double] = []
+    private var encodeSamples: [Double] = []
+    private var maxReplaySteps = 0
+    private var carryoverFrames = 0
+    private var intervals: [Double] = []
+    private var inputDelayTicks = 0
+    private var lateInputs = 0
+    /// Late samples in the still-open window, plus the last closed report.
+    public var lateInputsInWindow: Int { lateInputs }
+    public var lastReportedLateInputs: Int { latest?.lateInputs ?? 0 }
 
     /// The last whole window's figures, kept until the next window closes.
     public private(set) var latest: Report?
@@ -97,12 +155,15 @@ public struct LinkMeter: Sendable {
         if let lastFrame {
             let interval = now - lastFrame
             frames += 1
-            if interval > slowFrameSeconds { slowFrames += 1 }
+            intervals.append(interval)
             longestFrame = max(longestFrame, interval)
         }
         lastFrame = now
         longestWork = max(longestWork, work)
         guard let windowStart, now - windowStart >= windowSeconds else { return nil }
+        let cadence = Report.percentile50(intervals.sorted())
+        let slowLimit = cadence * slowFrameMultiplier
+        let slowFrames = intervals.reduce(0) { $0 + ($1 > slowLimit ? 1 : 0) }
         let report = Report(
             seconds: now - windowStart,
             frames: frames,
@@ -115,16 +176,26 @@ public struct LinkMeter: Sendable {
             packetsOut: packetsOut,
             reliableBytesOut: reliableBytesOut,
             snapshots: snapshots,
+            largestSnapshotBytes: largestSnapshotBytes,
+            snapshotsDropped: snapshotsDropped,
+            snapshotsTrimmed: snapshotsTrimmed,
             longestSnapshotGapMilliseconds: longestSnapshotGap * 1000,
             corrections: corrections,
             meanCorrection: corrections > 0 ? correctionSum / Double(corrections) : 0,
             largestCorrection: largestCorrection,
-            snaps: snaps
+            snaps: snaps,
+            decodeMillisecondsP50: Report.percentile50(decodeSamples.sorted()),
+            decodeMillisecondsMax: decodeSamples.max() ?? 0,
+            encodeMillisecondsP50: Report.percentile50(encodeSamples.sorted()),
+            encodeMillisecondsMax: encodeSamples.max() ?? 0,
+            maxReplayStepsPerFrame: maxReplaySteps,
+            carryoverFrames: carryoverFrames,
+            inputDelayTicks: inputDelayTicks,
+            lateInputs: lateInputs
         )
         latest = report
         self.windowStart = now
         frames = 0
-        slowFrames = 0
         longestFrame = 0
         longestWork = 0
         bytesIn = 0
@@ -133,11 +204,20 @@ public struct LinkMeter: Sendable {
         packetsOut = 0
         reliableBytesOut = 0
         snapshots = 0
+        largestSnapshotBytes = 0
+        snapshotsDropped = 0
+        snapshotsTrimmed = 0
         longestSnapshotGap = 0
         corrections = 0
         correctionSum = 0
         largestCorrection = 0
         snaps = 0
+        decodeSamples = []
+        encodeSamples = []
+        maxReplaySteps = 0
+        carryoverFrames = 0
+        intervals = []
+        lateInputs = 0
         return report
     }
 
@@ -158,6 +238,15 @@ public struct LinkMeter: Sendable {
         lastSnapshot = now
     }
 
+    public mutating func recordSnapshotOutbound(bytes: Int, trimmed: Bool) {
+        largestSnapshotBytes = max(largestSnapshotBytes, bytes)
+        if trimmed { snapshotsTrimmed += 1 }
+    }
+
+    public mutating func recordSnapshotDropped() {
+        snapshotsDropped += 1
+    }
+
     /// A reconciliation of the guest's own ship: how far it moved, and
     /// whether it was a snap rather than an easing.
     public mutating func corrected(by distance: Double, snapped: Bool) {
@@ -165,6 +254,31 @@ public struct LinkMeter: Sendable {
         correctionSum += distance
         largestCorrection = max(largestCorrection, distance)
         if snapped { snaps += 1 }
+    }
+
+    public mutating func noteInputDelay(_ ticks: Int) {
+        inputDelayTicks = max(0, ticks)
+    }
+
+    public mutating func noteLateInputs(_ count: Int) {
+        lateInputs += max(0, count)
+    }
+
+    public mutating func recordDecode(milliseconds: Double) {
+        guard milliseconds > 0 else { return }
+        decodeSamples.append(milliseconds)
+    }
+
+    public mutating func recordEncode(milliseconds: Double) {
+        guard milliseconds > 0 else { return }
+        encodeSamples.append(milliseconds)
+    }
+
+    /// Guest reconcile replay work in one display frame, and whether carryover
+    /// was still active after it.
+    public mutating func replayed(steps: Int, inCarryover: Bool) {
+        maxReplaySteps = max(maxReplaySteps, steps)
+        if inCarryover { carryoverFrames += 1 }
     }
 }
 
@@ -196,6 +310,22 @@ public struct WearBudget: Sendable {
     public mutating func spent(_ bytes: Int, at now: TimeInterval) {
         refill(at: now)
         tokens -= Double(bytes)
+    }
+
+    /// Debits an estimate when a packet is enqueued, so `allows` cannot
+    /// pass another send while the first is still encoding (#25's deferred
+    /// `spent` let a second packet through).
+    @discardableResult
+    public mutating func reserve(_ bytes: Int, at now: TimeInterval) -> Int {
+        let reserved = max(0, bytes)
+        spent(reserved, at: now)
+        return reserved
+    }
+
+    /// After encode, credit or debit the difference between the reservation
+    /// and the bytes that actually went on the wire (0 if the send failed).
+    public mutating func reconcile(reserved: Int, actual: Int, at now: TimeInterval) {
+        spent(actual - reserved, at: now)
     }
 
     private mutating func refill(at now: TimeInterval) {

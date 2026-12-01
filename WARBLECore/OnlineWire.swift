@@ -11,9 +11,13 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's pads, keyed by the car they fly on the host's grid. Pads
     /// from an earlier race are thrown away: their ticks would block the new
     /// race's.
-    case input(seat: Int, race: Int, value: PlayerInput)
-    /// Unreliable, ~30 Hz: where every ship is.
+    case input(seat: Int, race: Int, values: [PlayerInput])
+    /// Unreliable, ~30 Hz: a full keyframe of where every ship is.
     case snapshot(RaceSnapshot)
+    /// Unreliable: residuals against an acked keyframe (wire v63).
+    case snapshotDelta(SnapshotDelta)
+    /// Unreliable, guest to host: the keyframe tick this board has applied.
+    case snapshotAck(tick: UInt64)
     /// Reliable: laps, finishes, sparks and knocks, in host car indices.
     case events([TrackEvent])
     /// Reliable, only when a rail has bent since the last one.
@@ -41,7 +45,12 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's pick for the next race.
     case vote(trackID: String)
     /// Host to every board, reliable: the vote is over, race on this setup.
-    case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix)
+    /// `inputDelayTicks` is the Smash-style shared delay D the host has
+    /// chosen: every car is applied at sampleTick + D. Default 0 is the
+    /// pre-delay (wire 65) feel, and lets older call sites compile.
+    case go(race: Int, tuning: TrackTuningSnapshot, series: GrandPrix, inputDelayTicks: Int = 0)
+    /// Host to every board, reliable: mid-race D has stepped (hysteresis).
+    case inputDelay(ticks: Int)
     /// A pilot's hull, by their car on the host's grid. Every board says its
     /// own with the handshake, and again if the hangar changes it at the
     /// table, so every phone draws the ship its pilot chose or bought.
@@ -143,9 +152,42 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 62: Gate Pick's triple ends in a shallower pocket (0.36 -> 0.28), so a
     /// ship pressed to the wall no longer wrecks on its exit face; a rhythm
     /// can keep every pocket on one wall (`Rhythm.oneWall`).
-    /// 63: thrust and gear spool on the gas; cruise drag eases in on the burn;
-    /// snapshots carry the spool for guest replay.
-    public static let currentVersion: UInt16 = 63
+    /// 63: snapshots are a keyframe plus residuals against an acked
+    /// keyframe (`snapshotDelta` / `snapshotAck`); an older peer cannot
+    /// reconstruct the race from a delta.
+    /// 64: Soggy Gram fingerprint only; input packets were still a binary
+    /// plist (~238 B at 60 Hz).
+    /// 65: high-frequency packets (inputs, snapshot acks, ping, pong) use
+    /// compact `AC28` framing. Inputs carry a 120 Hz window of packed pads
+    /// with run-length compression, so a dropped packet is repaired by the
+    /// next one. An older peer cannot read the compact body.
+    /// 66: Smash-style shared input delay. `.go` carries `inputDelayTicks`,
+    /// and mid-race updates ride a reliable `.inputDelay`. An older peer
+    /// would apply pads on a different tick and the host would have an
+    /// unfair advantage, so the handshake turns them away.
+    /// 67: default terminal speed is 0.5 (half of the previous 1.0 cap),
+    /// and the host's Race Tuning value (clamped 0.1...3.0) is copied into
+    /// the seating/GO snapshot so both boards simulate the same speed.
+    /// 68: the host's online frame rate (30/60/120) rides
+    /// `TrackTuningSnapshot.onlineFrameRate` in seating and GO so every
+    /// board draws at one rate, and snapshot deltas are compact `AC28`
+    /// varint packets so an eight-car field gets 30 Hz snapshots in the
+    /// 16 KB/s budget. An older peer cannot decode either.
+    /// 69: slow motion. Snapshots and deltas carry the host's race clock
+    /// (`timeScale`, `slowSeconds`), and `raceSpeed`/`bulletTime` rode the
+    /// race tuning.
+    /// 70: sprint straights replace bullet-time corners (the clock runs
+    /// full speed on long straights, slow motion everywhere else;
+    /// `bulletTime` → `sprintStraights` in the race tuning), and steering
+    /// makes up part of a slow clock (`TrackConfiguration.turnBoost`).
+    /// 71: skipped (an unpublished 131 branch also claimed it).
+    /// 72: editable builder jumps. Throw pockets carry an aim (`throwAim`),
+    /// builder-aimed rhythm pockets blend smoothly into the next, and berms
+    /// carry per-stretch hold and spring (`bermSpring`, bermGrab/bermHold
+    /// scaling). Built-in rhythms and blueprints keep their old geometry, but
+    /// the physics configuration and a custom track's lay-out changed, so an
+    /// older peer would fly different tracks.
+    public static let currentVersion: UInt16 = 72
 
     public var version: UInt16
     public var sequence: UInt64
@@ -163,42 +205,171 @@ public enum WireProtocolError: Error, Equatable, Sendable {
     case malformed
 }
 
+/// Enough of an envelope to refuse another build before the payload case
+/// is decoded (a v63 delta would otherwise look malformed to v62).
+struct WireVersionHeader: Decodable {
+    var version: UInt16
+}
+
 public struct WireCodec: Sendable {
     /// Game Center's documented ceiling for one unreliable packet.
     public static let unreliableBudget = 1000
 
     public init() {}
 
+    /// How a host trimmed a snapshot so it stayed on the unreliable channel.
+    public enum SnapshotWireTrim: Int, Sendable, Comparable {
+        case full = 0
+        case cappedWeapons = 1
+        case withoutRopes = 2
+        case withoutBolts = 3
+        case withoutWeapons = 4
+        case withoutWeaponsOrStandings = 5
+
+        public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    public struct UnreliableSnapshotEncoding: Sendable, Equatable {
+        public var data: Data
+        public var trim: SnapshotWireTrim
+        public var fitsUnreliable: Bool { data.count < WireCodec.unreliableBudget }
+    }
+
     public func encode(_ envelope: WireEnvelope) throws -> Data {
+        // Sanitize before either path so a gapped window never ships as a
+        // raw plist array (first-write-wins on the host would also leave
+        // stale ticks in a mixed compact/plist stream).
+        let envelope = try Self.preparedForSend(envelope)
+        do {
+            if let compact = try CompactWire.encode(envelope) {
+                return compact
+            }
+        } catch {
+            // Last resort: a binary-plist envelope is still legal as a plist fallback.
+            switch envelope.payload {
+            case .input(_, _, let values) where !values.isEmpty:
+                break
+            case .snapshotAck, .ping, .pong:
+                break
+            default:
+                throw error
+            }
+        }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try encoder.encode(envelope)
-        if case .snapshot = envelope.payload {
+        var data = try encoder.encode(envelope)
+        switch envelope.payload {
+        case .snapshot, .snapshotDelta:
             // The maximum field includes eleven ships, bolts and ropes.
             // Lossless compression keeps that snapshot under Game Center's
             // ceiling without dropping ships or quantizing their motion.
             return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+        case .input(let seat, let race, let values):
+            // A packed 24-tick plist can clear Game Center's unreliable
+            // ceiling; send the live pad only so the fallback still fits.
+            if data.count >= WireCodec.unreliableBudget, values.count > 1, let last = values.last {
+                let slim = WireEnvelope(
+                    version: envelope.version,
+                    sequence: envelope.sequence,
+                    payload: .input(seat: seat, race: race, values: [last])
+                )
+                data = try encoder.encode(slim)
+            }
+        default:
+            break
         }
         return data
     }
 
+    /// Legal compact body, or an empty-input refusal.
+    static func preparedForSend(_ envelope: WireEnvelope) throws -> WireEnvelope {
+        guard case let .input(seat, race, values) = envelope.payload else { return envelope }
+        let window = GuestInputWindow.sanitized(values)
+        if window.isEmpty { throw WireProtocolError.malformed }
+        if window == values { return envelope }
+        return WireEnvelope(
+            version: envelope.version,
+            sequence: envelope.sequence,
+            payload: .input(seat: seat, race: race, values: window)
+        )
+    }
+
+    /// Encodes a snapshot for GKMatch unreliable delivery, progressively
+    /// dropping lower-value fields if entropy still clears the ceiling.
+    /// Keyframes stay under the unreliable ceiling by dropping lower-value
+    /// fields last. Deltas use `encode` directly and should already fit.
+    public func encodeUnreliableSnapshot(sequence: UInt64, _ snapshot: RaceSnapshot) throws -> UnreliableSnapshotEncoding {
+        let trims: [SnapshotWireTrim] = [
+            .full, .cappedWeapons, .withoutRopes, .withoutBolts, .withoutWeapons, .withoutWeaponsOrStandings,
+        ]
+        var smallest: UnreliableSnapshotEncoding?
+        for trim in trims {
+            var trimmed = snapshot
+            trim.apply(to: &trimmed)
+            let data = try encode(WireEnvelope(sequence: sequence, payload: .snapshot(trimmed)))
+            let encoding = UnreliableSnapshotEncoding(data: data, trim: trim)
+            if encoding.fitsUnreliable { return encoding }
+            if smallest == nil || data.count < smallest!.data.count {
+                smallest = encoding
+            }
+        }
+        return smallest!
+    }
+
     public func decode(_ data: Data) throws -> WireEnvelope {
-        let envelope: WireEnvelope
+        if CompactWire.matches(data) {
+            return try CompactWire.decode(data)
+        }
+        let payload: Data
         do {
-            let payload: Data
             if data.starts(with: [0x41, 0x43, 0x32, 0x37]) {
                 payload = try (Data(data.dropFirst(4)) as NSData).decompressed(using: .lzfse) as Data
             } else {
                 payload = data
             }
-            envelope = try PropertyListDecoder().decode(WireEnvelope.self, from: payload)
         } catch {
             throw WireProtocolError.malformed
         }
-        guard envelope.version == WireEnvelope.currentVersion else {
-            throw WireProtocolError.unsupportedVersion(envelope.version)
+        // Read the version before the payload case so a newer shape is
+        // reported as a version mismatch, not an unreadable packet.
+        do {
+            let header = try PropertyListDecoder().decode(WireVersionHeader.self, from: payload)
+            guard header.version == WireEnvelope.currentVersion else {
+                throw WireProtocolError.unsupportedVersion(header.version)
+            }
+        } catch let error as WireProtocolError {
+            throw error
+        } catch {
+            throw WireProtocolError.malformed
         }
-        return envelope
+        do {
+            return try PropertyListDecoder().decode(WireEnvelope.self, from: payload)
+        } catch {
+            throw WireProtocolError.malformed
+        }
+    }
+}
+
+extension WireCodec.SnapshotWireTrim {
+    fileprivate func apply(to snapshot: inout RaceSnapshot) {
+        switch self {
+        case .full:
+            break
+        case .cappedWeapons:
+            snapshot.bolts = Array(snapshot.bolts.prefix(16))
+            snapshot.ropes = Array(snapshot.ropes.prefix(16))
+        case .withoutRopes:
+            snapshot.ropes = []
+        case .withoutBolts:
+            snapshot.bolts = []
+        case .withoutWeapons:
+            snapshot.bolts = []
+            snapshot.ropes = []
+        case .withoutWeaponsOrStandings:
+            snapshot.bolts = []
+            snapshot.ropes = []
+            snapshot.finishOrder = []
+        }
     }
 }
 
@@ -210,13 +381,18 @@ public struct WireCodec: Sendable {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 19
+    static let fieldsPerCar = 16
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
     public var tick: UInt64
     public var phase: RacePhase
     public var elapsed: Double
+    /// The host's race clock (`TrackState.timeScale`) and the real seconds
+    /// it has added (`slowSeconds`): a guest runs its own clock on the one
+    /// and keys its smoothing by the other.
+    public var timeScale: Float = 1
+    public var slowSeconds: Double = 0
     public var lapsToWin: Int
     public var finishOrder: [UInt8]
     public var cars: [Float]
@@ -234,6 +410,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         tick = state.tick
         phase = state.phase
         elapsed = state.elapsed
+        timeScale = Float(state.timeScale)
+        // Rounded to what the wire carries, so a decoded snapshot equals it.
+        slowSeconds = Double(Float(state.slowSeconds))
         lapsToWin = state.lapsToWin
         finishOrder = state.finishOrder.map { UInt8(clamping: $0) }
         self.inputTicks = AcknowledgedTicks.packed(inputTicks, cars: state.cars.count)
@@ -284,10 +463,6 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 predicted ? Float(car.counterTurnRadians) : 0,
                 // Every ship's: the renderer stretches the flame on it.
                 Float(car.counterTurnBoostSeconds),
-                // Spool state the guest must match to replay pads tick-for-tick.
-                Float(predicted ? car.thrustSpool : 0),
-                Float(predicted ? car.gearThrust : 1),
-                Float(predicted ? car.gearCruise : 1),
             ]
         }
     }
@@ -298,6 +473,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case race = "r", tick = "t", phase = "p", elapsed = "e", lapsToWin = "l"
         case finishOrder = "f", cars = "c", inputTicks = "i", bolts = "b", ropes = "o"
+        case clock = "s"
     }
 
     // Binary plists store each array number as a separate object. Pack the
@@ -326,6 +502,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         try c.encode(tick, forKey: .tick)
         try c.encode(phase, forKey: .phase)
         try c.encode(elapsed, forKey: .elapsed)
+        // One 8-byte blob, not two plist numbers: a worst-case keyframe sits
+        // a few bytes under Game Center's unreliable ceiling.
+        try c.encode(Self.packed([timeScale.bitPattern, Float(slowSeconds).bitPattern]), forKey: .clock)
         try c.encode(lapsToWin, forKey: .lapsToWin)
         try c.encode(finishOrder, forKey: .finishOrder)
         try c.encode(Self.packed(cars.map(\.bitPattern)), forKey: .cars)
@@ -340,6 +519,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         tick = try c.decode(UInt64.self, forKey: .tick)
         phase = try c.decode(RacePhase.self, forKey: .phase)
         elapsed = try c.decode(Double.self, forKey: .elapsed)
+        let clock = try Self.unpacked(c.decode(Data.self, forKey: .clock))
+        guard clock.count == 2 else { throw WireProtocolError.malformed }
+        timeScale = Float(bitPattern: clock[0])
+        slowSeconds = Double(Float(bitPattern: clock[1]))
         lapsToWin = try c.decode(Int.self, forKey: .lapsToWin)
         finishOrder = try c.decode([UInt8].self, forKey: .finishOrder)
         cars = try Self.unpacked(c.decode(Data.self, forKey: .cars)).map(Float.init(bitPattern:))
@@ -397,17 +580,16 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.railOffset = Double(f[13])
             car.counterTurnRadians = Double(f[14])
             car.counterTurnBoostSeconds = Double(f[15])
-            if f.count > 16 {
-                car.thrustSpool = Double(f[16])
-                car.gearThrust = Double(f[17])
-                car.gearCruise = Double(f[18])
-            }
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)
         state.tick = tick
         state.phase = phase
         state.elapsed = elapsed
+        // Peer-supplied: clamp to what a host can produce so a bad packet
+        // can never blow up the guest's tick maths.
+        state.timeScale = timeScale.isFinite ? min(1, max(0.05, Double(timeScale))) : 1
+        state.slowSeconds = slowSeconds.isFinite ? min(1e7, max(0, slowSeconds)) : 0
         state.finishOrder = finishOrder.map(Int.init)
         state.bolts = stride(from: 0, to: bolts.count - 3, by: 4).map { at in
             Bolt(
@@ -487,6 +669,25 @@ public struct RailSnapshot: Codable, Equatable, Sendable {
     }
 
     public var isEmpty: Bool { indices.isEmpty }
+
+    /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
+    public var reservedWireBytes: Int { 256 + indices.count * 16 }
+    /// One packet stays at or under this so four rail sends a second, plus
+    /// ruts, remain clearly under the 16 KB/s reliable budget.
+    public static let reservedByteCap = 1_536
+
+    /// The leading samples that fit `cap`. `leftover` is true when later
+    /// samples wait for the next interval (the host must not mark those sent).
+    public func fitting(reservedByteCap cap: Int = reservedByteCap) -> (RailSnapshot, leftover: Bool) {
+        let maxCount = max(0, (cap - 256) / 16)
+        guard indices.count > maxCount else { return (self, leftover: false) }
+        var prefix = self
+        prefix.indices = Array(indices.prefix(maxCount))
+        prefix.left = Array(left.prefix(maxCount))
+        prefix.right = Array(right.prefix(maxCount))
+        return (prefix, leftover: true)
+    }
+
 
     /// The tick of `car`'s own pads the host had flown when it sent these
     /// rails, in the host's numbering; nil when it had none of them yet.
@@ -653,6 +854,23 @@ public struct RutSnapshot: Codable, Equatable, Sendable {
     }
 
     public var isEmpty: Bool { indices.isEmpty }
+
+    /// Conservative on-wire size used to reserve `WearBudget` at enqueue.
+    public var reservedWireBytes: Int { 256 + indices.count * 8 }
+    /// Two of these a second, plus capped rails, stay under the 16 KB/s budget.
+    public static let reservedByteCap = 2_560
+
+    /// The leading bins that fit `cap`. `leftover` is true when later bins
+    /// wait for the next interval (the host must not mark those sent).
+    public func fitting(reservedByteCap cap: Int = reservedByteCap) -> (RutSnapshot, leftover: Bool) {
+        let maxCount = max(0, (cap - 256) / 8)
+        guard indices.count > maxCount else { return (self, leftover: false) }
+        var prefix = self
+        prefix.indices = Array(indices.prefix(maxCount))
+        prefix.wear = Array(wear.prefix(maxCount))
+        return (prefix, leftover: true)
+    }
+
 
     // Raw bytes, as the rails, and the bins as runs: a ship wears a strip of
     // neighbours at once, so a run's start and length beat an index a bin.

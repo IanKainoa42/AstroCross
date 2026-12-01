@@ -1,0 +1,48 @@
+import Foundation
+
+/// The render frame rate an online race draws at. The host picks it in Race
+/// Tuning and it rides `TrackTuningSnapshot.onlineFrameRate` in seating and
+/// GO, so every board in the race draws at the same rate (Ian, 2026-11-27:
+/// "no matter what, the frames per second for everybody should be the
+/// same"). The physics tick stays 120 Hz whatever this is: a slower display
+/// just runs more fixed steps per frame.
+public enum OnlineFrameRate {
+    /// Display rates a race may ask for.
+    public static let choices = [30, 60, 120]
+    public static let defaultValue = 60
+    /// Highest rate Low Power Mode allows. Only a 120 pick is ever lowered.
+    public static let lowPowerCeiling = 60
+
+    /// Nearest allowed rate; anything unreadable is the default.
+    public static func clamped(_ value: Int) -> Int {
+        guard value > 0 else { return defaultValue }
+        return choices.min { abs($0 - value) < abs($1 - value) } ?? defaultValue
+    }
+
+    /// What this board draws at. Low Power Mode may only pull a 120 pick
+    /// down to 60; 30 and 60 stand as chosen.
+    public static func effective(chosen: Int, lowPowerMode: Bool) -> Int {
+        let rate = clamped(chosen)
+        return lowPowerMode ? min(rate, lowPowerCeiling) : rate
+    }
+
+    /// Fixed 120 Hz steps one display frame covers at `rate`.
+    public static func stepsPerFrame(at rate: Int, stepsPerSecond: Int = 120) -> Int {
+        let rate = clamped(rate)
+        return max(1, (stepsPerSecond + rate - 1) / rate)
+    }
+
+    /// Most predicted steps a guest runs in one frame: twice a frame's
+    /// worth so one late frame catches up, never fewer than the 6 the 60
+    /// and 120 Hz paths have always used. 30 Hz is 4 steps a frame, cap 8.
+    public static func maximumGuestSteps(at rate: Int) -> Int {
+        max(6, 2 * stepsPerFrame(at: rate))
+    }
+
+    /// Replay steps a guest may spend in one frame. Fewer frames a second
+    /// get proportionally more each, so a correction drains in the same
+    /// wall time at 30 Hz as at 60.
+    public static func replayBudget(at rate: Int, base: Int) -> Int {
+        base * max(1, lowPowerCeiling / clamped(rate))
+    }
+}

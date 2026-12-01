@@ -27,6 +27,8 @@ public enum ConnectionFailureReason: Equatable, Sendable {
     case cancelledByUser
     /// Game Center's matchmaking service is unavailable.
     case matchmakingUnavailable
+    /// `findMatch` returned a table with no peers and no seats still expected.
+    case emptyMatchFound
     /// The connection to Game Center timed out.
     case connectionTimeout
     /// A communication failure with Game Center.
@@ -119,6 +121,8 @@ public extension ConnectionFailureReason {
             return "Search cancelled"
         case .matchmakingUnavailable:
             return "Game Center matchmaking unavailable · try again later"
+        case .emptyMatchFound:
+            return "Match was empty · back to the lobby · try again"
         case .connectionTimeout:
             return "Connection timed out · check your internet"
         case let .communicationFailure(detail):

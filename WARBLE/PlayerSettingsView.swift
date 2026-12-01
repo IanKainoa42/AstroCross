@@ -34,6 +34,8 @@ struct PlayerSettingsView: View {
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("padOffsets3") private var padOffsetsData = Data()
+    /// Off (default), auto, or a fixed 1...8 tick override.
+    @AppStorage(SharedInputDelay.policyDefaultsKey) private var sharedInputDelay = SharedInputDelay.defaultPolicyStorage
     @State private var arrangingControls = false
 
     var body: some View {
@@ -302,6 +304,18 @@ struct PlayerSettingsView: View {
                         Text("Drag every pad where your thumbs want it, over a race laid out exactly as it will be. Also on the pause card mid-race.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+
+                        Picker("Shared Input Delay", selection: $sharedInputDelay) {
+                            Text("Auto").tag("auto")
+                            ForEach(0 ... 8, id: \.self) { ticks in
+                                Text(ticks == 0 ? "Off (default)" : "\(ticks) ticks")
+                                    .tag("\(ticks)")
+                            }
+                        }
+                        .accessibilityIdentifier("shared-input-delay")
+                        Text("Online only, and off by default: the host applies every pad the moment it lands, as AstroCross always flew. Auto delays everyone's pads to match the ping, about 65–100 ms, so the host has no edge. Guests follow the host's choice.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(4)
                 } label: {
@@ -332,6 +346,7 @@ struct PlayerSettingsView: View {
                     largeControls = false
                     leftHanded = false
                     padOffsetsData = Data()
+                    sharedInputDelay = SharedInputDelay.defaultPolicyStorage
                     FeedbackCenter.shared.tap()
                 }
                 .buttonStyle(.bordered)
