@@ -143,7 +143,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 62: Gate Pick's triple ends in a shallower pocket (0.36 -> 0.28), so a
     /// ship pressed to the wall no longer wrecks on its exit face; a rhythm
     /// can keep every pocket on one wall (`Rhythm.oneWall`).
-    public static let currentVersion: UInt16 = 62
+    /// 63: thrust and gear spool on the gas; cruise drag eases in on the burn;
+    /// snapshots carry the spool for guest replay.
+    public static let currentVersion: UInt16 = 63
 
     public var version: UInt16
     public var sequence: UInt64
@@ -208,7 +210,7 @@ public struct WireCodec: Sendable {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 16
+    static let fieldsPerCar = 19
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -282,6 +284,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 predicted ? Float(car.counterTurnRadians) : 0,
                 // Every ship's: the renderer stretches the flame on it.
                 Float(car.counterTurnBoostSeconds),
+                // Spool state the guest must match to replay pads tick-for-tick.
+                Float(predicted ? car.thrustSpool : 0),
+                Float(predicted ? car.gearThrust : 1),
+                Float(predicted ? car.gearCruise : 1),
             ]
         }
     }
@@ -391,6 +397,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.railOffset = Double(f[13])
             car.counterTurnRadians = Double(f[14])
             car.counterTurnBoostSeconds = Double(f[15])
+            if f.count > 16 {
+                car.thrustSpool = Double(f[16])
+                car.gearThrust = Double(f[17])
+                car.gearCruise = Double(f[18])
+            }
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

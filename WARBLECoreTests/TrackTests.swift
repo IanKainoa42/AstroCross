@@ -474,8 +474,33 @@ struct TrackPhysicsTests {
         let turned = configuration.torqueRate * configuration.steering(damage: damage) * dt
             + configuration.wobble(damage: damage, lapClock: dt) * dt
         #expect(abs(ship.heading - turned) < 1e-12)
-        #expect(abs(ship.speed - configuration.thrustAcceleration * power * dt) < 1e-6)
+        let spool = min(1, dt / configuration.thrustSpoolUp)
+        #expect(abs(ship.speed - configuration.thrustAcceleration * power * spool * dt) < 1e-6)
         #expect(configuration.power(damage: 5) == configuration.powerAtWreck)
+    }
+
+    @Test("The burn winds up and fades instead of snapping on and off")
+    func burnSpools() {
+        var configuration = TrackConfiguration()
+        configuration.thrustSpoolUp = 0.3
+        configuration.thrustSpoolDown = 0.25
+        let burn = PlayerInput(tick: 0, torque: 0, thrust: true)
+        var ship = CarState(position: .zero, heading: 0, sampleIndex: 0)
+        let dt = configuration.stepDuration
+        let earlyTicks = Int(configuration.thrustSpoolUp / dt / 2)
+        for _ in 0 ..< earlyTicks { ship = TrackEngine.fly(ship, control: burn, configuration: configuration) }
+        let instant = configuration.thrustAcceleration * Double(earlyTicks) * dt
+        #expect(ship.speed < instant * 0.85)
+        for _ in earlyTicks ..< 200 { ship = TrackEngine.fly(ship, control: burn, configuration: configuration) }
+        #expect(abs(ship.speed - configuration.terminalSpeed) < 0.02)
+
+        let coasting = ship.speed
+        for _ in 0 ..< 4 { ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: configuration) }
+        #expect(ship.thrustSpool < 0.95)
+        #expect(ship.thrustSpool > 0)
+        for _ in 0 ..< 240 { ship = TrackEngine.fly(ship, control: .idle(tick: 0), configuration: configuration) }
+        #expect(abs(ship.speed - coasting) < 1e-9)
+        #expect(ship.thrustSpool < 0.05)
     }
 
     @Test("Hammering one spot dents it to the cap and it stays dented")

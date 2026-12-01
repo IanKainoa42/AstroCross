@@ -18,6 +18,12 @@ public struct CarState: Equatable, Sendable {
     public var velocity: SIMD2<Double>
     public var thrusting = false
     public var retroing = false
+    /// Share of the gas the engine is actually burning, 0 to 1: the green
+    /// pad spins up and coasts down instead of snapping.
+    public var thrustSpool = 0.0
+    /// Live gear scales, eased toward whatever the pads request.
+    public var gearThrust = 1.0
+    public var gearCruise = 1.0
     /// Radians per second a bump bolt left the hull turning at. Bleeds off
     /// on its own; the pilot's torque flies on top of it.
     public var spin = 0.0
@@ -227,6 +233,16 @@ public enum LaunchGrade: String, Codable, Equatable, Sendable {
 public struct TrackConfiguration: Equatable, Sendable {
     public var stepDuration = 1.0 / 120.0
     public var thrustAcceleration = 2.75
+    /// Seconds the burn takes to go from off to full.
+    public var thrustSpoolUp = 0.38
+    /// Seconds the burn takes to fade after lifting.
+    public var thrustSpoolDown = 0.34
+    /// Seconds gear thrust and cruise scales take to climb.
+    public var gearSpoolUp = 0.42
+    /// Seconds gear thrust and cruise scales take to fall.
+    public var gearSpoolDown = 0.36
+    /// World-speed band above the burn limit before drag is fully on.
+    public var cruiseDragEase = 0.14
     /// Radians per second at full lock.
     public var torqueRate = 5.5
     public var retroAcceleration = 1.8

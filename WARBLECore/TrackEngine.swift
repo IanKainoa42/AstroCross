@@ -564,6 +564,11 @@ public struct TrackEngine: Sendable {
 
     static let reseatSpeed = 0.08
 
+    static func spoolToward(current: Double, target: Double, dt: Double, up: Double, down: Double) -> Double {
+        let tau = target > current ? up : down
+        return current + (target - current) * min(1, dt / max(tau, 1e-6))
+    }
+
     static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration
         var car = ship
@@ -593,9 +598,22 @@ public struct TrackEngine: Sendable {
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let gear = Gearbox.scales(for: control.gear)
+        car.gearThrust = Double(Float(Self.spoolToward(
+            current: car.gearThrust, target: gear.thrust, dt: dt,
+            up: configuration.gearSpoolUp, down: configuration.gearSpoolDown
+        )))
+        car.gearCruise = Double(Float(Self.spoolToward(
+            current: car.gearCruise, target: gear.cruise, dt: dt,
+            up: configuration.gearSpoolUp, down: configuration.gearSpoolDown
+        )))
+        let thrustTarget = control.thrust ? 1.0 : 0.0
+        car.thrustSpool = Double(Float(Self.spoolToward(
+            current: car.thrustSpool, target: thrustTarget, dt: dt,
+            up: configuration.thrustSpoolUp, down: configuration.thrustSpoolDown
+        )))
         var acceleration = SIMD2<Double>(0, 0)
-        if control.thrust {
-            acceleration += nose * (configuration.thrustAcceleration * gear.thrust * power)
+        if control.thrust, car.thrustSpool > 0 {
+            acceleration += nose * (configuration.thrustAcceleration * car.gearThrust * power * car.thrustSpool)
         }
         // Counter-turn: re-arm on a forward-facing line, measure deliberate
         // steering away from travel, then grant a sustained burst once the
@@ -640,13 +658,18 @@ public struct TrackEngine: Sendable {
         // a bolt costs nothing (Ian, 2026-10-17: "zero drag" off the gas).
         // Only speed past terminal -- a kicker, a launch, a slope -- still
         // bleeds back while coasting.
-        let cruise = configuration.cruiseSpeed * power * gear.cruise
+        let cruise = configuration.cruiseSpeed * power * car.gearCruise
         // Coasting still bleeds only past today's terminal. A taller gear
         // holds its extra speed while the burn is on; lifting does not
         // start dragging until the ship is already past full-burn terminal.
-        let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
+        let terminal = cruise + configuration.thrustAcceleration * car.gearThrust * power / configuration.dragRate
+        let limit = control.thrust ? cruise : terminal
         if speed > limit {
-            acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)
+            let excess = speed - limit
+            let dragBlend = control.thrust
+                ? TrackGeometry.smoothstep(0, configuration.cruiseDragEase, excess)
+                : 1
+            acceleration -= car.velocity / speed * (excess * configuration.dragRate * dragBlend)
         }
         car.velocity += acceleration * dt
         let travelSpeed = simd_length(car.velocity)
