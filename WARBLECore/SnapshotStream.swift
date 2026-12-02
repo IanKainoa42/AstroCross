@@ -2,7 +2,7 @@ import Foundation
 
 /// Residuals of a `RaceSnapshot` against an acknowledged keyframe, sent
 /// unreliable on wire v63. Every field a guest needs to rebuild the race is
-/// here; the cars are Int16 residuals so a typical packet is much smaller
+/// here; the cars are Int32 residuals so a typical packet is much smaller
 /// than a full keyframe. Overflow (a jump the residual cannot hold) means
 /// the host sends another keyframe instead.
 public struct SnapshotDelta: Codable, Equatable, Sendable {
@@ -16,11 +16,11 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
     public var lapsToWin: Int
     public var finishOrder: [UInt8]
     public var inputTicks: [UInt32]
-    public var cars: [Int16]
+    public var cars: [Int32]
     public var bolts: [Float]
     public var ropes: [Float]
 
-    /// Per-field scales so an Int16 covers a short window of motion without
+    /// Per-field scales so a residual covers a short window of motion without
     /// wasting bits on packed integer words (laps, flags, sample index).
     static let scales: [Float] = [
         4096, 4096, 4096, 4096, 4096,
@@ -33,7 +33,7 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
     init(
         baseTick: UInt64, race: Int, tick: UInt64, phase: RacePhase, elapsed: Double,
         timeScale: Float = 1, slowSeconds: Double = 0,
-        lapsToWin: Int, finishOrder: [UInt8], inputTicks: [UInt32], cars: [Int16],
+        lapsToWin: Int, finishOrder: [UInt8], inputTicks: [UInt32], cars: [Int32],
         bolts: [Float], ropes: [Float]
     ) {
         self.baseTick = baseTick
@@ -92,21 +92,26 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         return next
     }
 
-    static func residual(from base: [Float], to current: [Float]) -> [Int16]? {
+    static func residual(from base: [Float], to current: [Float]) -> [Int32]? {
         guard base.count == current.count else { return nil }
-        var out: [Int16] = []
+        var out: [Int32] = []
         out.reserveCapacity(current.count)
         for index in current.indices {
             let scale = scales[index % RaceSnapshot.fieldsPerCar]
             let delta = (current[index] - base[index]) * scale
             let rounded = delta.rounded()
-            guard rounded >= Float(Int16.min), rounded <= Float(Int16.max) else { return nil }
-            out.append(Int16(rounded))
+            // Int32, not Int16: the packed integer words (stun and damage,
+            // flags, the spin a bump leaves) change by thousands in one
+            // step, and an Int16 residual refused them and forced a whole
+            // keyframe every time (build 133's spin made that half of all
+            // snapshots). A varint spends two or three bytes on them.
+            guard rounded >= -2_147_483_648, rounded < 2_147_483_648 else { return nil }
+            out.append(Int32(rounded))
         }
         return out
     }
 
-    static func apply(_ residual: [Int16], to base: [Float]) -> [Float] {
+    static func apply(_ residual: [Int32], to base: [Float]) -> [Float] {
         zip(base, residual).enumerated().map { index, pair in
             pair.0 + Float(pair.1) / scales[index % RaceSnapshot.fieldsPerCar]
         }

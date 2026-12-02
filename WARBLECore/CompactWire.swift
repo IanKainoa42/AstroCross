@@ -312,7 +312,7 @@ extension CompactWire {
             guard value <= UInt64(UInt32.max) else { throw WireProtocolError.malformed }
             inputTicks.append(UInt32(value))
         }
-        var cars: [Int16] = []
+        var cars: [Int32] = []
         let carCount = try count()
         cars.reserveCapacity(carCount)
         for _ in 0 ..< carCount {
@@ -367,15 +367,15 @@ extension CompactWire {
         }
     }
 
-    static func zigzag(_ value: Int16) -> UInt64 {
+    static func zigzag(_ value: Int32) -> UInt64 {
         let wide = Int64(value)
         return UInt64(bitPattern: (wide << 1) ^ (wide >> 63))
     }
 
-    static func unzigzag(_ value: UInt64) -> Int16? {
+    static func unzigzag(_ value: UInt64) -> Int32? {
         let decoded = Int64(bitPattern: value >> 1) ^ -Int64(bitPattern: value & 1)
-        guard decoded >= Int64(Int16.min), decoded <= Int64(Int16.max) else { return nil }
-        return Int16(decoded)
+        guard decoded >= Int64(Int32.min), decoded <= Int64(Int32.max) else { return nil }
+        return Int32(decoded)
     }
 }
 

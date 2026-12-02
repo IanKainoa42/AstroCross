@@ -195,7 +195,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// guest keeps those sixteen (`SnapshotStream.ringSize`). An older guest
     /// holds one keyframe, so every delta against an older base would be
     /// dropped as unbased; an older host would never send what this guest
-    /// expects of it.
+    /// expects of it. Delta residuals are Int32 varints, not Int16: the packed
+    /// words (stun, damage, spin, flags) moved by more than an Int16 holds and
+    /// forced a keyframe each time.
     public static let currentVersion: UInt16 = 74
 
     public var version: UInt16
