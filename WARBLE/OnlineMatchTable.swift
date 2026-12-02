@@ -809,6 +809,10 @@ extension OnlineMatchCoordinator {
                 try match.sendData(toAllPlayers: data, with: mode)
             }
             meter.sent(bytes: data.count, reliable: mode == .reliable)
+            if var packet = outcome.snapshotAccounting {
+                packet.wireBytes = data.count
+                meter.recordSnapshotSent(packet)
+            }
             noteUnreliableSendRecovered()
         } catch {
             noteUnreliableSendFailure(describe(error))
@@ -838,6 +842,10 @@ extension OnlineMatchCoordinator {
                 try match.sendData(toAllPlayers: data, with: mode)
             }
             meter.sent(bytes: data.count, reliable: false)
+            if var packet = encoded.accounting {
+                packet.wireBytes = data.count
+                meter.recordSnapshotSent(packet)
+            }
             noteUnreliableSendRecovered()
         } catch {
             noteUnreliableSendFailure(describe(error))
@@ -982,14 +990,26 @@ extension OnlineMatchCoordinator {
             startConfiguredMatch()
         case let .snapshot(snapshot):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
-                  snapshot.race == race, snapshotGate.accept(tick: snapshot.tick) else { return }
+                  snapshot.race == race else { return }
+            guard snapshotGate.accept(tick: snapshot.tick) else {
+                meter.recordSnapshotStale()
+                return
+            }
+            meter.recordSnapshotApplied(keyframe: true)
             pendingAuthoritativeSnapshot = snapshotInbox.receiveKeyframe(snapshot)
             pendingKeyframeAck = snapshotInbox.ackTick
         case let .snapshotDelta(delta):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   delta.race == race else { return }
-            guard let applied = snapshotInbox.receiveDelta(delta),
-                  snapshotGate.accept(tick: applied.tick) else { return }
+            guard let applied = snapshotInbox.receiveDelta(delta) else {
+                meter.recordDeltaWithoutBase()
+                return
+            }
+            guard snapshotGate.accept(tick: applied.tick) else {
+                meter.recordSnapshotStale()
+                return
+            }
+            meter.recordSnapshotApplied(keyframe: false)
             pendingAuthoritativeSnapshot = applied
         case let .snapshotAck(tick):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing else { return }

@@ -42,6 +42,10 @@ public struct LinkMeter: Sendable {
         public var inputDelayTicks: Int
         /// Guest samples that arrived after their apply tick this window.
         public var lateInputs: Int
+        /// The host's snapshots put on the wire this window, and where their bytes went.
+        public var snapshotsSent: SnapshotSendStats
+        /// What a guest did with the snapshots that reached it.
+        public var snapshotsReceived: SnapshotReceiveStats
 
         /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0 · REPLAY 8 CARRY 2`
         public func line(role: String) -> String {
@@ -62,6 +66,33 @@ public struct LinkMeter: Sendable {
                     if snapshotsDropped > 0 { snap += " DROP \(snapshotsDropped)" }
                     parts.append(snap)
                 }
+            }
+            if snapshotsReceived.isEmpty == false {
+                var incoming = "SNAP IN KEY \(snapshotsReceived.keyframes) DELTA \(snapshotsReceived.deltas)"
+                if snapshotsReceived.stale > 0 { incoming += " STALE \(snapshotsReceived.stale)" }
+                if snapshotsReceived.noBase > 0 { incoming += " NOBASE \(snapshotsReceived.noBase)" }
+                parts.append(incoming)
+            }
+            if snapshotsSent.count > 0 {
+                let sent = snapshotsSent
+                var outgoing = "SNAP OUT \(Int((Double(sent.count) / seconds).rounded()))/S"
+                    + " KEY \(sent.keyframes) DELTA \(sent.deltas)"
+                    + " AVG \(sent.average(sent.wireBytes))B MAX \(sent.largestWireBytes)B"
+                if sent.keyframes > 0 {
+                    outgoing += " KEY AVG \(sent.keyframeWireBytes / sent.keyframes)B MAX \(sent.largestKeyframeBytes)B"
+                }
+                if sent.deltas > 0 {
+                    outgoing += " DELTA AVG \(sent.deltaWireBytes / sent.deltas)B MAX \(sent.largestDeltaBytes)B"
+                }
+                if snapshotsTrimmed > 0 { outgoing += " TRIM \(snapshotsTrimmed)" }
+                if snapshotsDropped > 0 { outgoing += " DROP \(snapshotsDropped)" }
+                parts.append(outgoing)
+                parts.append(
+                    "PER SNAP HDR \(sent.average(sent.headerBytes)) CARS \(sent.average(sent.carBytes))"
+                        + " TICKS \(sent.average(sent.tickBytes)) BOLT \(sent.average(sent.boltBytes))"
+                        + " ROPE \(sent.average(sent.ropeBytes)) OTHER \(sent.average(sent.otherBytes))"
+                        + " RAW \(sent.average(sent.rawBytes)) PACKED \(sent.compressed)/\(sent.count)"
+                )
             }
             if corrections > 0 {
                 parts.append("FIX \(Self.short(meanCorrection)) MAX \(Self.short(largestCorrection)) SNAPS \(snaps)")
@@ -130,6 +161,8 @@ public struct LinkMeter: Sendable {
     private var intervals: [Double] = []
     private var inputDelayTicks = 0
     private var lateInputs = 0
+    private var snapshotsSent = SnapshotSendStats()
+    private var snapshotsReceived = SnapshotReceiveStats()
     /// Late samples in the still-open window, plus the last closed report.
     public var lateInputsInWindow: Int { lateInputs }
     public var lastReportedLateInputs: Int { latest?.lateInputs ?? 0 }
@@ -191,7 +224,9 @@ public struct LinkMeter: Sendable {
             maxReplayStepsPerFrame: maxReplaySteps,
             carryoverFrames: carryoverFrames,
             inputDelayTicks: inputDelayTicks,
-            lateInputs: lateInputs
+            lateInputs: lateInputs,
+            snapshotsSent: snapshotsSent,
+            snapshotsReceived: snapshotsReceived
         )
         latest = report
         self.windowStart = now
@@ -218,6 +253,8 @@ public struct LinkMeter: Sendable {
         carryoverFrames = 0
         intervals = []
         lateInputs = 0
+        snapshotsSent = SnapshotSendStats()
+        snapshotsReceived = SnapshotReceiveStats()
         return report
     }
 
@@ -241,6 +278,28 @@ public struct LinkMeter: Sendable {
     public mutating func recordSnapshotOutbound(bytes: Int, trimmed: Bool) {
         largestSnapshotBytes = max(largestSnapshotBytes, bytes)
         if trimmed { snapshotsTrimmed += 1 }
+    }
+
+    /// One host snapshot actually handed to the link: keyframe or delta,
+    /// with where its bytes went. Log-only.
+    public mutating func recordSnapshotSent(_ packet: SnapshotWireAccounting) {
+        snapshotsSent.add(packet)
+        largestSnapshotBytes = max(largestSnapshotBytes, packet.wireBytes)
+    }
+
+    /// A guest applied a keyframe or a delta.
+    public mutating func recordSnapshotApplied(keyframe: Bool) {
+        if keyframe { snapshotsReceived.keyframes += 1 } else { snapshotsReceived.deltas += 1 }
+    }
+
+    /// A guest refused a snapshot as older than one it already applied.
+    public mutating func recordSnapshotStale() {
+        snapshotsReceived.stale += 1
+    }
+
+    /// A guest could not apply a delta: it names a keyframe the guest lacks.
+    public mutating func recordDeltaWithoutBase() {
+        snapshotsReceived.noBase += 1
     }
 
     public mutating func recordSnapshotDropped() {
