@@ -299,6 +299,7 @@ struct TrackView: View {
                 session.setApplicationActive(phase == .active)
             }
             .onChange(of: session.playerDamage) { _, damage in
+                if damage < lastHullDamage { lastHullDamage = damage }
                 guard damage > lastHullDamage + 0.004 else { return }
                 lastHullDamage = damage
                 hullDamageFlash = true
