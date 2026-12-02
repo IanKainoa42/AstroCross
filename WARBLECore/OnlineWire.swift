@@ -187,7 +187,18 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// scaling). Built-in rhythms and blueprints keep their old geometry, but
     /// the physics configuration and a custom track's lay-out changed, so an
     /// older peer would fly different tracks.
-    public static let currentVersion: UInt16 = 73
+    /// 73: build 133. The track engine changed under the builder's throws
+    /// (smoother throw drags, landings, bump spin), so a peer on 72 would
+    /// fly a custom track differently.
+    /// 74: snapshot deltas are based on the newest acked of the last sixteen
+    /// keyframes instead of waiting for the one keyframe in flight, and a
+    /// guest keeps those sixteen (`SnapshotStream.ringSize`). An older guest
+    /// holds one keyframe, so every delta against an older base would be
+    /// dropped as unbased; an older host would never send what this guest
+    /// expects of it. Delta residuals are Int32 varints, not Int16: the packed
+    /// words (stun, damage, spin, flags) moved by more than an Int16 holds and
+    /// forced a keyframe each time.
+    public static let currentVersion: UInt16 = 74
 
     public var version: UInt16
     public var sequence: UInt64

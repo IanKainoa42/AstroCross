@@ -644,7 +644,7 @@ extension OnlineMatchCoordinator {
         inputBuffers = [:]
         snapshotGate.reset()
         eventGate.reset()
-        pendingAuthoritativeSnapshot = nil
+        pendingAuthoritativeSnapshots.reset()
         roundTrip.reset()
         resetGuestIngress()
         resetWirePipeline()
@@ -996,8 +996,8 @@ extension OnlineMatchCoordinator {
                 return
             }
             meter.recordSnapshotApplied(keyframe: true)
-            pendingAuthoritativeSnapshot = snapshotInbox.receiveKeyframe(snapshot)
-            pendingKeyframeAck = snapshotInbox.ackTick
+            pendingAuthoritativeSnapshots.append(snapshotInbox.receiveKeyframe(snapshot), arrivedAt: CACurrentMediaTime())
+            sendSnapshotAck(snapshot.tick)
         case let .snapshotDelta(delta):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   delta.race == race else { return }
@@ -1010,7 +1010,7 @@ extension OnlineMatchCoordinator {
                 return
             }
             meter.recordSnapshotApplied(keyframe: false)
-            pendingAuthoritativeSnapshot = applied
+            pendingAuthoritativeSnapshots.append(applied, arrivedAt: CACurrentMediaTime())
         case let .snapshotAck(tick):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing else { return }
             onKeyframeAck?(tick)
@@ -1327,7 +1327,7 @@ extension OnlineMatchCoordinator {
         role = .automatch
         pingMilliseconds = nil
         roundTrip.reset()
-        pendingAuthoritativeSnapshot = nil
+        pendingAuthoritativeSnapshots.reset()
         resetGuestIngress()
         pendingPing = nil
         onSnapshot = nil
