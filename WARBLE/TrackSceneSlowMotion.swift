@@ -143,47 +143,73 @@ extension TrackScene {
 
     // MARK: - Zone paint
 
-    /// A faint green wash over every sprint straight, breathing slowly, so
-    /// the pilot sees the full-speed run coming.
+    /// A green wash graded by sprint strength so partial straights and
+    /// sweepers read as a little faster before the clock fully opens.
     func addSprintZones() {
         guard configuration.sprintStraights, configuration.sprintSpeed > configuration.baseSpeed else { return }
         let zone = track.sprintZone
         let count = min(zone.count, track.samples.count)
-        guard count > 2, zone.contains(true) else { return }
+        guard count > 2, zone.contains(where: { $0 > 0.02 }) else { return }
         let path = CGMutablePath()
         var index = 0
-        // Start on a sample outside a zone so a run across the line is one strip.
-        let start = (0 ..< count).first { !zone[$0] } ?? 0
         while index < count {
-            let at = (start + index) % count
-            guard zone[at] else { index += 1; continue }
-            var run: [Int] = []
-            while index < count, zone[(start + index) % count] {
-                run.append((start + index) % count)
-                index += 1
-            }
-            guard run.count > 1 else { continue }
-            let left = run.map { i -> CGPoint in
-                let sample = track.samples[i]
-                return point(sample.point + sample.normal * track.halfWidth(.left, index: i) * 0.92)
-            }
-            let right = run.reversed().map { i -> CGPoint in
-                let sample = track.samples[i]
-                return point(sample.point - sample.normal * track.halfWidth(.right, index: i) * 0.92)
-            }
-            path.addLines(between: left + right)
+            let at = index % count
+            guard zone[at] > 0.02 else { index += 1; continue }
+            let i0 = at
+            let i1 = (at + 1) % count
+            let s0 = track.samples[i0]
+            let s1 = track.samples[i1]
+            let left0 = point(s0.point + s0.normal * track.halfWidth(.left, index: i0) * 0.92)
+            let left1 = point(s1.point + s1.normal * track.halfWidth(.left, index: i1) * 0.92)
+            let right1 = point(s1.point - s1.normal * track.halfWidth(.right, index: i1) * 0.92)
+            let right0 = point(s0.point - s0.normal * track.halfWidth(.right, index: i0) * 0.92)
+            path.move(to: left0)
+            path.addLine(to: left1)
+            path.addLine(to: right1)
+            path.addLine(to: right0)
             path.closeSubpath()
+            index += 1
         }
         let wash = SKShapeNode(path: path)
         wash.fillColor = SKColor(red: 0.25, green: 1, blue: 0.68, alpha: 1)
         wash.strokeColor = .clear
-        wash.alpha = 0.06
+        wash.alpha = 0.07
         wash.zPosition = 0.5
         wash.isAntialiased = false
         wash.run(.repeatForever(.sequence([
-            .fadeAlpha(to: 0.11, duration: 1.6),
-            .fadeAlpha(to: 0.05, duration: 1.6),
+            .fadeAlpha(to: 0.12, duration: 1.6),
+            .fadeAlpha(to: 0.04, duration: 1.6),
         ])))
         trackLayer.addChild(wash)
+
+        for bucket in 0 ..< 4 {
+            let lo = Double(bucket) * 0.25 + 0.02
+            let hi = lo + 0.25
+            let overlay = CGMutablePath()
+            for index in 0 ..< count {
+                let strength = zone[index]
+                guard strength >= lo, strength < hi || (bucket == 3 && strength >= lo) else { continue }
+                let i1 = (index + 1) % count
+                let s0 = track.samples[index]
+                let s1 = track.samples[i1]
+                let left0 = point(s0.point + s0.normal * track.halfWidth(.left, index: index) * 0.88)
+                let left1 = point(s1.point + s1.normal * track.halfWidth(.left, index: i1) * 0.88)
+                let right1 = point(s1.point - s1.normal * track.halfWidth(.right, index: i1) * 0.88)
+                let right0 = point(s0.point - s0.normal * track.halfWidth(.right, index: index) * 0.88)
+                overlay.move(to: left0)
+                overlay.addLine(to: left1)
+                overlay.addLine(to: right1)
+                overlay.addLine(to: right0)
+                overlay.closeSubpath()
+            }
+            guard !overlay.isEmpty else { continue }
+            let layer = SKShapeNode(path: overlay)
+            layer.fillColor = SKColor(red: 0.25, green: 1, blue: 0.68, alpha: 1)
+            layer.strokeColor = .clear
+            layer.alpha = CGFloat(0.04 + 0.07 * Double(bucket))
+            layer.zPosition = 0.55 + CGFloat(bucket) * 0.01
+            layer.isAntialiased = false
+            trackLayer.addChild(layer)
+        }
     }
 }

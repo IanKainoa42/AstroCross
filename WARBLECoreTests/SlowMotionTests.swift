@@ -8,16 +8,28 @@ import simd
 /// steering is paid back part of what the clock takes.
 @Suite("Slow motion")
 struct SlowMotionTests {
-    static func share(_ track: TrackGeometry) -> Double {
+    static func share(_ track: TrackGeometry, above strength: Double = 0.5) -> Double {
         var zone = 0.0
-        for index in track.samples.indices where track.sprintZone[index] { zone += track.segmentLength[index] }
+        for index in track.samples.indices where track.sprintZone[index] > strength { zone += track.segmentLength[index] }
         return zone / track.totalLength
+    }
+
+    static func meanSprint(_ track: TrackGeometry) -> Double {
+        var weighted = 0.0
+        for index in track.samples.indices { weighted += track.sprintZone[index] * track.segmentLength[index] }
+        return weighted / track.totalLength
     }
 
     static func deepSprint(_ track: TrackGeometry) -> Int? {
         track.samples.indices.first { index in
-            (-40 ... 40).allSatisfy { track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] }
+            (-40 ... 40).allSatisfy {
+                track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] > 0.85
+            }
         }
+    }
+
+    static func partialSprint(_ track: TrackGeometry) -> Int? {
+        track.samples.indices.first { track.sprintZone[$0] > 0.15 && track.sprintZone[$0] < 0.7 }
     }
 
     /// The first built-in track with a sprint straight long enough to park in.
@@ -48,7 +60,7 @@ struct SlowMotionTests {
 
     static func openSample(_ track: TrackGeometry) -> Int {
         track.samples.indices.first { index in
-            (-200 ... 200).allSatisfy { !track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] }
+            (-200 ... 200).allSatisfy { track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] < 0.05 }
         }!
     }
 
@@ -64,12 +76,16 @@ struct SlowMotionTests {
         var sprinted = 0
         for blueprint in TrackCatalog.builtInBlueprints {
             let track = TrackGeometry(blueprint: blueprint)
-            let share = Self.share(track)
-            if share > 0 { sprinted += 1 }
-            #expect(share < 0.5, "\(blueprint.id) is mostly sprint: \(share)")
-            for index in track.samples.indices where track.sprintZone[index] {
+            let mean = Self.meanSprint(track)
+            if mean > 0.05 { sprinted += 1 }
+            #expect(mean < 0.55, "\(blueprint.id) reads mostly slow motion: \(mean)")
+            #expect(Self.share(track, above: 0.85) < 0.52, "\(blueprint.id) full sprint road: \(Self.share(track, above: 0.85))")
+            for index in track.samples.indices where track.sprintZone[index] > 0.5 {
                 #expect(!track.inHairpin[index], "\(blueprint.id) sprints through a hairpin")
                 #expect(abs(track.curvature[index]) < 0.6, "\(blueprint.id) sprints through a tight corner")
+            }
+            if let partial = Self.partialSprint(track) {
+                #expect(track.sprintZone[partial] < 0.75, "\(blueprint.id) has no partial sprint straights")
             }
         }
         #expect(sprinted >= TrackCatalog.builtInBlueprints.count / 2)
@@ -139,6 +155,17 @@ struct SlowMotionTests {
         engine.state.cars[0].wrecked = true
         Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone)])
         #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 1e-9)
+    }
+
+    @Test("A short straight or sweeper eases the clock partway up")
+    func partialSprintClock() {
+        var engine = Self.racing(pilots: 1)
+        guard let partial = Self.partialSprint(engine.track) else { return }
+        let strength = engine.track.sprintZone[partial]
+        let target = engine.configuration.baseSpeed
+            + (engine.configuration.sprintSpeed - engine.configuration.baseSpeed) * strength
+        Self.flyIdle(&engine, ticks: 120, pin: [(0, partial)])
+        #expect(abs(engine.state.timeScale - target) < 0.05, "got \(engine.state.timeScale) want ~\(target)")
     }
 
     @Test("Slow motion takes less of the turn: at 70% a ship turns at 90% of its real-time rate")
