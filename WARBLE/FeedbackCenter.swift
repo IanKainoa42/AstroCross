@@ -115,6 +115,13 @@ final class FeedbackCenter {
         detentTick.prepare()
     }
 
+    /// Hull damage tick from the HUD (distinct from a wall strike).
+    func damageTaken() {
+        guard hapticsEnabled else { return }
+        controlTick.impactOccurred(intensity: 0.72)
+        controlTick.prepare()
+    }
+
     /// Hull on hull, with the pilot's ship in it.
     func shipContact(severity: Double, positionX: Double) {
         SoundBank.shared.play(.impactThud, positionX: Float(positionX), volume: Float(0.4 + 0.6 * severity))
