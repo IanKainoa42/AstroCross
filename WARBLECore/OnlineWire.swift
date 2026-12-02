@@ -187,7 +187,14 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// scaling). Built-in rhythms and blueprints keep their old geometry, but
     /// the physics configuration and a custom track's lay-out changed, so an
     /// older peer would fly different tracks.
-    public static let currentVersion: UInt16 = 72
+    /// 73: skipped (the unmerged TestFlight 133 branch claimed it).
+    /// 74: snapshot deltas are based on the newest acked of the last sixteen
+    /// keyframes instead of waiting for the one keyframe in flight, and a
+    /// guest keeps those sixteen (`SnapshotStream.ringSize`). An older guest
+    /// holds one keyframe, so every delta against an older base would be
+    /// dropped as unbased; an older host would never send what this guest
+    /// expects of it.
+    public static let currentVersion: UInt16 = 74
 
     public var version: UInt16
     public var sequence: UInt64

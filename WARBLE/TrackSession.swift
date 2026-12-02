@@ -1078,9 +1078,13 @@ final class TrackSession {
         let step = engine.configuration.stepDuration
         var replayBudget = OnlineFrameRate.replayBudget(at: renderRate, base: ShipPredictor.maximumReplayStepsPerFrame)
         var replayStepsThisFrame = 0
-        if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
+        let waiting = online?.drainPendingSnapshots() ?? []
+        if let newest = waiting.last {
+            // Older packets that landed in the same frame still go to the
+            // interpolation buffer; only the newest is reconciled against.
+            for earlier in waiting.dropLast() { absorb(earlier.snapshot, arrivedAt: earlier.arrivedAt) }
             probe("guestFrame.receive") {
-                replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
+                replayStepsThisFrame += receive(newest.snapshot, arrivedAt: newest.arrivedAt, replayBudget: &replayBudget)
             }
         }
         let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
@@ -1214,14 +1218,22 @@ final class TrackSession {
         }
     }
 
+    /// A snapshot that was not the newest at its frame: drawn from, not
+    /// reconciled against.
+    private func absorb(_ snapshot: RaceSnapshot, arrivedAt: CFTimeInterval) {
+        guard snapshot.carCount == engine.state.cars.count else { return }
+        let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
+        smoothing.insert(corrected, arrivedAt: arrivedAt)
+        online?.meterSnapshot(at: arrivedAt)
+    }
+
     @discardableResult
-    private func receive(_ snapshot: RaceSnapshot, replayBudget: inout Int) -> Int {
+    private func receive(_ snapshot: RaceSnapshot, arrivedAt arrived: CFTimeInterval, replayBudget: inout Int) -> Int {
         guard snapshot.carCount == engine.state.cars.count else {
             online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
             return 0
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
-        let arrived = CACurrentMediaTime()
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
         let ack = snapshot.inputTick(forCar: seat) ?? 0

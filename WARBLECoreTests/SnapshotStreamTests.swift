@@ -22,19 +22,98 @@ struct SnapshotStreamTests {
         }
         #expect(first.tick == 4)
         guard case .keyframe = stream.next(from: snapshot(8, x: 0.2)) else {
-            Issue.record("unacked keyframe must be followed by another keyframe"); return
+            Issue.record("nothing acked yet, so another keyframe"); return
         }
+        // The ack for the first keyframe arrives after the second went out:
+        // it is still in the ring, so it is a base the guest holds.
         stream.acknowledged(4)
-        // Still unacked: ack must name the *current* keyframe (tick 8).
-        guard case .keyframe(let latest) = stream.next(from: snapshot(12, x: 0.3)) else {
-            Issue.record("ack of a stale keyframe should not unlock deltas"); return
+        guard case .delta(let delta) = stream.next(from: snapshot(12, x: 0.3)) else {
+            Issue.record("an ack for a keyframe still in the ring unlocks deltas"); return
         }
-        stream.acknowledged(latest.tick)
-        guard case .delta(let delta) = stream.next(from: snapshot(16, x: 0.4)) else {
-            Issue.record("acked keyframe should be followed by a delta"); return
+        #expect(delta.baseTick == 4)
+        // A newer keyframe's ack moves the base forward; an older one never moves it back.
+        stream.acknowledged(8)
+        guard case .delta(let newer) = stream.next(from: snapshot(16, x: 0.4)) else {
+            Issue.record("expected a delta"); return
         }
-        #expect(delta.baseTick == latest.tick)
-        #expect(delta.tick == 16)
+        #expect(newer.baseTick == 8)
+        stream.acknowledged(4)
+        guard case .delta(let still) = stream.next(from: snapshot(20, x: 0.5)) else {
+            Issue.record("expected a delta"); return
+        }
+        #expect(still.baseTick == 8)
+    }
+
+    @Test("An ack for a keyframe the host never sent, or already dropped from the ring, is ignored")
+    func unknownAcksAreIgnored() {
+        var stream = SnapshotStream()
+        stream.acknowledged(99)
+        guard case .keyframe = stream.next(from: snapshot(4)) else { Issue.record("expected a keyframe"); return }
+        stream.acknowledged(99)
+        guard case .keyframe = stream.next(from: snapshot(8)) else {
+            Issue.record("a made-up ack must not unlock deltas"); return
+        }
+        // Keyframes with no ack push tick 4 out of the ring...
+        var tick: UInt64 = 8
+        for _ in 0 ..< SnapshotStream.ringSize {
+            tick += 4
+            guard case .keyframe = stream.next(from: snapshot(tick)) else { Issue.record("expected a keyframe"); return }
+        }
+        #expect(stream.ringTicks.contains(4) == false)
+        // ...so its ack, arriving that late, is not a base the guest is promised to hold.
+        stream.acknowledged(4)
+        #expect(stream.baseTick == nil)
+        guard case .keyframe = stream.next(from: snapshot(tick + 4)) else {
+            Issue.record("an ack older than the ring must not unlock deltas"); return
+        }
+    }
+
+    @Test("A base that falls out of the ring stops being used")
+    func evictedBaseForcesKeyframes() {
+        var stream = SnapshotStream()
+        guard case .keyframe = stream.next(from: snapshot(4)) else { Issue.record("expected a keyframe"); return }
+        stream.acknowledged(4)
+        // Deltas until the cadence forces a keyframe; none of the new keyframes is acked.
+        var tick: UInt64 = 4
+        var keyframes = 1
+        for _ in 0 ..< SnapshotStream.keyframeEvery * (SnapshotStream.ringSize + 2) {
+            tick += 4
+            if case .keyframe = stream.next(from: snapshot(tick)) { keyframes += 1 }
+        }
+        #expect(keyframes > SnapshotStream.ringSize, "the cadence kept forcing keyframes")
+        #expect(stream.baseTick == nil || stream.ringTicks.contains(stream.baseTick ?? 0))
+        #expect(stream.ringTicks.count == SnapshotStream.ringSize)
+    }
+
+    @Test("A guest keeps the newest few keyframes and resolves a delta by its base")
+    func inboxResolvesOlderBases() throws {
+        var inbox = SnapshotInbox()
+        let first = inbox.receiveKeyframe(snapshot(4, x: 0.1))
+        _ = inbox.receiveKeyframe(snapshot(8, x: 0.2))
+        let later = snapshot(12, x: 0.3)
+        let delta = try #require(SnapshotDelta(from: later, base: first))
+        #expect(inbox.hasBase(for: delta))
+        let rebuilt = try #require(inbox.receiveDelta(delta))
+        #expect(rebuilt.tick == 12)
+        #expect(inbox.ackTick == 8, "the ack names the newest keyframe held")
+        for tick in stride(from: UInt64(16), through: 16 + 4 * UInt64(SnapshotStream.ringSize), by: 4) {
+            _ = inbox.receiveKeyframe(snapshot(tick))
+        }
+        #expect(inbox.hasBase(for: delta) == false, "a base older than the ring is gone")
+        #expect(inbox.receiveDelta(delta) == nil)
+    }
+
+    @Test("Snapshots waiting at a frame all survive, oldest first")
+    func pendingSnapshotsKeepEveryPacket() {
+        var pending = PendingSnapshots()
+        for tick in 1 ... 3 { pending.append(snapshot(UInt64(tick) * 4), arrivedAt: Double(tick)) }
+        let drained = pending.drain()
+        #expect(drained.map(\.snapshot.tick) == [4, 8, 12])
+        #expect(drained.map(\.arrivedAt) == [1, 2, 3])
+        #expect(pending.isEmpty)
+        for tick in 1 ... PendingSnapshots.capacity + 5 { pending.append(snapshot(UInt64(tick)), arrivedAt: Double(tick)) }
+        #expect(pending.count == PendingSnapshots.capacity)
+        #expect(pending.drain().first?.snapshot.tick == 6, "a long stall drops the oldest")
     }
 
     @Test("A delta against the acked keyframe rebuilds the snapshot")

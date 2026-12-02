@@ -158,69 +158,157 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
     }
 }
 
-/// Host policy: a keyframe first, then deltas against it only after a guest
-/// has acked that keyframe. Lost deltas are dropped; the host falls back to
-/// a keyframe until a new ack arrives.
+/// Host policy: a keyframe first, then deltas against a keyframe the guest
+/// has acked, with a fresh keyframe at least every `keyframeEvery` snapshots.
+///
+/// Build 133's logs showed every snapshot going out as a ~665 B keyframe
+/// (19.5 KB/s against a 16 KB/s budget). The old policy kept one keyframe and
+/// wanted its ack before the next snapshot (33 ms): any round trip longer than
+/// one snapshot interval meant the ack always named a keyframe that had
+/// already been replaced, so deltas never started. Now the host remembers the
+/// last `ringSize` (16) keyframes it sent, bases deltas on the newest one that has
+/// been acked, and keeps sending deltas against it while newer keyframes are
+/// still on their way back. The guest keeps the same number of keyframes
+/// (`SnapshotInbox`), so any base the host may name is one it still holds.
 public struct SnapshotStream: Sendable {
     public static let keyframeEvery = 8
+    /// Keyframes the host will base a delta on, and the guest keeps. Until
+    /// the first ack the host sends a keyframe every snapshot, so the ring
+    /// must reach back a whole round trip to still hold the one being
+    /// acked: 16 snapshots is about 530 ms. Both ends use this number: a
+    /// base the host names is among the newest `ringSize` it sent, so it is
+    /// among the newest `ringSize` the guest received (the guest's are a
+    /// subset of the host's, newest first).
+    public static let ringSize = 16
 
     public enum Packet: Equatable, Sendable {
         case keyframe(RaceSnapshot)
         case delta(SnapshotDelta)
     }
 
-    private var lastKeyframe: RaceSnapshot?
+    /// The newest keyframes sent, oldest first.
+    private var sent: [RaceSnapshot] = []
+    /// The newest acked keyframe's tick, always one in `sent`.
     private var ackedTick: UInt64?
     private var sinceKeyframe = 0
 
     public init() {}
 
     public mutating func next(from snapshot: RaceSnapshot) -> Packet {
-        if lastKeyframe != nil { sinceKeyframe += 1 }
-        let needKeyframe = lastKeyframe == nil
-            || ackedTick != lastKeyframe?.tick
-            || sinceKeyframe >= Self.keyframeEvery
-            || snapshot.race != lastKeyframe?.race
-        if !needKeyframe, let key = lastKeyframe, let delta = SnapshotDelta(from: snapshot, base: key) {
+        if let last = sent.last, snapshot.race != last.race { reset() }
+        if !sent.isEmpty { sinceKeyframe += 1 }
+        if sinceKeyframe < Self.keyframeEvery,
+           let ackedTick,
+           let base = sent.first(where: { $0.tick == ackedTick }),
+           let delta = SnapshotDelta(from: snapshot, base: base) {
             return .delta(delta)
         }
-        lastKeyframe = snapshot
-        ackedTick = nil
+        sent.append(snapshot)
+        if sent.count > Self.ringSize { sent.removeFirst(sent.count - Self.ringSize) }
+        // A base that fell out of the ring is no longer one the guest is
+        // promised to hold.
+        if let ackedTick, !sent.contains(where: { $0.tick == ackedTick }) { self.ackedTick = nil }
         sinceKeyframe = 0
         return .keyframe(snapshot)
     }
 
+    /// The guest holds the keyframe at `tick`. Only a keyframe still in the
+    /// ring counts, and only if it is newer than the one already trusted.
     public mutating func acknowledged(_ tick: UInt64) {
-        if lastKeyframe?.tick == tick { ackedTick = tick }
+        guard sent.contains(where: { $0.tick == tick }) else { return }
+        if let ackedTick, tick <= ackedTick { return }
+        ackedTick = tick
     }
 
+    /// Ticks of the keyframes a delta could be based on, for tests and logs.
+    public var ringTicks: [UInt64] { sent.map(\.tick) }
+    public var baseTick: UInt64? { ackedTick }
+
     public mutating func reset() {
-        lastKeyframe = nil
+        sent = []
         ackedTick = nil
         sinceKeyframe = 0
     }
 }
 
-/// Guest policy: keep the last keyframe, apply a delta only when it names
-/// that keyframe, and ack the keyframe so the host may send deltas.
+/// Guest policy: keep the last `SnapshotStream.ringSize` keyframes, apply a
+/// delta against the one it names, and ack each keyframe so the host may
+/// send deltas against it.
 public struct SnapshotInbox: Sendable {
-    public private(set) var keyframe: RaceSnapshot?
+    /// Oldest first, by tick.
+    private var keyframes: [RaceSnapshot] = []
 
     public init() {}
 
+    /// The newest keyframe held.
+    public var keyframe: RaceSnapshot? { keyframes.last }
+
     public mutating func receiveKeyframe(_ snapshot: RaceSnapshot) -> RaceSnapshot {
-        keyframe = snapshot
+        if let at = keyframes.firstIndex(where: { $0.tick == snapshot.tick }) {
+            keyframes[at] = snapshot
+        } else {
+            let at = keyframes.firstIndex { $0.tick > snapshot.tick } ?? keyframes.count
+            keyframes.insert(snapshot, at: at)
+        }
+        if keyframes.count > SnapshotStream.ringSize { keyframes.removeFirst(keyframes.count - SnapshotStream.ringSize) }
         return snapshot
     }
 
-    public mutating func receiveDelta(_ delta: SnapshotDelta) -> RaceSnapshot? {
-        guard let keyframe else { return nil }
-        return delta.applied(to: keyframe)
+    /// Whether a delta's base is a keyframe this guest holds.
+    public func hasBase(for delta: SnapshotDelta) -> Bool {
+        keyframes.contains { $0.tick == delta.baseTick }
+    }
+
+    public func receiveDelta(_ delta: SnapshotDelta) -> RaceSnapshot? {
+        guard let base = keyframes.first(where: { $0.tick == delta.baseTick }) else { return nil }
+        return delta.applied(to: base)
     }
 
     public var ackTick: UInt64? { keyframe?.tick }
 
     public mutating func reset() {
-        keyframe = nil
+        keyframes = []
     }
+}
+
+/// Snapshots a guest has received but not yet drawn. The newest is what the
+/// guest reconciles against; the older ones still go to the interpolation
+/// buffer, stamped with when they really arrived. Build 133 kept only the
+/// newest and threw the rest away, so a frame that found two packets waiting
+/// (a hitch, or Game Center delivering a pair) lost one: the guest saw about
+/// 25 snapshots a second while the host sent 30.
+public struct PendingSnapshots: Sendable {
+    public struct Entry: Sendable, Equatable {
+        public var snapshot: RaceSnapshot
+        public var arrivedAt: TimeInterval
+
+        public init(snapshot: RaceSnapshot, arrivedAt: TimeInterval) {
+            self.snapshot = snapshot
+            self.arrivedAt = arrivedAt
+        }
+    }
+
+    /// More than this waiting means the guest stalled for most of a second;
+    /// the oldest are not worth drawing.
+    public static let capacity = 12
+
+    private var entries: [Entry] = []
+
+    public init() {}
+
+    public var isEmpty: Bool { entries.isEmpty }
+    public var count: Int { entries.count }
+
+    public mutating func append(_ snapshot: RaceSnapshot, arrivedAt: TimeInterval) {
+        entries.append(Entry(snapshot: snapshot, arrivedAt: arrivedAt))
+        if entries.count > Self.capacity { entries.removeFirst(entries.count - Self.capacity) }
+    }
+
+    /// Everything waiting, oldest first; empties the queue.
+    public mutating func drain() -> [Entry] {
+        defer { entries = [] }
+        return entries
+    }
+
+    public mutating func reset() { entries = [] }
 }

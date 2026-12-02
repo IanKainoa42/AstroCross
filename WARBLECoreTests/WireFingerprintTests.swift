@@ -23,6 +23,8 @@ import simd
 ///   they fly only on the host, so their changes need no bump.
 /// - tracks: every online track's blueprint. A guest on old geometry draws
 ///   the host's ships off the rails.
+/// - snapshots: the keyframe cadence and ring size (wire v74). Behaviour two
+///   boards must share that no payload shape shows.
 @Suite("Wire fingerprint") struct WireFingerprintTests {
     /// One entry per wire version, oldest first. When the fingerprint moves:
     /// bump `WireEnvelope.currentVersion` and ADD the new version's line.
@@ -61,6 +63,7 @@ import simd
         70: "457e18f3a505fd69",
         71: "4407e65a11ce8494",
         72: "da357991cbf94403",
+        74: "ebaf35c27f24aa53",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -110,11 +113,15 @@ import simd
         let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
+        // How the host picks a delta's base and how many keyframes a guest
+        // holds: two boards that disagree drop each other's deltas.
+        let snapshots = Data("keyframeEvery=\(SnapshotStream.keyframeEvery) ring=\(SnapshotStream.ringSize)".utf8)
         return [
             ("wire", hash(wire)),
             ("physics", hash(physics)),
             ("tracks", hash(tracks)),
             ("flight", hash(flight())),
+            ("snapshots", hash(snapshots)),
         ]
     }
 
