@@ -672,26 +672,32 @@ public struct TrackEngine: Sendable {
         return min(target, scale + gap * dt / max(dt, configuration.sprintUpSeconds))
     }
 
-    /// The clock this tick eases toward: slow motion, except full speed
-    /// while every pilot still racing -- never a bot, they are not who the
-    /// slow motion is for -- is on a sprint straight. One pilot in a corner
-    /// keeps the whole field slow, so nobody's corner is ever sped up.
+    /// The clock this tick eases toward: between slow motion and full speed by
+    /// how much green is under every pilot still racing (bots never count).
+    /// The weakest pilot sets the pace so nobody's corner is sped up alone.
     public var timeScaleTarget: Double {
         Self.timeScaleTarget(state: state, track: track, configuration: configuration, pilots: humanSeats)
     }
 
     public static func timeScaleTarget(state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, pilots: Int) -> Double {
         guard configuration.sprintStraights, state.phase == .racing else { return configuration.baseSpeed }
-        var racing = 0
+        var share = 1.0
+        var racing = false
         for index in 0 ..< min(pilots, state.cars.count) {
             let car = state.cars[index]
             guard !car.wrecked, car.finishSeconds == nil else { continue }
-            guard track.sprintZone.indices.contains(car.sampleIndex), track.sprintZone[car.sampleIndex] else {
-                return configuration.baseSpeed
+            racing = true
+            let strength: Double
+            if track.sprintZone.indices.contains(car.sampleIndex) {
+                strength = track.sprintZone[car.sampleIndex]
+            } else {
+                strength = 0
             }
-            racing += 1
+            share = min(share, strength)
         }
-        return racing > 0 ? configuration.sprintSpeed : configuration.baseSpeed
+        guard racing else { return configuration.baseSpeed }
+        let span = configuration.sprintSpeed - configuration.baseSpeed
+        return configuration.baseSpeed + span * share
     }
 
     /// Every ship is in: over the line or wrecked. Nothing left to race.
