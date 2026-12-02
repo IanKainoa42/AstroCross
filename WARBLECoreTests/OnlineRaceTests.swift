@@ -43,8 +43,9 @@ import simd
         tuning.trackID = "oval"
         let engine = raced(tuning, seconds: 5)
         let payloads: [WirePayload] = [
-            .input(seat: 2, race: 3, value: PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true)),
+            .input(seat: 2, race: 3, values: [PlayerInput(tick: 9, torque: -0.5, thrust: true, fire: true, rope: true).quantized()]),
             .snapshot(RaceSnapshot(engine.state, race: 3)),
+            .snapshotAck(tick: 12),
             .events([
                 .railStrike(car: 1, position: SIMD2(0.5, -0.25), severity: 0.4, angle: 0.62, impactSpeed: 0.9),
                 .shipContact(first: 0, second: 3, position: SIMD2(1, 2), severity: 0.2),
@@ -61,7 +62,8 @@ import simd
             .pong(nanoseconds: 123_456_789),
             .lobby(OnlineLobby(race: 2, votes: ["G:a": "oval", "G:b": "serpent"], secondsLeft: 17)),
             .vote(trackID: "serpent"),
-            .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2)),
+            .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2), inputDelayTicks: 8),
+            .inputDelay(ticks: 8),
             .profile(seat: 1, hull: .wraith),
         ]
         for (sequence, payload) in payloads.enumerated() {
@@ -95,8 +97,58 @@ import simd
         // Three guests deep into a long race, so the acknowledged ticks are
         // as wide as they get.
         let snapshot = RaceSnapshot(state, inputTicks: [1: 3_000_000, 2: 3_000_000, 3: 3_000_000])
-        let data = try WireCodec().encode(WireEnvelope(sequence: .max, payload: .snapshot(snapshot)))
-        #expect(data.count < WireCodec.unreliableBudget, "\(trackID): \(data.count) bytes")
+        let encoded = try WireCodec().encodeUnreliableSnapshot(sequence: .max, snapshot)
+        #expect(encoded.fitsUnreliable, "\(trackID): \(encoded.data.count) bytes trim \(encoded.trim)")
+        guard case .snapshot(let back) = try WireCodec().decode(encoded.data).payload else {
+            Issue.record("Expected a snapshot")
+            return
+        }
+        #expect(back.carCount == snapshot.carCount)
+        #expect(back.tick == snapshot.tick)
+    }
+
+    @Test func fourPilotWorstCaseSnapshotNeverNeedsReliableChannel() throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "omega"
+        tuning.rivalCount = TrackEngine.maximumRivals
+        let engine = raced(tuning, pilots: OnlineSeating.maximumPilots, seconds: 20)
+        var state = engine.state
+        state.finishOrder = Array(state.cars.indices)
+        for index in state.cars.indices {
+            state.cars[index].bestLapSeconds = 30.123
+            state.cars[index].finishSeconds = 91.87
+            state.cars[index].damage = 0.87
+            state.cars[index].stunSeconds = 0.55
+        }
+        state.bolts = state.cars.indices.map {
+            Bolt(owner: $0, position: state.cars[$0].position, velocity: state.cars[$0].velocity * 2.3, sampleIndex: 0, ticksLeft: 9)
+        }
+        state.ropes = state.cars.indices.map {
+            Rope(owner: $0, target: .car(($0 + 1) % state.cars.count), ticksLeft: 9)
+        }
+        let ticks = Dictionary(uniqueKeysWithValues: (1 ..< OnlineSeating.maximumPilots).map { ($0, UInt64(3_000_000)) })
+        let snapshot = RaceSnapshot(state, inputTicks: ticks)
+        let codec = WireCodec()
+        let encoded = try codec.encodeUnreliableSnapshot(sequence: 9_000, snapshot)
+        #expect(encoded.fitsUnreliable)
+        #expect(encoded.data.count < WireCodec.unreliableBudget)
+        #expect(encoded.trim == .full, "got \(encoded.data.count) bytes with trim \(encoded.trim)")
+        #expect(try codec.decode(encoded.data) == WireEnvelope(sequence: 9_000, payload: .snapshot(snapshot)))
+
+        let worstSequence = try codec.encodeUnreliableSnapshot(sequence: .max, snapshot)
+        #expect(worstSequence.fitsUnreliable, "sequence.max: \(worstSequence.data.count)B trim \(worstSequence.trim)")
+    }
+
+    @Test func unreliableSnapshotEncodingNeverMarksOversizedPacketsFitting() throws {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 4
+        let snapshot = RaceSnapshot(raced(tuning, pilots: 2, seconds: 1).state)
+        let encoded = try WireCodec().encodeUnreliableSnapshot(sequence: 1, snapshot)
+        if encoded.data.count >= WireCodec.unreliableBudget {
+            #expect(!encoded.fitsUnreliable)
+        } else {
+            #expect(encoded.fitsUnreliable)
+        }
     }
 
     @Test func snapshotPreservesRailOffsetForPrediction() throws {
@@ -347,19 +399,21 @@ import simd
         #expect(!OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B"]))
         #expect(OnlineSeating.allPeersReady(seating: plan, localID: "M", readyPeers: ["A", "B", "K"]))
 
-        var solo = TrackTuningSnapshot.defaults
-        solo.rivalCount = 0
-        #expect(OnlineSeating.raceTuning(solo, pilots: 4).rivalCount == 3)
-        solo.rivalCount = 5
-        #expect(OnlineSeating.raceTuning(solo, pilots: 2).rivalCount == 5)
+        #expect(TrackTuningSnapshot.defaults.rivalCount == 9, "offline default stays a 10-car field")
+        for pilots in 1 ... OnlineSeating.maximumPilots {
+            var solo = TrackTuningSnapshot.defaults
+            solo.rivalCount = 0
+            let race = OnlineSeating.raceTuning(solo, pilots: pilots)
+            #expect(race.rivalCount == OnlineSeating.onlineField - 1)
+            #expect(race.rivalCount >= pilots - 1)
+        }
     }
 
     @Test func raceTuningIgnoresTheHostsPersonalFeelSliders() {
         var solo = TrackTuningSnapshot.defaults
         solo.trackID = "serpent"
         solo.laps = 7
-        // Pinned, not defaulted: this test is about which fields survive the
-        // trip, so it must not move when the grid's default size does.
+        // The host's solo field is ignored: online always fills to eight.
         solo.rivalCount = 3
         solo.shipScale = 4.2
         solo.drift = 0.9
@@ -372,10 +426,11 @@ import simd
         let race = OnlineSeating.raceTuning(solo, pilots: 3)
 
         // Race format and the host's cosmetic hull scale still come along.
+        // Field size is the online fill, not the host's solo slider.
         #expect(race.trackID == "serpent")
         #expect(race.laps == 7)
         #expect(race.shipScale == 4.2)
-        #expect(race.rivalCount == 3)
+        #expect(race.rivalCount == OnlineSeating.onlineField - 1)
         #expect(race.crashOutMode, "Crash Out is the race's format, not a feel slider")
 
         // Every feel/physics field is pinned to the standard, not the host's.
@@ -385,6 +440,40 @@ import simd
         #expect(race.friction == defaults.friction)
         #expect(race.hullDamage == defaults.hullDamage)
         #expect(race.bermGrab == defaults.bermGrab)
+        // Terminal speed is the exception: the host's Race Tuning value
+        // is authoritative, so the default comes through here.
+        #expect(race.terminalSpeed == defaults.terminalSpeed)
+    }
+
+    @Test func hostTerminalSpeedIsAuthoritativeAndReachesTheGuest() throws {
+        var solo = TrackTuningSnapshot.defaults
+        #expect(solo.terminalSpeed == 0.5)
+
+        solo.terminalSpeed = 0.25
+        let race = OnlineSeating.raceTuning(solo, pilots: 2)
+        #expect(race.terminalSpeed == 0.25)
+        #expect(race.configuration.terminalSpeed == 0.25)
+
+        solo.terminalSpeed = 0.01
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 0.1)
+        solo.terminalSpeed = 9
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 3.0)
+        solo.terminalSpeed = .infinity
+        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 0.5)
+
+        solo.terminalSpeed = 0.15
+        let host = OnlineSeating.raceTuning(solo, pilots: 2)
+        let envelope = WireEnvelope(
+            sequence: 1,
+            payload: .go(race: 1, tuning: host, series: GrandPrix(rounds: 2, cars: 8), inputDelayTicks: 8)
+        )
+        let back = try WireCodec().decode(WireCodec().encode(envelope))
+        guard case let .go(_, guestTuning, _, _) = back.payload else {
+            Issue.record("GO did not decode")
+            return
+        }
+        #expect(guestTuning.terminalSpeed == 0.15)
+        #expect(guestTuning.configuration.terminalSpeed == 0.15)
     }
 
     @Test("Customs stay solo: a host on one races a built-in, a guest handed one refuses it")
@@ -512,10 +601,13 @@ import simd
         let burn = PlayerInput(tick: 5, torque: 0.3, thrust: true)
         let r10 = buffer.accept(burn, at: 10)
         #expect(r10)
-        let r11 = buffer.accept(PlayerInput(tick: 4, torque: 0, thrust: false), at: 10.1)
-        #expect(!r11)
-        #expect(buffer.current(at: 10.4, expiringAfter: 0.5) == burn)
-        #expect(buffer.current(at: 10.5, expiringAfter: 0.5) == nil)
+        // A delayed packet with an older tick fills a hole; the newest pad stays.
+        let late = PlayerInput(tick: 4, torque: 0, thrust: false)
+        let r11 = buffer.accept(late, at: 10.1)
+        #expect(r11)
+        #expect(buffer.input(forTick: 4, at: 10.1, expiringAfter: 0.5) == late)
+        #expect(buffer.current(at: 10.5, expiringAfter: 0.5) == burn)
+        #expect(buffer.current(at: 10.6, expiringAfter: 0.5) == nil)
         buffer.reset()
         let r12 = buffer.accept(PlayerInput(tick: 0, torque: 0, thrust: false), at: 11)
         #expect(r12)
@@ -608,6 +700,10 @@ import simd
 
     @Test func smoothingDrawsBetweenSnapshotsAndRunsOnPastTheNewest() {
         var state = raced(.defaults, seconds: 6).state
+        // Pinned to a 1× clock: the run-on scales with the race clock
+        // (SlowMotionTests), this test pins the keyframe timing.
+        state.timeScale = 1
+        state.slowSeconds = 0
         state.cars[1].velocity = SIMD2(1, 0)
         var smoothing = RaceSmoothing(renderDelay: 0, maximumDelay: 0)
         let step = smoothing.stepDuration
@@ -689,5 +785,23 @@ import simd
         let fastest = steps.max()!
         #expect(slowest > speed * 0.7, "stalled to \(slowest)")
         #expect(fastest < speed * 1.3, "surged to \(fastest)")
+    }
+
+    @Test func hostFieldSmoothingGlidesRemoteCarsBetweenFrames() {
+        var state = raced(.defaults, seconds: 6).state
+        state.phase = .racing
+        state.cars[1].velocity = SIMD2(2.5, 0)
+        var smoothing = RaceSmoothing()
+        let step = smoothing.stepDuration
+        for frame in 0 ..< 240 {
+            state.tick = UInt64(frame)
+            state.cars[1].position.x = 2.5 * Double(frame) * step
+            smoothing.insert(state, arrivedAt: Double(frame) * step)
+            let shown = smoothing.shown(at: Double(frame) * step, transit: 0.05)!
+            if frame > 1 {
+                let delta = shown.cars[1].position.x - state.cars[1].position.x
+                #expect(abs(delta) < 0.35, "remote car jumped \(delta) at frame \(frame)")
+            }
+        }
     }
 }

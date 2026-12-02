@@ -146,12 +146,6 @@ struct StyleSamplerView: View {
                         }
                     }
                 }
-                section("Slope Marks") {
-                    Picker("Slope Marks", selection: $store.look.slopeMarks) {
-                        ForEach(FeatureLook.SlopeMarks.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                }
                 Toggle("Ground Grid", isOn: $store.look.grid)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)

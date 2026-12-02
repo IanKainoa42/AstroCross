@@ -51,6 +51,16 @@ import simd
         60: "0ba0f7ef05094b40",
         61: "b2cc87db8044193d",
         62: "c322acd546265772",
+        63: "e914c43a14910108",
+        64: "dff178dd76bd0b75",
+        65: "4b7e8294e67d962a",
+        66: "f00ff30dc39485ec",
+        67: "941fbd76607ec9d9",
+        68: "024f4d6445dc8194",
+        69: "f562a577eb2dabbd",
+        70: "457e18f3a505fd69",
+        71: "4407e65a11ce8494",
+        72: "da357991cbf94403",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
@@ -91,7 +101,13 @@ import simd
         encoder.outputFormatting = [.sortedKeys]
         let envelopes = payloads().enumerated().map { WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element) }
         let wire = try encoder.encode(envelopes)
-        let physics = Data(String(describing: OnlineSeating.raceTuning(.defaults, pilots: 2).configuration).utf8)
+        var physicsTuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
+        // Field size is lobby policy (pilots plus bots) and is not a feel
+        // constant a guest predicts against -- flight already leaves bots
+        // off the grid. Pin the historical default so a fill-to-eight
+        // policy change does not move the wire fingerprint.
+        physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
+        let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
         return [
@@ -135,7 +151,7 @@ import simd
         }.joined(separator: "\n")
     }
 
-    static let flightSeconds = 150
+    static let flightSeconds = 300
 
     /// Aim at the centreline a little way ahead; gas under a fixed speed.
     static func scriptedPilot(track: TrackGeometry, car: CarState, tick: Int) -> PlayerInput {
@@ -175,8 +191,11 @@ import simd
         var carved = state.rutMap
         carved.deposit(around: 40, normalizedOffset: 0.25, amount: 0.5, radius: 2)
         return [
-            .input(seat: 2, race: 3, value: input),
+            .input(seat: 2, race: 3, values: [input]),
             .snapshot(RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98])),
+            .snapshotDelta(SnapshotDelta(from: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]),
+                                         base: RaceSnapshot(state, race: 3, inputTicks: [0: 100, 2: 98]))!),
+            .snapshotAck(tick: 100),
             .events(events()),
             .rails(RailSnapshot(bent, since: state.deformation, inputTicks: [2: 98])),
             .ruts(RutSnapshot(carved, since: state.rutMap, inputTicks: [2: 98])),
@@ -187,7 +206,8 @@ import simd
             .pong(nanoseconds: 123_456_789),
             .lobby(OnlineLobby(race: 2, votes: ["G:host": "oval"], secondsLeft: 12, series: series)),
             .vote(trackID: "serpent"),
-            .go(race: 2, tuning: tuning, series: series),
+            .go(race: 2, tuning: tuning, series: series, inputDelayTicks: 8),
+            .inputDelay(ticks: 8),
             .profile(seat: 2, hull: .manta),
         ]
     }
@@ -242,7 +262,7 @@ import simd
 
     // MARK: Case coverage -- no `default:`, so a new case will not compile here
 
-    static let payloadCases = 14
+    static let payloadCases = 17
     static func payloadCase(_ payload: WirePayload) -> Int {
         switch payload {
         case .input: 0
@@ -259,6 +279,9 @@ import simd
         case .vote: 10
         case .go: 11
         case .profile: 12
+        case .snapshotDelta: 15
+        case .snapshotAck: 16
+        case .inputDelay: 17
         }
     }
 

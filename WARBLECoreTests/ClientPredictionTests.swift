@@ -73,6 +73,16 @@ private struct Table {
     var sentRuts: TrackRutMap?
     var railsInFlight: [(arrives: Int, rails: RailSnapshot)] = []
     var rutsInFlight: [(arrives: Int, carved: RutSnapshot)] = []
+    /// Smash-style D. 0 keeps the historical table (hold-latest host,
+    /// immediate guest apply) so existing tests stay bit-identical.
+    var inputDelayTicks = 0
+    /// When true, the host flies the sample from `tick - D` (held if late)
+    /// instead of "newest landed".
+    var applyExactDelay = false
+    var lateInputs = 0
+    /// Send a pad every tick (the live 120 Hz path) instead of every other.
+    var padsEveryTick = false
+    var remoteBuffer = RemoteInputBuffer()
 
     init(trackID: String, delay: Int) {
         self.init(tuning: soloTuning(trackID), delay: delay)
@@ -88,6 +98,13 @@ private struct Table {
         guest = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
         rails = host.state.deformation
         ruts = host.state.rutMap
+    }
+
+    mutating func enableSharedDelay(_ ticks: Int) {
+        inputDelayTicks = ticks
+        applyExactDelay = true
+        padsEveryTick = true
+        guest.inputDelayTicks = ticks
     }
 
     mutating func run(ticks: Int) {
@@ -122,10 +139,11 @@ private struct Table {
                 rutsTick: rutsTick,
                 field: field
             )
+            guest.finishReplay(phase: .racing)
             corrections.append(guest.lastCorrection)
             errors.append(simd_length(guest.car.position - predicted))
         }
-        if tick % 2 == 0 {
+        if padsEveryTick || tick % 2 == 0 {
             held = pilot?(tick, guest.car) ?? script(tick)
             var arrives = tick + delay
             if let spike, (spike.from ... spike.to).contains(tick) { arrives = spike.to + delay + spike.extra }
@@ -134,6 +152,7 @@ private struct Table {
         }
         var flown = held
         flown.tick = UInt64(tick)
+        guest.inputDelayTicks = inputDelayTicks
         guest.advance(flown, phase: .racing)
         stepHost()
     }
@@ -143,12 +162,39 @@ private struct Table {
     mutating func stepHost() {
         while let first = padsInFlight.first, first.arrives <= tick {
             padsInFlight.removeFirst()
+            if applyExactDelay, SharedInputDelay.isLate(
+                sampleTick: first.input.tick,
+                hostApplyTick: UInt64(max(0, tick - 1)),
+                delay: inputDelayTicks
+            ) {
+                lateInputs += 1
+            }
             latest = first.input
+            if applyExactDelay {
+                _ = remoteBuffer.accept(first.input, at: TimeInterval(tick))
+            }
+        }
+        if applyExactDelay {
+            let sampleAt = SharedInputDelay.sampleTick(forApplyTick: UInt64(tick), delay: inputDelayTicks)
+            let pad = remoteBuffer.input(
+                forTick: sampleAt,
+                at: TimeInterval(tick),
+                expiringAfter: 1_000
+            ) ?? PlayerInput.idle(tick: sampleAt)
+            host.step(inputs: [0: pad])
+            casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
+            acknowledger.step(inputs: [0: pad], hostTick: UInt64(tick), delay: inputDelayTicks)
+            enqueueHostWear()
+            return
         }
         guard let latest else { return }
         host.step(inputs: [0: latest])
         casts += host.lastEvents.filter { if case .ropeCast = $0 { true } else { false } }.count
-        acknowledger.step(inputs: [0: latest])
+        acknowledger.step(inputs: [0: latest], hostTick: UInt64(tick))
+        enqueueHostWear()
+    }
+
+    mutating func enqueueHostWear() {
         if tick % 4 == 0 {
             snapshotsInFlight.append((tick + delay, RaceSnapshot(host.state, inputTicks: acknowledger.applied)))
         }
@@ -486,6 +532,139 @@ private struct Table {
 
     // MARK: Bookkeeping
 
+    @Test func carryoverReplayConvergesToFullReplay() {
+        let tuning = soloTuning("oval")
+        var host = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        host.state.phase = .racing
+        let total = ShipPredictor.maximumReplayStepsPerFrame * 4
+        var paced = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
+        var budgeted = paced
+        for tick in 1 ... total {
+            let input = PlayerInput(tick: UInt64(tick), torque: sin(Double(tick) / 9), thrust: true)
+            host.step(input: input)
+            paced.advance(input, phase: .racing)
+            budgeted.advance(input, phase: .racing)
+        }
+        let authoritative = host.state.cars[0].withPlacement(on: tuning.track)
+        var fullBudget = Int.max
+        paced.reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0
+        )
+        var sliceBudget = ShipPredictor.maximumReplayStepsPerFrame
+        budgeted.reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0,
+            replayBudget: &sliceBudget
+        )
+        while budgeted.isReplaying {
+            var frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+            _ = budgeted.continueReplay(phase: .racing, budget: &frameBudget)
+        }
+        #expect(paced.car == budgeted.car)
+        #expect(paced.tick == budgeted.tick)
+        #expect(paced.deformation == budgeted.deformation)
+    }
+
+    @Test func newerSnapshotCancelsReplayCarryover() {
+        let tuning = soloTuning("oval")
+        let engine = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: engine.state.cars[0]
+        )
+        let backlog = ShipPredictor.maximumReplayStepsPerFrame * 3
+        for tick in 1 ... backlog {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0.4, thrust: true), phase: .racing)
+        }
+        var budget = ShipPredictor.maximumReplayStepsPerFrame
+        predictor.reconcile(
+            authoritative: engine.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            on: engine,
+            replayBudget: &budget
+        )
+        #expect(predictor.isReplaying)
+        let midCar = predictor.car
+        budget = ShipPredictor.maximumReplayStepsPerFrame
+        predictor.reconcile(
+            authoritative: engine.state.cars[0].withPlacement(on: tuning.track),
+            acknowledgedTick: UInt64(backlog / 2),
+            phase: .racing,
+            on: engine,
+            replayBudget: &budget
+        )
+        #expect(predictor.car != midCar)
+        #expect(predictor.isReplaying)
+    }
+
+    @Test func replayBudgetIsRespectedPerFrame() {
+        let tuning = soloTuning("oval")
+        let engine = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: engine.state.cars[0]
+        )
+        let total = ShipPredictor.maximumReplayStepsPerFrame * 3
+        for tick in 1 ... total {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        }
+        var frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+        let first = predictor.reconcile(
+            authoritative: engine.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            on: engine,
+            replayBudget: &frameBudget
+        )
+        #expect(first == ShipPredictor.maximumReplayStepsPerFrame)
+        #expect(frameBudget == 0)
+        #expect(predictor.isReplaying)
+        frameBudget = ShipPredictor.maximumReplayStepsPerFrame
+        let second = predictor.continueReplay(phase: .racing, budget: &frameBudget)
+        #expect(second == ShipPredictor.maximumReplayStepsPerFrame)
+        #expect(frameBudget == 0)
+    }
+
+    @Test func inputHistoryDropsPadsPastAClockPullForward() throws {
+        var history = InputHistory(capacity: 240)
+        for tick in 1 ... 10 {
+            let recorded = history.record(.idle(tick: UInt64(tick)))
+            #expect(recorded)
+        }
+        try history.removeAll { $0.tick > 6 }
+        #expect(history.count == 6)
+        #expect(history.newestTick == 6)
+    }
+
     @Test func inputHistoryKeepsOnlyWhatTheHostHasNotFlown() {
         var history = InputHistory(capacity: 240)
         for tick in 1 ... 300 {
@@ -511,20 +690,149 @@ private struct Table {
 
     @Test func theAcknowledgerWalksHeldPadsAndNeverStepsBack() {
         var acknowledger = InputAcknowledger()
-        acknowledger.step(inputs: [1: .idle(tick: 10), 2: .idle(tick: 7)])
+        // The host is already past the first packet's tick; incrementing
+        // from 0 capped every walk at 1, 2, 3… and hid the last expect
+        // (early packet 40 must cap at the host's tick, 17).
+        var hostTick: UInt64 = 11
+        func step(_ inputs: [Int: PlayerInput]) {
+            hostTick += 1
+            acknowledger.step(inputs: inputs, hostTick: hostTick)
+        }
+        step([1: .idle(tick: 10), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 10, 2: 7])
-        acknowledger.step(inputs: [1: .idle(tick: 10), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 10), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 11, 2: 8], "held pads count up a tick at a time")
-        acknowledger.step(inputs: [1: .idle(tick: 14), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 14), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 14, 2: 9], "a newer packet moves on")
-        acknowledger.step(inputs: [1: .idle(tick: 12), 2: .idle(tick: 7)])
+        step([1: .idle(tick: 12), 2: .idle(tick: 7)])
         #expect(acknowledger.applied == [1: 15, 2: 10], "a packet behind the walk never moves it back")
-        acknowledger.step(inputs: [1: .idle(tick: 12)])
+        step([1: .idle(tick: 12)])
         #expect(acknowledger.applied == [1: 16], "a quiet seat is forgotten")
-        acknowledger.step(inputs: [1: .idle(tick: 12), 2: .idle(tick: 40)])
-        #expect(acknowledger.applied == [1: 17, 2: 40], "and starts again from its next packet")
+        step([1: .idle(tick: 12), 2: .idle(tick: 40)])
+        #expect(acknowledger.applied == [1: 17, 2: 17], "an early packet cannot acknowledge ticks the host has not reached")
         acknowledger.reset()
         #expect(acknowledger.applied.isEmpty)
+    }
+
+    @Test func correctionAfterSlopeReplayStaysForwardOnItzakadoozie() {
+        var table = Table(trackID: "itzakadoozie", delay: 12)
+        table.run(ticks: 120 * 8)
+        let settled = table.errors.dropFirst(20)
+        #expect((settled.max() ?? 0) < 0.04, "worst prediction error \(settled.max() ?? -1) on slopes")
+        #expect(table.guest.snapCount == 0, "no backward snaps on slope-heavy track")
+        let big = table.corrections.dropFirst(20).filter { $0 > 0.2 }
+        #expect(big.isEmpty, "corrections past snap threshold: \(big.count)")
+    }
+
+        @Test func guestClockTargetUsesTheLiveTickNotTheReplayCursor() {
+        // The build 119 blink: feeding the replay cursor as `predicted`
+        // jumped the live clock to cap and killed sendInput. The live tick
+        // is the one `target` must see.
+        let live: UInt64 = 200
+        let cursor: UInt64 = 150
+        let authoritative: UInt64 = 180
+        let rtt: UInt64 = 22
+        let fromLive = GuestClock.target(predicted: live, authoritative: authoritative, roundTripTicks: rtt)
+        let fromCursor = GuestClock.target(predicted: cursor, authoritative: authoritative, roundTripTicks: rtt)
+        #expect(fromLive == 200)
+        #expect(fromCursor == 206)
+        #expect(fromLive != fromCursor)
+    }
+
+@Test func guestClockBootstrapsBeforeTheFirstPing() {
+        var estimator = RoundTripEstimator()
+        #expect(estimator.milliseconds == nil)
+        #expect(estimator.ticks() == 22)
+        estimator.record(200)
+        #expect(estimator.ticks() == 24)
+    }
+
+    @Test func guestLeadCapsRunawayClockOnHostTick() {
+        #expect(GuestClock.lead(roundTripTicks: 22) == 26)
+        #expect(GuestClock.target(predicted: 200, authoritative: 180, roundTripTicks: 22) == 200)
+        #expect(GuestClock.target(predicted: 220, authoritative: 180, roundTripTicks: 22) == 219)
+        #expect(GuestClock.target(predicted: 150, authoritative: 180, roundTripTicks: 22) == 206)
+    }
+
+    /// TrackSession sets tick = target(...) and cap = hostTick + lead. If
+    /// target jumped whenever the guest was two ticks behind, tick equalled
+    /// cap and the step/sendInput loop never ran (build 118).
+    @Test func guestClockWithinSlackLeavesRoomToStep() {
+        let rtt: UInt64 = 22
+        let authoritative: UInt64 = 180
+        let cap = authoritative + GuestClock.lead(roundTripTicks: rtt)
+        let predicted = cap - 4
+        let aligned = GuestClock.target(predicted: predicted, authoritative: authoritative, roundTripTicks: rtt)
+        #expect(aligned == predicted)
+        #expect(aligned < cap)
+    }
+
+    /// A GO-sized hitch leaves the guest hundreds of ticks behind the host,
+    /// with a long unacked history. Trickling that backlog at the per-frame
+    /// replay budget never finishes before the next snapshot restarts it
+    /// (build 119: CARRY for the whole window, OUT 0.2–0.3 KB/s). Snap,
+    /// leave room under cap, and keep advancing pads.
+    @Test func largeGapAtGoSnapsAndKeepsInputsFlowing() {
+        let tuning = soloTuning("oval")
+        var host = TrackEngine(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            laps: tuning.racedLaps,
+            pilots: 1
+        )
+        host.state.phase = .racing
+        let startCar = host.state.cars[0]
+        for tick in 1 ... 300 {
+            host.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true))
+        }
+        var predictor = ShipPredictor(
+            track: tuning.track,
+            configuration: tuning.configuration,
+            car: startCar
+        )
+        for tick in 1 ... 300 {
+            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0, thrust: true), phase: .racing)
+        }
+        #expect(predictor.unacknowledgedCount == 240)
+        var budget = ShipPredictor.maximumReplayStepsPerFrame
+        let hostTick = host.state.tick
+        predictor.reconcile(
+            authoritative: host.state.cars[0],
+            acknowledgedTick: 0,
+            phase: .racing,
+            rails: host.state.deformation,
+            railsTick: 0,
+            ruts: host.state.rutMap,
+            rutsTick: 0,
+            field: host.state,
+            replayBudget: &budget
+        )
+        #expect(!predictor.isReplaying, "a GO-sized backlog snaps instead of carrying")
+        #expect(predictor.snapCount == 1)
+        #expect(predictor.unacknowledgedCount == 0)
+        #expect(predictor.tick == hostTick)
+
+        let rtt: UInt64 = 22
+        let cap = hostTick + GuestClock.lead(roundTripTicks: rtt)
+        var live = GuestClock.target(predicted: predictor.tick, authoritative: hostTick, roundTripTicks: rtt)
+        if live >= cap, cap > 0 { live = cap - 1 }
+        #expect(live < cap)
+        predictor.alignClock(to: live)
+
+        var sessionTick = live
+        var sent = 0
+        var authoritative = hostTick
+        for frame in 1 ... 16 {
+            authoritative += 2
+            let capNow = authoritative + GuestClock.lead(roundTripTicks: rtt)
+            #expect(sessionTick < capNow, "frame \(frame): input loop must still have room under cap")
+            sessionTick += 1
+            predictor.advance(PlayerInput(tick: sessionTick, torque: 0, thrust: true), phase: .racing)
+            #expect(predictor.tick == sessionTick)
+            sent += 1
+        }
+        #expect(sent == 16)
+        #expect(!predictor.isReplaying)
     }
 
     @Test func theSnapshotCarriesEveryPilotsAcknowledgedTick() throws {
@@ -560,7 +868,14 @@ private extension CarState {
 
 private extension ShipPredictor {
     /// Reconciles against a track the host has never sent anew.
-    mutating func reconcile(authoritative: CarState, acknowledgedTick: UInt64, phase: RacePhase, on engine: TrackEngine) {
+    @discardableResult
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        on engine: TrackEngine,
+        replayBudget: inout Int
+    ) -> Int {
         reconcile(
             authoritative: authoritative,
             acknowledgedTick: acknowledgedTick,
@@ -568,8 +883,57 @@ private extension ShipPredictor {
             rails: engine.state.deformation,
             railsTick: 0,
             ruts: engine.state.rutMap,
-            rutsTick: 0
+            rutsTick: 0,
+            replayBudget: &replayBudget
         )
+    }
+
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        on engine: TrackEngine
+    ) {
+        var budget = Int.max
+        reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: acknowledgedTick,
+            phase: phase,
+            on: engine,
+            replayBudget: &budget
+        )
+    }
+
+    mutating func reconcile(
+        authoritative: CarState,
+        acknowledgedTick: UInt64,
+        phase: RacePhase,
+        rails: RailDeformation,
+        railsTick: UInt64,
+        ruts: TrackRutMap,
+        rutsTick: UInt64,
+        field: TrackState? = nil
+    ) {
+        var budget = Int.max
+        reconcile(
+            authoritative: authoritative,
+            acknowledgedTick: acknowledgedTick,
+            phase: phase,
+            rails: rails,
+            railsTick: railsTick,
+            ruts: ruts,
+            rutsTick: rutsTick,
+            field: field,
+            replayBudget: &budget
+        )
+    }
+
+    /// Drains replay carryover as fast as the test harness allows.
+    mutating func finishReplay(phase: RacePhase) {
+        while isReplaying {
+            var budget = Int.max
+            _ = continueReplay(phase: phase, budget: &budget)
+        }
     }
 }
 
@@ -586,6 +950,8 @@ private func onlineTuning(_ trackID: String) -> TrackTuningSnapshot {
     tuning.rivalCount = 0
     tuning.laps = 99
     var race = OnlineSeating.raceTuning(tuning, pilots: 1)
+    // Parity flies one ship; online fill-to-eight is a lobby policy, not a feel.
+    race.rivalCount = 0
     race.hullDamage = false
     race.crashOutMode = false
     return race
@@ -628,6 +994,7 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
     /// a round trip and snaps back.
     @Test(arguments: trackIDs) func theGuestWrecksWhereTheHostDoes(trackID: String) {
         var tuning = OnlineSeating.raceTuning(onlineTuning(trackID), pilots: 1)
+        tuning.rivalCount = 0
         tuning.hullDamage = true
         tuning.crashOutMode = true
         tuning.wreckAtFullDamage = true
@@ -700,5 +1067,42 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         // The guest has already flown the tick the host wrecked it on.
         #expect(table.guest.car.wrecked)
         #expect(simd_distance(table.guest.car.position, table.host.state.cars[0].position) < 0.02)
+    }
+
+    @Test func sharedDelayCutsGuestCorrectionsAt80msRTT() {
+        // 5 ticks each way is 83 ms RTT at 120 Hz, the 80 ms case.
+        // Auto D for 80 ms RTT is 8 ticks (40 ms one-way + 20 ms jitter).
+        let transit = 5
+        let delayTicks = SharedInputDelay.targetTicks(rttMilliseconds: 80)
+        #expect(delayTicks == 8)
+
+        func run(delayOn: Bool) -> (corrections: Int, mean: Double, late: Int) {
+            // Pin the historical 1.0 cap: at the 0.5 default, 80 ms of delay
+            // moves the ship less than the 0.01 correction floor this check
+            // uses, so it would pass or fail for the wrong reason.
+            var tuning = soloTuning("oval")
+            tuning.terminalSpeed = 1.0
+            // Likewise the 1.0 clock: at 70% the turn boost steers the
+            // oval's pilot cleaner and D-off corrections drop under the floor.
+            tuning.raceSpeed = 1.0
+            var table = Table(tuning: tuning, delay: transit)
+            if delayOn { table.enableSharedDelay(delayTicks) }
+            else {
+                table.applyExactDelay = true
+                table.padsEveryTick = true
+                table.inputDelayTicks = 0
+            }
+            table.run(ticks: 120 * 4)
+            let material = table.corrections.filter { $0 > 0.01 }
+            let mean = material.isEmpty ? 0.0 : material.reduce(0, +) / Double(material.count)
+            return (material.count, mean, table.lateInputs)
+        }
+
+        let off = run(delayOn: false)
+        let on = run(delayOn: true)
+        #expect(on.corrections < off.corrections, "D on \(on.corrections) vs D off \(off.corrections)")
+        #expect(off.corrections > 0, "D off should still be correcting at 80 ms RTT")
+        // Printed for the PR report.
+        print("shared-delay sim 80ms RTT: off corrections=\(off.corrections) mean=\(String(format: "%.4f", off.mean)) late=\(off.late); on corrections=\(on.corrections) mean=\(String(format: "%.4f", on.mean)) late=\(on.late)")
     }
 }

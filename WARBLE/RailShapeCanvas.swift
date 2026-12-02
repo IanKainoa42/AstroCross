@@ -22,6 +22,10 @@ extension RailShapeEditor {
             blueprint.handles.append(.init(side: mark.side, at: track.spot(atArcLength: mark.arc), offset: 0))
             selected = blueprint.handles.count - 1
         case .berms:
+            if bermStart == nil, let berm = bermUnder(point, view) {
+                selectedBerm = selectedBerm == berm ? nil : berm
+                return
+            }
             guard let mark = nearestRail(to: point, view) else {
                 notice = bermStart == nil ? "Tap on a rail to start a berm" : "Berm cancelled"
                 bermStart = nil
@@ -67,21 +71,58 @@ extension RailShapeEditor {
             ))
             insideStart = nil
         case .jumps:
+            if let aim = nearestThrowAim(to: point, view) {
+                if focusedRhythm == aim.rhythm && selectedThrowLink == aim.link && selectedPocket == nil {
+                    focusedRhythm = nil
+                    selectedThrowLink = nil
+                } else {
+                    focusedRhythm = aim.rhythm
+                    selectedThrowLink = aim.link
+                    selectedPocket = nil
+                    if blueprint.rhythms[aim.rhythm].throwAims == nil {
+                        blueprint.rhythms[aim.rhythm].ensureThrowAims()
+                    }
+                }
+                return
+            }
             if let pin = nearestPin(to: point, view) {
-                selectedRhythm = selectedRhythm == pin.rhythm ? nil : pin.rhythm
+                if focusedRhythm == pin.rhythm && selectedPocket == pin.pocket {
+                    focusedRhythm = nil
+                    selectedPocket = nil
+                    selectedThrowLink = nil
+                } else {
+                    focusedRhythm = pin.rhythm
+                    selectedPocket = pin.pocket
+                    selectedThrowLink = nil
+                }
+                return
+            }
+            if let rhythm = nearestRhythm(to: point, view) {
+                if focusedRhythm == rhythm {
+                    focusedRhythm = nil
+                    selectedPocket = nil
+                    selectedThrowLink = nil
+                } else {
+                    focusedRhythm = rhythm
+                    selectedPocket = nil
+                    selectedThrowLink = nil
+                }
                 return
             }
             guard let mark = nearestRail(to: point, view) else {
-                if selectedRhythm == nil { notice = "Tap on a rail to add a double there" }
-                selectedRhythm = nil
+                if focusedRhythm == nil { notice = "Tap on a rail to add a double there" }
+                focusedRhythm = nil
                 return
             }
             // A double centred on the tap, its first pocket on the tapped rail.
-            blueprint.rhythms.append(.init(
+            var rhythm = TrackBlueprint.Rhythm(
                 pockets: [track.spot(atArcLength: mark.arc - 0.6), track.spot(atArcLength: mark.arc + 0.6)],
                 startSide: mark.side
-            ))
-            selectedRhythm = blueprint.rhythms.count - 1
+            )
+            rhythm.ensureThrowAims()
+            blueprint.rhythms.append(rhythm)
+            focusedRhythm = blueprint.rhythms.count - 1
+            selectedPocket = nil
         case .islands:
             if let island = nearestIsland(to: point, view, within: Self.islandTapSlop) {
                 selectedIsland = selectedIsland == island ? nil : island
@@ -220,7 +261,7 @@ extension RailShapeEditor {
                 blueprint.rhythms[pin.rhythm].pockets.remove(at: pin.pocket)
             } else {
                 blueprint.rhythms.remove(at: pin.rhythm)
-                selectedRhythm = nil
+                focusedRhythm = nil
             }
             FeedbackCenter.shared.controlPressed()
         case .islands:
@@ -286,7 +327,20 @@ extension RailShapeEditor {
             bermStart = nil
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
         case .jumps:
+            if let aim = nearestThrowAim(to: start, view) {
+                focusedRhythm = aim.rhythm
+                selectedThrowLink = aim.link
+                selectedPocket = nil
+                if blueprint.rhythms[aim.rhythm].throwAims == nil {
+                    blueprint.rhythms[aim.rhythm].ensureThrowAims()
+                }
+                beginThrowAimDrag(rhythm: aim.rhythm, link: aim.link, view: view)
+                return hold(.throwAim(rhythm: aim.rhythm, link: aim.link), at: aim.launch, near: aim.sampleIndex)
+            }
             guard let pin = nearestPin(to: start, view) else { return nil }
+            focusedRhythm = pin.rhythm
+            selectedThrowLink = nil
+            selectedPocket = pin.pocket
             return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
@@ -348,6 +402,11 @@ extension RailShapeEditor {
                 }
                 return
             }
+            if case .throwAim(let rhythm, let link) = drag {
+                let finger = view.screen(dragGrab + view.world(move))
+                applyThrowAimDrag(rhythm: rhythm, link: link, finger: finger, view: view, launchWorld: dragGrab, sampleIndex: dragHint)
+                return
+            }
             // Where the grabbed thing is now: along the lap and across the
             // road, measured on the road under it, so it follows a corner.
             let placement = track.placement(of: dragGrab + view.world(move), near: dragHint)
@@ -355,6 +414,8 @@ extension RailShapeEditor {
             let arc = placement.progress * track.totalLength
             let spot = track.spot(atArcLength: arc)
             switch drag {
+            case .throwAim:
+                return
             case .handle(let index):
                 guard blueprint.handles.indices.contains(index) else { return }
                 let side = blueprint.handles[index].side
@@ -395,6 +456,9 @@ extension RailShapeEditor {
                 ))
             }
         default:
+            if case .throwAim(let rhythm, let link) = drag {
+                finalizeThrowAimDrag(rhythm: rhythm, link: link)
+            }
             if drag == .stroke { finishStroke() }
             drag = nil
             dragStart = nil
@@ -460,6 +524,11 @@ extension RailShapeEditor {
             let centre = view.screen(landmark.position)
             let half = CGFloat(landmark.size * view.perUnit) * SceneryArt.scale(landmark.kind) * SceneryArt.extent(landmark.kind)
             guard half > 1 else { continue }
+            // Wholly off the glass, whatever its turn (1.5 covers the
+            // square's diagonal): zoomed in, don't paint an image unseen.
+            let reach = half * 1.5
+            guard centre.x + reach > 0, centre.x - reach < view.fit.size.width,
+                  centre.y + reach > 0, centre.y - reach < view.fit.size.height else { continue }
             let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: min(1024, half * 2 * 2))
             var layer = context
             layer.opacity = SceneryArt.alpha(landmark.kind)
@@ -689,15 +758,17 @@ extension RailShapeEditor {
             let order = pinOrder[pin.rhythm, default: 0]
             pinOrder[pin.rhythm] = order + 1
             let at = view.screen(track.railPoint(pin.side, index: pin.sampleIndex))
-            let chosen = jumping && selectedRhythm == pin.rhythm
+            let chosen = jumping && focusedRhythm == pin.rhythm
+            let pinChosen = chosen && selectedPocket == pin.pocket
             let grabbed = drag == .pin(rhythm: pin.rhythm, pocket: pin.pocket)
             let radius: CGFloat = grabbed ? 11 : jumping ? 8 : 5
             let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
             context.fill(dot, with: .color(Self.mint.opacity(jumping ? 1 : 0.6)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
             if chosen {
-                let ring = Path(ellipseIn: CGRect(x: at.x - radius - 4, y: at.y - radius - 4, width: (radius + 4) * 2, height: (radius + 4) * 2))
-                context.stroke(ring, with: .color(.white), lineWidth: 2)
+                let ringRadius = radius + (pinChosen ? 6 : 4)
+                let ring = Path(ellipseIn: CGRect(x: at.x - ringRadius, y: at.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
+                context.stroke(ring, with: .color(.white.opacity(pinChosen ? 1 : 0.75)), lineWidth: pinChosen ? 2.5 : 2)
             }
             if jumping {
                 context.draw(
@@ -807,6 +878,15 @@ extension RailShapeEditor {
 extension CGPoint {
     func distance(to other: CGPoint) -> CGFloat {
         hypot(x - other.x, y - other.y)
+    }
+
+    func distanceToSegment(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 1e-9 else { return distance(to: a) }
+        let t = max(0, min(1, ((x - a.x) * dx + (y - a.y) * dy) / lengthSquared))
+        let projection = CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+        return distance(to: projection)
     }
 }
 

@@ -17,6 +17,12 @@ final class OnlineMatchCoordinator: NSObject,
     GKLocalPlayerListener {
     static let shared = OnlineMatchCoordinator()
 
+    override init() {
+        super.init()
+        linkLog = LinkLogStore.load(from: LinkLogStore.defaultURL)
+        eventLog = linkLog.chronologicalLines()
+    }
+
     enum Status: Equatable {
         case idle
         case matching
@@ -91,17 +97,90 @@ final class OnlineMatchCoordinator: NSObject,
     /// Seconds left before the table stops holding a seat. Nil when no invite
     /// is outstanding.
     var doorSecondsRemaining: Int?
-    var pingMilliseconds: Int?
+    var pingMilliseconds: Int? {
+        didSet {
+            if let pingMilliseconds { roundTrip.record(Double(pingMilliseconds)) }
+        }
+    }
+    /// Smoothed RTT in simulation ticks; bootstrap before the first ping.
+    var roundTripTicks: UInt64 { roundTrip.ticks() }
+    /// Agreed Smash-style shared input delay, in physics ticks. The host
+    /// decides; guests follow `.go` and `.inputDelay`. 0 is pre-delay feel.
+    var inputDelayTicks = 0
+    /// The last tick the host engine has already flown, for late counting.
+    @ObservationIgnored var hostApplyTick: UInt64 = 0
+    /// Guest samples whose apply tick had already passed when they arrived.
+    @ObservationIgnored var lateInputCount = 0
+
+    func noteHostApplyTick(_ tick: UInt64) { hostApplyTick = tick }
+
+    /// Count samples that missed their apply tick. They still go in the
+    /// buffer so the next step can fly them as held. Ticks already stored
+    /// from an earlier overlapping window are not counted again.
+    func countLateInputs(_ values: [PlayerInput], skipping heldTicks: Set<UInt64> = []) {
+        lateInputCount += SharedInputDelay.lateCount(
+            in: values,
+            skipping: heldTicks,
+            hostApplyTick: hostApplyTick,
+            delay: inputDelayTicks
+        )
+    }
+
+    func takeLateInputs() -> Int {
+        let count = lateInputCount
+        lateInputCount = 0
+        return count
+    }
+    #if DEBUG
+    private(set) var guestIngress = GuestIngressStats()
+    func recordGuestIngressSnapshot(
+        authoritativeTick: UInt64,
+        guestTick: UInt64,
+        at time: TimeInterval,
+        correction: Double
+    ) {
+        guestIngress.recordSnapshot(
+            authoritativeTick: authoritativeTick,
+            guestTick: guestTick,
+            at: time,
+            correction: correction
+        )
+    }
+    #else
+    @ObservationIgnored private var guestIngress = GuestIngressStats()
+    #endif
+    func resetGuestIngress() {
+        guestIngress.reset()
+        snapshotInbox.reset()
+        pendingKeyframeAck = nil
+    }
+    /// The newest authoritative snapshot; decoded on receive, applied once per
+    /// frame so plist work and reconciliation do not run inside `didReceive`.
+    @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
+    @ObservationIgnored var snapshotInbox = SnapshotInbox()
+    @ObservationIgnored var pendingKeyframeAck: UInt64?
+    var onKeyframeAck: ((UInt64) -> Void)?
+    @ObservationIgnored var roundTrip = RoundTripEstimator()
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
-    /// meter. Reset with each race.
-    var meter = LinkMeter()
+    /// meter. Reset with each race. Counted on every frame and every
+    /// packet, so it is not observed: the HUD read it, and each count
+    /// rebuilt the HUD at the display's rate. The HUD reads `meterReport`,
+    /// which moves once a window.
+    @ObservationIgnored var meter = LinkMeter() {
+        didSet { if meter.latest != meterReport { meterReport = meter.latest } }
+    }
+    /// The meter's last closed window, published for the HUD.
+    private(set) var meterReport: LinkMeter.Report?
     /// Cars whose pilot has gone, flown by a bot for the rest of the race.
     var droppedCars: Set<Int> = []
     /// Every pilot's hull, by host car, as they said it. A pilot who has not
     /// said yet, and every bot, takes the grid order (`Hull.grid`).
     var hulls: [Int: Hull] = [:]
-    /// Rolling on-device log of Game Center events, oldest first.
+    /// Rolling on-device log of Game Center events, oldest session first,
+    /// including session headers. Survives a new match and an app relaunch.
     var eventLog: [String] = []
+    /// Last few sessions, persisted to Application Support.
+    @ObservationIgnored private var linkLog = LinkLogStore()
     /// Opponents from the last completed or failed match, for rematch.
     /// Cleared when a new match starts; kept across app restarts via UserDefaults.
     var lastMatchOpponents: [GKPlayer] = []
@@ -158,11 +237,13 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    /// Snapshots, events and rails for a guest's race.
+    /// Snapshots, events and rails for a guest's race. Only one snapshot per
+    /// frame is applied; extras waiting in `pendingAuthoritativeSnapshot` are
+    /// coalesced.
     var onSnapshot: ((RaceSnapshot) -> Void)?
     /// Events and rails that beat the race onto the screen are delivered the
     /// moment the race hooks in, instead of being thrown away (ASTROSPIKE's
-    /// `pendingResync`). Snapshots need no buffer: the next one is 1/30 s out.
+    /// `pendingResync`).
     var onEvents: (([TrackEvent]) -> Void)? {
         didSet {
             if let onEvents, !pendingEvents.isEmpty {
@@ -214,6 +295,15 @@ final class OnlineMatchCoordinator: NSObject,
         return inputBuffers.compactMapValues { $0.current(at: now, expiringAfter: Self.inputExpirySeconds) }
     }
 
+    /// The pad each remote pilot sampled at `tick`, or the last one they
+    /// sent at or before it. Missing seats are off the pads this tick.
+    func remoteInputs(forTick tick: UInt64) -> [Int: PlayerInput] {
+        let now = Self.now
+        return inputBuffers.compactMapValues {
+            $0.input(forTick: tick, at: now, expiringAfter: Self.inputExpirySeconds)
+        }
+    }
+
     static let logger = Logger(subsystem: "com.ianrichardson.ASTRORACER", category: "Online")
     static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -244,7 +334,8 @@ final class OnlineMatchCoordinator: NSObject,
 
     var match: GKMatch?
     @ObservationIgnored var sequence: UInt64 = 0
-    let codec = WireCodec()
+    @ObservationIgnored let wireIngress = WireIngress()
+    @ObservationIgnored let wireEgress = WireEgress()
     @ObservationIgnored var inputBuffers: [Int: RemoteInputBuffer] = [:]
     @ObservationIgnored var liveness = PeerLivenessMonitor(silenceSeconds: OnlineMatchCoordinator.peerSilenceSeconds)
     /// Peers GameKit still lists but who have gone quiet, so the log says so
@@ -277,6 +368,8 @@ final class OnlineMatchCoordinator: NSObject,
     /// Pilots whose packets could not be read, each said once.
     @ObservationIgnored var unreadablePeers: Set<String> = []
     @ObservationIgnored var sendFailureNoted = false
+    @ObservationIgnored var sendFailureCount = 0
+    @ObservationIgnored var sendFailureLoggedAt: TimeInterval?
     @ObservationIgnored var heartbeatTask: Task<Void, Never>?
     @ObservationIgnored var handshakeTask: Task<Void, Never>?
     /// The request the table was built from, reused to add a pilot later.
@@ -339,6 +432,19 @@ final class OnlineMatchCoordinator: NSObject,
         meter.resumed()
     }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
+    func meterReplayed(steps: Int, inCarryover: Bool) { meter.replayed(steps: steps, inCarryover: inCarryover) }
+
+    /// Returns the latest queued snapshot, if any. Coalesces to one apply per
+    /// frame when several unreliable packets arrive together.
+    func drainPendingSnapshot(guestTick: UInt64) -> RaceSnapshot? {
+        guard let snapshot = pendingAuthoritativeSnapshot else { return nil }
+        pendingAuthoritativeSnapshot = nil
+        if let ack = pendingKeyframeAck {
+            pendingKeyframeAck = nil
+            sendSnapshotAck(ack)
+        }
+        return snapshot
+    }
 
     // MARK: - Log
 
@@ -348,8 +454,83 @@ final class OnlineMatchCoordinator: NSObject,
 
     func note(_ message: String) {
         Self.logger.info("\(message, privacy: .public)")
-        eventLog.append("\(Self.clock.string(from: .now)) \(message)")
-        if eventLog.count > Self.logLines { eventLog.removeFirst(eventLog.count - Self.logLines) }
+        linkLog.append("\(Self.clock.string(from: .now)) \(message)", maxLines: Self.logLines)
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog(immediate: false)
+    }
+
+    /// Archives the current match log (if any) and opens a new session so a
+    /// re-invite does not erase the previous host transcript.
+    func beginLinkSession(opponent: String) {
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        linkLog.beginSession(
+            at: .now,
+            version: version,
+            build: build,
+            wire: Int(WireEnvelope.currentVersion),
+            role: linkLogRoleLabel,
+            opponent: opponent
+        )
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog(immediate: true)
+    }
+
+    func updateLinkSession(opponent: String) {
+        linkLog.updateSession(role: linkLogRoleLabel, opponent: opponent)
+        eventLog = linkLog.chronologicalLines()
+        persistLinkLog(immediate: true)
+    }
+
+    private var linkLogRoleLabel: String {
+        switch role {
+        case .inviter: "HOST"
+        case .invitee: "GUEST"
+        case .automatch: "AUTOMATCH"
+        }
+    }
+
+    /// Debounce interval so a burst of SHARED / meter lines is one write.
+    static let linkLogPersistInterval: Duration = .milliseconds(250)
+    @ObservationIgnored private var linkLogPersistPending = false
+    @ObservationIgnored private var linkLogPersistTask: Task<Void, Never>?
+
+    /// `#41` wrote the three-session store on the main thread on every
+    /// `note()`. Mid-race that is every SHARED step and every 5 s meter
+    /// line. Coalesce and write off the main thread; `immediate` is for
+    /// session start/end so a launch still has a file if the process dies.
+    private func persistLinkLog(immediate: Bool) {
+        linkLogPersistPending = true
+        if immediate {
+            linkLogPersistTask?.cancel()
+            linkLogPersistTask = nil
+            flushLinkLogOffMain()
+            return
+        }
+        guard linkLogPersistTask == nil else { return }
+        linkLogPersistTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.linkLogPersistInterval)
+            guard let self else { return }
+            self.linkLogPersistTask = nil
+            self.flushLinkLogOffMain()
+        }
+    }
+
+    private func flushLinkLogOffMain() {
+        guard linkLogPersistPending else { return }
+        linkLogPersistPending = false
+        let snapshot = linkLog
+        let url = LinkLogStore.defaultURL
+        Task.detached(priority: .utility) {
+            do {
+                try snapshot.save(to: url)
+            } catch {
+                // Do not bounce through `note()`: that would re-enter persist.
+                Logger(subsystem: "com.ianrichardson.ASTRORACER", category: "LinkLog")
+                    .error("LINK LOG SAVE FAILED: \(error.localizedDescription, privacy: .public)")
+            }
+        }
     }
 
     /// The whole log with a header on it, as one sendable block: worth
@@ -364,17 +545,21 @@ final class OnlineMatchCoordinator: NSObject,
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let device = UIDevice.current
+        let promotion = bundle.object(forInfoDictionaryKey: "CADisableMinimumFrameDurationOnPhone") as? Bool ?? false
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         var lines = [
             "ASTROCROSS LINK LOG",
             "\(Date.now.formatted(date: .abbreviated, time: .standard))",
             "APP \(version) (\(build)) · WIRE \(WireEnvelope.currentVersion)",
+            "PROMOTION PLIST \(promotion) · LPM \(lowPower)",
             "\(device.model) · iOS \(device.systemVersion)",
             "PILOT \(GKLocalPlayer.local.isAuthenticated ? GKLocalPlayer.local.displayName : "not signed in")",
             "STATE \(status.label ?? "IDLE")",
             "",
             "-- GAME CENTER --",
         ]
-        lines += eventLog.isEmpty ? ["(nothing yet)"] : eventLog
+        let body = linkLog.exportSessionsNewestFirst()
+        lines.append(body.isEmpty ? "(nothing yet)" : body)
         return lines.joined(separator: "\n")
     }
 
@@ -461,6 +646,14 @@ final class OnlineMatchCoordinator: NSObject,
         if player.isMultiplayerGamingRestricted {
             pendingMatchmakingIntent = nil
             status = .failed(reason: .multiplayerRestricted)
+            return
+        }
+        // A mid-race authenticateHandler re-fire must not reload the
+        // friends list or start matchmaking; that work and any UI sits on
+        // the main thread during a race (build 127: SIGNED IN / INVITEES
+        // / RESTORED mid-race, then INACTIVE).
+        if GameCenter.shared.isRaceActive {
+            note("AUTH: REFRESH SKIPPED DURING RACE")
             return
         }
         loadInvitees()
@@ -842,8 +1035,10 @@ final class OnlineMatchCoordinator: NSObject,
         request.recipientResponseHandler = responseHandler(generation: generation)
         inviteNotice = recipients.map { .inviteSent(name: $0.map(\.displayName).joined(separator: ", ")) }
         if let recipients {
+            beginLinkSession(opponent: recipients.map(\.displayName).joined(separator: ", "))
             note("INVITING \(recipients.map(\.displayName).joined(separator: ", "))")
         } else {
+            beginLinkSession(opponent: "")
             note("QUICK MATCH: SEARCHING")
         }
         status = .matching
@@ -865,6 +1060,20 @@ final class OnlineMatchCoordinator: NSObject,
                     return
                 }
                 self.note("MATCH FOUND: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount)")
+                if !MatchDoor.shouldConfigure(
+                    players: match.players.count,
+                    expected: Int(match.expectedPlayerCount),
+                    holdingForPlayers: MatchDoor.isHoldingForPlayers(
+                        role: self.role,
+                        outstandingInvites: self.inviteRoster.isAnyoneComing
+                    )
+                ) {
+                    self.note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+                    match.disconnect()
+                    GKMatchmaker.shared().cancel()
+                    self.status = .failed(reason: .emptyMatchFound)
+                    return
+                }
                 self.configure(match)
             }
         }

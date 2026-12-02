@@ -136,7 +136,7 @@ final class SoundBank {
         voice.volume = volume * Float(masterVolume) * categoryVol
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        voice.play()
+        SpatialAudioCenter.shared.start(voice)
     }
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
@@ -167,7 +167,7 @@ final class SoundBank {
         let throttleRPM = pow(bgSpool, 0.72) * 0.95
         let targetRPM = pressed ? max(speedShare, throttleRPM) : speedShare
         rpmShare = Self.approach(rpmShare, targetRPM, step: step, up: Self.rpmSpoolUp, down: Self.rpmSpoolDown)
-        let speedRate = 1 + Self.speedPitchClimb * rpmShare
+        let speedRate = (1 + Self.speedPitchClimb * rpmShare) * clockRate
         let engineOn = rpmShare > 0.02 || bgSpool > 0.001
         let presence = max(rpmShare, bgSpool * 0.22)
 
@@ -179,7 +179,7 @@ final class SoundBank {
                 bgSpeed?.rate = speedRate
                 if !bg.isPlaying, running {
                     bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    bg.play()
+                    SpatialAudioCenter.shared.start(bg)
                 }
             } else if bg.isPlaying {
                 bg.stop()
@@ -211,7 +211,7 @@ final class SoundBank {
                 revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
                 if !rev.isPlaying, running {
                     rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    rev.play()
+                    SpatialAudioCenter.shared.start(rev)
                 }
             } else if rev.isPlaying {
                 rev.stop()
@@ -226,10 +226,10 @@ final class SoundBank {
                 // Swell as the note passes a fifth and an octave.
                 let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
                 rumble.volume = 0.6 * presence * (0.4 + 0.6 * rpmShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
-                rumbleSpeed?.rate = rumbleRate
+                rumbleSpeed?.rate = rumbleRate * clockRate
                 if !rumble.isPlaying, running {
                     rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    rumble.play()
+                    SpatialAudioCenter.shared.start(rumble)
                 }
             } else if rumble.isPlaying {
                 rumble.stop()
@@ -241,10 +241,10 @@ final class SoundBank {
             if engineOn {
                 loop.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
                 loop.volume = Self.loopPeakVolume * pow(presence, 0.82) * Float(masterVolume * engineVolume) * 0.5
-                loopSpeed?.rate = Self.loopBaseRate + Self.loopRateClimb * rpmShare
+                loopSpeed?.rate = (Self.loopBaseRate + Self.loopRateClimb * rpmShare) * clockRate
                 if !loop.isPlaying, running {
                     loop.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    loop.play()
+                    SpatialAudioCenter.shared.start(loop)
                 }
             } else if loop.isPlaying {
                 loop.stop()
@@ -263,7 +263,7 @@ final class SoundBank {
         voice.volume = 0.65 * Float(masterVolume * engineVolume)
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
         voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        voice.play()
+        SpatialAudioCenter.shared.start(voice)
     }
 
     func stopThrusters() {
@@ -297,6 +297,8 @@ final class SoundBank {
 
     /// Rate added at the top of the speed range: the recorded layers, then the rumble.
     private static let speedPitchClimb: Float = 0.35
+    /// Slow motion sinks the engine: √(timeScale), set by `TrackScene`.
+    var clockRate: Float = 1
     private static let rumblePitchClimb: Float = 1.0 // 6 Hz wobble at a crawl, 12 Hz flat out
 
     private static func approach(_ current: Float, _ target: Float, step: Float, up: Float, down: Float) -> Float {

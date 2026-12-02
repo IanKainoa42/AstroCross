@@ -1279,7 +1279,7 @@ struct TrackTuningTests {
         #expect(defaults.laps == TrackTuningSnapshot.autoLaps)
         #expect(defaults.rivalPace == 3)
         #expect(defaults.shipScale == 1.85)
-        #expect(defaults.terminalSpeed == 1.0)
+        #expect(defaults.terminalSpeed == 0.5)
         #expect(defaults.turnRate == 4.0)
         #expect(defaults.friction == 0.5)
         #expect(defaults.glanceAngle == 55)
@@ -1297,6 +1297,44 @@ struct TrackTuningTests {
         #expect(defaults.hullDamage && defaults.wreckAtFullDamage)
         #expect(defaults.damagePerHit == 0.02)
         #expect(defaults.powerAtWreck == 0.5)
+    }
+
+    @Test("Terminal speed defaults to half and clamps to the race-tuning range")
+    func terminalSpeedDefaultAndClamp() {
+        #expect(TrackTuningSnapshot.defaultTerminalSpeed == 0.5)
+        #expect(TrackTuningSnapshot.defaults.terminalSpeed == 0.5)
+        #expect(TrackTuningSnapshot.defaults.configuration.terminalSpeed == 0.5)
+        #expect(TrackTuningSnapshot.terminalSpeedRange == 0.1 ... 3.0)
+        #expect(TrackTuningSnapshot.clampedTerminalSpeed(0.05) == 0.1)
+        #expect(TrackTuningSnapshot.clampedTerminalSpeed(3.5) == 3.0)
+        #expect(TrackTuningSnapshot.clampedTerminalSpeed(0.5) == 0.5)
+        #expect(TrackTuningSnapshot.clampedTerminalSpeed(.nan) == 0.5)
+        #expect(TrackTuningSnapshot.clampedTerminalSpeed(.infinity) == 0.5)
+        var snap = TrackTuningSnapshot.defaults
+        snap.terminalSpeed = 0
+        #expect(snap.configuration.terminalSpeed == 0.1)
+        snap.terminalSpeed = 4
+        #expect(snap.configuration.terminalSpeed == 3.0)
+    }
+
+    @Test("A saved terminal speed from before the 0.5 default is not kept")
+    @MainActor
+    func terminalSpeedKeyBumpIgnoresTheOldDefault() throws {
+        let suite = "warble.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(1.0, forKey: "warble.terminalSpeed4")
+        let store = TrackTuningStore(defaults: defaults)
+        #expect(store.terminalSpeed == 0.5)
+
+        store.terminalSpeed = 0.2
+        let reopened = TrackTuningStore(defaults: defaults)
+        #expect(reopened.terminalSpeed == 0.2)
+
+        defaults.set(0.01, forKey: "warble.terminalSpeed5")
+        #expect(TrackTuningStore(defaults: defaults).terminalSpeed == 0.1)
+        defaults.set(4.0, forKey: "warble.terminalSpeed5")
+        #expect(TrackTuningStore(defaults: defaults).terminalSpeed == 3.0)
     }
 }
 

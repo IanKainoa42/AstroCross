@@ -54,11 +54,23 @@ public struct InputAcknowledger: Equatable, Sendable {
 
     /// Once per engine tick, with the remote pads that tick flew. A seat
     /// missing from `inputs` (its link went quiet, its car is a bot's) starts
-    /// again from its next packet.
-    public mutating func step(inputs: [Int: PlayerInput]) {
+    /// again from its next packet. Acknowledgements never run past `hostTick`:
+    /// a pad packet that arrives early must not tell a guest the host has flown
+    /// ticks it has not reached yet, which was snapping the guest backwards on
+    /// a bursty link.
+    public mutating func step(inputs: [Int: PlayerInput], hostTick: UInt64, delay: Int = 0) {
         var next: [Int: UInt64] = [:]
         for (seat, input) in inputs {
-            next[seat] = applied[seat].map { max($0 + 1, input.tick) } ?? input.tick
+            if delay > 0 {
+                // The pad is the sample flown at hostTick (sample + D).
+                // Walking toward hostTick would ack samples the host has
+                // not flown and wipe the guest's replay history.
+                next[seat] = min(input.tick, hostTick)
+            } else {
+                let walked = (applied[seat] ?? 0) + 1
+                let uncapped = max(walked, input.tick)
+                next[seat] = min(uncapped, hostTick)
+            }
         }
         applied = next
     }
@@ -109,14 +121,33 @@ public struct InputHistory: Equatable, Sendable {
         entries.drop { $0.tick <= tick }
     }
 
+    /// The pad sampled at `tick`, or the last one at or before it (held).
+    public func sample(at tick: UInt64) -> PlayerInput? {
+        if let exact = entries.last(where: { $0.tick == tick }) { return exact }
+        return entries.last(where: { $0.tick <= tick })
+    }
+
     public mutating func removeAll() {
         entries.removeAll()
+    }
+
+    public mutating func removeAll(where shouldRemove: (PlayerInput) throws -> Bool) rethrows {
+        try entries.removeAll(where: shouldRemove)
     }
 }
 
 /// A guest's own ship, flown at once by its own pads and corrected by the
 /// host's snapshots as they land.
 public struct ShipPredictor: Sendable {
+    /// How many unacknowledged inputs may be replayed per display frame. A
+    /// bursty backlog finishes over subsequent frames instead of stalling one.
+    /// Sized to cover a typical lead (`GuestClock.lead` is ~26, max 90) in one
+    /// or two frames so a 30 Hz snapshot cannot keep restarting a trickle.
+    public static let maximumReplayStepsPerFrame = 64
+    /// A backlog or clock gap past this is snapped to the host instead of
+    /// trickled: at GO a hitch can leave hundreds of unacked pads, and
+    /// carrying them froze the ship and blocked sendInput (build 119).
+    public static let snapReplayThreshold: UInt64 = 240
     public let track: TrackGeometry
     public let configuration: TrackConfiguration
     /// How fast what is left of a correction eases out, per second.
@@ -124,6 +155,11 @@ public struct ShipPredictor: Sendable {
     /// A correction past this is not eased but snapped: the ship was knocked
     /// somewhere else entirely, and easing it there would look like a slide.
     public var snapDistance: Double
+    /// Shared input delay, in physics ticks. 0 is pre-delay behaviour:
+    /// a sample is flown the tick it is stamped. When D > 0, history still
+    /// records the sample tick (what the host will acknowledge) but the
+    /// ship is flown with the sample from `tick - D`, matching the host.
+    public var inputDelayTicks = 0
 
     /// The ship as the guest's own flying has it, at `tick`, before any
     /// easing. Read `displayed` to draw it.
@@ -175,6 +211,21 @@ public struct ShipPredictor: Sendable {
     /// decaying towards zero.
     private var positionOffset = SIMD2<Double>.zero
     private var headingOffset = 0.0
+    /// The tick through which the current reconciliation has replayed
+    /// unacknowledged pads (at or below `acknowledgedTick` when idle).
+    private var replayCursor: UInt64 = 0
+    /// While more replay steps remain for the last snapshot, the ship on
+    /// screen is held at this pose until replay catches up.
+    private struct ReplayCarryover: Equatable {
+        var phase: RacePhase
+        var anchorPosition: SIMD2<Double>
+        var anchorHeading: Double
+    }
+    private var replayCarryover: ReplayCarryover?
+
+    /// True while unacknowledged inputs from the latest reconciliation are
+    /// still being replayed across frames.
+    public var isReplaying: Bool { replayCarryover != nil }
 
     public init(
         track: TrackGeometry,
@@ -213,9 +264,14 @@ public struct ShipPredictor: Sendable {
     /// when the host says so.
     @discardableResult
     public mutating func advance(_ input: PlayerInput, phase: RacePhase) -> [TrackEvent] {
-        guard input.tick > tick, history.record(input) else { return [] }
+        // Stale pads are ignored, not recorded: after the host pulls the
+        // clock forward, an older tick must not sit in history and inflate
+        // unacknowledgedCount.
+        guard input.tick > tick, input.tick > acknowledgedTick else { return [] }
+        guard history.record(input) else { return [] }
+        if replayCarryover != nil { return [] }
         tick = input.tick
-        return fly(input, phase: phase)
+        return fly(delayedControl(forApplyTick: input.tick, fallback: input), phase: phase)
     }
 
     /// The host's word on the ship, as it stood once the host had flown the
@@ -233,6 +289,10 @@ public struct ShipPredictor: Sendable {
     ///
     /// The wire's Float32 rounding means the replay is never bit-exact
     /// against the host; the offset absorbs the sliver.
+    ///
+    /// `- Returns:` how many replay steps ran against `replayBudget`. A newer
+    /// snapshot cancels any in-flight carryover and starts again.
+    @discardableResult
     public mutating func reconcile(
         authoritative: CarState,
         acknowledgedTick: UInt64,
@@ -241,20 +301,33 @@ public struct ShipPredictor: Sendable {
         railsTick: UInt64,
         ruts: TrackRutMap,
         rutsTick: UInt64,
-        field: TrackState? = nil
-    ) {
+        field: TrackState? = nil,
+        replayBudget: inout Int
+    ) -> Int {
+        replayCarryover = nil
         let shownBefore = displayed
         self.acknowledgedTick = acknowledgedTick
         history.acknowledge(through: acknowledgedTick)
+        // History is stamped with sample ticks; arms, dents and wear are
+        // stamped with the apply tick the host actually flew (sample + D).
+        let appliedAck: UInt64
+        if inputDelayTicks > 0 {
+            appliedAck = field?.tick ?? SharedInputDelay.applyTick(
+                forSampleTick: acknowledgedTick,
+                delay: inputDelayTicks
+            )
+        } else {
+            appliedAck = acknowledgedTick
+        }
 
         // The trigger and rope as they stood once this ship had flown the
         // acknowledged tick here; the host's snapshot has the last word on
         // whether a rope is out at all.
-        if let flown = armsLog.last(where: { $0.tick == acknowledgedTick }) {
+        if let flown = armsLog.last(where: { $0.tick == appliedAck }) {
             arms = flown.arms
             elapsed = flown.elapsed
         }
-        armsLog.removeAll { $0.tick < acknowledgedTick }
+        armsLog.removeAll { $0.tick < appliedAck }
         if let field {
             self.field = field.cars
             fieldTick = acknowledgedTick
@@ -280,8 +353,14 @@ public struct ShipPredictor: Sendable {
         rutMap = ruts
         self.railsTick = railsTick
         self.rutsTick = rutsTick
-        ownBends.removeAll { $0.tick <= railsTick || $0.tick > acknowledgedTick }
-        ownWear.removeAll { $0.tick <= rutsTick || $0.tick > acknowledgedTick }
+        let railsApply = inputDelayTicks > 0
+            ? SharedInputDelay.applyTick(forSampleTick: railsTick, delay: inputDelayTicks)
+            : railsTick
+        let rutsApply = inputDelayTicks > 0
+            ? SharedInputDelay.applyTick(forSampleTick: rutsTick, delay: inputDelayTicks)
+            : rutsTick
+        ownBends.removeAll { $0.tick <= railsApply || $0.tick > appliedAck }
+        ownWear.removeAll { $0.tick <= rutsApply || $0.tick > appliedAck }
         for own in ownBends { press(own.bend) }
         for own in ownWear { carve(own.wear) }
 
@@ -293,36 +372,91 @@ public struct ShipPredictor: Sendable {
         base.railOffset = placement.offset
         car = base
 
-        if acknowledgedTick > tick {
+        // The live prediction clock (`tick`, and any pads still in history)
+        // must not be confused with the replay cursor. Mid-replay `tick` used
+        // to sit at the last flown pad, so a later snapshot whose ack had
+        // merely walked a few steps looked like "the host is ahead" and
+        // wiped history (`newerSnapshotCancelsReplayCarryover`).
+        let newest = history.newestTick ?? tick
+        var replayed = 0
+        if acknowledgedTick > newest {
             // The host has flown further than we have ticked (a long stall on
             // this end): nothing to replay, and our clock catches up.
             tick = acknowledgedTick
             history.removeAll()
             armsLog.removeAll()
-        } else {
-            armsLog.removeAll { $0.tick > acknowledgedTick }
-            for input in history.unacknowledged(after: acknowledgedTick) {
-                _ = fly(input, phase: phase)
-            }
-        }
-
-        let jump = shownBefore.position - car.position
-        lastCorrection = simd_length(jump)
-        if lastCorrection <= snapDistance {
-            positionOffset = jump
-            headingOffset = remainder(shownBefore.heading - car.heading, 2 * .pi)
-        } else {
+            replayCursor = acknowledgedTick
+        } else if shouldHardSnap(hostTick: field?.tick, newest: newest) {
+            // Race-start hitches and stalled clocks leave a backlog that
+            // cannot finish before the next snapshot restarts it. Snap to
+            // the host and realign the live clock so pads can go out again.
+            history.removeAll()
+            armsLog.removeAll()
+            replayCursor = acknowledgedTick
+            tick = field?.tick ?? max(acknowledgedTick, tick)
+            replayCarryover = nil
+            let jump = shownBefore.position - car.position
+            lastCorrection = simd_length(jump)
             positionOffset = .zero
             headingOffset = 0
             snapCount += 1
+            return 0
+        } else {
+            armsLog.removeAll { $0.tick > appliedAck }
+            // With a shared delay the authoritative car is at the host's
+            // apply tick (sample ack plus D). D = 0 keeps the old cursor
+            // so existing prediction tests stay bit-identical.
+            if inputDelayTicks > 0 {
+                replayCursor = appliedAck
+            } else {
+                replayCursor = acknowledgedTick
+            }
+            replayed = replayPending(phase: phase, budget: &replayBudget)
         }
+
+        if hasPendingReplay {
+            replayCarryover = ReplayCarryover(
+                phase: phase,
+                anchorPosition: shownBefore.position,
+                anchorHeading: shownBefore.heading
+            )
+            blendToCarryoverAnchor()
+        } else {
+            applyCorrection(anchorPosition: shownBefore.position, anchorHeading: shownBefore.heading)
+        }
+        return replayed
+    }
+
+    /// Replays any carryover steps left from the last reconciliation.
+    @discardableResult
+    public mutating func continueReplay(phase: RacePhase, budget: inout Int) -> Int {
+        guard replayCarryover != nil, budget > 0 else { return 0 }
+        let replayed = replayPending(phase: phase, budget: &budget)
+        if hasPendingReplay {
+            blendToCarryoverAnchor()
+        } else if let carryover = replayCarryover {
+            replayCarryover = nil
+            applyCorrection(anchorPosition: carryover.anchorPosition, anchorHeading: carryover.anchorHeading)
+        }
+        return replayed
     }
 
     /// Eases what is left of the last correction, once a frame.
     public mutating func decay(dt: Double) {
+        guard replayCarryover == nil else { return }
         let factor = exp(-decayRate * max(0, dt))
         positionOffset *= factor
         headingOffset *= factor
+    }
+
+    /// Nudges the guest clock after a snapshot without throwing away the ship.
+    public mutating func alignClock(to newTick: UInt64) {
+        guard newTick != tick else { return }
+        if newTick < tick {
+            history.removeAll { $0.tick > newTick }
+            armsLog.removeAll { $0.tick > newTick }
+        }
+        tick = newTick
     }
 
     /// The ship to draw: the prediction, plus what is left of the last
@@ -351,6 +485,82 @@ public struct ShipPredictor: Sendable {
         ownWear.removeAll()
         positionOffset = .zero
         headingOffset = 0
+        replayCursor = 0
+        replayCarryover = nil
+    }
+
+    private var hasPendingReplay: Bool {
+        if inputDelayTicks > 0 { return replayCursor < tick }
+        return history.unacknowledged(after: replayCursor).first != nil
+    }
+
+    private func shouldHardSnap(hostTick: UInt64?, newest: UInt64) -> Bool {
+        let threshold = Self.snapReplayThreshold
+        if history.count >= Int(threshold) { return true }
+        if let hostTick, newest + threshold < hostTick { return true }
+        if let hostTick, tick + threshold < hostTick { return true }
+        return false
+    }
+
+    private mutating func replayPending(phase: RacePhase, budget: inout Int) -> Int {
+        var replayed = 0
+        if inputDelayTicks > 0 {
+            while replayCursor < tick, replayed < budget {
+                let apply = replayCursor &+ 1
+                let fallback = history.sample(at: apply) ?? PlayerInput.idle(tick: apply)
+                _ = fly(delayedControl(forApplyTick: apply, fallback: fallback), phase: phase)
+                replayCursor = apply
+                replayed += 1
+            }
+        } else {
+            for input in history.unacknowledged(after: replayCursor) {
+                guard replayed < budget else { break }
+                _ = fly(input, phase: phase)
+                replayCursor = input.tick
+                replayed += 1
+            }
+        }
+        budget -= replayed
+        return replayed
+    }
+
+    /// Control the host will fly at `applyTick`: the sample from D ticks
+    /// ago, stamped with the apply tick so arms and wear line up with the
+    /// engine clock.
+    private func delayedControl(forApplyTick apply: UInt64, fallback: PlayerInput) -> PlayerInput {
+        let sampleAt = SharedInputDelay.sampleTick(forApplyTick: apply, delay: inputDelayTicks)
+        if let found = history.sample(at: sampleAt) {
+            var control = found
+            control.tick = apply
+            return control
+        }
+        // No sample yet at T-D (the first D ticks of a race): fly idle,
+        // matching an empty host buffer, not the live pad.
+        if inputDelayTicks > 0 {
+            return PlayerInput.idle(tick: apply)
+        }
+        var control = fallback
+        control.tick = apply
+        return control
+    }
+
+    private mutating func blendToCarryoverAnchor() {
+        guard let carryover = replayCarryover else { return }
+        positionOffset = carryover.anchorPosition - car.position
+        headingOffset = remainder(carryover.anchorHeading - car.heading, 2 * .pi)
+    }
+
+    private mutating func applyCorrection(anchorPosition: SIMD2<Double>, anchorHeading: Double) {
+        let jump = anchorPosition - car.position
+        lastCorrection = simd_length(jump)
+        if lastCorrection <= snapDistance {
+            positionOffset = jump
+            headingOffset = remainder(anchorHeading - car.heading, 2 * .pi)
+        } else {
+            positionOffset = .zero
+            headingOffset = 0
+            snapCount += 1
+        }
     }
 
     /// One tick through the host's per-ship step. Its dent and its wear go

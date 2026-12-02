@@ -34,6 +34,23 @@ struct LinkMeterTests {
         #expect(meter.latest == got)
     }
 
+    @Test("Wire encode and decode timings ride the HUD line")
+    func wireTimings() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        for frame in 0 ... 300 {
+            let now = Double(frame) / 60
+            meter.recordDecode(milliseconds: frame % 2 == 0 ? 0.3 : 0.7)
+            meter.recordEncode(milliseconds: frame % 3 == 0 ? 1.2 : 0.4)
+            if let closed = meter.frame(at: now, work: 0.004) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.decodeMillisecondsMax >= 0.7)
+        #expect(got.encodeMillisecondsMax >= 1.2)
+        #expect(got.line(role: "HOST").contains("WIRE DEC"))
+        #expect(got.line(role: "HOST").contains("ENC"))
+    }
+
     @Test("Time away from the app is not a slow frame")
     func resumedAfterInactive() {
         var meter = LinkMeter()
@@ -47,6 +64,22 @@ struct LinkMeterTests {
         let got = try! #require(report)
         #expect(got.slowFrames == 0)
         #expect(got.longestFrameMilliseconds < 20)
+    }
+
+    @Test("A missed ProMotion vsync is one hitch; 120 Hz frames are not all slow")
+    func aMissedVsyncAt120HzIsOneSlowFrame() {
+        var meter = LinkMeter()
+        var report: LinkMeter.Report?
+        // 120 Hz for five seconds, one missed vsync at frame 200.
+        for frame in 0 ... 600 {
+            let now = Double(frame) / 120 + (frame == 200 ? 1.0 / 120 : 0)
+            if let closed = meter.frame(at: now, work: 0.002) { report = closed }
+        }
+        let got = try! #require(report)
+        #expect(got.frames == 600)
+        #expect(got.slowFrames == 1)
+        #expect(got.longestFrameMilliseconds > 15 && got.longestFrameMilliseconds < 20)
+        #expect(got.line(role: "HOST").contains("1 SLOW"))
     }
 }
 
@@ -68,5 +101,27 @@ struct WearBudgetTests {
         #expect(allows(at: 60))
         budget.spent(2_000, at: 60)
         #expect(!allows(at: 60))
+    }
+
+    @Test("A reserved estimate blocks the next packet until encode reconciles")
+    func reserveBlocksUntilReconcile() {
+        var budget = WearBudget(bytesPerSecond: 1_000, burstBytes: 2_000)
+        func allows(at now: TimeInterval) -> Bool { budget.allows(at: now) }
+        #expect(allows(at: 0))
+        let reserved = budget.reserve(1_500, at: 0)
+        #expect(reserved == 1_500)
+        #expect(allows(at: 0), "one packet may still overshoot")
+        _ = budget.reserve(1_500, at: 0)
+        #expect(!allows(at: 0), "the second reservation is already in debt")
+        budget.reconcile(reserved: 1_500, actual: 100, at: 0)
+        #expect(allows(at: 0), "unused reservation is credited back")
+        budget.reconcile(reserved: 1_500, actual: 0, at: 0)
+        #expect(allows(at: 0), "a failed send refunds the reserve")
+    }
+
+    @Test("Rail and rut reservations overestimate a tiny payload")
+    func snapshotReservationsCoverASmallDelta() {
+        #expect(RailSnapshot(RailDeformation(sampleCount: 8)).reservedWireBytes >= 256)
+        #expect(RutSnapshot(TrackRutMap(sampleCount: 8)).reservedWireBytes >= 256)
     }
 }

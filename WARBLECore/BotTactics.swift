@@ -116,7 +116,7 @@ struct BotWeaponPlan: Sendable {
             let direction = point - c.car.position
             let error = atan2(sin(atan2(direction.y, direction.x) - c.car.heading),
                               cos(atan2(direction.y, direction.x) - c.car.heading))
-            input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * c.configuration.stepDuration)))
+            input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * c.configuration.turnBoost * c.configuration.stepDuration)))
             input.thrust = abs(error) < 0.25 && original.thrust
             input.tractor = false
             return input

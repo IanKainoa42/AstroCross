@@ -6,6 +6,19 @@ extension OnlineMatchCoordinator {
     // MARK: - Seating
 
     func configure(_ match: GKMatch) {
+        if !MatchDoor.shouldConfigure(
+            players: match.players.count,
+            expected: Int(match.expectedPlayerCount),
+            holdingForPlayers: MatchDoor.isHoldingForPlayers(
+                role: role,
+                outstandingInvites: inviteRoster.isAnyoneComing
+            )
+        ) {
+            note("MATCH FOUND EMPTY · BACK TO THE LOBBY")
+            match.disconnect()
+            status = .failed(reason: .emptyMatchFound)
+            return
+        }
         if let stale = self.match, stale !== match { disconnectTransport() }
         self.match = match
         resetTable()
@@ -13,6 +26,7 @@ extension OnlineMatchCoordinator {
         match.delegate = self
         status = .matching
         sayHello()
+        updateLinkSession(opponent: match.players.map(\.displayName).joined(separator: ", "))
         note("TABLE: [\(match.players.map(\.displayName).joined(separator: ", "))] · EXPECTING \(match.expectedPlayerCount) · \(role)")
         beginDoorWatch()
         tryStartAsHost()
@@ -38,6 +52,7 @@ extension OnlineMatchCoordinator {
         pendingDisconnects = [:]
         snapshotGate.reset()
         eventGate.reset()
+        resetWirePipeline()
         lobbyTask?.cancel()
         lobbyTask = nil
         stage = .none
@@ -49,6 +64,8 @@ extension OnlineMatchCoordinator {
         isAuthoritative = false
         localCar = 0
         sendFailureNoted = false
+        sendFailureCount = 0
+        sendFailureLoggedAt = nil
         arrivals = []
         lateSeats = [:]
         toldJoinsNextRace = false
@@ -68,8 +85,11 @@ extension OnlineMatchCoordinator {
     /// enough to hold the table: an invite sent through the picker must not
     /// die on the plain-automatch clock the way it did for Ian, forty-five
     /// seconds after he sent it.
+    /// GameKit often reports `expectedPlayerCount == 0` on an invite table
+    /// until the first peer attaches. The roster, not that count, is what
+    /// keeps the door open.
     private var isHoldingSeatsForInvitees: Bool {
-        role == .inviter && (match?.expectedPlayerCount ?? 0) > 0
+        role == .inviter && (inviteRoster.isAnyoneComing || (match?.expectedPlayerCount ?? 0) > 0)
     }
 
     func beginDoorWatch() {
@@ -596,9 +616,27 @@ extension OnlineMatchCoordinator {
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
         racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
-        note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES")
-        send(.go(race: lobby.race, tuning: hostTuning, series: series), mode: .reliable)
+        let rtt = roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        let delay = SharedInputDelay.resolvedTicks(
+            policy: SharedInputDelay.Policy.load(),
+            rttMilliseconds: rtt,
+            jitterMilliseconds: roundTrip.jitterMilliseconds
+        )
+        inputDelayTicks = delay
+        lateInputCount = 0
+        hostApplyTick = 0
+        let delayMs = SharedInputDelay.milliseconds(forTicks: delay)
+        note("GO · RACE \(lobby.race) · \(hostTuning.trackID.uppercased()) · \(lobby.votes.count) VOTES · SHARED \(delay)T \(delayMs)MS")
+        send(.go(race: lobby.race, tuning: hostTuning, series: series, inputDelayTicks: delay), mode: .reliable)
         beginRace(lobby.race)
+    }
+
+    func sendInputDelay(_ ticks: Int) {
+        guard isAuthoritative, stage == .racing, lifecycle.acceptsGameplayData else { return }
+        inputDelayTicks = ticks
+        let delayMs = SharedInputDelay.milliseconds(forTicks: ticks)
+        note("SHARED \(ticks)T \(delayMs)MS")
+        send(.inputDelay(ticks: ticks), mode: .reliable)
     }
 
     private func beginRace(_ number: Int) {
@@ -606,6 +644,10 @@ extension OnlineMatchCoordinator {
         inputBuffers = [:]
         snapshotGate.reset()
         eventGate.reset()
+        pendingAuthoritativeSnapshot = nil
+        roundTrip.reset()
+        resetGuestIngress()
+        resetWirePipeline()
         pendingEvents = []
         pendingRails = []
         pendingRuts = []
@@ -614,16 +656,20 @@ extension OnlineMatchCoordinator {
         onEvents = nil
         onRails = nil
         onRuts = nil
+        onKeyframeAck = nil
         localVote = nil
         meter = LinkMeter()
+        sendFailureNoted = false
+        sendFailureCount = 0
+        sendFailureLoggedAt = nil
         stage = .racing
     }
 
     // MARK: - Sending
 
-    func sendInput(_ input: PlayerInput) {
-        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
-        sendQuietly(.input(seat: localCar, race: race, value: input), mode: .unreliable)
+    func sendInput(_ inputs: [PlayerInput]) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative, !inputs.isEmpty else { return }
+        sendQuietly(.input(seat: localCar, race: race, values: inputs), mode: .unreliable)
     }
 
     func sendSnapshot(_ snapshot: RaceSnapshot) {
@@ -633,22 +679,38 @@ extension OnlineMatchCoordinator {
         sendQuietly(.snapshot(snapshot), mode: .unreliable)
     }
 
+    func sendSnapshotDelta(_ delta: SnapshotDelta) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
+        var delta = delta
+        delta.race = race
+        sendQuietly(.snapshotDelta(delta), mode: .unreliable)
+    }
+
+    func sendSnapshotAck(_ tick: UInt64) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
+        sendQuietly(.snapshotAck(tick: tick), mode: .unreliable)
+    }
+
     func sendEvents(_ events: [TrackEvent]) {
         guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return }
         send(.events(events), mode: .reliable)
     }
 
     /// Both return the bytes put on the wire, for the host's `WearBudget`.
-    @discardableResult
-    func sendRails(_ rails: RailSnapshot) -> Int {
-        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return 0 }
-        return send(.rails(rails), mode: .reliable)
+    func sendRails(_ rails: RailSnapshot, onSpent: (@MainActor (Int) -> Void)? = nil) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else {
+            onSpent?(0)
+            return
+        }
+        send(.rails(rails), mode: .reliable, onSpent: onSpent)
     }
 
-    @discardableResult
-    func sendRuts(_ ruts: RutSnapshot) -> Int {
-        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else { return 0 }
-        return send(.ruts(ruts), mode: .reliable)
+    func sendRuts(_ ruts: RutSnapshot, onSpent: (@MainActor (Int) -> Void)? = nil) {
+        guard lifecycle.acceptsGameplayData, stage == .racing, isAuthoritative else {
+            onSpent?(0)
+            return
+        }
+        send(.ruts(ruts), mode: .reliable, onSpent: onSpent)
     }
 
     private func sendPing() {
@@ -657,13 +719,70 @@ extension OnlineMatchCoordinator {
         sendQuietly(.ping(nanoseconds: sentAt), to: nil, mode: .unreliable)
     }
 
+    private func resetWirePipeline() {
+        Task {
+            await wireIngress.reset()
+            await wireEgress.reset()
+        }
+    }
+
     /// Reliable sends carry real state, so a throw ends in a visible status.
+    private func send(
+        _ payload: WirePayload,
+        mode: GKMatch.SendDataMode,
+        onSpent: (@MainActor (Int) -> Void)? = nil
+    ) {
+        guard let match, !match.players.isEmpty else {
+            onSpent?(0)
+            return
+        }
+        sequence &+= 1
+        let envelope = WireEnvelope(sequence: sequence, payload: payload)
+        Task {
+            let outcome = await wireEgress.encodeEnvelope(envelope)
+            await MainActor.run { [weak self] in
+                guard let self, self.match === match else { return }
+                let bytes = self.deliverReliable(outcome, mode: mode)
+                onSpent?(bytes)
+            }
+        }
+    }
+
+    /// Unreliable traffic: noted once, never fatal. Silence detection is what
+    /// decides a link is gone.
+    private func sendQuietly(_ payload: WirePayload, to playerID: String? = nil, mode: GKMatch.SendDataMode) {
+        guard match != nil else { return }
+        sequence &+= 1
+        let wireSequence = sequence
+        if case .snapshot(let snapshot) = payload {
+            Task {
+                let outcome = await wireEgress.encodeUnreliableSnapshot(sequence: wireSequence, snapshot: snapshot)
+                await MainActor.run { [weak self] in
+                    self?.deliverUnreliableSnapshot(outcome, to: playerID, mode: mode)
+                }
+            }
+        } else {
+            let envelope = WireEnvelope(sequence: wireSequence, payload: payload)
+            Task {
+                let outcome = await wireEgress.encodeEnvelope(envelope)
+                await MainActor.run { [weak self] in
+                    self?.deliverQuiet(outcome, to: playerID, mode: mode)
+                }
+            }
+        }
+    }
+
     @discardableResult
-    private func send(_ payload: WirePayload, mode: GKMatch.SendDataMode) -> Int {
+    private func deliverReliable(_ outcome: WireEncodeOutcome, mode: GKMatch.SendDataMode) -> Int {
+        meter.recordEncode(milliseconds: outcome.encodeMilliseconds)
         guard let match, !match.players.isEmpty else { return 0 }
+        guard let product = outcome.product, case .envelope(let data) = product else {
+            let detail = outcome.error ?? "encode"
+            note("SEND FAILED: \(detail)")
+            status = .failed(reason: .sendFailed(detail: detail))
+            return 0
+        }
         do {
-            sequence &+= 1
-            let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
             try match.sendData(toAllPlayers: data, with: mode)
             meter.sent(bytes: data.count, reliable: mode == .reliable)
             return data.count
@@ -674,67 +793,136 @@ extension OnlineMatchCoordinator {
         }
     }
 
-    /// Unreliable traffic: noted once, never fatal. Silence detection is what
-    /// decides a link is gone.
-    private func sendQuietly(_ payload: WirePayload, to playerID: String? = nil, mode: GKMatch.SendDataMode) {
+    private func deliverQuiet(_ outcome: WireEncodeOutcome, to playerID: String?, mode: GKMatch.SendDataMode) {
+        meter.recordEncode(milliseconds: outcome.encodeMilliseconds)
         guard let match else { return }
+        guard let product = outcome.product, case .envelope(let data) = product else {
+            noteUnreliableSendFailure(outcome.error ?? "encode")
+            return
+        }
         do {
-            sequence &+= 1
-            let data = try codec.encode(WireEnvelope(sequence: sequence, payload: payload))
-            // Snapshot entropy can vary. Never hand Game Center an
-            // oversized unreliable packet: a rare larger one goes reliably.
-            let transport: GKMatch.SendDataMode = mode == .unreliable && data.count >= WireCodec.unreliableBudget ? .reliable : mode
             if let playerID {
                 guard let player = match.players.first(where: { $0.gamePlayerID == playerID }) else { return }
-                try match.send(data, to: [player], dataMode: transport)
+                try match.send(data, to: [player], dataMode: mode)
             } else {
                 guard !match.players.isEmpty else { return }
-                try match.sendData(toAllPlayers: data, with: transport)
+                try match.sendData(toAllPlayers: data, with: mode)
             }
-            meter.sent(bytes: data.count, reliable: transport == .reliable)
+            meter.sent(bytes: data.count, reliable: mode == .reliable)
+            noteUnreliableSendRecovered()
         } catch {
-            if !sendFailureNoted {
-                sendFailureNoted = true
-                note("UNRELIABLE SEND FAILED: \(describe(error))")
-            }
+            noteUnreliableSendFailure(describe(error))
         }
+    }
+
+    private func deliverUnreliableSnapshot(_ outcome: WireEncodeOutcome, to playerID: String?, mode: GKMatch.SendDataMode) {
+        meter.recordEncode(milliseconds: outcome.encodeMilliseconds)
+        guard let match else { return }
+        guard let product = outcome.product, case .unreliableSnapshot(let encoded) = product else {
+            noteUnreliableSendFailure(outcome.error ?? "encode")
+            return
+        }
+        guard encoded.fitsUnreliable else {
+            meter.recordSnapshotDropped()
+            note("SNAPSHOT DROPPED \(encoded.data.count)B · TRIM \(encoded.trim.rawValue)")
+            return
+        }
+        let data = encoded.data
+        meter.recordSnapshotOutbound(bytes: data.count, trimmed: encoded.trim != .full)
+        do {
+            if let playerID {
+                guard let player = match.players.first(where: { $0.gamePlayerID == playerID }) else { return }
+                try match.send(data, to: [player], dataMode: mode)
+            } else {
+                guard !match.players.isEmpty else { return }
+                try match.sendData(toAllPlayers: data, with: mode)
+            }
+            meter.sent(bytes: data.count, reliable: false)
+            noteUnreliableSendRecovered()
+        } catch {
+            noteUnreliableSendFailure(describe(error))
+        }
+    }
+
+    /// Build 126 logged this once (`sendFailureNoted`) and then stayed quiet
+    /// while every compact input encode failed as "malformed" and guest
+    /// pads never left the phone. Say it every time for the first few, then
+    /// every 30th, so a stuck send cannot hide.
+    private func noteUnreliableSendFailure(_ detail: String) {
+        sendFailureCount += 1
+        sendFailureNoted = true
+        let now = Self.now
+        if GuestInputWindow.shouldLogFailure(count: sendFailureCount, now: now, lastLoggedAt: sendFailureLoggedAt) {
+            sendFailureLoggedAt = now
+            note("UNRELIABLE SEND FAILED: \(detail) · \(sendFailureCount)x")
+        }
+    }
+
+    private func noteUnreliableSendRecovered() {
+        guard sendFailureCount > 0 else { return }
+        note("UNRELIABLE SEND RECOVERED AFTER \(sendFailureCount)x")
+        sendFailureCount = 0
+        sendFailureNoted = false
+        sendFailureLoggedAt = nil
     }
 
     // MARK: - Receiving
 
-    private func receive(_ data: Data, from playerID: String) {
+    private func heardPacket(bytes: Int, from playerID: String) {
         liveness.heard(playerID, at: Self.now)
-        meter.received(bytes: data.count)
+        meter.received(bytes: bytes)
         if stalledPeers.remove(playerID) != nil { note("LINK BACK: \(nameOf(playerID))") }
-        let envelope: WireEnvelope
-        do {
-            envelope = try codec.decode(data)
-        } catch WireProtocolError.unsupportedVersion(let version) {
-            turnAway(playerID, version: version)
-            return
-        } catch {
-            // Said, not swallowed: an unreadable pad is a ship that flies itself.
-            if unreadablePeers.insert(playerID).inserted {
-                let name = nameOf(playerID)
-                note("UNREADABLE PACKET FROM \(name)")
-                inviteNotice = .unreadablePacket(name: name)
+    }
+
+    private func enqueueDecode(_ data: Data, from playerID: String) {
+        Task {
+            let outcome = await wireIngress.decode(data: data, playerID: playerID)
+            await MainActor.run { [weak self] in
+                self?.applyDecoded(outcome, from: playerID)
+            }
+        }
+    }
+
+    private func applyDecoded(_ outcome: WireDecodeOutcome, from playerID: String) {
+        meter.recordDecode(milliseconds: outcome.decodeMilliseconds)
+        if let issue = outcome.issue {
+            switch issue {
+            case .unsupportedVersion(let version):
+                turnAway(playerID, version: version)
+            case .malformed:
+                if unreadablePeers.insert(playerID).inserted {
+                    let name = nameOf(playerID)
+                    note("UNREADABLE PACKET FROM \(name)")
+                    inviteNotice = .unreadablePacket(name: name)
+                }
             }
             return
         }
-        if lifecycle.phase == .configuring, role == .invitee, !toldJoinsNextRace, case .snapshot = envelope.payload {
-            // Someone on this table is already flying a race: the host seats
-            // this phone at the next vote, and the warm-up fills the wait.
-            toldJoinsNextRace = true
-            note("RACE ALREADY ON · SEATED AT THE NEXT VOTE")
-            inviteNotice = .joinsNextRace(hostName: nameOf(playerID))
+        guard let envelope = outcome.envelope else { return }
+        applyEnvelope(envelope, from: playerID)
+    }
+
+    private func applyEnvelope(_ envelope: WireEnvelope, from playerID: String) {
+        if lifecycle.phase == .configuring, role == .invitee, !toldJoinsNextRace {
+            switch envelope.payload {
+            case .snapshot, .snapshotDelta:
+                // Someone on this table is already flying a race: the host seats
+                // this phone at the next vote, and the warm-up fills the wait.
+                toldJoinsNextRace = true
+                note("RACE ALREADY ON · SEATED AT THE NEXT VOTE")
+                inviteNotice = .joinsNextRace(hostName: nameOf(playerID))
+            default:
+                break
+            }
         }
         switch envelope.payload {
-        case let .input(seat, raceNumber, value):
+        case let .input(seat, raceNumber, values):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, raceNumber == race,
                   seat != 0, seating[playerID] == seat else { return }
             guard reclaimIfBack(playerID, car: seat) else { return }
             var buffer = inputBuffers[seat] ?? RemoteInputBuffer()
-            if buffer.accept(value, at: Self.now) { inputBuffers[seat] = buffer }
+            countLateInputs(values, skipping: buffer.storedTicks)
+            if buffer.accept(values, at: Self.now) { inputBuffers[seat] = buffer }
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
                   let car = seating[playerID], reclaimIfBack(playerID, car: car),
@@ -750,12 +938,16 @@ extension OnlineMatchCoordinator {
             lobby = update
             series = update.series
             stage = .lobby
-        case let .go(number, tuning, table):
+        case let .go(number, tuning, table, delay):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race,
                   !refuses(tuning, from: playerID) else { return }
             hostTuning = tuning
             series = table
-            note("GO · RACE \(number) · \(tuning.trackID.uppercased())")
+            inputDelayTicks = max(0, delay)
+            lateInputCount = 0
+            hostApplyTick = 0
+            let delayMs = SharedInputDelay.milliseconds(forTicks: inputDelayTicks)
+            note("GO · RACE \(number) · \(tuning.trackID.uppercased()) · SHARED \(inputDelayTicks)T \(delayMs)MS")
             beginRace(number)
         case let .seating(plan, tuning):
             let localID = GKLocalPlayer.local.gamePlayerID
@@ -791,7 +983,17 @@ extension OnlineMatchCoordinator {
         case let .snapshot(snapshot):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   snapshot.race == race, snapshotGate.accept(tick: snapshot.tick) else { return }
-            onSnapshot?(snapshot)
+            pendingAuthoritativeSnapshot = snapshotInbox.receiveKeyframe(snapshot)
+            pendingKeyframeAck = snapshotInbox.ackTick
+        case let .snapshotDelta(delta):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
+                  delta.race == race else { return }
+            guard let applied = snapshotInbox.receiveDelta(delta),
+                  snapshotGate.accept(tick: applied.tick) else { return }
+            pendingAuthoritativeSnapshot = applied
+        case let .snapshotAck(tick):
+            guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing else { return }
+            onKeyframeAck?(tick)
         case let .events(events):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing,
                   eventGate.accept(sequence: envelope.sequence) else { return }
@@ -817,6 +1019,11 @@ extension OnlineMatchCoordinator {
                 sendHandshake()
             }
             startIfEveryoneReady()
+        case let .inputDelay(ticks):
+            guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, stage == .racing else { return }
+            inputDelayTicks = max(0, ticks)
+            let delayMs = SharedInputDelay.milliseconds(forTicks: inputDelayTicks)
+            note("SHARED \(inputDelayTicks)T \(delayMs)MS")
         case let .profile(seat, hull):
             // Only a seated pilot can name a car, and only their own; a
             // profile that lands before the seating plan is dropped and
@@ -887,10 +1094,12 @@ extension OnlineMatchCoordinator {
 
     nonisolated func match(_ match: GKMatch, didReceive data: Data, fromRemotePlayer player: GKPlayer) {
         let playerID = player.gamePlayerID
-        nonisolated(unsafe) let match = match
+        nonisolated(unsafe) let matchRef = match
+        let bytes = data
         Task { @MainActor [weak self] in
-            guard let self, self.match === match else { return }
-            self.receive(data, from: playerID)
+            guard let self, self.match === matchRef else { return }
+            self.heardPacket(bytes: bytes.count, from: playerID)
+            self.enqueueDecode(bytes, from: playerID)
         }
     }
 
@@ -1003,6 +1212,12 @@ extension OnlineMatchCoordinator {
     }
 
     private func handleInviteAccepted(senderDisplayName: String, invite: GKInvite) {
+        if lifecycle.acceptsGameplayData, MatchDoor.seatMidRaceInviteAtNextVote(hasOpenTable: match != nil) {
+            note("INVITE FROM \(senderDisplayName) · SEATED AT THE NEXT VOTE")
+            inviteNotice = .pilotSeatedLate(name: senderDisplayName, nextRace: true)
+            self.invite([invite.sender])
+            return
+        }
         guard !lifecycle.acceptsGameplayData else {
             note("INVITE FROM \(senderDisplayName) IGNORED: RACE IN PROGRESS")
             inviteNotice = .inviteWhileRacing(name: senderDisplayName)
@@ -1016,6 +1231,7 @@ extension OnlineMatchCoordinator {
             self.invite([invite.sender])
             return
         }
+        beginLinkSession(opponent: senderDisplayName)
         note("INVITE ACCEPTED FROM \(senderDisplayName)")
         // Tear the old table down completely before arming the new join.
         // Accepting an invite while waiting on one of your own used to cancel
@@ -1090,11 +1306,15 @@ extension OnlineMatchCoordinator {
         resetTable()
         role = .automatch
         pingMilliseconds = nil
+        roundTrip.reset()
+        pendingAuthoritativeSnapshot = nil
+        resetGuestIngress()
         pendingPing = nil
         onSnapshot = nil
         onEvents = nil
         onRails = nil
         onRuts = nil
+        onKeyframeAck = nil
         if case .failed = status { return }
         status = .idle
     }

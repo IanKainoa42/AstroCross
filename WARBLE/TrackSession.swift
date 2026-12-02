@@ -2,6 +2,7 @@ import WARBLECore
 import Observation
 import QuartzCore
 import SwiftUI
+import UIKit
 import simd
 
 /// A fixed-step pump around `TrackEngine`: pads and keys in, 120 ticks a
@@ -94,6 +95,10 @@ final class TrackSession {
     @ObservationIgnored private var frameDriver: FrameDriver?
     @ObservationIgnored private var previousTimestamp: CFTimeInterval?
     @ObservationIgnored private var accumulator = 0.0
+    #if DEBUG
+    private(set) var debugFPS = 0
+    @ObservationIgnored private var debugFrameTimes: [CFTimeInterval] = []
+    #endif
     @ObservationIgnored private var tick: UInt64 = 0
     @ObservationIgnored private var scores = LeaderboardTracker()
     /// Solo: the Grand Prix this grid is a round of, cars as on this grid.
@@ -112,21 +117,22 @@ final class TrackSession {
     /// The rails as the guests have them: each packet is the dents since.
     @ObservationIgnored private var sentRails: RailDeformation?
     @ObservationIgnored private var railsSentAt: CFTimeInterval = 0
-    private static let snapshotEveryTicks: UInt64 = 4
-    private static let railInterval: CFTimeInterval = 0.25
+    private static let snapshotEveryTicks: UInt64 = LinkBudget.snapshotEveryTicks
+    private static let railInterval: CFTimeInterval = LinkBudget.railInterval
     /// Ruts go as deltas against the map as last sent, about once a second:
     /// a guest's own ship is channelled by them on the host, so its
     /// prediction should be too, and it gets to see them.
     @ObservationIgnored private var sentRutRevision: UInt64 = 0
     @ObservationIgnored private var rutsSentAt: CFTimeInterval = 0
     @ObservationIgnored private var sentRuts: TrackRutMap?
-    private static let rutInterval: CFTimeInterval = RutSnapshot.interval
+    private static let rutInterval: CFTimeInterval = LinkBudget.rutInterval
     /// Reliable bytes a second for rails and ruts together (build 109): a
     /// delta over budget waits, and the next packet carries it.
     @ObservationIgnored private var wearBudget = WearBudget()
     /// Which tick of each guest's pads the engine has flown, sent in every
     /// snapshot so the guest can reconcile its predicted ship against it.
     @ObservationIgnored private var acknowledger = InputAcknowledger()
+    @ObservationIgnored private var snapshotStream = SnapshotStream()
     /// Once every pilot is in, the rest of the field races on at speed so
     /// a pilot wrecked in the lead is passed by whoever would have passed
     /// them. The fast-forward takes this much of each frame -- a fixed 24
@@ -138,26 +144,43 @@ final class TrackSession {
     private static let settleFrameSeconds: CFTimeInterval = 0.003
     private static let settleSliceTicks = 8
     private static let settleMaxTicks = 120 * 180
+    /// The rate this board is drawing at: the host's online pick (after
+    /// any Low Power Mode cap). Only the guest step caps read it.
+    @ObservationIgnored private var renderRate = OnlineFrameRate.defaultValue
+    @ObservationIgnored private var renderRateNoted = false
+    /// Caps guest prediction steps per display frame so a link spike cannot
+    /// run an entire tick backlog inside one `guestFrame`: 6 at 60/120 Hz
+    /// as before, 8 at 30 Hz where one frame is four ticks.
+    private var maximumGuestStepsPerFrame: Int { OnlineFrameRate.maximumGuestSteps(at: renderRate) }
     @ObservationIgnored private var settleBudget = TrackSession.settleMaxTicks
+    @ObservationIgnored private var lastReconciledHostTick: UInt64?
+    @ObservationIgnored private var lastReconciledAck: UInt64?
     /// Snapshots keep their racing cadence through the settle; one a frame
     /// doubled the unreliable traffic for nothing.
     @ObservationIgnored private var settleSnapshotAt: CFTimeInterval = 0
+    @ObservationIgnored private var snapshotSentAt: CFTimeInterval = 0
+    /// Game seconds per real second: the engine's clock solo/host, the
+    /// host's last snapshot on a guest.
+    private var clockScale: Double {
+        let scale = (online?.isAuthoritative == false ? hostState?.timeScale : engine.state.timeScale) ?? 1
+        return scale.isFinite ? min(1, max(0.05, scale)) : 1
+    }
+    /// Round trip in game ticks: at 0.4× a 100 ms ping is 5 ticks, not 12.
+    private var roundTripTicks: UInt64 {
+        (online?.roundTrip ?? RoundTripEstimator()).ticks(stepsPerSecond: 120 * clockScale)
+    }
     /// The pilot wrecked: their form waits for the settled place.
     @ObservationIgnored private var formPending = false
-    /// Shared lag, like Smash: a guest's pad reaches the race a round trip
-    /// late, so the host's own pads wait the same, and nobody flies a
-    /// snappier ship than anyone else. Its pads, newest last.
+    /// Shared input delay, like Smash: every car, the host's included, is
+    /// applied at sampleTick + D. Pads, newest last. Offline is a no-op.
     @ObservationIgnored private var padHistory: [PlayerInput] = []
     private(set) var sharedDelayTicks = 0
     @ObservationIgnored private var delayAdjustedAt: CFTimeInterval = 0
+    @ObservationIgnored private var delayLastRaisedAt: CFTimeInterval = 0
+    @ObservationIgnored private var skipNextFrameGap = false
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
-    /// Off since guests predict their own ship (build 21): they feel their
-    /// pads at once, so the host waiting for them would make the host the
-    /// laggy one. The delay machinery stays, should prediction ever be
-    /// turned off.
-    private static let sharesLag = false
 
     // Guest.
     private let seat: Int
@@ -169,7 +192,29 @@ final class TrackSession {
     @ObservationIgnored private var rutsTick: UInt64 = 0
     @ObservationIgnored private var hostState: TrackState?
     @ObservationIgnored private var smoothing = RaceSmoothing()
+    /// On the host, smooths remote pilots between snapshots so their ships
+    /// glide instead of stair-stepping when packets bunch up.
+    @ObservationIgnored private var fieldSmoothing = RaceSmoothing()
     @ObservationIgnored private var lastInputTick: UInt64 = 0
+    /// Wall clock of the last pad packet. Inputs go out at
+    /// `LinkBudget.inputSendHz`, not once a display frame.
+    @ObservationIgnored private var lastInputSentAt: CFTimeInterval = 0
+    /// The launch reaction only needs to cross the wire once.
+    @ObservationIgnored private var sentLaunchReaction = false
+    /// 120 Hz pads waiting to go out, newest last, capped at the wire window.
+    @ObservationIgnored private var outgoingPads: [PlayerInput] = []
+    /// Next guest frame should send immediately, even without a new step
+    /// or a button edge: set after an inactive→active transition.
+    @ObservationIgnored private var inputFlushRequested = false
+    @ObservationIgnored private var inactiveInputTimer: Timer?
+    @ObservationIgnored private var inactiveBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    /// Buttons on the last packet, so a fire or gear change can go out at
+    /// once instead of waiting for the heartbeat.
+    @ObservationIgnored private var lastSentButtons: UInt8?
+    /// Last snapshot's bolts, so a guest can flash a muzzle when a new one
+    /// appears. Scrapes and other VFX already come from snapshot flags.
+    @ObservationIgnored private var lastSeenBolts: [Bolt] = []
+    @ObservationIgnored private var hasSeenBoltSnapshot = false
     /// Half the ping, in seconds, eased so a ping spike never jerks the field.
     @ObservationIgnored private var transit = 0.0
     private static let transitSlewPerSecond = 0.02
@@ -210,6 +255,7 @@ final class TrackSession {
         rails = engine.state.deformation
         ruts = engine.state.rutMap
         smoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
+        fieldSmoothing = RaceSmoothing(stepDuration: tuning.configuration.stepDuration)
         let localized = engine.state.localized(for: seat)
         state = localized
         board = localized
@@ -433,10 +479,28 @@ final class TrackSession {
     var linkLine: String? {
         guard let online else { return nil }
         var parts = [online.isAuthoritative ? "HOST" : "GUEST"]
-        if let ping = online.pingMilliseconds { parts.append("\(ping) MS") }
-        if online.isAuthoritative, sharedDelayTicks > 0 {
-            parts.append("LAG SHARED \(Int((Double(sharedDelayTicks) * engine.configuration.stepDuration * 1000).rounded())) MS")
+        if let ping = online.pingMilliseconds {
+            parts.append("\(ping) MS")
+        } else if !online.isAuthoritative {
+            parts.append("RTT ~\(Int(RoundTripEstimator.bootstrapMilliseconds)) MS")
         }
+        #if DEBUG
+        if !online.isAuthoritative {
+            let ingress = online.guestIngress
+            parts.append(String(format: "BUF %d T", ingress.bufferDepthTicks))
+            if ingress.snapshotRateHz > 0 {
+                parts.append(String(format: "SNAP %.0f/S", ingress.snapshotRateHz))
+            }
+            if ingress.lastCorrection > 0 {
+                parts.append(String(format: "FIX %.2f", ingress.lastCorrection))
+            }
+        }
+        #endif
+        if isOnline {
+            let delay = online.inputDelayTicks
+            parts.append("SHARED \(delay)T \(SharedInputDelay.milliseconds(forTicks: delay))MS")
+        }
+        if ProcessInfo.processInfo.isLowPowerModeEnabled { parts.append("LPM") }
         if let label = online.status.label { parts.append(label) }
         return parts.joined(separator: " · ")
     }
@@ -444,7 +508,7 @@ final class TrackSession {
     /// The last five seconds of the link in numbers: frames, bytes,
     /// snapshots and corrections. Nil until the first window closes.
     var meterLine: String? {
-        guard let online, let report = online.meter.latest else { return nil }
+        guard let online, let report = online.meterReport else { return nil }
         var line = report.line(role: online.isAuthoritative ? "HOST" : "GUEST")
         if isGuest { line += String(format: " · DELAY %.0f MS", smoothing.delay * 1000) }
         return line
@@ -457,22 +521,61 @@ final class TrackSession {
         // it); a throwaway that hooks the coordinator leaves the guest's
         // callbacks pointing at an object already gone, and the race freezes.
         // Same bug ASTROSPIKE fixed on 2026-09-07.
+        snapshotStream.reset()
+        delayAdjustedAt = CACurrentMediaTime()
+        delayLastRaisedAt = delayAdjustedAt
+        syncSharedInputDelay()
+        lastInputSentAt = 0
+        inputFlushRequested = false
+        sentLaunchReaction = false
+        outgoingPads = []
+        lastSentButtons = nil
+        lastSeenBolts = []
+        hasSeenBoltSnapshot = false
         if let online, !online.isAuthoritative {
-            online.onSnapshot = { [weak self] in self?.receive($0) }
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
             online.onRuts = { [weak self] in self?.receive($0) }
+        }
+        if let online, online.isAuthoritative {
+            online.onKeyframeAck = { [weak self] tick in
+                self?.snapshotStream.acknowledged(tick)
+            }
         }
         SoundBank.shared.warm()
         GameCenter.shared.setRaceActive(true)
         let driver = FrameDriver { [weak self] timestamp in
             self?.frame(timestamp: timestamp)
         }
+        if let rate = onlineFrameRate {
+            driver.onRateApplied = { [weak self] applied, lowPowered in
+                self?.noteRenderRate(applied, chosen: rate, lowPowered: lowPowered)
+            }
+            driver.onlineRate = rate
+        }
         frameDriver = driver
         driver.start()
     }
 
+    /// Online, the host's render rate for every board (seating/GO carry
+    /// it in the tuning). Solo keeps its own ProMotion behaviour.
+    var onlineFrameRate: Int? {
+        isOnline ? OnlineFrameRate.clamped(tuning.onlineFrameRate) : nil
+    }
+
+    private func noteRenderRate(_ applied: Int, chosen: Int, lowPowered: Bool) {
+        guard applied != renderRate || !renderRateNoted else { return }
+        renderRate = applied
+        renderRateNoted = true
+        if lowPowered {
+            online?.note("FPS: LOW POWER CAPS \(OnlineFrameRate.clamped(chosen)) TO \(applied)")
+        } else {
+            online?.note("FPS: \(applied) (HOST'S PICK)")
+        }
+    }
+
     func stop() {
+        stopInactiveInputHeartbeat()
         frameDriver?.stop()
         frameDriver = nil
         previousTimestamp = nil
@@ -484,12 +587,14 @@ final class TrackSession {
     func togglePause() {
         guard !isOnline else { return }
         isPaused.toggle()
+        frameDriver?.racing = !isPaused
         if isPaused { SoundBank.shared.stopEverything() }
     }
 
     func resume() {
         refreshPreferences()
         isPaused = false
+        frameDriver?.racing = true
     }
 
     /// Takes the sliders and drops back onto the grid, rails straight again.
@@ -537,6 +642,8 @@ final class TrackSession {
         settleBudget = Self.settleMaxTicks
         formPending = false
         isPaused = false
+        lastReconciledHostTick = nil
+        lastReconciledAck = nil
         isNewPersonalBest = false
         newPersonalBestSeconds = nil
         newPersonalBestHundredths = nil
@@ -546,13 +653,67 @@ final class TrackSession {
     /// Solo races pause when the app goes to the background. An online race
     /// cannot: every other board is still flying.
     func setApplicationActive(_ active: Bool) {
+        probe("audio.setAppActive") {
+            SpatialAudioCenter.shared.setAppActive(active)
+        }
         if !active {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()
             if inactiveSince == nil { inactiveSince = CACurrentMediaTime() }
-        } else if let inactiveSince {
-            self.inactiveSince = nil
-            online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
+            startInactiveInputHeartbeat()
+        } else {
+            stopInactiveInputHeartbeat()
+            if let inactiveSince {
+                self.inactiveSince = nil
+                skipNextFrameGap = true
+                online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
+            }
+            // Display-link time can stall across an inactive gap, and the
+            // compact window may have been emptied by a clock jump: force
+            // the next frame (and an immediate heartbeat) to sample and send.
+            lastInputSentAt = 0
+            inputFlushRequested = true
+        }
+    }
+
+    /// Keeps sampling and sending pads for a short time while the display
+    /// link is paused (Control Center, app switcher). Host input expires
+    /// after 0.5 s; without this a 2–3 s glance left the host flying a bot.
+    private func startInactiveInputHeartbeat() {
+        guard isOnline, isGuest else { return }
+        stopInactiveInputHeartbeat()
+        let timer = Timer(timeInterval: LinkBudget.inputSendInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.inactiveInputPulse()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        inactiveInputTimer = timer
+        inactiveBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "astrocross-input") { [weak self] in
+            Task { @MainActor in
+                self?.stopInactiveInputHeartbeat()
+            }
+        }
+        // Do not wait a full interval before the first pulse: host input
+        // expires in 0.5 s, and the display link may already have stopped.
+        timer.fire()
+    }
+
+    private func inactiveInputPulse() {
+        guard isOnline, isGuest, !isPaused else { return }
+        let now = CACurrentMediaTime()
+        if let previousTimestamp, now - previousTimestamp < LinkBudget.inputSendInterval * 0.8 {
+            return
+        }
+        frame(timestamp: now)
+    }
+
+    private func stopInactiveInputHeartbeat() {
+        inactiveInputTimer?.invalidate()
+        inactiveInputTimer = nil
+        if inactiveBackgroundTask != .invalid {
+            UIApplication.shared.endBackgroundTask(inactiveBackgroundTask)
+            inactiveBackgroundTask = .invalid
         }
     }
     @ObservationIgnored private var inactiveSince: CFTimeInterval?
@@ -562,15 +723,24 @@ final class TrackSession {
             self.previousTimestamp = timestamp
             return
         }
-        let elapsed = min(timestamp - previousTimestamp, 0.1)
+        let gap = timestamp - previousTimestamp
+        let elapsed = min(gap, 0.1)
         self.previousTimestamp = timestamp
+        #if DEBUG
+        recordDebugFPS(timestamp)
+        #endif
         guard !isPaused else { return }
+        if skipNextFrameGap {
+            skipNextFrameGap = false
+        } else if FrameHitch.shouldLog(duration: gap) {
+            online?.note(FrameHitch.betweenFramesMessage(milliseconds: Int((gap * 1000).rounded())))
+        }
 
         let began = CACurrentMediaTime()
         if isGuest {
-            guestFrame(timestamp: timestamp, elapsed: elapsed)
+            probe("guestFrame") { guestFrame(timestamp: timestamp, elapsed: elapsed) }
         } else {
-            hostFrame(timestamp: timestamp, elapsed: elapsed)
+            probe("hostFrame") { hostFrame(timestamp: timestamp, elapsed: elapsed) }
         }
         online?.meterFrame(at: timestamp, work: CACurrentMediaTime() - began)
 
@@ -649,11 +819,11 @@ final class TrackSession {
             guestGasWasOn = thrust
         } else if flooded {
             // Pumping: the pad is raw gas, and auto-accelerate waits.
-            sinceGreen += elapsed
+            sinceGreen += elapsed * clockScale
             if thrust, !floodGas { pumpsLeft = max(0, pumpsLeft - 1) }
             floodGas = thrust
         } else {
-            sinceGreen += elapsed
+            sinceGreen += elapsed * clockScale
             if !autoLaunched {
                 if thrust {
                     launchPressed = true
@@ -677,24 +847,40 @@ final class TrackSession {
         let step = engine.configuration.stepDuration
         var events: [TrackEvent] = []
         var snapshotDue = false
-        let remote = online?.remoteInputs ?? [:]
+        syncSharedInputDelay()
         adjustSharedDelay(timestamp: timestamp)
         // The grid waits on the paint: lights stay dark until every chunk
         // of track has baked in, or `paintWaitSeconds` has gone by.
         if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {
             paintWait += elapsed
         } else {
-            accumulator += elapsed
+            // Slow motion: real time buys fewer game seconds, never a
+            // different tick (`TrackState.timeScale`).
+            accumulator += elapsed * engine.state.timeScale
         }
+        var stepped = false
         while accumulator >= step {
             accumulator -= step
+            // Guest pads are stamped with the post-increment tick, which is
+            // `state.tick + 1` at the start of this step.
+            let flownTick = engine.state.tick &+ 1
+            let sampleTick = SharedInputDelay.sampleTick(forApplyTick: flownTick, delay: sharedDelayTicks)
+            let remote = online?.remoteInputs(forTick: sampleTick) ?? [:]
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
-            acknowledger.step(inputs: remote)
+            acknowledger.step(inputs: remote, hostTick: engine.state.tick, delay: sharedDelayTicks)
+            online?.noteHostApplyTick(engine.state.tick)
             tick &+= 1
             events += engine.lastEvents
-            if engine.state.tick % Self.snapshotEveryTicks == 0 { snapshotDue = true }
+            stepped = true
+        }
+        // Snapshots keep their real-time cadence through slow motion; on
+        // ticks they would drop to 21 Hz at 70%. Half a frame of
+        // slack so 60 Hz frames land every second one.
+        if stepped, timestamp - snapshotSentAt >= Double(Self.snapshotEveryTicks) * step - 0.008 {
+            snapshotSentAt = timestamp
+            snapshotDue = true
         }
         if fieldRacingOn {
             let began = CACurrentMediaTime()
@@ -711,7 +897,24 @@ final class TrackSession {
         if formPending, raceSettled { settleForm() }
         // Published once a frame, not once a tick: the HUD redraws at the
         // display's rate, not the physics'.
-        state = engine.state
+        if let online, online.isAuthoritative, online.pilotNames.count > 1 {
+            let step = engine.configuration.stepDuration
+            let simNow = engine.state.realSeconds(stepDuration: step) + accumulator / max(engine.state.timeScale, 0.05)
+            fieldSmoothing.insert(engine.state, arrivedAt: simNow)
+            let felt = Double(online.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+            let remoteTransit = felt / 2 / 1000
+            if var shown = fieldSmoothing.shown(at: simNow, transit: remoteTransit) {
+                shown.cars[0] = engine.state.cars[0]
+                shown.deformation = engine.state.deformation
+                shown.rutMap = engine.state.rutMap
+                state = shown
+            } else {
+                state = engine.state
+            }
+            fieldSmoothing.decay(dt: elapsed)
+        } else {
+            state = engine.state
+        }
         syncViewState()
         if !events.isEmpty {
             scene.present(events)
@@ -724,11 +927,19 @@ final class TrackSession {
         }
         refreshTags()
         refreshHulls()
-        scene.snapshot = state
+        pushSceneSnapshot(state)
 
         guard let online else { return }
-        if snapshotDue { online.sendSnapshot(RaceSnapshot(state, inputTicks: acknowledger.applied)) }
-        if !events.isEmpty { online.sendEvents(events) }
+        if snapshotDue {
+            let snapshot = RaceSnapshot(state, inputTicks: acknowledger.applied)
+            switch snapshotStream.next(from: snapshot) {
+            case .keyframe(let keyframe):
+                online.sendSnapshot(keyframe)
+            case .delta(let delta):
+                online.sendSnapshotDelta(delta)
+            }
+        }
+        flushEvents(events, to: online)
         // Once every pilot is in, nobody flies the dents and wear any more:
         // the field's settle carves at 20x and its deltas were what drowned
         // the link at the flag. The next race starts from a clean track.
@@ -736,19 +947,50 @@ final class TrackSession {
         if state.deformation.revision != sentRailRevision, timestamp - railsSentAt >= Self.railInterval,
            wearBudget.allows(at: timestamp) {
             let dented = RailSnapshot(state.deformation, since: sentRails, inputTicks: acknowledger.applied)
-            sentRailRevision = state.deformation.revision
+            let (packet, leftover) = dented.fitting()
             railsSentAt = timestamp
-            sentRails = state.deformation
-            if !dented.isEmpty { wearBudget.spent(online.sendRails(dented), at: timestamp) }
+            if leftover {
+                sentRails = packet.applied(to: sentRails ?? RailDeformation(sampleCount: packet.sampleCount))
+            } else {
+                sentRailRevision = state.deformation.revision
+                sentRails = state.deformation
+            }
+            if !packet.isEmpty {
+                let reserved = wearBudget.reserve(packet.reservedWireBytes, at: timestamp)
+                online.sendRails(packet) { [weak self] bytes in
+                    self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
+                }
+            }
         }
         if state.rutMap.revision != sentRutRevision, timestamp - rutsSentAt >= Self.rutInterval,
            wearBudget.allows(at: timestamp) {
             let carved = RutSnapshot(state.rutMap, since: sentRuts, inputTicks: acknowledger.applied)
-            sentRutRevision = state.rutMap.revision
+            let (packet, leftover) = carved.fitting()
             rutsSentAt = timestamp
-            sentRuts = state.rutMap
-            if !carved.isEmpty { wearBudget.spent(online.sendRuts(carved), at: timestamp) }
+            if leftover {
+                sentRuts = packet.applied(to: sentRuts ?? TrackRutMap(sampleCount: packet.sampleCount))
+            } else {
+                sentRutRevision = state.rutMap.revision
+                sentRuts = state.rutMap
+            }
+            if !packet.isEmpty {
+                let reserved = wearBudget.reserve(packet.reservedWireBytes, at: timestamp)
+                online.sendRuts(packet) { [weak self] bytes in
+                    self?.wearBudget.reconcile(reserved: reserved, actual: bytes, at: timestamp)
+                }
+            }
         }
+    }
+
+    /// Only racing and combat events go on the wire, and those stay
+    /// reliable: laps, the flag, wrecks, launches, bolt hits, snaps and
+    /// counters. Scrapes, glances, sparks, muzzle flashes and rope flicks
+    /// are local VFX -- each phone already has them from its own engine or
+    /// from snapshot flags, and guests can flash a new bolt when it appears
+    /// in a snapshot. They are never sent.
+    private func flushEvents(_ events: [TrackEvent], to online: OnlineMatchCoordinator) {
+        let durable = events.filter(\.needsReliability)
+        if !durable.isEmpty { online.sendEvents(durable) }
     }
 
     /// The host's pads as they were `sharedDelayTicks` ago. Solo, right now.
@@ -757,23 +999,49 @@ final class TrackSession {
         padHistory.append(pads)
         let keep = Self.maximumSharedDelayTicks + 1
         if padHistory.count > keep { padHistory.removeFirst(padHistory.count - keep) }
-        return padHistory[max(0, padHistory.count - 1 - sharedDelayTicks)]
+        let index = padHistory.count - 1 - sharedDelayTicks
+        // The first D ticks have no past sample; fly idle, same as a guest
+        // predictor and an empty remote buffer.
+        if index < 0 { return PlayerInput.idle(tick: pads.tick) }
+        return padHistory[index]
     }
 
-    /// Walks the host's delay towards what a guest feels: the round trip,
-    /// plus a snapshot and a pad packet's worth of waiting. One tick at a
-    /// time, so a ping spike never jerks the host's ship.
+    /// Copy the agreed D onto the session and the guest predictor.
+    private func syncSharedInputDelay() {
+        guard let online else { return }
+        sharedDelayTicks = online.inputDelayTicks
+        predictor?.inputDelayTicks = online.inputDelayTicks
+        online.meter.noteInputDelay(online.inputDelayTicks)
+        let late = online.takeLateInputs()
+        if late > 0 { online.meter.noteLateInputs(late) }
+    }
+
+    /// Mid-race auto D only: one tick per second, and only when the target
+    /// differs by more than the hysteresis. The host decides and tells every
+    /// board. A fixed override stays put. Offline never walks D.
     private func adjustSharedDelay(timestamp: CFTimeInterval) {
-        guard let online, online.isAuthoritative, timestamp - delayAdjustedAt >= 0.1 else { return }
+        guard let online, online.isAuthoritative, isOnline else { return }
+        guard SharedInputDelay.Policy.load() == .auto else { return }
+        guard timestamp - delayAdjustedAt >= SharedInputDelay.adjustInterval else { return }
         delayAdjustedAt = timestamp
-        let hasGuests = Self.sharesLag && online.pilotNames.count > 1
-        guard !hasGuests || online.pingMilliseconds != nil else { return }
-        let felt = Double(online.pingMilliseconds ?? 0) + 50
-        let target = hasGuests
-            ? min(Self.maximumSharedDelayTicks, Int((felt / 1000 / engine.configuration.stepDuration).rounded()))
-            : 0
-        if target > sharedDelayTicks { sharedDelayTicks += 1 }
-        if target < sharedDelayTicks { sharedDelayTicks -= 1 }
+        let rtt = online.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        let target = SharedInputDelay.targetTicks(
+            rttMilliseconds: rtt,
+            jitterMilliseconds: online.roundTrip.jitterMilliseconds
+        )
+        let late = max(online.meter.lateInputsInWindow, online.meter.lastReportedLateInputs)
+        let allowDown = !SharedInputDelay.shouldHoldDelay(lateInputs: late)
+            && timestamp - delayLastRaisedAt >= SharedInputDelay.stepDownInterval
+        guard let next = SharedInputDelay.stepped(
+            from: sharedDelayTicks,
+            toward: target,
+            allowDown: allowDown
+        ) else { return }
+        if next > sharedDelayTicks { delayLastRaisedAt = timestamp }
+        sharedDelayTicks = next
+        online.sendInputDelay(next)
+        predictor?.inputDelayTicks = next
+        online.meter.noteInputDelay(next)
     }
 
     private var pads: PlayerInput {
@@ -806,33 +1074,85 @@ final class TrackSession {
     /// A guest: pads out and into its own predicted ship at once, the host's
     /// race in for everything else.
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
-        accumulator += elapsed
+        syncSharedInputDelay()
         let step = engine.configuration.stepDuration
+        var replayBudget = OnlineFrameRate.replayBudget(at: renderRate, base: ShipPredictor.maximumReplayStepsPerFrame)
+        var replayStepsThisFrame = 0
+        if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
+            probe("guestFrame.receive") {
+                replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
+            }
+        }
+        let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
+        let cap = (hostState?.tick ?? 0) + lead
+        accumulator += elapsed * clockScale
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
-        while accumulator >= step {
-            accumulator -= step
-            tick &+= 1
-            if tick >= lastInputTick + 2 {
-                lastInputTick = tick
-                heldPads = pads
+        var stepsThisFrame = 0
+        // Finished or wrecked cars are the host's to fly; do not chase cap
+        // or spray pads (build 119's end-of-race 28–47 KB/s outbound spike).
+        if ownShipFlying {
+            heldPads = pads
+            while accumulator >= step, tick < cap, stepsThisFrame < maximumGuestStepsPerFrame {
+                accumulator -= step
+                tick &+= 1
+                stepsThisFrame += 1
                 if state.phase != .countdown, heldPads.thrust, !guestGasWasOn, guestLaunchReaction == nil {
                     guestLaunchReaction = sinceGreen
                 }
                 guestGasWasOn = heldPads.thrust
-                heldPads.launchReaction = guestLaunchReaction
-                online?.sendInput(heldPads)
+                // Stamp the sample tick; the predictor flies it at +D so
+                // this view matches the host.
+                var flown = heldPads.quantized()
+                flown.tick = tick
+                // A flooded engine burns nothing on the host; the pumps still go
+                // out on the wire, but the predicted ship must not fly on them.
+                if flooded { flown.thrust = false }
+                outgoingPads.append(flown)
+                if outgoingPads.count > LinkBudget.inputWindowTicks {
+                    outgoingPads.removeFirst(outgoingPads.count - LinkBudget.inputWindowTicks)
+                }
+                if let events = predictor?.advance(flown, phase: phase) {
+                    predicted += events
+                }
             }
-            // The same held pads the host will fly for this tick, applied
-            // here now instead of a round trip from now.
-            var flown = heldPads
-            flown.tick = tick
-            // A flooded engine burns nothing on the host; the pumps still go
-            // out on the wire, but the predicted ship must not fly on them.
-            if flooded { flown.thrust = false }
-            if ownShipFlying, let events = predictor?.advance(flown, phase: phase) {
-                predicted += events
+            // Heartbeat at 30 Hz carries the last 200 ms of 120 Hz pads.
+            // A fire, rope, gas or gear edge also goes out immediately so a
+            // shot is not waiting on the next heartbeat. Torque-only changes
+            // wait: they already sit in the window. After a resume or a
+            // clock jump the window may be empty or gapped: seed a held
+            // pad and sanitize so compact encode cannot refuse the send.
+            outgoingPads = GuestInputWindow.prepared(
+                outgoingPads,
+                held: heldPads,
+                tick: tick,
+                acknowledgedTick: lastReconciledAck
+            )
+            let sentButtons = outgoingPads.last?.packedButtons ?? heldPads.quantized().packedButtons
+            let edge = lastSentButtons.map { $0 != sentButtons } ?? true
+            let flush = inputFlushRequested
+            if GuestInputWindow.shouldSend(now: timestamp, lastSentAt: lastInputSentAt, edge: edge, flush: flush) {
+                inputFlushRequested = false
+                lastInputSentAt = timestamp
+                var window = outgoingPads
+                if sentLaunchReaction {
+                    for i in window.indices { window[i].launchReaction = nil }
+                } else if let guestLaunchReaction {
+                    window[window.count - 1].launchReaction = guestLaunchReaction
+                    sentLaunchReaction = true
+                }
+                lastInputTick = tick
+                lastSentButtons = window.last?.packedButtons
+                online?.sendInput(window)
             }
+        }
+        if ownShipFlying {
+            probe("guestFrame.replay") {
+                replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+            }
+        }
+        if replayStepsThisFrame > 0 {
+            online?.meterReplayed(steps: replayStepsThisFrame, inCarryover: predictor?.isReplaying ?? false)
         }
         predictor?.decay(dt: elapsed)
         // The ship hits the rail, fires and casts on this screen the moment
@@ -850,7 +1170,8 @@ final class TrackSession {
         // a constant one-way trip behind "now". The ping is one raw sample a
         // second, so walk towards it: fed in raw, every ping jump moved
         // every ship on screen.
-        let targetTransit = Double(online?.pingMilliseconds ?? 0) / 2 / 1000
+        let feltPing = Double(online?.pingMilliseconds ?? Int(RoundTripEstimator.bootstrapMilliseconds))
+        let targetTransit = feltPing / 2 / 1000
         let slew = Self.transitSlewPerSecond * elapsed
         transit += max(-slew, min(slew, targetTransit - transit))
         var shown = smoothing.shown(at: CACurrentMediaTime(), transit: transit) ?? hostState
@@ -871,7 +1192,7 @@ final class TrackSession {
         syncViewState()
         refreshTags()
         refreshHulls()
-        scene.snapshot = state
+        pushSceneSnapshot(state)
     }
 
     /// A guest's own ship is predicted until the flag or a wreck; after that
@@ -893,38 +1214,104 @@ final class TrackSession {
         }
     }
 
-    private func receive(_ snapshot: RaceSnapshot) {
+    @discardableResult
+    private func receive(_ snapshot: RaceSnapshot, replayBudget: inout Int) -> Int {
         guard snapshot.carCount == engine.state.cars.count else {
             online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
-            return
+            return 0
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
         let arrived = CACurrentMediaTime()
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
-        let snapsBefore = predictor?.snapCount ?? 0
+        let ack = snapshot.inputTick(forCar: seat) ?? 0
         hostState = corrected
-        guard ownShipFlying else { return }
+        presentDerivedEffects(from: corrected)
+        if let lastReconciledHostTick,
+           let lastReconciledAck,
+           corrected.tick == lastReconciledHostTick,
+           ack == lastReconciledAck {
+            return 0
+        }
+        let snapsBefore = predictor?.snapCount ?? 0
+        guard ownShipFlying else {
+            lastReconciledHostTick = corrected.tick
+            lastReconciledAck = ack
+            return 0
+        }
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
-        predictor?.reconcile(
+        let replayed = predictor?.reconcile(
             authoritative: corrected.cars[0],
-            acknowledgedTick: snapshot.inputTick(forCar: seat) ?? 0,
+            acknowledgedTick: ack,
             phase: corrected.phase,
             rails: rails,
             railsTick: railsTick,
             ruts: ruts,
             rutsTick: rutsTick,
-            field: corrected
-        )
+            field: corrected,
+            replayBudget: &replayBudget
+        ) ?? 0
+        lastReconciledHostTick = corrected.tick
+        lastReconciledAck = ack
         if let predictor {
             online?.meterCorrected(by: predictor.lastCorrection, snapped: predictor.snapCount > snapsBefore)
+            #if DEBUG
+            online?.recordGuestIngressSnapshot(
+                authoritativeTick: corrected.tick,
+                guestTick: tick,
+                at: OnlineMatchCoordinator.now,
+                correction: predictor.lastCorrection
+            )
+            #endif
+            // Use the live clock, not a mid-replay cursor: a cursor a few
+            // ticks past ack is always more than slack behind desired, so
+            // target jumped to cap and the step/send loop never ran.
+            let predicted = max(tick, predictor.tick)
+            let aligned = GuestClock.target(
+                predicted: predicted,
+                authoritative: corrected.tick,
+                roundTripTicks: roundTripTicks
+            )
+            let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
+            let cap = corrected.tick + lead
+            // Leave at least one tick of room under cap so this frame can
+            // still step and send after a jump.
+            let live = (aligned >= cap && cap > 0) ? cap - 1 : aligned
+            if !predictor.isReplaying {
+                self.predictor?.alignClock(to: live)
+            }
+            let jump = live > tick ? live - tick : tick - live
+            tick = live
+            outgoingPads.removeAll { $0.tick > live }
+            if jump > 1 { inputFlushRequested = true }
         }
-        if let predicted = predictor?.tick, predicted > tick {
-            // A stall here let the host get ahead of our count: pick up
-            // from where it is, so the next pads carry a tick it can use.
-            tick = predicted
+        return replayed
+    }
+
+    /// Cheap local VFX from snapshot state. Rail contact already heats
+    /// under the hull in the scene; stun and damage already spit sparks
+    /// from car flags; ropes and bolts are drawn from the snapshot.
+    /// A newly appeared remote bolt gets a muzzle flash so a guest can
+    /// see the shot leave, not just the projectile. Other cosmetics
+    /// (scrapes, glances, kicker rings, missed-rope flicks) stay off
+    /// the wire and are dropped here.
+    private func presentDerivedEffects(from state: TrackState) {
+        defer { lastSeenBolts = state.bolts }
+        guard hasSeenBoltSnapshot else {
+            hasSeenBoltSnapshot = true
+            return
         }
+        let previous = Dictionary(grouping: lastSeenBolts, by: \.owner)
+        var flashes: [TrackEvent] = []
+        for (owner, bolts) in Dictionary(grouping: state.bolts, by: \.owner) where owner != 0 {
+            let grew = bolts.count - (previous[owner]?.count ?? 0)
+            guard grew > 0 else { continue }
+            for bolt in bolts.suffix(grew) {
+                flashes.append(.boltFired(car: bolt.owner, position: bolt.position))
+            }
+        }
+        if !flashes.isEmpty { scene.present(flashes) }
     }
 
     private func receive(_ events: [TrackEvent]) {
@@ -1094,6 +1481,56 @@ final class TrackSession {
         }
         return StartingGrid.order(field: field, pilots: 1, series: series, form: PilotFormStore.shared.form.rating ?? 0.5)
     }
+
+    /// Pushes draw positions into SpriteKit. Host/solo advance ships by the
+    /// time since the last fixed tick so motion looks smooth at ProMotion;
+    /// guests already ease between snapshots in `RaceSmoothing`.
+    private func probe(_ location: String, _ body: () -> Void) {
+        let started = CACurrentMediaTime()
+        body()
+        let duration = CACurrentMediaTime() - started
+        if FrameHitch.shouldLog(duration: duration) {
+            online?.note(FrameHitch.message(
+                milliseconds: Int((duration * 1000).rounded()),
+                location: location
+            ))
+        }
+    }
+
+    private func pushSceneSnapshot(_ state: TrackState) {
+        probe("pushSceneSnapshot") {
+            scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+        }
+    }
+
+    private static func advanceForDisplay(_ state: TrackState, lead: Double) -> TrackState {
+        guard lead > 0 else { return state }
+        var shown = state
+        for index in shown.cars.indices where !shown.cars[index].wrecked && shown.cars[index].finishSeconds == nil {
+            shown.cars[index].position += shown.cars[index].velocity * lead
+        }
+        for index in shown.bolts.indices {
+            shown.bolts[index].position += shown.bolts[index].velocity * lead
+        }
+        return shown
+    }
+
+    #if DEBUG
+    private func recordDebugFPS(_ timestamp: CFTimeInterval) {
+        debugFrameTimes.append(timestamp)
+        let window = 0.5
+        while let first = debugFrameTimes.first, timestamp - first > window {
+            debugFrameTimes.removeFirst()
+        }
+        guard debugFrameTimes.count >= 2,
+              let first = debugFrameTimes.first,
+              let last = debugFrameTimes.last
+        else { return }
+        let span = last - first
+        guard span > 0 else { return }
+        debugFPS = Int((Double(debugFrameTimes.count - 1) / span).rounded())
+    }
+    #endif
 
     /// Checks lap submissions for a new personal best and updates state.
     private func checkForPersonalBest(_ submissions: [LeaderboardSubmission]) {

@@ -40,11 +40,23 @@ struct RaceTuningView: View {
                         )
                         .accessibilityIdentifier("rivals-stepper")
                         TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01, detail: "How fast the bots fly. Higher is a tougher field.")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Online frame rate", selection: $tuning.onlineFrameRate) {
+                                ForEach(OnlineFrameRate.choices, id: \.self) { rate in
+                                    Text("\(rate) FPS").tag(rate)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("online-frame-rate")
+                            Text("Online only. The host's pick is what every phone and iPad in the race draws at; physics stays 120 Hz. Low Power Mode can pull 120 down to 60.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 GroupBox("Flight") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: 0.6 ... 3.0, step: 0.05, detail: "Top speed a ship settles at on full burn. Kickers and slopes can still push past it.")
+                        TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: TrackTuningSnapshot.terminalSpeedRange, step: 0.05, detail: "Top speed a ship settles at on full burn, relative to the original 1.0 cap. Default is 0.5 (half speed); down to 0.1. Kickers and slopes can still push past it.")
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25, detail: "How fast every ship swings its nose at full lock.")
                         TuningSlider(title: "Counter-turn burst (seconds)", value: $tuning.counterTurnBoostDuration, range: 0 ... 2, step: 0.1, detail: "Turn at least 270° against your travel to charge a forward burst (the flame glows), then press the gas to fire it when you choose. Set to 0 to disable.")
                         TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05, detail: "How hard drag pulls you back to cruise speed while burning above it. Coasting never drags.")
@@ -156,6 +168,22 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
                         TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
                         TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
+                    }
+                }
+                GroupBox("Slow motion") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Race speed",
+                            value: $tuning.raceSpeed,
+                            range: TrackTuningSnapshot.raceSpeedRange,
+                            step: 0.05,
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How fast the race clock runs. The physics never change, only how many ticks fly each second."
+                        )
+                        .accessibilityIdentifier("race-speed-slider")
+                        Toggle("Full-speed sprints on long straights", isOn: $tuning.sprintStraights)
+                            .tint(.green)
+                            .accessibilityIdentifier("sprint-toggle")
                     }
                 }
                 GroupBox("Derby") {

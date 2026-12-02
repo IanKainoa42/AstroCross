@@ -2,26 +2,11 @@ import Observation
 import SpriteKit
 import SwiftUI
 
-/// How the track's features are painted: a colour per feature and the
-/// shape of a slope's marks, picked in the Style Sampler. Drawing only --
+/// How the track's features are painted: a colour per feature, picked in
+/// the Style Sampler. Drawing only --
 /// never read inside WARBLECore, so two boards with different looks still
 /// race the same track. A feature with no pick wears its stock colour.
 struct FeatureLook: Codable, Equatable {
-    enum SlopeMarks: String, Codable, CaseIterable, Identifiable {
-        case rings, chevrons, dots, stripes
-
-        var id: Self { self }
-
-        var title: String {
-            switch self {
-            case .rings: "Rings"
-            case .chevrons: "Chevrons"
-            case .dots: "Dots"
-            case .stripes: "Stripes"
-            }
-        }
-    }
-
     /// The colours on offer. A fixed set, so every pick stays bright enough
     /// to read on the road and none is a ship's exact colour.
     enum Swatch: String, Codable, CaseIterable, Identifiable {
@@ -148,15 +133,15 @@ struct FeatureLook: Codable, Equatable {
             case .neon: FeatureLook(colours: [
                 .road: .violet, .rails: .magenta, .berm: .magenta, .hairpin: .yellow, .bank: .mint, .inside: .cyan,
                 .slope: .lime, .bridge: .sky, .kicker: .yellow, .teeth: .red, .jumps: .mint, .island: .violet,
-            ], slopeMarks: .chevrons)
+            ])
             case .sunset: FeatureLook(colours: [
                 .road: .red, .rails: .orange, .berm: .pink, .hairpin: .amber, .bank: .yellow, .inside: .yellow,
                 .slope: .orange, .bridge: .pink, .kicker: .amber, .teeth: .red, .jumps: .yellow, .island: .orange,
-            ], slopeMarks: .stripes)
+            ])
             case .ice: FeatureLook(colours: [
                 .road: .blue, .rails: .sky, .berm: .sky, .hairpin: .white, .bank: .mint, .inside: .cyan,
                 .slope: .mint, .bridge: .white, .kicker: .white, .teeth: .blue, .jumps: .mint, .island: .sky,
-            ], slopeMarks: .dots)
+            ])
             case .mono: FeatureLook(colours: [
                 .road: .white, .rails: .white, .berm: .white, .hairpin: .white, .bank: .white, .inside: .white,
                 .slope: .white, .bridge: .white, .kicker: .white, .teeth: .white, .jumps: .white, .island: .white,
@@ -166,7 +151,6 @@ struct FeatureLook: Codable, Equatable {
     }
 
     var colours: [Feature: Swatch] = [:]
-    var slopeMarks: SlopeMarks = .rings
     /// The faint dot grid on the ground past the road. Off by default
     /// (Look Lab); a look stored with it on keeps it.
     var grid = false

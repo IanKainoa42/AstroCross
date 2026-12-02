@@ -89,6 +89,13 @@ public struct TrackState: Equatable, Sendable {
     public var cars: [CarState]
     public var phase: RacePhase = .countdown
     public var elapsed = 0.0
+    /// The race clock against real time: 0.7 flies the field at 70%, and
+    /// a sprint straight runs it back up to full. Every tick is still `stepDuration` of
+    /// game time; this only says how many of them go by a real second.
+    public var timeScale = 1.0
+    /// Real seconds the slow clock has added over `tick * stepDuration`,
+    /// summed tick by tick. Zero while the clock runs at 1.
+    public var slowSeconds = 0.0
     public var lapsToWin: Int
     /// Every dent in every rail, kept for the whole race.
     public var deformation: RailDeformation
@@ -111,6 +118,12 @@ public struct TrackState: Equatable, Sendable {
     }
 
     public var player: CarState { cars[0] }
+
+    /// Real seconds since the grid formed, on the host's clock: what a
+    /// guest's smoothing keys its snapshots by.
+    public func realSeconds(stepDuration: Double) -> Double {
+        Double(tick) * stepDuration + slowSeconds
+    }
 
     /// Car indices in race order: finishers first, then by distance flown.
     public var standings: [Int] {
@@ -209,6 +222,18 @@ public enum TrackEvent: Codable, Equatable, Sendable {
     /// A zap (the bolt pad) floods the holder's engine; a sling (the beam
     /// pad) flings `car` along its own nose. `from` is `car`, `to` the holder.
     case countered(car: Int, holder: Int, zap: Bool, from: SIMD2<Double>, to: SIMD2<Double>)
+
+    /// Laps, the flag, wrecks and launches must arrive; scrapes and glances
+    /// can drop — they are only sparks on someone else's ship.
+    public var needsReliability: Bool {
+        switch self {
+        case .lapCompleted, .carFinished, .carWrecked, .raceFinished,
+             .launch, .relit, .boltHit, .ropeSnapped, .countered:
+            true
+        case .railStrike, .shipContact, .impact, .boltFired, .ropeCast:
+            false
+        }
+    }
 }
 
 /// A ship's start. The lights hold on red for a random beat, so a launch
@@ -391,6 +416,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bermGrab = 1.0
     public var bermDrive = 0.12
     public var bermHold = 1.5
+    /// Outward shove when a berm is stuffed into, scaled by squish.
+    public var bermSpring = 1.35
     /// The inside (cyan) berm: a ridge on the corner's inside line, not a
     /// rail. Drive along it, hold against drifting wide, steer onto it.
     public var insideBermDrive = 0.12
@@ -469,6 +496,35 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var crashOutWallSpeed = 1.5
     /// A hull worn to 100% blows up, Crash Out or not.
     public var wreckAtFullDamage = false
+
+    /// The race clock against real time (`TrackState.timeScale`). 1 by
+    /// default, so an engine built without tuning flies at full speed.
+    /// Most of a race flies at this clock: slow motion.
+    public var baseSpeed = 1.0
+    /// The clock on a sprint straight: full speed (Ian, 2026-11-29: "most of
+    /// the race slow mo with some longer straights get a sprint full speed").
+    public var sprintSpeed = 1.0
+    public var sprintStraights = false
+    /// Game seconds to ease up to the sprint clock, and back down to slow
+    /// motion before the corner (`TrackGeometry.sprintBrake` road ahead of it).
+    public var sprintUpSeconds = 0.5
+    public var sprintDownSeconds = 0.35
+    /// How much of the slow base clock the steering makes up: torque per
+    /// game tick is scaled by (1 / baseSpeed)^this, so at 70% a ship turns
+    /// at 0.7^0.3 = 90% of its full-speed rate in real seconds, not 70%
+    /// (Ian, 2026-11-29: "turn rate to not be as effected by the slow mo").
+    /// 0 is plain slow motion, 1 turns exactly as fast as at full speed.
+    public var clockTurnShare = 0.7
+
+    /// Steering scale (`clockTurnShare`). Read off the race's constant
+    /// `baseSpeed`, never the live clock: the clock eases on every pilot's
+    /// road online, and a guest a ping behind cannot know it tick for tick.
+    /// So a sprint straight turns ~28% sharper in real time than a 1.0×
+    /// race did.
+    public var turnBoost: Double {
+        let scale = baseSpeed.isFinite ? min(1, max(0.05, baseSpeed)) : 1
+        return pow(1 / scale, min(1, max(0, clockTurnShare)))
+    }
 
     public init() {}
 
