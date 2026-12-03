@@ -1,0 +1,202 @@
+import Foundation
+import simd
+
+extension TrackEngine {
+    mutating func integrate(car index: Int, control: PlayerInput) {
+        let car = state.cars[index]
+        let grip = Self.slip(car, track: track, configuration: configuration, deformation: state.deformation)
+        var flown = Self.fly(car, control: control, configuration: configuration, wallGrip: grip)
+        flown = Self.tossLandingAssist(flown, track: track, configuration: configuration)
+        state.cars[index] = flown
+    }
+
+    static func wallGrip(
+        _ car: CarState,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) -> Double {
+        guard car.strikeCooldown == 0 else { return 0 }
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
+        let gap = limit - abs(car.railOffset)
+        return 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
+    }
+
+    /// Where a ship sits on a hairpin's outside hill: `down` the way it
+    /// pushes (+1 toward the left rail), `height` 0 at mid-lane to 1 at the
+    /// outer rail, faded at the bowl's ends. Zero on the inside half.
+    static func hillHeight(offset: Double, index: Int, track: TrackGeometry) -> (down: Double, height: Double) {
+        let hill = track.hairpinHill[index]
+        guard hill != 0, hill * offset < 0 else { return (0, 0) }
+        let half = max(1e-6, offset >= 0 ? track.leftWidth[index] : track.rightWidth[index])
+        let down: Double = hill > 0 ? 1 : -1
+        return (down, abs(hill) * TrackGeometry.smoothstep(0.05, 0.85, abs(offset) / half))
+    }
+
+    /// Where a ship sits on a bank turn's outside bank, as `hillHeight`.
+    static func bankHeight(offset: Double, index: Int, track: TrackGeometry) -> (down: Double, height: Double) {
+        let bank = track.bankTurn[index]
+        guard bank != 0, bank * offset < 0 else { return (0, 0) }
+        let half = max(1e-6, offset >= 0 ? track.leftWidth[index] : track.rightWidth[index])
+        let down: Double = bank > 0 ? 1 : -1
+        return (down, abs(bank) * TrackGeometry.smoothstep(0.05, 0.85, abs(offset) / half))
+    }
+
+    /// The grip `fly` takes away: a wall's, or a hairpin hill's -- the hill
+    /// is slick, so a ship on it slides wherever it is pointed (Ian,
+    /// 2026-10-29: "make that side super slippery to encourage you to turn in").
+    static func slip(_ car: CarState, track: TrackGeometry, configuration: TrackConfiguration, deformation: RailDeformation) -> Double {
+        max(wallGrip(car, track: track, configuration: configuration, deformation: deformation),
+            hillHeight(offset: car.railOffset, index: car.sampleIndex, track: track).height)
+    }
+
+    static let reseatSpeed = 0.08
+
+    /// Gentle mid-air nudge toward the next pocket's landing line.
+    static func tossLandingAssist(_ ship: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> CarState {
+        var car = ship
+        guard configuration.tossLandingAssist > 0, !car.wrecked, car.speed > 0.12 else { return car }
+        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let left = track.halfWidth(.left, at: placement) - placement.offset - configuration.shipRadius
+        let right = track.halfWidth(.right, at: placement) + placement.offset - configuration.shipRadius
+        guard left > 0.04, right > 0.04 else { return car }
+        let reach = configuration.tossLandingAssistReach
+        let count = track.samples.count
+        for step in 0 ..< 28 {
+            let idx = (placement.sampleIndex + step) % count
+            guard let toss = track.toss[idx], toss.landing != idx else { continue }
+            let target = landingTarget(
+                on: track,
+                pocket: TrackGeometry.RhythmPocket(rhythm: 0, pocket: 0, side: toss.landingSide, sampleIndex: toss.landing),
+                side: toss.landingSide,
+                configuration: configuration
+            )
+            let delta = target.point - car.position
+            let dist = simd_length(delta)
+            guard dist < reach, dist > 1e-6 else { continue }
+            let dt = configuration.stepDuration
+            let pull = configuration.tossLandingAssist * (1 - dist / reach)
+            car.velocity += (delta / dist) * pull * dt
+            var off = atan2(target.tangent.y, target.tangent.x) - car.heading
+            off = atan2(sin(off), cos(off))
+            car.heading += off * min(1, configuration.tossLandingYaw * dt)
+            break
+        }
+        return car
+    }
+
+    static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
+        let dt = configuration.stepDuration
+        let turnRate = configuration.torqueRate * configuration.turnBoost
+        var car = ship
+        guard !car.wrecked else {
+            car.velocity = .zero
+            car.spin = 0
+            car.thrusting = false
+            car.retroing = false
+            car.counterBurnHeld = false
+            return car
+        }
+        let power = configuration.power(damage: car.damage)
+        let steer = configuration.steering(damage: car.damage)
+        car.lapClock += dt
+        let stunned = car.stunSeconds > 0
+        let torque = stunned ? 0 : control.torque
+        if stunned {
+            car.heading += sin(car.lapClock * 45) * configuration.stunWobble * dt
+            car.stunSeconds = max(0, car.stunSeconds - dt)
+        }
+        car.heading += torque * turnRate * steer * dt
+        car.heading += configuration.wobble(damage: car.damage, lapClock: car.lapClock) * dt
+        if car.spin != 0 {
+            car.heading += car.spin * dt
+            car.spin *= max(0, 1 - configuration.spinDecay * dt)
+            if abs(car.spin) < 0.01 { car.spin = 0 }
+        }
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let gear = Gearbox.scales(for: control.gear)
+        var acceleration = SIMD2<Double>(0, 0)
+        if control.thrust {
+            acceleration += nose * (configuration.thrustAcceleration * gear.thrust * power)
+        }
+        // Counter-turn: re-arm on a forward-facing line, measure deliberate
+        // steering away from travel, then grant a sustained burst once the
+        // nose has been turned through at least 180 degrees.
+        let travelling = simd_length(car.velocity)
+        if travelling > configuration.counterBurnMinSpeed {
+            let along = simd_dot(nose, car.velocity) / travelling
+            if along > 0.7, !car.counterBurnArmed {
+                car.counterBurnArmed = true
+                car.counterTurnRadians = 0
+            }
+            if car.counterBurnArmed, abs(torque) > 0.001 {
+                car.counterTurnRadians += torque * turnRate * steer * dt
+            } else if car.counterTurnRadians != 0 {
+                // Off the stick the wind-up leaks away, so a flip has to be
+                // one deliberate turn, not turn banked from corners ago.
+                car.counterTurnRadians *= exp(-dt / max(dt, configuration.counterTurnLeakSeconds))
+                if abs(car.counterTurnRadians) < 0.01 { car.counterTurnRadians = 0 }
+            }
+            if car.counterBurnArmed, abs(car.counterTurnRadians) >= configuration.counterTurnRadians {
+                car.counterBurnArmed = false
+                car.counterTurnRadians = 0
+                // The flip charges the burst; the pilot's next press fires it.
+                car.counterBurnHeld = configuration.counterTurnBoostDuration > 0
+            }
+        }
+        // A fresh press (gas down now, up last tick) spends the charge. Gas
+        // already held when the flip finishes must be let go and pressed again.
+        if car.counterBurnHeld, control.thrust, !ship.thrusting {
+            car.counterBurnHeld = false
+            car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
+        }
+        if car.counterTurnBoostSeconds > 0 {
+            // Catches rather than kicks: a light shove for the first instant,
+            // then it builds to full over `counterBurnRamp` seconds.
+            let elapsed = configuration.counterTurnBoostDuration - car.counterTurnBoostSeconds
+            let ramp = min(1, 0.4 + 0.6 * max(0, elapsed) / configuration.counterBurnRamp)
+            acceleration += nose * (configuration.counterBurnKick * ramp * power)
+            car.counterTurnBoostSeconds = max(0, car.counterTurnBoostSeconds - dt)
+        }
+        if control.tractor {
+            acceleration -= nose * (configuration.retroAcceleration * power)
+        }
+        let speed = simd_length(car.velocity)
+        // Drag is the burn's limit, not a brake: off the gas a ship coasts
+        // with no loss at all up to full-burn terminal, so lifting to throw
+        // a bolt costs nothing (Ian, 2026-10-17: "zero drag" off the gas).
+        // Only speed past terminal -- a kicker, a launch, a slope -- still
+        // bleeds back while coasting.
+        let cruise = configuration.cruiseSpeed * power * gear.cruise
+        // Coasting still bleeds only past today's terminal. A taller gear
+        // holds its extra speed while the burn is on; lifting does not
+        // start dragging until the ship is already past full-burn terminal.
+        let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
+        if speed > limit {
+            acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)
+        }
+        car.velocity += acceleration * dt
+        let travelSpeed = simd_length(car.velocity)
+        // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
+        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor, control.thrust {
+            let travel = atan2(car.velocity.y, car.velocity.x)
+            var slip = car.heading - travel
+            slip = atan2(sin(slip), cos(slip))
+            if abs(slip) < .pi / 2 {
+                let turning = control.torque == 0 ? slip : control.torque
+                let allowance = slip * turning >= 0 ? configuration.tailSlip : configuration.noseSlip
+                let excess = abs(slip) - allowance
+                if excess > 0 {
+                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage) * dt) * (1 - min(1, wallGrip))
+                    let turned = travel + (slip > 0 ? swing : -swing)
+                    car.velocity = SIMD2(cos(turned), sin(turned)) * travelSpeed
+                }
+            }
+        }
+        car.position += car.velocity * dt
+        car.thrusting = control.thrust
+        car.retroing = control.tractor
+        return car
+    }
+}
