@@ -130,7 +130,7 @@ struct SharedInputDelayTests {
         } else {
             Issue.record("inputDelay did not decode")
         }
-        #expect(WireEnvelope.currentVersion == 77)
+        #expect(WireEnvelope.currentVersion == 78)
     }
 
     @Test func hostFairnessUsesTheSameApplyTickForEveryCar() {

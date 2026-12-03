@@ -588,15 +588,23 @@ private struct Table {
             laps: tuning.racedLaps,
             pilots: 1
         )
-        var predictor = ShipPredictor(
-            track: tuning.track,
-            configuration: tuning.configuration,
-            car: engine.state.cars[0]
-        )
         let backlog = ShipPredictor.maximumReplayStepsPerFrame * 3
-        for tick in 1 ... backlog {
-            predictor.advance(PlayerInput(tick: UInt64(tick), torque: 0.4, thrust: true), phase: .racing)
+        func backloggedPredictor() -> ShipPredictor {
+            var predictor = ShipPredictor(
+                track: tuning.track,
+                configuration: tuning.configuration,
+                car: engine.state.cars[0]
+            )
+            // Pads that change from tick to tick. The race no longer cuts
+            // ruts or dents rails, so a replay of identical pads from the same
+            // ship comes out the same wherever in the backlog it starts, and
+            // could not tell a restarted replay from a continued one.
+            for tick in 1 ... backlog {
+                predictor.advance(pads(tick: tick), phase: .racing)
+            }
+            return predictor
         }
+        var predictor = backloggedPredictor()
         var budget = ShipPredictor.maximumReplayStepsPerFrame
         predictor.reconcile(
             authoritative: engine.state.cars[0],
@@ -608,8 +616,9 @@ private struct Table {
         #expect(predictor.isReplaying)
         let midCar = predictor.car
         budget = ShipPredictor.maximumReplayStepsPerFrame
+        let newer = engine.state.cars[0].withPlacement(on: tuning.track)
         predictor.reconcile(
-            authoritative: engine.state.cars[0].withPlacement(on: tuning.track),
+            authoritative: newer,
             acknowledgedTick: UInt64(backlog / 2),
             phase: .racing,
             on: engine,
@@ -617,6 +626,19 @@ private struct Table {
         )
         #expect(predictor.car != midCar)
         #expect(predictor.isReplaying)
+
+        // The newer snapshot starts over from its own ship and its own ack:
+        // the same as a predictor that never heard the older one.
+        var fresh = backloggedPredictor()
+        var freshBudget = ShipPredictor.maximumReplayStepsPerFrame
+        fresh.reconcile(
+            authoritative: newer,
+            acknowledgedTick: UInt64(backlog / 2),
+            phase: .racing,
+            on: engine,
+            replayBudget: &freshBudget
+        )
+        #expect(predictor.car == fresh.car)
     }
 
     @Test func replayBudgetIsRespectedPerFrame() {
