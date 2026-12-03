@@ -853,11 +853,11 @@ final class TrackScene: SKScene {
             }
             let damage = CGFloat(car.damage)
             if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
-                if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.22 {
+                if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.32 {
                     arcsLeft -= 1
                     arc(at: position, reach: radius * 2.2)
                 }
-                if puffsLeft > 0, damage > 0.5, CGFloat.random(in: 0 ... 1) < (damage - 0.5) * 0.35 {
+                if puffsLeft > 0, damage > 0.32, CGFloat.random(in: 0 ... 1) < (damage - 0.32) * 0.4 {
                     puffsLeft -= 1
                     smoke(at: position, radius: radius)
                 }

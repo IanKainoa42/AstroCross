@@ -63,6 +63,8 @@ final class TrackSession {
     @ObservationIgnored private var floodGas = true
     /// Seconds since the green on this board.
     @ObservationIgnored private var sinceGreen = 0.0
+    /// The first frames after the green, for the link log (`StartupFrameWatch`).
+    @ObservationIgnored private var startWatch = StartupFrameWatch()
     /// Auto-accelerate hands the burn over only once the pilot has launched
     /// (pressed and let go) or a beat after the green: holding the burn on
     /// through the lights would jump every start, and switching it on at
@@ -625,6 +627,7 @@ final class TrackSession {
     func restart() {
         guard !isOnline else { return }
         refreshPreferences()
+        startWatch = StartupFrameWatch()
         engine = Self.engine(
             for: tuning,
             pilots: 1,
@@ -742,7 +745,11 @@ final class TrackSession {
         } else {
             probe("hostFrame") { hostFrame(timestamp: timestamp, elapsed: elapsed) }
         }
-        online?.meterFrame(at: timestamp, work: CACurrentMediaTime() - began)
+        let work = CACurrentMediaTime() - began
+        online?.meterFrame(at: timestamp, work: work)
+        if state.phase != .countdown, !startWatch.isDone {
+            if let line = startWatch.record(work: work, gap: gap) { online?.note(line) }
+        }
 
         callTheStart(elapsed: elapsed)
 
@@ -1076,11 +1083,21 @@ final class TrackSession {
     private func guestFrame(timestamp: CFTimeInterval, elapsed: Double) {
         syncSharedInputDelay()
         let step = engine.configuration.stepDuration
-        var replayBudget = OnlineFrameRate.replayBudget(at: renderRate, base: ShipPredictor.maximumReplayStepsPerFrame)
+        // Held to a few steps a frame for the first moments after the green:
+        // that is when frames run long and a backlog would land in one.
+        var replayBudget = OnlineFrameRate.replayBudget(
+            at: renderRate,
+            base: ShipPredictor.maximumReplayStepsPerFrame,
+            secondsSinceGo: (hostState?.phase ?? .countdown) == .countdown ? nil : sinceGreen
+        )
         var replayStepsThisFrame = 0
-        if let snapshot = online?.drainPendingSnapshot(guestTick: tick) {
+        let waiting = online?.drainPendingSnapshots() ?? []
+        if let newest = waiting.last {
+            // Older packets that landed in the same frame still go to the
+            // interpolation buffer; only the newest is reconciled against.
+            for earlier in waiting.dropLast() { absorb(earlier.snapshot, arrivedAt: earlier.arrivedAt) }
             probe("guestFrame.receive") {
-                replayStepsThisFrame += receive(snapshot, replayBudget: &replayBudget)
+                replayStepsThisFrame += receive(newest.snapshot, arrivedAt: newest.arrivedAt, replayBudget: &replayBudget)
             }
         }
         let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
@@ -1214,14 +1231,22 @@ final class TrackSession {
         }
     }
 
+    /// A snapshot that was not the newest at its frame: drawn from, not
+    /// reconciled against.
+    private func absorb(_ snapshot: RaceSnapshot, arrivedAt: CFTimeInterval) {
+        guard snapshot.carCount == engine.state.cars.count else { return }
+        let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
+        smoothing.insert(corrected, arrivedAt: arrivedAt)
+        online?.meterSnapshot(at: arrivedAt)
+    }
+
     @discardableResult
-    private func receive(_ snapshot: RaceSnapshot, replayBudget: inout Int) -> Int {
+    private func receive(_ snapshot: RaceSnapshot, arrivedAt arrived: CFTimeInterval, replayBudget: inout Int) -> Int {
         guard snapshot.carCount == engine.state.cars.count else {
             online?.reportGridMismatch(hostCars: snapshot.carCount, localCars: engine.state.cars.count)
             return 0
         }
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
-        let arrived = CACurrentMediaTime()
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
         let ack = snapshot.inputTick(forCar: seat) ?? 0

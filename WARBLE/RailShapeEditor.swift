@@ -110,7 +110,8 @@ struct RailShapeEditor: View {
     @State var tossCache = TossFlightCache()
     /// Fast arrow while dragging; heavy clamp/snap runs once on release.
     @State var throwAimDragLive: ThrowAimDragLive?
-    @State var throwAimSaveTask: Task<Void, Never>?
+    @State var throwAimDragDraft: TrackBlueprint.ThrowAim?
+    @State var throwAimDragLastFrame: CFTimeInterval = 0
     /// Strength at throw-aim grab; rotation is primary, length is secondary.
     @State var throwAimDragStrength: Double?
     @State var throwAimDragStartSpan: CGFloat?
@@ -266,9 +267,8 @@ struct RailShapeEditor: View {
     }
 
     private func clearSelection() {
-        throwAimSaveTask?.cancel()
-        throwAimSaveTask = nil
         throwAimDragLive = nil
+        throwAimDragDraft = nil
         throwAimDragStrength = nil
         throwAimDragStartSpan = nil
         bermStart = nil
@@ -909,9 +909,33 @@ struct RailShapeEditor: View {
 
     /// Nearest throw arrow on the map for direct manipulation.
     func nearestThrowAim(to point: CGPoint, _ view: MapView) -> (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int)? {
-        let slop = max(Self.throwReach, Self.reach * 1.5)
+        if case .throwAim(let rhythm, let link) = drag {
+            if let live = throwAimDragLive, live.rhythm == rhythm, live.link == link {
+                return (rhythm, link, live.flight.launch, live.launchSample)
+            }
+        }
+        let slop = max(52, Self.throwReach * 1.8)
         var best: (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int, distance: CGFloat)?
-        for mapped in mappedTossFlightsForDraw() {
+        if let focused = focusedRhythm, let link = selectedThrowLink,
+           let hit = mappedTossFlightsForDraw().first(where: { $0.rhythm == focused && $0.link == link }) {
+            let flight = hit.flight
+            let from = view.screen(flight.launch)
+            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * flight.toss.strength))
+            let dist = min(point.distance(to: from), point.distance(to: tip), point.distanceToSegment(from, tip))
+            if dist < slop * 1.4 {
+                return (focused, link, flight.launch, hit.launchSample)
+            }
+        }
+        let flights: [MappedThrowFlight]
+        if let live = throwAimDragLive {
+            var cached = mappedTossFlights()
+            cached.removeAll { $0.rhythm == live.rhythm && $0.link == live.link }
+            cached.append(MappedThrowFlight(rhythm: live.rhythm, link: live.link, launchSample: live.launchSample, flight: live.flight))
+            flights = cached
+        } else {
+            flights = mappedTossFlightsForDraw()
+        }
+        for mapped in flights {
             let flight = mapped.flight
             let from = view.screen(flight.launch)
             let toss = flight.toss
@@ -966,35 +990,34 @@ struct RailShapeEditor: View {
         }
     }
 
-    /// Live aim while dragging: instant overlay, blueprint commit debounced.
+    /// Live aim while dragging: overlay only — no blueprint or geometry solve.
     func applyThrowAimDrag(rhythm: Int, link: Int, finger: CGPoint, view: MapView, launchWorld: SIMD2<Double>, sampleIndex: Int) {
+        let now = CACurrentMediaTime()
+        guard now - throwAimDragLastFrame >= 1.0 / 60.0 else { return }
+        throwAimDragLastFrame = now
         guard blueprint.rhythms.indices.contains(rhythm) else { return }
-        var slot = blueprint.rhythms[rhythm]
-        if slot.throwAims == nil { slot.ensureThrowAims() }
-        guard slot.throwAims != nil, slot.throwAims!.indices.contains(link) else { return }
+        let slot = blueprint.rhythms[rhythm]
+        guard let aims = slot.throwAims, aims.indices.contains(link) else { return }
         let pockets = rhythmThrowPins(rhythm)
         guard link + 1 < pockets.count else { return }
         let fromPin = pockets[link]
         let toPin = pockets[link + 1]
-        let live = throwAimFromFinger(
+        let raw = throwAimFromFinger(
             finger: finger,
             view: view,
             launchWorld: launchWorld,
             sampleIndex: sampleIndex,
-            baseStrength: throwAimDragStrength ?? slot.throwAims![link].strength,
+            baseStrength: throwAimDragStrength ?? aims[link].strength,
             baseSpan: throwAimDragStartSpan
         )
-        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit ?? fromPin.sampleIndex
-        if let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live) {
-            throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: lip, flight: flight)
-        }
-        throwAimSaveTask?.cancel()
-        let aim = live
-        throwAimSaveTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 50_000_000)
-            guard !Task.isCancelled else { return }
-            commitThrowAimDraft(rhythm: rhythm, link: link, aim: aim)
-        }
+        let live = TrackEngine.previewClampThrowAim(raw, on: track, from: fromPin, to: toPin, fallback: aims[link])
+        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit ?? sampleIndex
+        let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live)
+            ?? TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: live)
+            ?? throwAimDragLive?.flight
+        guard let flight else { return }
+        throwAimDragDraft = live
+        throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: lip, flight: flight)
     }
 
     /// Writes a dragged aim to the blueprint without clamp/snap (mid-drag).
@@ -1006,15 +1029,14 @@ struct RailShapeEditor: View {
         slot.throwAims = aims
         slot.syncPocketGeometryFromAims()
         blueprint.rhythms[rhythm] = slot
-        tossCache.blueprint = nil
+        if throwAimDragLive == nil { tossCache.blueprint = nil }
     }
 
     /// Clamp, landing snap, and pocket solve once the finger lifts.
     func finalizeThrowAimDrag(rhythm: Int, link: Int) {
-        throwAimSaveTask?.cancel()
-        throwAimSaveTask = nil
         defer {
             throwAimDragLive = nil
+            throwAimDragDraft = nil
             throwAimDragStrength = nil
             throwAimDragStartSpan = nil
             tossCache.blueprint = nil
@@ -1024,7 +1046,7 @@ struct RailShapeEditor: View {
         guard let aims = slot.throwAims, aims.indices.contains(link) else { return }
         let pockets = rhythmThrowPins(rhythm)
         guard link + 1 < pockets.count else { return }
-        let draft = aims[link]
+        let draft = throwAimDragDraft ?? aims[link]
         let adjusted = TrackEngine.adjustedThrowAim(
             proposed: draft,
             fallback: draft,

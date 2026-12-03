@@ -32,6 +32,8 @@ struct TrackView: View {
     @State private var lastDrag: CGSize = .zero
     @State private var lastPinch: CGFloat = 1
     @State private var overviewOn = false
+    @State private var hullDamageFlash = false
+    @State private var lastHullDamage = 0.0
 
     init(
         tuning: TrackTuningStore,
@@ -109,10 +111,15 @@ struct TrackView: View {
                     // slider's knob, and inset by the safe area a second time
                     // (the stack is already inside it) it straddled the pad's
                     // inner edge on the Duo's outer screen.
-                    ThinEdgeHullMeter(damage: session.playerDamage)
+                    ThinEdgeHullMeter(damage: session.playerDamage, flash: hullDamageFlash)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(.leading, 18)
                         .padding(.top, hudBottom + 10)
+                        .allowsHitTesting(false)
+                    HullDamageRibbon(damage: session.playerDamage, flash: hullDamageFlash)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 20)
+                        .padding(.bottom, 108)
                         .allowsHitTesting(false)
                 }
 
@@ -290,6 +297,17 @@ struct TrackView: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 session.setApplicationActive(phase == .active)
+            }
+            .onChange(of: session.playerDamage) { _, damage in
+                if damage < lastHullDamage { lastHullDamage = damage }
+                guard damage > lastHullDamage + 0.004 else { return }
+                lastHullDamage = damage
+                hullDamageFlash = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(280))
+                    hullDamageFlash = false
+                }
+                FeedbackCenter.shared.damageTaken()
             }
             .onChange(of: spectating, initial: true) { _, now in
                 session.scene.spectating = now

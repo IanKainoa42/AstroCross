@@ -251,34 +251,74 @@ struct TrackHUD: View {
 /// Thin vertical edge meter: keeps top center clear while tracking hull damage.
 struct ThinEdgeHullMeter: View {
     let damage: Double
+    var flash: Bool = false
 
     var body: some View {
         let integrity = max(0, min(1, 1 - damage))
         let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
         VStack(spacing: 5) {
             Text("HULL")
-                .font(.system(size: 8, weight: .black, design: .rounded)).tracking(1)
+                .font(.system(size: 9, weight: .black, design: .rounded)).tracking(1)
                 .foregroundStyle(tint)
             Text("\(Int((integrity * 100).rounded()))%")
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.85))
+                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white)
             ZStack(alignment: .bottom) {
                 Capsule()
-                    .fill(.white.opacity(0.15))
-                    .frame(width: 4, height: 110)
+                    .fill(.white.opacity(0.18))
+                    .frame(width: 8, height: 120)
                 Capsule()
-                    .fill(tint)
-                    .frame(width: 4, height: 110 * integrity)
-                    .shadow(color: tint.opacity(0.7), radius: 3)
+                    .fill(tint.gradient)
+                    .frame(width: 8, height: 120 * integrity)
+                    .shadow(color: tint.opacity(0.85), radius: flash ? 10 : 4)
             }
         }
         .padding(.vertical, 8)
-        .padding(.horizontal, 5)
-        .background(.black.opacity(0.4), in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.8))
+        .padding(.horizontal, 6)
+        .background(.black.opacity(flash ? 0.65 : 0.45), in: Capsule())
+        .overlay(Capsule().stroke(flash ? tint : .white.opacity(0.25), lineWidth: flash ? 2.5 : 1))
+        .scaleEffect(flash ? 1.05 : 1)
+        .animation(.easeOut(duration: 0.22), value: flash)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Hull \(Int((integrity * 100).rounded())) percent")
         .accessibilityIdentifier("hud-hull")
+    }
+}
+
+/// Wide hull bar near the player ship so damage reads at a glance.
+struct HullDamageRibbon: View {
+    let damage: Double
+    var flash: Bool = false
+
+    var body: some View {
+        let integrity = max(0, min(1, 1 - damage))
+        let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
+        VStack(spacing: 4) {
+            HStack {
+                Text("HULL")
+                    .font(.system(size: 10, weight: .black, design: .rounded)).tracking(1.2)
+                Spacer()
+                Text("\(Int((integrity * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
+            }
+            .foregroundStyle(tint)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.15))
+                    Capsule()
+                        .fill(tint.gradient)
+                        .frame(width: max(6, geo.size.width * integrity))
+                        .shadow(color: tint.opacity(0.9), radius: flash ? 8 : 3)
+                }
+            }
+            .frame(height: 10)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: 220)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(flash ? tint : .white.opacity(0.2), lineWidth: flash ? 2 : 1))
+        .animation(.easeOut(duration: 0.2), value: flash)
     }
 }
 

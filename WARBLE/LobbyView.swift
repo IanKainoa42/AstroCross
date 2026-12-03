@@ -46,6 +46,9 @@ struct LobbyView: View {
                 Color.clear.task(id: "prewarm-\(Int(geo.size.width))x\(Int(geo.size.height))") {
                     TrackCatalog.prewarmOnlineTracks()
                     SoundBank.shared.warm()
+                    // Off the main thread: the first race frames after GO were
+                    // the first time the engine, bots and replay ran.
+                    Task.detached(priority: .utility) { SimPrewarm.run() }
                     await TrackScenePrewarm.scenery(size: geo.size, scale: TrackScenePrewarm.displayScale)
                 }
             }

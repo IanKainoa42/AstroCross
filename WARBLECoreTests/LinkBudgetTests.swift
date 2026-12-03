@@ -131,13 +131,13 @@ struct LinkBudgetTests {
         }
     }
 
-    @Test func zigzagCoversInt16() {
-        for value: Int16 in [0, 1, -1, 63, -64, 64, Int16.max, Int16.min] {
+    @Test func zigzagCoversInt32() {
+        for value: Int32 in [0, 1, -1, 63, -64, 64, Int32(Int16.max), Int32(Int16.min), Int32.max, Int32.min] {
             #expect(CompactWire.unzigzag(CompactWire.zigzag(value)) == value)
         }
         #expect(CompactWire.zigzag(0) == 0)
         #expect(CompactWire.zigzag(-1) == 1)
-        #expect(CompactWire.unzigzag(UInt64(1) << 20) == nil)
+        #expect(CompactWire.unzigzag(UInt64(1) << 40) == nil)
     }
 
     private struct Result {

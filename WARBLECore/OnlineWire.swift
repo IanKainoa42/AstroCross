@@ -187,13 +187,22 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// scaling). Built-in rhythms and blueprints keep their old geometry, but
     /// the physics configuration and a custom track's lay-out changed, so an
     /// older peer would fly different tracks.
-    /// 73: a thinner tractor beam, ship holds capped at `shipRopeSeconds`,
-    /// and a late or overlong release whips the holder. An older peer would
-    /// catch, cling, and let go on different rules.
-    /// 74: rails no longer bend and ruts are neither carved nor felt. An
-    /// older peer would be racing a different track by the end of a lap,
-    /// and would still be shipping the wear that used to clog the link.
-    public static let currentVersion: UInt16 = 74
+    /// 73: build 133. The track engine changed under the builder's throws
+    /// (smoother throw drags, landings, bump spin), so a peer on 72 would
+    /// fly a custom track differently.
+    /// 74: snapshot deltas are based on the newest acked of the last sixteen
+    /// keyframes instead of waiting for the one keyframe in flight, and a
+    /// guest keeps those sixteen (`SnapshotStream.ringSize`). An older guest
+    /// holds one keyframe, so every delta against an older base would be
+    /// dropped as unbased; an older host would never send what this guest
+    /// expects of it. Delta residuals are Int32 varints, not Int16: the packed
+    /// words (stun, damage, spin, flags) moved by more than an Int16 holds and
+    /// forced a keyframe each time.
+    /// 75: a thinner tractor beam with ship holds capped at `shipRopeSeconds`
+    /// (a late release whips the holder), and rails no longer bend or cut
+    /// ruts. An older peer would catch, cling, and still be shipping the
+    /// wear that used to clog the link.
+    public static let currentVersion: UInt16 = 75
 
     public var version: UInt16
     public var sequence: UInt64
@@ -238,17 +247,32 @@ public struct WireCodec: Sendable {
     public struct UnreliableSnapshotEncoding: Sendable, Equatable {
         public var data: Data
         public var trim: SnapshotWireTrim
+        /// Where the bytes went, for the link log; never read by the wire.
+        public var accounting: SnapshotWireAccounting?
         public var fitsUnreliable: Bool { data.count < WireCodec.unreliableBudget }
+
+        public init(data: Data, trim: SnapshotWireTrim, accounting: SnapshotWireAccounting? = nil) {
+            self.data = data
+            self.trim = trim
+            self.accounting = accounting
+        }
     }
 
     public func encode(_ envelope: WireEnvelope) throws -> Data {
+        try encodeMeasured(envelope).data
+    }
+
+    /// `encode`, plus for a snapshot (keyframe or delta) a breakdown of its
+    /// bytes. The same packet either way; the breakdown is log-only.
+    public func encodeMeasured(_ envelope: WireEnvelope) throws -> (data: Data, accounting: SnapshotWireAccounting?) {
         // Sanitize before either path so a gapped window never ships as a
         // raw plist array (first-write-wins on the host would also leave
         // stale ticks in a mixed compact/plist stream).
         let envelope = try Self.preparedForSend(envelope)
+        var accounting: SnapshotWireAccounting?
         do {
-            if let compact = try CompactWire.encode(envelope) {
-                return compact
+            if let compact = try CompactWire.encode(envelope, accounting: &accounting) {
+                return (compact, accounting)
             }
         } catch {
             // Last resort: a binary-plist envelope is still legal as a plist fallback.
@@ -269,7 +293,24 @@ public struct WireCodec: Sendable {
             // The maximum field includes eleven ships, bolts and ropes.
             // Lossless compression keeps that snapshot under Game Center's
             // ceiling without dropping ships or quantizing their motion.
-            return Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+            let packet = Data([0x41, 0x43, 0x32, 0x37]) + (try (data as NSData).compressed(using: .lzfse) as Data)
+            var measured: SnapshotWireAccounting?
+            if case .snapshot(let snapshot) = envelope.payload {
+                var keyframe = SnapshotWireAccounting(kind: .keyframe)
+                keyframe.headerBytes = 4
+                keyframe.carBytes = snapshot.cars.count * 4
+                keyframe.tickBytes = snapshot.inputTicks.count * 4
+                keyframe.boltBytes = snapshot.bolts.count * 4
+                keyframe.ropeBytes = snapshot.ropes.count * 4
+                keyframe.otherBytes = max(
+                    0,
+                    data.count - keyframe.carBytes - keyframe.tickBytes - keyframe.boltBytes - keyframe.ropeBytes
+                )
+                keyframe.compressed = true
+                keyframe.wireBytes = packet.count
+                measured = keyframe
+            }
+            return (packet, measured)
         case .input(let seat, let race, let values):
             // A packed 24-tick plist can clear Game Center's unreliable
             // ceiling; send the live pad only so the fallback still fits.
@@ -284,7 +325,7 @@ public struct WireCodec: Sendable {
         default:
             break
         }
-        return data
+        return (data, nil)
     }
 
     /// Legal compact body, or an empty-input refusal.
@@ -312,8 +353,8 @@ public struct WireCodec: Sendable {
         for trim in trims {
             var trimmed = snapshot
             trim.apply(to: &trimmed)
-            let data = try encode(WireEnvelope(sequence: sequence, payload: .snapshot(trimmed)))
-            let encoding = UnreliableSnapshotEncoding(data: data, trim: trim)
+            let (data, accounting) = try encodeMeasured(WireEnvelope(sequence: sequence, payload: .snapshot(trimmed)))
+            let encoding = UnreliableSnapshotEncoding(data: data, trim: trim, accounting: accounting)
             if encoding.fitsUnreliable { return encoding }
             if smallest == nil || data.count < smallest!.data.count {
                 smallest = encoding

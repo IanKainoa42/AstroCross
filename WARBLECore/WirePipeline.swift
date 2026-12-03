@@ -32,13 +32,24 @@ public struct WireEncodeOutcome: Sendable {
     public var product: WireEncodeProduct?
     public var encodeMilliseconds: Double
     public var error: String?
+    /// Byte breakdown of an encoded snapshot (keyframe or delta); log-only.
+    public var snapshotAccounting: SnapshotWireAccounting?
 
-    public static func success(_ product: WireEncodeProduct, encodeMilliseconds: Double) -> Self {
-        Self(product: product, encodeMilliseconds: encodeMilliseconds, error: nil)
+    public static func success(
+        _ product: WireEncodeProduct,
+        encodeMilliseconds: Double,
+        snapshotAccounting: SnapshotWireAccounting? = nil
+    ) -> Self {
+        Self(
+            product: product,
+            encodeMilliseconds: encodeMilliseconds,
+            error: nil,
+            snapshotAccounting: snapshotAccounting
+        )
     }
 
     public static func failure(_ message: String, encodeMilliseconds: Double) -> Self {
-        Self(product: nil, encodeMilliseconds: encodeMilliseconds, error: message)
+        Self(product: nil, encodeMilliseconds: encodeMilliseconds, error: message, snapshotAccounting: nil)
     }
 }
 
@@ -104,8 +115,12 @@ public actor WireEgress {
         await chain {
             let started = CFAbsoluteTimeGetCurrent()
             do {
-                let data = try self.codec.encode(envelope)
-                return .success(.envelope(data), encodeMilliseconds: Self.milliseconds(since: started))
+                let (data, accounting) = try self.codec.encodeMeasured(envelope)
+                return .success(
+                    .envelope(data),
+                    encodeMilliseconds: Self.milliseconds(since: started),
+                    snapshotAccounting: accounting
+                )
             } catch {
                 return .failure(String(describing: error), encodeMilliseconds: Self.milliseconds(since: started))
             }
@@ -117,7 +132,11 @@ public actor WireEgress {
             let started = CFAbsoluteTimeGetCurrent()
             do {
                 let encoded = try self.codec.encodeUnreliableSnapshot(sequence: sequence, snapshot)
-                return .success(.unreliableSnapshot(encoded), encodeMilliseconds: Self.milliseconds(since: started))
+                return .success(
+                    .unreliableSnapshot(encoded),
+                    encodeMilliseconds: Self.milliseconds(since: started),
+                    snapshotAccounting: encoded.accounting
+                )
             } catch {
                 return .failure(String(describing: error), encodeMilliseconds: Self.milliseconds(since: started))
             }

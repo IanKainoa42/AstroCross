@@ -28,6 +28,13 @@ enum CompactWire {
     }
 
     static func encode(_ envelope: WireEnvelope) throws -> Data? {
+        var ignored: SnapshotWireAccounting?
+        return try encode(envelope, accounting: &ignored)
+    }
+
+    /// As `encode`, and for a snapshot delta also says where its bytes went
+    /// (log-only; the packet is the same either way).
+    static func encode(_ envelope: WireEnvelope, accounting: inout SnapshotWireAccounting?) throws -> Data? {
         var body = Data()
         let type: PacketType
         switch envelope.payload {
@@ -44,7 +51,7 @@ enum CompactWire {
             type = .pong
             body.appendLE(nanoseconds)
         case let .snapshotDelta(delta):
-            guard let packed = encodeSnapshotDelta(delta) else { return nil }
+            guard let packed = encodeSnapshotDelta(delta, accounting: &accounting) else { return nil }
             type = .snapshotDelta
             body = packed
         default:
@@ -203,6 +210,11 @@ extension CompactWire {
     /// a decoded delta equals the one encoded. `nil` (a tick before its
     /// keyframe) falls back to the plist path.
     static func encodeSnapshotDelta(_ delta: SnapshotDelta) -> Data? {
+        var ignored: SnapshotWireAccounting?
+        return encodeSnapshotDelta(delta, accounting: &ignored)
+    }
+
+    static func encodeSnapshotDelta(_ delta: SnapshotDelta, accounting: inout SnapshotWireAccounting?) -> Data? {
         guard delta.tick >= delta.baseTick, delta.race >= 0, delta.lapsToWin >= 0,
               delta.finishOrder.count <= maximumDeltaArray,
               delta.inputTicks.count <= maximumDeltaArray,
@@ -222,17 +234,34 @@ extension CompactWire {
         raw.appendVarint(UInt64(delta.lapsToWin))
         raw.appendVarint(UInt64(delta.finishOrder.count))
         raw.append(contentsOf: delta.finishOrder)
+        let afterMeta = raw.count
         raw.appendVarint(UInt64(delta.inputTicks.count))
         for tick in delta.inputTicks { raw.appendVarint(UInt64(tick)) }
+        let afterTicks = raw.count
         raw.appendVarint(UInt64(delta.cars.count))
         for residual in delta.cars { raw.appendVarint(zigzag(residual)) }
+        let afterCars = raw.count
+        var afterFloats: [Int] = []
         for floats in [delta.bolts, delta.ropes] {
             raw.appendVarint(UInt64(floats.count))
             for value in floats { raw.appendLE(value.bitPattern) }
+            afterFloats.append(raw.count)
         }
+        var packet = SnapshotWireAccounting(kind: .delta)
+        packet.headerBytes = headerSize + 1
+        packet.otherBytes = afterMeta
+        packet.tickBytes = afterTicks - afterMeta
+        packet.carBytes = afterCars - afterTicks
+        packet.boltBytes = afterFloats[0] - afterCars
+        packet.ropeBytes = afterFloats[1] - afterFloats[0]
         if let squeezed = try? (raw as NSData).compressed(using: .lzfse) as Data, squeezed.count < raw.count {
+            packet.compressed = true
+            packet.wireBytes = headerSize + 1 + squeezed.count
+            accounting = packet
             return Data([deltaCompressedFlag]) + squeezed
         }
+        packet.wireBytes = headerSize + 1 + raw.count
+        accounting = packet
         return Data([0]) + raw
     }
 
@@ -283,7 +312,7 @@ extension CompactWire {
             guard value <= UInt64(UInt32.max) else { throw WireProtocolError.malformed }
             inputTicks.append(UInt32(value))
         }
-        var cars: [Int16] = []
+        var cars: [Int32] = []
         let carCount = try count()
         cars.reserveCapacity(carCount)
         for _ in 0 ..< carCount {
@@ -338,15 +367,15 @@ extension CompactWire {
         }
     }
 
-    static func zigzag(_ value: Int16) -> UInt64 {
+    static func zigzag(_ value: Int32) -> UInt64 {
         let wide = Int64(value)
         return UInt64(bitPattern: (wide << 1) ^ (wide >> 63))
     }
 
-    static func unzigzag(_ value: UInt64) -> Int16? {
+    static func unzigzag(_ value: UInt64) -> Int32? {
         let decoded = Int64(bitPattern: value >> 1) ^ -Int64(bitPattern: value & 1)
-        guard decoded >= Int64(Int16.min), decoded <= Int64(Int16.max) else { return nil }
-        return Int16(decoded)
+        guard decoded >= Int64(Int32.min), decoded <= Int64(Int32.max) else { return nil }
+        return Int32(decoded)
     }
 }
 

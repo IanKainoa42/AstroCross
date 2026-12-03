@@ -152,13 +152,13 @@ final class OnlineMatchCoordinator: NSObject,
     func resetGuestIngress() {
         guestIngress.reset()
         snapshotInbox.reset()
-        pendingKeyframeAck = nil
     }
-    /// The newest authoritative snapshot; decoded on receive, applied once per
-    /// frame so plist work and reconciliation do not run inside `didReceive`.
-    @ObservationIgnored var pendingAuthoritativeSnapshot: RaceSnapshot?
+    /// Authoritative snapshots decoded on receive and drawn at the next
+    /// frame, so plist work and reconciliation do not run inside
+    /// `didReceive`. Every one waiting goes to the interpolation buffer; the
+    /// newest is the one the guest reconciles against.
+    @ObservationIgnored var pendingAuthoritativeSnapshots = PendingSnapshots()
     @ObservationIgnored var snapshotInbox = SnapshotInbox()
-    @ObservationIgnored var pendingKeyframeAck: UInt64?
     var onKeyframeAck: ((UInt64) -> Void)?
     @ObservationIgnored var roundTrip = RoundTripEstimator()
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
@@ -237,9 +237,9 @@ final class OnlineMatchCoordinator: NSObject,
         }
     }
 
-    /// Snapshots, events and rails for a guest's race. Only one snapshot per
-    /// frame is applied; extras waiting in `pendingAuthoritativeSnapshot` are
-    /// coalesced.
+    /// Snapshots, events and rails for a guest's race. Every snapshot waiting
+    /// at a frame goes to the interpolation buffer, and the newest is
+    /// reconciled (`pendingAuthoritativeSnapshots`).
     var onSnapshot: ((RaceSnapshot) -> Void)?
     /// Events and rails that beat the race onto the screen are delivered the
     /// moment the race hooks in, instead of being thrown away (ASTROSPIKE's
@@ -434,16 +434,13 @@ final class OnlineMatchCoordinator: NSObject,
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
     func meterReplayed(steps: Int, inCarryover: Bool) { meter.replayed(steps: steps, inCarryover: inCarryover) }
 
-    /// Returns the latest queued snapshot, if any. Coalesces to one apply per
-    /// frame when several unreliable packets arrive together.
-    func drainPendingSnapshot(guestTick: UInt64) -> RaceSnapshot? {
-        guard let snapshot = pendingAuthoritativeSnapshot else { return nil }
-        pendingAuthoritativeSnapshot = nil
-        if let ack = pendingKeyframeAck {
-            pendingKeyframeAck = nil
-            sendSnapshotAck(ack)
-        }
-        return snapshot
+    /// Every snapshot that arrived since the last frame, oldest first. The
+    /// last is the one to reconcile against; the rest feed the interpolation
+    /// buffer. (Keyframe acks no longer wait here for a frame: they leave as
+    /// the keyframe arrives, which takes up to a frame off the round trip the
+    /// host's delta policy waits on.)
+    func drainPendingSnapshots() -> [PendingSnapshots.Entry] {
+        pendingAuthoritativeSnapshots.drain()
     }
 
     // MARK: - Log

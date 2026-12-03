@@ -61,31 +61,59 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         status = .authenticating
         OnlineMatchCoordinator.shared.log("AUTH: ASKING GAME CENTER")
         GKLocalPlayer.local.authenticateHandler = { [weak self] viewController, error in
+            // Nothing read or logged here: mid-race this runs on the main
+            // thread between frames, so it only hands the result over.
             Task { @MainActor in
-                guard let self else { return }
-                if let viewController {
-                    if self.isRaceActive {
-                        self.logger.info("Auth: suppressing sign-in sheet during race")
-                        OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SUPPRESSED DURING RACE")
-                    } else {
-                        self.logger.info("Auth: showing sign-in")
-                        OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SHOWN")
-                        self.present(viewController)
-                    }
-                } else if GKLocalPlayer.local.isAuthenticated {
-                    self.signedIn()
-                } else if let error {
-                    self.logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
-                    OnlineMatchCoordinator.shared.log("AUTH FAILED: \(OnlineMatchCoordinator.shared.describe(error))")
-                    self.status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
-                    OnlineMatchCoordinator.shared.signInEnded(reason: .authFailed(detail: error.localizedDescription))
-                } else {
-                    self.logger.info("Auth: signed out")
-                    OnlineMatchCoordinator.shared.log("AUTH: SIGNED OUT")
-                    self.status = .signedOut
-                    OnlineMatchCoordinator.shared.signInEnded(reason: .notSignedIn)
-                }
+                self?.handleAuth(AuthEvent(viewController: viewController, error: error))
             }
+        }
+    }
+
+    /// What the sign-in handler was called with.
+    struct AuthEvent {
+        var viewController: UIViewController?
+        var error: Error?
+    }
+
+    /// Game Center can re-call the handler at any moment. During a race the
+    /// newest call is held, with no GameKit property read, no log line and
+    /// no state change, and handled a moment after the race ends.
+    private var deferredAuth = DeferredWhileRacing<AuthEvent>()
+
+    private func handleAuth(_ event: AuthEvent) {
+        guard let event = deferredAuth.offer(event, raceActive: isRaceActive) else { return }
+        if let viewController = event.viewController {
+            logger.info("Auth: showing sign-in")
+            OnlineMatchCoordinator.shared.log("AUTH: SIGN-IN SHEET SHOWN")
+            present(viewController)
+        } else if GKLocalPlayer.local.isAuthenticated {
+            signedIn()
+        } else if let error = event.error {
+            logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
+            OnlineMatchCoordinator.shared.log("AUTH FAILED: \(OnlineMatchCoordinator.shared.describe(error))")
+            status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
+            OnlineMatchCoordinator.shared.signInEnded(reason: .authFailed(detail: error.localizedDescription))
+        } else {
+            logger.info("Auth: signed out")
+            OnlineMatchCoordinator.shared.log("AUTH: SIGNED OUT")
+            status = .signedOut
+            OnlineMatchCoordinator.shared.signInEnded(reason: .notSignedIn)
+        }
+    }
+
+    /// The sign-in that arrived mid-race, taken up a second after the flag
+    /// so the results card does not stutter under it.
+    private func handleDeferredAuth() {
+        guard let held = deferredAuth.takePending() else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !self.isRaceActive else {
+                // Another race began: hold it again.
+                if let self { _ = self.deferredAuth.offer(held.event, raceActive: true) }
+                return
+            }
+            OnlineMatchCoordinator.shared.log("AUTH: \(held.count) SIGN-IN CALL(S) HELD DURING RACE")
+            self.handleAuth(held.event)
         }
     }
 
@@ -101,6 +129,7 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         isRaceActive = active
         if !active {
             flushQueuedSubmissions()
+            handleDeferredAuth()
         }
     }
 
@@ -130,6 +159,11 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
     }
 
     private func signedIn() {
+        // Reached from a tap too: mid-race it waits like the handler's calls.
+        if isRaceActive {
+            _ = deferredAuth.offer(AuthEvent(viewController: nil, error: nil), raceActive: true)
+            return
+        }
         let name = GKLocalPlayer.local.displayName
         logger.info("Signed in: \(name, privacy: .private)")
         status = .signedIn(playerName: name)

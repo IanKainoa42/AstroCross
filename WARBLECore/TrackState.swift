@@ -491,6 +491,14 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var tailSlip = 0.40
     public var noseSlip = 0.05
     public var shipRestitution = 0.6
+    /// Yaw spin (rad/s) applied to each ship from the glancing part of a bump.
+    public var shipContactSpin = 16.0
+    /// Mid-air pull toward the next jump pocket before touchdown (world accel).
+    public var tossLandingAssist = 2.4
+    /// How far ahead a toss landing may be magnetized (arc length units).
+    public var tossLandingAssistReach = 1.1
+    /// How quickly the nose aligns to the landing line while magnetized.
+    public var tossLandingYaw = 7.5
     public var paceTopSpeed = 1.6
     // Past about 1.1 a pace ship is flat out everywhere on the catalogue;
     // more pace cuts harder to the inside of the bends (`paceCommand`). At
@@ -505,11 +513,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var crashOutEnabled = false
     /// Closing speed along the line between two hulls that wrecks both,
     /// whichever way they were going.
-    public var crashOutClosingSpeed = 1.5
+    public var crashOutClosingSpeed = 4.25
     /// Speed straight into a rail that wrecks a ship. Measured over a full
     /// bot field, rail hits run about 0.7 typical, 1.3 at the 90th
     /// percentile, 2.1 at worst: 1.5 is a real slam, not a corner clipped.
-    public var crashOutWallSpeed = 1.5
+    public var crashOutWallSpeed = 2.35
     /// A hull worn to 100% blows up, Crash Out or not.
     public var wreckAtFullDamage = false
 

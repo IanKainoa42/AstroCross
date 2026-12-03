@@ -608,7 +608,14 @@ struct TrackPhysicsTests {
     /// Two ships on the flat, `gap` apart, the back one flying forward at
     /// `speed` and the front one at `other` (negative: flying back at it).
     private func meeting(speed: Double, other: Double, crashOut: Bool = true) -> TrackEngine {
-        var race = engine(flatTrack, rivals: 1) { $0.crashOutEnabled = crashOut }
+        // The limits are pinned here, not read from the engine's defaults:
+        // these tests check what Crash Out does at a limit, and the limits
+        // themselves are tuning (build 133 raised them to 4.25 and 2.35).
+        var race = engine(flatTrack, rivals: 1) {
+            $0.crashOutEnabled = crashOut
+            $0.crashOutClosingSpeed = 1.5
+            $0.crashOutWallSpeed = 1.5
+        }
         let middle = flatMiddle(race.track)
         let back = Spot(race.track, arc: middle - 0.08)
         let front = Spot(race.track, arc: middle + 0.08)
@@ -669,7 +676,11 @@ struct TrackPhysicsTests {
     /// The pilot alone on the flat, flying `along` down the lane and `into`
     /// straight at the left rail.
     private func railRun(along: Double, into: Double, ticks: Int = 240) -> (TrackEngine, [TrackEvent]) {
-        var race = engine(flatTrack) { $0.crashOutEnabled = true }
+        var race = engine(flatTrack) {
+            $0.crashOutEnabled = true
+            $0.crashOutClosingSpeed = 1.5
+            $0.crashOutWallSpeed = 1.5
+        }
         let spot = Spot(race.track, arc: flatMiddle(race.track))
         race.place(0, at: spot.point, velocity: spot.tangent * along + spot.normal * into)
         var events: [TrackEvent] = []
@@ -1322,8 +1333,8 @@ struct TrackTuningTests {
         #expect(defaults.bermHold == 0.4)
         #expect(defaults.railHold == 0.2)
         #expect(defaults.railScrape == 0.5)
-        #expect(defaults.crashOutWallSpeed == 3.0)
-        #expect(defaults.crashOutShipSpeed == 4.5)
+        #expect(defaults.crashOutWallSpeed == 4.2)
+        #expect(defaults.crashOutShipSpeed == 7.0)
         #expect(defaults.hullDamage && defaults.wreckAtFullDamage)
         #expect(defaults.damagePerHit == 0.02)
         #expect(defaults.powerAtWreck == 0.5)
