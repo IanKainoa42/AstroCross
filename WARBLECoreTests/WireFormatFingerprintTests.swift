@@ -22,6 +22,18 @@ import Testing
         // `hash(pinnedWire[v] + pinnedSnapshots[v])` once wire is pinned.
     ]
 
+    /// Run on macOS to seed `pinnedWire` / `pinned`: \
+    /// `xcrun swift test --filter printFormatPinsForPinning 2>&1 | grep FORMAT_`
+    @Test func printFormatPinsForPinning() throws {
+        let parts = try Self.formatParts()
+        let fingerprint = WireFingerprintTests.hash(parts.map(\.hash).joined())
+        let version = OnlineVersions.formatVersion
+        print("FORMAT_V\(version)_COMBINED=\(fingerprint)")
+        for part in parts {
+            print("FORMAT_V\(version)_\(part.name.uppercased())=\(part.hash)")
+        }
+    }
+
     @Test func theFormatFingerprintIsPinnedToTheCurrentFormatVersion() throws {
         let parts = try Self.formatParts()
         let fingerprint = WireFingerprintTests.hash(parts.map(\.hash).joined())
