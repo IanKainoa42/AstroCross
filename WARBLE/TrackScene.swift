@@ -246,6 +246,11 @@ final class TrackScene: SKScene {
     /// How far up the draw order a bridge deck and its ships sit: past the
     /// ships on the road below (actorLayer, 20-ish), under the effects.
     static let deckLift: CGFloat = 30
+    /// How far, in track units, a bridge's shadow is pushed away from the
+    /// star that lights it. One direction for the whole deck.
+    static let bridgeShadowReach = 0.30
+    /// World-space push of that shadow, set when the sky is built.
+    var bridgeShadowFall = SIMD2<Double>(0.24, -0.18)
     static var tarmac: SKColor { FeatureInk.road }
     static var railColor: SKColor { FeatureInk.rails }
     /// A dent: the gunmetal gone pale, only warmed as it gets deep.
@@ -269,8 +274,8 @@ final class TrackScene: SKScene {
     /// A bank turn's banked way in: gold.
     static var bankColor: SKColor { FeatureInk.bank }
     static var slopeColor: SKColor { FeatureInk.slope }
-    /// A bridge deck is a force field: see-through, lit from inside.
-    static var deckColor: SKColor { FeatureInk.lifted(FeatureInk.bridge, by: -0.35).withAlphaComponent(0.26) }
+    /// A bridge deck: a road you can still see the crossing through.
+    static var deckColor: SKColor { FeatureInk.lifted(FeatureInk.bridge, by: -0.12).withAlphaComponent(0.62) }
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for the light to run once down a slope's chevrons.
     static let flowPeriod: TimeInterval = 0.9
@@ -429,7 +434,7 @@ final class TrackScene: SKScene {
         let hairpinMound = SKShapeNode()
         let bankLip = SKShapeNode()
         let bankMound = SKShapeNode()
-        /// Only a deck's: the force field's lattice.
+        /// Only a deck's: the weave across it.
         let lattice = SKShapeNode()
         let kerbRed = SKShapeNode()
         let kerbWhite = SKShapeNode()

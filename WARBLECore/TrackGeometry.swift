@@ -545,7 +545,7 @@ public struct TrackGeometry: Equatable, Sendable {
         rightWidth = right
         self.curvature = curvature
         self.inHairpin = inHairpin
-        sprintZone = Self.sprintZones(curvature: curvature, inHairpin: inHairpin, segments: segments)
+        sprintZone = Self.sprintZones(curvature: curvature, segments: segments)
         self.hairpinHill = hairpinHill
         self.bankTurn = bankTurn
         self.height = height
@@ -1108,27 +1108,16 @@ public struct TrackGeometry: Equatable, Sendable {
         return keys[0].width
     }
 
-    /// Smoothed |bend| over `sprintWindow` either side sets how straight a
-    /// sample is. Straights and wide sweepers sprint; hairpins never do.
-    /// Run length scales strength (short straights are a little green); taper
-    /// after corners and before the next turn-in lines up with clock ease.
+    /// Smoothed |bend| over `sprintWindow` either side. 1 is this track's
+    /// straightest road, 0 its sharpest bend, and every sample in between
+    /// sits on that line. The clock reads it as full speed down to half.
     static let sprintWindow = 0.12
-    /// Bend at or below this reads as full straightness; above `sprintBendCeiling` is tight corner.
-    static let sprintBendLo = 0.03
-    static let sprintBendCeiling = 0.26
-    static let sprintMinShort = 1.0
-    static let sprintMinFull = 4.0
-    static let sprintSweeperShare = 0.38
-    static let sprintExit = 0.5
-    static let sprintBrake = 1.2
-    static let sprintStrengthFloor = 0.02
 
-    static func sprintZones(curvature: [Double], inHairpin: [Bool], segments: [Double]) -> [Double] {
+    static func sprintZones(curvature: [Double], segments: [Double]) -> [Double] {
         let count = curvature.count
-        guard count > 2 else { return Array(repeating: 0, count: count) }
-        var bendShare = Array(repeating: 0.0, count: count)
+        guard count > 2 else { return Array(repeating: 1, count: count) }
+        var bend = Array(repeating: 0.0, count: count)
         for index in 0 ..< count {
-            guard !inHairpin[index] else { continue }
             var sum = abs(curvature[index]) * segments[index]
             var walked = segments[index]
             var back = index
@@ -1142,39 +1131,13 @@ public struct TrackGeometry: Equatable, Sendable {
                 walked += segments[back] + segments[ahead]
                 reach += segments[ahead]
             }
-            let avgBend = sum / max(walked, 1e-9)
-            let straight = 1 - smoothstep(sprintBendLo, sprintBendCeiling, avgBend)
-            bendShare[index] = straight
+            bend[index] = sum / max(walked, 1e-9)
         }
-        let open = bendShare.map { $0 > sprintStrengthFloor }
-        var strength = Array(repeating: 0.0, count: count)
-        guard let corner = (0 ..< count).first(where: { !open[$0] }) else { return strength }
-        var offset = 1
-        while offset <= count {
-            let first = (corner + offset) % count
-            guard open[first] else { offset += 1; continue }
-            var run: [Int] = []
-            while offset <= count, open[(corner + offset) % count] {
-                run.append((corner + offset) % count)
-                offset += 1
-            }
-            let runLength = run.reduce(0.0) { $0 + segments[$1] }
-            let lengthShare = sprintSweeperShare
-                + (1 - sprintSweeperShare) * smoothstep(sprintMinShort, sprintMinFull, runLength)
-            var along = 0.0
-            for index in run {
-                let enter = smoothstep(0, sprintExit, along)
-                let exit = smoothstep(0, sprintBrake, runLength - along - segments[index])
-                let sample = bendShare[index] * lengthShare * enter * exit
-                strength[index] = max(strength[index], sample)
-                along += segments[index]
-            }
-        }
-        for index in 0 ..< count where bendShare[index] > sprintStrengthFloor {
-            let sweeper = bendShare[index] * sprintSweeperShare
-            strength[index] = max(strength[index], sweeper)
-        }
-        return strength.map { min(1, max(0, $0)) }
+        let lo = bend.min() ?? 0
+        let hi = bend.max() ?? 0
+        let span = hi - lo
+        guard span > 1e-5 else { return Array(repeating: 1, count: count) }
+        return bend.map { 1 - min(1, max(0, ($0 - lo) / span)) }
     }
 
     static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

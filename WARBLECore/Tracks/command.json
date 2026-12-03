@@ -1,0 +1,1063 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 3
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 7
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 7
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 8
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 11
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 11
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 13
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 13
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 14
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 14
+      }
+    }
+  ],
+  "blurb" : "Two long straights and two big bends. Flat out, all lines.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.5416276948614709,
+        "piece" : 4
+      },
+      "offset" : 0.145,
+      "reach" : 0.4,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.8637108253175033,
+        "piece" : 10
+      },
+      "offset" : -0.385,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.42979907592430244,
+        "piece" : 7
+      },
+      "offset" : 0.11,
+      "reach" : 0.25,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.8991093392662428,
+        "piece" : 7
+      },
+      "offset" : -0.11,
+      "reach" : 0.25,
+      "side" : 1
+    }
+  ],
+  "id" : "command",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.40002611061312027,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.6000707996971348,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 1,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.40002611061312815,
+        "piece" : 5
+      }
+    }
+  ],
+  "insideLines" : [
+    {
+      "points" : [
+        {
+          "across" : 0.57,
+          "at" : {
+            "along" : 0.9223807190614334,
+            "piece" : 6
+          }
+        },
+        {
+          "across" : 0.56,
+          "at" : {
+            "along" : 0.9391594853111519,
+            "piece" : 6
+          }
+        },
+        {
+          "across" : 0.55,
+          "at" : {
+            "along" : 0.9568470540659352,
+            "piece" : 6
+          }
+        },
+        {
+          "across" : 0.58,
+          "at" : {
+            "along" : 0.9732450181627954,
+            "piece" : 6
+          }
+        },
+        {
+          "across" : 0.64,
+          "at" : {
+            "along" : 0.9893677551531636,
+            "piece" : 6
+          }
+        },
+        {
+          "across" : 0.66,
+          "at" : {
+            "along" : 0.009084434364138227,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.032195089625374144,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.0552524832333926,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.07740495992901285,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.63,
+          "at" : {
+            "along" : 0.09886994464796389,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.61,
+          "at" : {
+            "along" : 0.1234661490210501,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.6,
+          "at" : {
+            "along" : 0.14609770405036798,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.63,
+          "at" : {
+            "along" : 0.16784380986339809,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.67,
+          "at" : {
+            "along" : 0.19054631335698025,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.69,
+          "at" : {
+            "along" : 0.21207749641537207,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.75,
+          "at" : {
+            "along" : 0.23428749132452636,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.79,
+          "at" : {
+            "along" : 0.2566564422353502,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.79,
+          "at" : {
+            "along" : 0.27810640878941817,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.76,
+          "at" : {
+            "along" : 0.3012742583377024,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.71,
+          "at" : {
+            "along" : 0.32337657081794713,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.66,
+          "at" : {
+            "along" : 0.34541742086585236,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.36769818131519616,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.38941448514651883,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.66,
+          "at" : {
+            "along" : 0.4133535773667407,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.69,
+          "at" : {
+            "along" : 0.43662307397543554,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.71,
+          "at" : {
+            "along" : 0.4587785175750978,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.72,
+          "at" : {
+            "along" : 0.48025415010234923,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.77,
+          "at" : {
+            "along" : 0.5051148554207096,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.75,
+          "at" : {
+            "along" : 0.5313607526671731,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.73,
+          "at" : {
+            "along" : 0.5587197001981875,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.68,
+          "at" : {
+            "along" : 0.5809324025402428,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.61,
+          "at" : {
+            "along" : 0.6088873864395228,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.55,
+          "at" : {
+            "along" : 0.6320884048436903,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.51,
+          "at" : {
+            "along" : 0.6545590482320115,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.48,
+          "at" : {
+            "along" : 0.6784397912049323,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.48,
+          "at" : {
+            "along" : 0.7022510526139536,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.44,
+          "at" : {
+            "along" : 0.7361379233207049,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.38,
+          "at" : {
+            "along" : 0.7669858742850515,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.37,
+          "at" : {
+            "along" : 0.7886818505296954,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.41,
+          "at" : {
+            "along" : 0.8109194835008683,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.51,
+          "at" : {
+            "along" : 0.8383878214129039,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.59,
+          "at" : {
+            "along" : 0.8663553635760189,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.61,
+          "at" : {
+            "along" : 0.8914071390406745,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.64,
+          "at" : {
+            "along" : 0.913806359261504,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.9391703290154046,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.67,
+          "at" : {
+            "along" : 0.963446969237124,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.68,
+          "at" : {
+            "along" : 0.9890643269243958,
+            "piece" : 7
+          }
+        },
+        {
+          "across" : 0.69,
+          "at" : {
+            "along" : 0.023355379262951857,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.68,
+          "at" : {
+            "along" : 0.07120909568734017,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.12109959532233355,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.64,
+          "at" : {
+            "along" : 0.17995343462709992,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.64,
+          "at" : {
+            "along" : 0.2394333606539863,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.61,
+          "at" : {
+            "along" : 0.2966656698264387,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.59,
+          "at" : {
+            "along" : 0.3401139085486174,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.62,
+          "at" : {
+            "along" : 0.38646761607924046,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.65,
+          "at" : {
+            "along" : 0.4314271712703868,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.71,
+          "at" : {
+            "along" : 0.48076563535168526,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.77,
+          "at" : {
+            "along" : 0.5278688621582109,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.8,
+          "at" : {
+            "along" : 0.5734929837207291,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.82,
+          "at" : {
+            "along" : 0.621882058308084,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.84,
+          "at" : {
+            "along" : 0.6856743415550347,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.83,
+          "at" : {
+            "along" : 0.7391695273852384,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.8,
+          "at" : {
+            "along" : 0.7850729262691661,
+            "piece" : 8
+          }
+        },
+        {
+          "across" : 0.74,
+          "at" : {
+            "along" : 0.8318746817653278,
+            "piece" : 8
+          }
+        }
+      ]
+    },
+    {
+      "points" : [
+        {
+          "across" : 0.55,
+          "at" : {
+            "along" : 0.31568583672745654,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.57,
+          "at" : {
+            "along" : 0.36092608814343047,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.58,
+          "at" : {
+            "along" : 0.40698198220641174,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.59,
+          "at" : {
+            "along" : 0.45712316905710654,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.59,
+          "at" : {
+            "along" : 0.49602716074150677,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.57,
+          "at" : {
+            "along" : 0.5352039348321321,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.58,
+          "at" : {
+            "along" : 0.5748784594137047,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.6,
+          "at" : {
+            "along" : 0.616435640357418,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.6,
+          "at" : {
+            "along" : 0.6545311536691601,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.61,
+          "at" : {
+            "along" : 0.6998165436213418,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.63,
+          "at" : {
+            "along" : 0.7385157197980489,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.62,
+          "at" : {
+            "along" : 0.7774056733382481,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.6,
+          "at" : {
+            "along" : 0.8161572542074661,
+            "piece" : 11
+          }
+        },
+        {
+          "across" : 0.55,
+          "at" : {
+            "along" : 0.8580318353256996,
+            "piece" : 11
+          }
+        }
+      ]
+    },
+    {
+      "points" : [
+        {
+          "across" : -0.56,
+          "at" : {
+            "along" : 0.34513903107290256,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.59,
+          "at" : {
+            "along" : 0.36526451864643483,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.59,
+          "at" : {
+            "along" : 0.38666625665146104,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.61,
+          "at" : {
+            "along" : 0.42029755923078865,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.63,
+          "at" : {
+            "along" : 0.4404791457243871,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.67,
+          "at" : {
+            "along" : 0.4619369826494795,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.69,
+          "at" : {
+            "along" : 0.48322652281437506,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.7,
+          "at" : {
+            "along" : 0.5034081093079735,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.72,
+          "at" : {
+            "along" : 0.5240945860821644,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.73,
+          "at" : {
+            "along" : 0.5451036316467307,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.73,
+          "at" : {
+            "along" : 0.5657760836909032,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.74,
+          "at" : {
+            "along" : 0.591259018130702,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.73,
+          "at" : {
+            "along" : 0.6161248644497797,
+            "piece" : 12
+          }
+        },
+        {
+          "across" : -0.72,
+          "at" : {
+            "along" : 0.6367973164939522,
+            "piece" : 12
+          }
+        }
+      ]
+    }
+  ],
+  "name" : "Command",
+  "pieces" : [
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.38,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 5
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.6
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.86,
+      "raised" : false,
+      "shape" : {
+        "bankTurn" : {
+          "left" : true
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1.2
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.2
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "pockets" : [
+        {
+          "along" : 0.5757324369573703,
+          "piece" : 11
+        },
+        {
+          "along" : 0.536877416515904,
+          "piece" : 12
+        },
+        {
+          "along" : 0.25879190671179914,
+          "piece" : 13
+        }
+      ],
+      "startSide" : 1,
+      "throws" : [
+        {
+          "heading" : 50,
+          "strength" : 0.8
+        },
+        {
+          "heading" : -50,
+          "strength" : 1
+        }
+      ]
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.2,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.6268196227837979,
+          "piece" : 5
+        },
+        {
+          "along" : 0.034842958356437505,
+          "piece" : 6
+        },
+        {
+          "along" : 0.18687362583163394,
+          "piece" : 6
+        },
+        {
+          "along" : 0.31054369109077984,
+          "piece" : 6
+        }
+      ],
+      "startSide" : 1,
+      "toss" : 0.8,
+      "width" : 1
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.2,
+      "oneWall" : true,
+      "pockets" : [
+        {
+          "along" : 0.28405605800005107,
+          "piece" : 6
+        },
+        {
+          "along" : 0.529994098320649,
+          "piece" : 6
+        },
+        {
+          "along" : 0.7700008288046857,
+          "piece" : 6
+        },
+        {
+          "along" : 0.013272937742378253,
+          "piece" : 7
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 0.35,
+      "width" : 1.45
+    }
+  ]
+}

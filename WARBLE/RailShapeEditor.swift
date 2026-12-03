@@ -1010,13 +1010,13 @@ struct RailShapeEditor: View {
             baseStrength: throwAimDragStrength ?? aims[link].strength,
             baseSpan: throwAimDragStartSpan
         )
-        let live = TrackEngine.previewClampThrowAim(raw, on: track, from: fromPin, to: toPin, fallback: aims[link])
-        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit ?? sampleIndex
-        let flight = TrackEngine.builderThrowFlightFast(on: track, from: fromPin, to: toPin, aim: live)
-            ?? TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: live)
+        // The arrow is the geometric flight from the lip. Searching for a
+        // landing, or resolving the blueprint, is what made the aim lag.
+        let lip = TrackEngine.takeoffIndex(on: track, pocket: fromPin)
+        let flight = TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: raw)
             ?? throwAimDragLive?.flight
         guard let flight else { return }
-        throwAimDragDraft = live
+        throwAimDragDraft = raw
         throwAimDragLive = ThrowAimDragLive(rhythm: rhythm, link: link, launchSample: lip, flight: flight)
     }
 
@@ -1032,7 +1032,8 @@ struct RailShapeEditor: View {
         if throwAimDragLive == nil { tossCache.blueprint = nil }
     }
 
-    /// Clamp, landing snap, and pocket solve once the finger lifts.
+    /// The finger's aim, kept as aimed. The landing solve used to run here
+    /// and drag the arrow off the lip after the finger lifted.
     func finalizeThrowAimDrag(rhythm: Int, link: Int) {
         defer {
             throwAimDragLive = nil
@@ -1047,16 +1048,7 @@ struct RailShapeEditor: View {
         let pockets = rhythmThrowPins(rhythm)
         guard link + 1 < pockets.count else { return }
         let draft = throwAimDragDraft ?? aims[link]
-        let adjusted = TrackEngine.adjustedThrowAim(
-            proposed: draft,
-            fallback: draft,
-            link: link,
-            rhythmIndex: rhythm,
-            blueprint: blueprint,
-            from: pockets[link],
-            to: pockets[link + 1]
-        )
-        commitThrowAimDraft(rhythm: rhythm, link: link, aim: adjusted)
+        commitThrowAimDraft(rhythm: rhythm, link: link, aim: TrackBlueprint.Rhythm.quantized(draft))
     }
 
     /// The pin a rhythm pocket shows on its rail, nearest the point.

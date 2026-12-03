@@ -202,7 +202,13 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// (a late release whips the holder), and rails no longer bend or cut
     /// ruts. An older peer would catch, cling, and still be shipping the
     /// wear that used to clog the link.
-    public static let currentVersion: UInt16 = 75
+    /// 76: skipped. Command was staged here, then landed with 77.
+    /// 77: Command is a built-in track. The race clock follows the road
+    /// (sharpest bend is half speed, straightest road is full speed), and a
+    /// rhythm throw leaves the lip and lands halfway down the next face. An
+    /// older peer has no geometry for Command, and would run a different
+    /// pace and land in the trough.
+    public static let currentVersion: UInt16 = 77
 
     public var version: UInt16
     public var sequence: UInt64
