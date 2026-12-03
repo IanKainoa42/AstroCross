@@ -12,14 +12,14 @@ import Testing
     /// `OnlineVersions.formatVersion` and ADD the new version's line. Never edit
     /// an existing line.
     static let pinnedWire: [UInt16: String] = [
-        // Populate from test failure output after the first run on macOS.
+        75: "1546ead6ee2ba7ab",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
-        // `hash(pinnedWire[v] + pinnedSnapshots[v])` once wire is pinned.
+        75: "411b4027f04d60a1",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
