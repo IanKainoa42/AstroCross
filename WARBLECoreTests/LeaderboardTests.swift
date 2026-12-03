@@ -17,6 +17,7 @@ import simd
             "astrocross.bestlap.claw",
             "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler.v2",
+            "astrocross.bestlap.command",
             "astrocross.bestlap.floopfinity",
             "astrocross.bestlap.gatepick",
             "astrocross.bestlap.itzakadoozie",
@@ -32,6 +33,8 @@ import simd
             "astrocross.bestlap.whoopyard",
             "astrocross.bestlap.wigglywoo",
         ])
+        // Command (build 136) is a built-in with no .v2 history: its board is the plain id.
+        #expect(Leaderboards.bestLapID(trackID: "command") == "astrocross.bestlap.command")
         #expect(Leaderboards.winsID == "astrocross.wins")
     }
 

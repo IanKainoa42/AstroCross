@@ -14,7 +14,8 @@ public enum Leaderboards {
     }
 
     /// App Store Connect slug for a track's best-lap board. Unlisted built-ins
-    /// and custom tracks keep their track id; see `bestLapID(trackID:)`.
+    /// and custom tracks keep their track id (Command is
+    /// `astrocross.bestlap.command`); see `bestLapID(trackID:)`.
     public static func bestLapSlug(forTrackID trackID: String) -> String {
         switch trackID {
         case "serpent":

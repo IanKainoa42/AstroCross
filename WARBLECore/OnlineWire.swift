@@ -208,7 +208,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// rhythm throw leaves the lip and lands halfway down the next face. An
     /// older peer has no geometry for Command, and would run a different
     /// pace and land in the trough.
-    public static let currentVersion: UInt16 = 77
+    /// 78: Claw's double-kick rhythm section is narrower (pocket width 1.85
+    /// to 1.4), so a ship at full burn is thrown off the rail again now the
+    /// throw leaves from the lip. An older peer would draw the old pockets.
+    public static let currentVersion: UInt16 = 78
 
     public var version: UInt16
     public var sequence: UInt64
