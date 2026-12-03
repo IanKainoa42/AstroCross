@@ -45,4 +45,22 @@ public enum OnlineFrameRate {
     public static func replayBudget(at rate: Int, base: Int) -> Int {
         base * max(1, lowPowerCeiling / clamped(rate))
     }
+
+    /// Replay steps one frame may spend for the first `launchWindow`
+    /// seconds after the green light. A guest's first frames after GO are
+    /// the slow ones (the grid, the scene and the first snapshots all
+    /// land together), and a snapshot that arrives after a long frame has
+    /// that many more pads to fly again: 26 steps in one frame on build
+    /// 134, on top of the hitch that caused them. The rest carries over
+    /// (`ShipPredictor.continueReplay`) and drains in the next frames.
+    public static let launchReplayCap = 10
+    public static let launchWindow: TimeInterval = 1.5
+
+    /// `replayBudget(at:base:)`, held to `launchReplayCap` while
+    /// `secondsSinceGo` (nil before the green) is inside `launchWindow`.
+    public static func replayBudget(at rate: Int, base: Int, secondsSinceGo: TimeInterval?) -> Int {
+        let budget = replayBudget(at: rate, base: base)
+        guard let secondsSinceGo, secondsSinceGo < launchWindow else { return budget }
+        return min(budget, launchReplayCap)
+    }
 }

@@ -427,61 +427,80 @@ public struct PeerLivenessMonitor: Equatable, Sendable {
 // MARK: - Guest smoothing
 
 /// A guest draws the host's race 30 times a second at 60 or 120 frames.
-/// Snapshots go into a short buffer keyed by host tick, and each frame is
-/// drawn a little behind the newest one, between the two snapshots either
-/// side of that moment, so a packet that lands early or late moves nothing.
-/// Past the newest snapshot the ships run on along their velocity (a short
-/// way, so a lost packet does not fling them). The clock that says what host
-/// time it is now is the least arrival lag seen, crept up slowly; when it
-/// jumps, the jump is kept as an offset that decays over a few frames. A
-/// jump bigger than `snapDistance` is a real correction and snaps.
+/// Snapshots go into a short buffer keyed by host time, and the field is
+/// drawn at a playhead a little behind the host's present, between the two
+/// snapshots either side of it, so a packet that lands early or late moves
+/// nothing.
 ///
-/// It used to extrapolate each snapshot from its arrival time and measure
-/// the correction against the raw snapshot, so every packet surged each
-/// rival ahead by the ping lead and then eased it back: the field moved at
-/// an uneven speed even on a good connection.
+/// The playhead is its own clock. It advances with the frame clock and is
+/// steered towards where the arrival times say it should be (the least
+/// arrival lag seen over the last few seconds, less the delay) by at most
+/// `maximumSlew` of real time, so a change in that estimate bends the
+/// speed of the rivals by a few percent for a moment instead of moving
+/// them. The delay itself grows to cover the worst lateness of the last
+/// couple of seconds, quickly, and shrinks slowly, so a clump after a
+/// stall is already in the buffer when the playhead gets there.
+///
+/// Past the newest snapshot the ships run on along their velocity, a short
+/// way, so a lost packet does not fling them.
+///
+/// Builds before 135 took the clock straight from the arrival times every
+/// frame: each wobble of the estimate moved every rival on screen, and a
+/// stall longer than the 50 ms delay plus the run-on froze the field and
+/// then hopped it.
 public struct RaceSmoothing: Sendable {
     public var stepDuration: Double
-    public var decayRate: Double
-    public var snapDistance: Double
     public var maximumLead: TimeInterval
-    /// How far behind the newest snapshot's host time the field is drawn
-    /// at zero jitter; measured jitter adds to it, up to `maximumDelay`.
+    /// How far behind the host's present the field is drawn when the link
+    /// is steady; measured lateness adds to it, up to `maximumDelay`.
     public var renderDelay: TimeInterval
     public var maximumDelay: TimeInterval
+    /// Most the playhead's speed may differ from real time while it
+    /// follows its target (0.12 is 12%).
+    public var maximumSlew: Double
+    /// An error this big is not worth easing: the playhead jumps.
+    public var resyncDistance: TimeInterval
 
     private struct Keyframe: Sendable {
         var arrived: TimeInterval
         var state: TrackState
     }
 
+    /// How long a lag sample or a lateness stays in the estimates.
+    static let lagWindow: TimeInterval = 4
+    static let latenessWindow: TimeInterval = 2.5
+    /// Seconds of delay added a second while lateness asks for more, and
+    /// given back a second while it does not.
+    static let delayRiseRate = 0.2
+    /// Time constant of the playhead's pull towards its target.
+    static let catchUpTime: TimeInterval = 0.5
+    static let delayFallRate = 0.05
+
     private var keyframes: [Keyframe] = []
-    /// Arrival time minus host time, at best.
+    private var lagSamples: [(arrived: TimeInterval, sample: Double)] = []
+    private var lateness: [(arrived: TimeInterval, late: Double)] = []
+    /// Arrival time minus host time, at best over `lagWindow`.
     private var lag: Double?
-    /// What `lag` was before it last jumped, until the jump is folded away.
-    private var previousLag: Double?
-    /// How late packets run behind the best, eased.
-    private var jitter = 0.0
-    /// The delay in use, walked towards what the jitter asks for a little
-    /// a packet: fed in raw, every packet nudged every ship on screen.
     private var currentDelay: Double
-    private var offsets: [SIMD2<Double>] = []
-    private var headingOffsets: [Double] = []
+    private var delayUpdatedAt: TimeInterval?
+    /// Host time being drawn, and the local time it was last advanced.
+    private var playhead: Double?
+    private var playheadAt: TimeInterval?
 
     public init(
         stepDuration: Double = 1.0 / 120.0,
-        decayRate: Double = 12,
-        snapDistance: Double = 0.3,
-        maximumLead: TimeInterval = 0.12,
+        maximumLead: TimeInterval = 0.2,
         renderDelay: TimeInterval = 0.05,
-        maximumDelay: TimeInterval = 0.15
+        maximumDelay: TimeInterval = 0.25,
+        maximumSlew: Double = 0.12,
+        resyncDistance: TimeInterval = 0.6
     ) {
         self.stepDuration = stepDuration
-        self.decayRate = decayRate
-        self.snapDistance = snapDistance
         self.maximumLead = maximumLead
         self.renderDelay = renderDelay
         self.maximumDelay = maximumDelay
+        self.maximumSlew = maximumSlew
+        self.resyncDistance = resyncDistance
         currentDelay = renderDelay
     }
 
@@ -496,27 +515,34 @@ public struct RaceSmoothing: Sendable {
 
     public mutating func insert(_ state: TrackState, arrivedAt: TimeInterval) {
         let sample = arrivedAt - hostTime(state)
-        if let lag, abs(sample - lag) < 1 {
-            if sample < lag {
-                if lag - sample > 0.002, previousLag == nil { previousLag = lag }
-                self.lag = sample
-                jitter *= 0.9
-            } else {
-                // A path that got slower for good shows as every packet
-                // late: creep up, slowly enough that one fast packet still
-                // sets the clock.
-                self.lag = lag + (sample - lag) * 0.002
-                jitter += (sample - lag - jitter) * 0.1
-            }
-        } else {
-            lag = sample
-            previousLag = nil
-            jitter = 0
-            offsets = []
-            headingOffsets = []
+        if let lag, abs(sample - lag) >= 1 {
+            // A new match, or a clock that moved: start the estimates over.
+            lagSamples = []
+            lateness = []
+            keyframes = []
+            playhead = nil
+            self.lag = nil
         }
-        let wanted = min(maximumDelay, renderDelay + 2 * jitter)
-        currentDelay += max(-0.0005, min(0.0005, wanted - currentDelay))
+        if lag == nil {
+            currentDelay = renderDelay
+            delayUpdatedAt = arrivedAt
+        }
+        lagSamples.append((arrivedAt, sample))
+        lagSamples.removeAll { arrivedAt - $0.arrived > Self.lagWindow }
+        let best = lagSamples.reduce(Double.infinity) { min($0, $1.sample) }
+        lag = best
+        lateness.append((arrivedAt, max(0, sample - best)))
+        lateness.removeAll { arrivedAt - $0.arrived > Self.latenessWindow }
+        let worst = lateness.reduce(0) { max($0, $1.late) }
+        let wanted = min(maximumDelay, max(renderDelay, renderDelay + worst))
+        let since = max(0, arrivedAt - (delayUpdatedAt ?? arrivedAt))
+        delayUpdatedAt = max(delayUpdatedAt ?? arrivedAt, arrivedAt)
+        if wanted > currentDelay {
+            currentDelay = min(wanted, currentDelay + Self.delayRiseRate * since)
+        } else {
+            currentDelay = max(wanted, currentDelay - Self.delayFallRate * since)
+        }
+
         let frame = Keyframe(arrived: arrivedAt, state: state)
         if let last = keyframes.last, state.tick <= last.state.tick {
             guard !keyframes.contains(where: { $0.state.tick == state.tick }) else { return }
@@ -525,27 +551,24 @@ public struct RaceSmoothing: Sendable {
         } else {
             keyframes.append(frame)
         }
-        let horizon = state.tick > UInt64(1 / stepDuration) ? state.tick - UInt64(1 / stepDuration) : 0
+        let horizon = state.tick > UInt64(1.5 / stepDuration) ? state.tick - UInt64(1.5 / stepDuration) : 0
         keyframes.removeAll { $0.state.tick < horizon }
-        if keyframes.count > 12 { keyframes.removeFirst(keyframes.count - 12) }
+        if keyframes.count > 24 { keyframes.removeFirst(keyframes.count - 24) }
     }
 
-    public mutating func decay(dt: Double) {
-        let factor = exp(-decayRate * max(0, dt))
-        for index in offsets.indices {
-            offsets[index] *= factor
-            headingOffsets[index] *= factor
-        }
-    }
+    /// Kept so a frame's calls read the same as before: the playhead eases
+    /// itself in `shown`, so there is nothing left to decay.
+    public mutating func decay(dt: Double) {}
 
     public mutating func reset() {
         keyframes = []
+        lagSamples = []
+        lateness = []
         lag = nil
-        previousLag = nil
-        jitter = 0
         currentDelay = renderDelay
-        offsets = []
-        headingOffsets = []
+        delayUpdatedAt = nil
+        playhead = nil
+        playheadAt = nil
     }
 
     /// The field as drawn at local time `now`; `transit` is half the ping,
@@ -553,34 +576,22 @@ public struct RaceSmoothing: Sendable {
     /// was when the packet left.
     public mutating func shown(at now: TimeInterval, transit: TimeInterval) -> TrackState? {
         guard let lag, !keyframes.isEmpty else { return nil }
-        var shown = field(at: now - lag + transit - currentDelay)
-        if shown.cars.count != offsets.count {
-            offsets = Array(repeating: .zero, count: shown.cars.count)
-            headingOffsets = Array(repeating: 0, count: shown.cars.count)
+        let target = now - lag + transit - currentDelay
+        if var head = playhead, let at = playheadAt, abs(target - head) < resyncDistance {
+            let elapsed = min(max(now - at, 0), 0.25)
+            head += elapsed
+            // A share of the error a frame, so a few milliseconds of
+            // estimate noise bends the speed by a percent or two, and a
+            // real shift of the target by up to `maximumSlew`.
+            let error = target - head
+            let slew = maximumSlew * elapsed
+            head += min(max(error * min(1, elapsed / Self.catchUpTime), -slew), slew)
+            playhead = head
+        } else {
+            playhead = target
         }
-        if let previousLag {
-            // The clock just jumped: keep each ship where the old clock had
-            // it and let the difference fade, unless it is a real correction.
-            self.previousLag = nil
-            let before = field(at: now - previousLag + transit - currentDelay)
-            if before.cars.count == shown.cars.count {
-                for index in shown.cars.indices {
-                    let offset = before.cars[index].position - shown.cars[index].position + offsets[index]
-                    guard simd_length(offset) <= snapDistance else {
-                        offsets[index] = .zero
-                        headingOffsets[index] = 0
-                        continue
-                    }
-                    offsets[index] = offset
-                    headingOffsets[index] += remainder(before.cars[index].heading - shown.cars[index].heading, 2 * .pi)
-                }
-            }
-        }
-        for index in shown.cars.indices {
-            shown.cars[index].position += offsets[index]
-            shown.cars[index].heading += headingOffsets[index]
-        }
-        return shown
+        playheadAt = now
+        return field(at: playhead ?? target)
     }
 
     /// The field at host time `target`: between the two snapshots either

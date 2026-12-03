@@ -733,18 +733,26 @@ import simd
         #expect(simd_distance(later.cars[1].position, b.cars[1].position + lead) < 1e-9)
         let lead2 = b.cars[2].velocity * smoothing.maximumLead
 
-        // The clock jumps 10 ms earlier on a faster packet: the ship stays
-        // where the old clock had it and slides onto the new one.
+        // A faster packet says the host's clock is 10 ms further along. The
+        // playhead is eased onto that, a fraction of a frame at a time, not
+        // jumped: the ship's next step is a frame's motion plus under a
+        // millisecond (`RaceSmoothing.catchUpTime`), where the old clock
+        // moved it 10 ms at once and kept the difference as an offset.
         var c = b
         c.tick = 1208
         c.cars[1].position = b.cars[1].position + SIMD2(4 * step, 0)
-        smoothing.insert(c, arrivedAt: 1208 * step - 0.01)
-        let now = 1208 * step + 0.05
-        let shown = smoothing.shown(at: now, transit: 0)!
-        #expect(abs(shown.cars[1].position.x - (c.cars[1].position.x + 0.05)) < 1e-9)
-        smoothing.decay(dt: 1)
-        let settled = smoothing.shown(at: now, transit: 0)!
-        #expect(abs(settled.cars[1].position.x - (c.cars[1].position.x + 0.06)) < 1e-5)
+        smoothing.insert(c, arrivedAt: 1208 * step)
+        let before = smoothing.shown(at: 1208 * step, transit: 0)!
+        #expect(abs(before.cars[1].position.x - (c.cars[1].position.x)) < 1e-9)
+        var d = c
+        d.tick = 1212
+        d.cars[1].position = c.cars[1].position + SIMD2(4 * step, 0)
+        smoothing.insert(d, arrivedAt: 1212 * step - 0.01)
+        let frame = 1.0 / 60
+        let next = smoothing.shown(at: 1208 * step + frame, transit: 0)!
+        let moved = next.cars[1].position.x - before.cars[1].position.x
+        #expect(moved > frame, "the playhead did not move towards the new clock")
+        #expect(moved < frame + 0.001, "the playhead jumped \(moved - frame)")
     }
 
     /// Snapshots every four ticks, landing anything up to 40 ms late: a
