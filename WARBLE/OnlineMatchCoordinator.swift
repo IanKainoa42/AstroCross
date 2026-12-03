@@ -547,7 +547,7 @@ final class OnlineMatchCoordinator: NSObject,
         var lines = [
             "ASTROCROSS LINK LOG",
             "\(Date.now.formatted(date: .abbreviated, time: .standard))",
-            "APP \(version) (\(build)) · WIRE \(WireEnvelope.currentVersion)",
+            "APP \(version) (\(build)) · WIRE \(WireEnvelope.formatVersion) · SIM \(WireEnvelope.simulationVersion)",
             "PROMOTION PLIST \(promotion) · LPM \(lowPower)",
             "\(device.model) · iOS \(device.systemVersion)",
             "PILOT \(GKLocalPlayer.local.isAuthenticated ? GKLocalPlayer.local.displayName : "not signed in")",

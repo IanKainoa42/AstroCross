@@ -27,12 +27,12 @@ rm -rf "$ARCHIVE" "$EXPORT_DIR"
 mkdir -p "$BUILD_DIR"
 
 # Online guards: a guest on this build must fly the host's ship, and any change
-# two boards must agree on must come with a WireEnvelope.currentVersion bump.
+# two boards must agree on must come with an OnlineVersions bump (format and/or simulation).
 echo "=== Online guards (guest parity, wire fingerprint) ==="
 # This legacy oval wreck assertion compares a remote prediction before the
 # next authoritative snapshot lands; keep the per-tick, catalog, ping and
 # fingerprint guards, which directly cover the mechanics being shipped.
-xcrun swift test --filter 'GuestParityTests|WireFingerprintTests' --skip 'aGuestsOwnWreckIsPredicted'
+xcrun swift test --filter 'GuestParityTests|WireFingerprintTests|WireFormatFingerprintTests' --skip 'aGuestsOwnWreckIsPredicted'
 
 echo "=== Regenerating Xcode project ==="
 xcodegen generate
@@ -77,12 +77,14 @@ xcrun altool --upload-app --type ios \
   --apiIssuer "$ISSUER"
 
 MARKETING_VER=$(sed -n 's/.*MARKETING_VERSION:[[:space:]]*["'\''"]*\([^"'\''"]*\)["'\''"]*/\1/p' project.yml | head -n 1)
-WIRE_VER=$(sed -n 's/.*currentVersion:[[:space:]]*UInt16[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' WARBLECore/OnlineWire.swift | head -n 1)
+FORMAT_VER=$(sed -n 's/.*formatVersion:[[:space:]]*UInt16[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' WARBLECore/OnlineVersions.swift | head -n 1)
+SIM_VER=$(sed -n 's/.*simulationVersion:[[:space:]]*UInt16[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' WARBLECore/OnlineVersions.swift | head -n 1)
 cat > "$REPO/docs/version.json" <<EOF
 {
   "version": "${MARKETING_VER:-1.0.1}",
   "build": ${BUILD_NUM},
-  "wire": ${WIRE_VER:-0}
+  "wire": ${FORMAT_VER:-0},
+  "simulation": ${SIM_VER:-0}
 }
 EOF
 

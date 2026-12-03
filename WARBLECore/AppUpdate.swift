@@ -4,12 +4,15 @@ import Foundation
 public struct AppBuildManifest: Codable, Equatable, Sendable {
     public var version: String
     public var build: Int
+    /// Published `OnlineVersions.formatVersion` (legacy key `wire`).
     public var wire: UInt16?
+    public var simulation: UInt16?
 
-    public init(version: String, build: Int, wire: UInt16? = nil) {
+    public init(version: String, build: Int, wire: UInt16? = nil, simulation: UInt16? = nil) {
         self.version = version
         self.build = build
         self.wire = wire
+        self.simulation = simulation
     }
 }
 
