@@ -32,6 +32,7 @@ extension TrackEngine {
                 break
             case .release:
                 guard let attached = state.ropes.first(where: { $0.owner == index }) else { break }
+                state.cars[index] = Self.ropeBacklash(state.cars[index], rope: attached, cars: state.cars, configuration: configuration)
                 state.ropes.removeAll { $0.owner == index }
                 events.append(.ropeSnapped(car: index, target: attached.target))
             case let .counter(zap):
@@ -103,14 +104,44 @@ extension TrackEngine {
         case rope(muzzle: SIMD2<Double>, fresh: Bool, walls: Bool)
     }
 
-    /// A beam on a ship holds as long as the pad does. On the rail it is a
-    /// whip, not a mooring: `ropeSeconds` at most, one per press -- the wall
-    /// pulls harder than the engine.
+    /// How long a catch may live. A rail grab is one whip (`ropeSeconds`).
+    /// A ship hold breaks at `shipRopeSeconds` even if the pad is still down.
     static func ropeTicks(_ configuration: TrackConfiguration, target: RopeTarget? = nil) -> Int {
-        if case .wall = target {
-            return Int((configuration.ropeSeconds / configuration.stepDuration).rounded())
-        }
-        return Int(Int32.max)
+        let seconds = if case .wall = target { configuration.ropeSeconds } else { configuration.shipRopeSeconds }
+        return max(1, Int((seconds / configuration.stepDuration).rounded()))
+    }
+
+    /// 0 at the end of the safe window, 1 when the hold has run out.
+    static func ropeSnapLate(ticksLeft: Int, configuration: TrackConfiguration) -> Double {
+        let total = ropeTicks(configuration, target: .car(0))
+        let held = Double(total - ticksLeft) * configuration.stepDuration
+        let span = configuration.shipRopeSeconds - configuration.ropeSafeSeconds
+        guard span > 1e-4 else { return held >= configuration.ropeSafeSeconds ? 1 : 0 }
+        return min(1, max(0, (held - configuration.ropeSafeSeconds) / span))
+    }
+
+    /// A ship line let go after the safe window, or held until it breaks.
+    /// Spins, slows and stuns the holder. A fresh catch, a wall whip, and a
+    /// line that simply ran out of slack do not come through here.
+    static func ropeBacklash(_ owner: CarState, rope: Rope, cars: [CarState], configuration: TrackConfiguration) -> CarState {
+        guard case let .car(index) = rope.target else { return owner }
+        let late = ropeSnapLate(ticksLeft: rope.ticksLeft, configuration: configuration)
+        // A tick or two past the window is the pad coming up on time.
+        guard late > 0.05 else { return owner }
+        let nose = SIMD2(cos(owner.heading), sin(owner.heading))
+        let point = cars.indices.contains(index) ? cars[index].position : owner.position + nose
+        let gap = point - owner.position
+        let length = simd_length(gap)
+        guard length > 1e-9 else { return owner }
+        var owner = owner
+        let line = gap / length
+        let side = nose.x * line.y - nose.y * line.x >= 0 ? 1.0 : -1.0
+        let t = min(1, late)
+        owner.spin += side * configuration.ropeSnapSpin * (0.35 + 0.65 * t)
+        owner.velocity -= line * (configuration.ropeSnapYank * t)
+        owner.stunSeconds = max(owner.stunSeconds, configuration.ropeSnapStun * t)
+        owner.damage = min(1, owner.damage + configuration.ropeSnapDamage * t)
+        return owner
     }
 
     /// What a sweeping beam grabs: the cast, less the rail once this hold
@@ -305,6 +336,11 @@ extension TrackEngine {
             if case let .car(targetIndex) = rope.target { target = state.cars[targetIndex] }
             guard let pull = Self.ropeHaul(owner: owner, rope: rope, target: target, active: active,
                 track: track, configuration: configuration, deformation: state.deformation) else {
+                // Running the hold out is a loaded release. Closing up, a
+                // rail between the ends, or the flag is just the line going slack.
+                if rope.ticksLeft <= 0 {
+                    state.cars[rope.owner] = Self.ropeBacklash(owner, rope: rope, cars: state.cars, configuration: configuration)
+                }
                 events.append(.ropeSnapped(car: rope.owner, target: rope.target))
                 return nil
             }
@@ -496,7 +532,13 @@ public extension TrackEngine {
             // to call.
             arms.held = false
         case .release:
-            if let rope = arms.rope { events.append(.ropeSnapped(car: 0, target: rope.target)) }
+            if let rope = arms.rope {
+                var cars = field.isEmpty ? [flown] : field
+                if cars.isEmpty { cars = [flown] }
+                cars[0] = flown
+                flown = ropeBacklash(flown, rope: rope, cars: cars, configuration: configuration)
+                events.append(.ropeSnapped(car: 0, target: rope.target))
+            }
             arms.rope = nil
         case let .bolt(muzzle, _):
             events.append(.boltFired(car: 0, position: muzzle))
@@ -524,6 +566,12 @@ public extension TrackEngine {
                 flown.velocity += haul
                 arms.rope = rope
             } else {
+                if rope.ticksLeft <= 0 {
+                    var cars = field.isEmpty ? [flown] : field
+                    if cars.isEmpty { cars = [flown] }
+                    cars[0] = flown
+                    flown = ropeBacklash(flown, rope: rope, cars: cars, configuration: configuration)
+                }
                 events.append(.ropeSnapped(car: 0, target: rope.target))
                 arms.rope = nil
             }

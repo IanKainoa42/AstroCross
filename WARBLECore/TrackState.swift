@@ -290,16 +290,32 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How far off the nose line a hull's middle may be and still be
     /// caught close in, as a share of its radius. Further out the beam's
     /// cone (`beamHalfAngle`) takes over.
-    /// 1.2, down from the lasso's 2.4 (2026-10-17): the beam sweeps while
-    /// held, so it no longer has to be forgiving on a single tap.
-    public var ropeCatch = 1.2
-    /// Half-angle of the tractor beam's cone, in radians: 6 degrees,
-    /// narrower than AstroSpike's 23 (Ian, 2026-10-17: "super narrow").
-    public var beamHalfAngle = 6.0 * Double.pi / 180
+    /// 0.75, down from 1.2 (2026-12-02): a thread, not a tube. A full hull
+    /// off the line misses; the beam sweeps while held, so a tap never had
+    /// to be this wide.
+    public var ropeCatch = 0.75
+    /// Half-angle of the tractor beam's cone, in radians: 4 degrees,
+    /// down from 6 (Ian, 2026-12-02: thinner). Narrower than AstroSpike's 23.
+    public var beamHalfAngle = 4.0 * Double.pi / 180
     /// Kept for existing tuning snapshots; tap casts now use full reach.
     public var ropeChargeSeconds = 0.35
-    /// How long a bot holds its beam on. A pilot's holds as long as the pad.
+    /// A rail grab, and how long a bot holds a wall whip. One press, then
+    /// it lets go: the wall pulls harder than the engine.
     public var ropeSeconds = 1.25
+    /// A ship hold. The pad used to keep it forever; it now breaks on its
+    /// own (Ian, 2026-12-02: don't cling).
+    public var shipRopeSeconds = 0.75
+    /// Letting go of a ship before this, measured from the catch, just
+    /// drops the line. After it the line is loaded: releasing whips the
+    /// holder, and riding the hold to `shipRopeSeconds` is the hard end
+    /// of that same whip.
+    public var ropeSafeSeconds = 0.34
+    /// What a loaded release does to the holder, slack to the cap. The
+    /// ship on the other end is left alone.
+    public var ropeSnapSpin = 11.0
+    public var ropeSnapYank = 0.4
+    public var ropeSnapStun = 0.4
+    public var ropeSnapDamage = 0.07
     /// Acceleration along a holding rope: the target's loss is the owner's
     /// gain, tick for tick.
     public var ropePull = 1.6

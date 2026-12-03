@@ -373,7 +373,7 @@ struct TrackPhysicsTests {
         #expect(race.state.deformation.deepest < 0.001)
     }
 
-    @Test("Nose first into a rail is dead, hurts the hull and dents the rail")
+    @Test("Nose first into a rail is dead and hurts the hull, and the rail stays put")
     func headOn() {
         var race = engine(flatTrack)
         let track = race.track
@@ -393,9 +393,7 @@ struct TrackPhysicsTests {
         let configuration = race.configuration
         #expect(abs(car.damage - (1.0 - TrackEngine.damageThreshold) * configuration.damagePerHit) < 1e-9)
         #expect(abs(simd_dot(car.velocity, spot.normal) - configuration.headOnRestitution) < 1e-3)
-        let dent = race.state.deformation.amount(.right, at: car.sampleIndex)
-        #expect(dent > 0.009)
-        #expect(race.state.deformation.left.allSatisfy { $0 == 0 })
+        #expect(race.state.deformation.deepest == 0)
     }
 
     @Test("A strike reports the angle it came in at, so the hand can go by it")
@@ -428,7 +426,7 @@ struct TrackPhysicsTests {
         #expect(abs(glance - 0.2 / (1.04 as Double).squareRoot()) < 1e-3)
     }
 
-    @Test("An oblique hit dents the rail but still costs no hull — only nose-first does")
+    @Test("An oblique hit costs no hull, and the rail stays put")
     func obliqueHit() {
         var race = engine(flatTrack)
         let track = race.track
@@ -448,8 +446,7 @@ struct TrackPhysicsTests {
         #expect(hits.count == 1)
         let car = race.state.player
         #expect(car.damage == 0)
-        let dent = race.state.deformation.amount(.right, at: car.sampleIndex)
-        #expect(dent > 0.001)
+        #expect(race.state.deformation.deepest == 0)
     }
 
     @Test("Damage never heals and saps thrust and steering, down to the floor")
@@ -478,7 +475,7 @@ struct TrackPhysicsTests {
         #expect(configuration.power(damage: 5) == configuration.powerAtWreck)
     }
 
-    @Test("Hammering one spot dents it to the cap and it stays dented")
+    @Test("Hammering one spot wears the hull to the cap and leaves the rail straight")
     func dentsStay() {
         var race = engine(flatTrack)
         let track = race.track
@@ -495,16 +492,8 @@ struct TrackPhysicsTests {
             }
         }
         #expect(reported == 12)
-        #expect(race.state.deformation.deepest == race.configuration.bendCap)
-        let revision = race.state.deformation.revision
-        let dented = race.state.deformation
-        // Park the ship: a lively head-on bounce would otherwise coast it
-        // back into a rail and dent somewhere new while we wait.
-        let rest = Spot(track, arc: arc, offset: 0)
-        race.place(0, at: rest.point, velocity: .zero)
-        for _ in 0 ..< 1200 { race.step(input: .idle(tick: 0)) }
-        #expect(race.state.deformation.right == dented.right)
-        #expect(race.state.deformation.revision >= revision)
+        #expect(race.state.deformation.deepest == 0)
+        #expect(race.state.deformation.revision == 0)
         #expect(race.state.player.damage == 1)
     }
 
@@ -793,20 +782,25 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].spin == 0)
     }
 
-    @Test("A graze catches close in: one hull radius off the line is held")
+    @Test("The beam is a thread: half a hull off the line catches, a full hull misses")
     func ropeCatchesAGraze() {
-        var race = chase(across: TrackConfiguration().shipRadius)
-        race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
-        #expect(race.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
+        let radius = TrackConfiguration().shipRadius
+        let press = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        var graze = chase(across: radius * 0.4)
+        graze.step(input: press, rivalInputs: [.idle(tick: 0)])
+        #expect(graze.lastEvents.contains { if case .ropeCast(0, .car(1), _, _) = $0 { return true }; return false })
+        var wide = chase(across: radius)
+        wide.step(input: press, rivalInputs: [.idle(tick: 0)])
+        #expect(wide.state.ropes.isEmpty)
     }
 
-    @Test("Further out the beam is a narrow cone: inside 6 degrees is held, 9 is a miss")
+    @Test("Further out the beam is a narrow cone: inside 2.5 degrees is held, 7 is a miss")
     func beamIsANarrowCone() {
         let degree = Double.pi / 180
-        var inside = chase(gap: 1.0, across: 1.0 * tan(5 * degree))
+        var inside = chase(gap: 1.0, across: 1.0 * tan(2.5 * degree))
         inside.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(inside.state.ropes.first?.target == .car(1))
-        var outside = chase(gap: 1.0, across: 1.0 * tan(9 * degree))
+        var outside = chase(gap: 1.0, across: 1.0 * tan(7 * degree))
         outside.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
         #expect(outside.state.ropes.isEmpty)
     }
@@ -855,23 +849,59 @@ struct TrackPhysicsTests {
         #expect(race.state.cars[1].speed < target - 0.3)
     }
 
-    @Test("A held beam lets go once the pair have closed up, and holds past a bot's ropeSeconds until then")
+    @Test("A held beam lets go once the pair have closed up, without whipping the holder")
     func ropeLetsGo() {
-        var race = chase(gap: 2.0, speed: 0)
-        race.configuration.ropePull = 0.3
+        var race = chase(gap: 1.2, speed: 0)
+        race.configuration.shipRopeSeconds = 8
+        race.configuration.ropePull = 0.6
         let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
         race.step(input: held, rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.first?.owner == 0)
-        var snapped = false
-        for tick in 0 ..< 400 {
+        var snappedClean = false
+        for _ in 0 ..< 600 {
             race.step(input: held, rivalInputs: [.idle(tick: 0)])
-            if Double(tick) * race.configuration.stepDuration < race.configuration.ropeSeconds + 0.1 {
-                #expect(!race.state.ropes.isEmpty, "a held beam let go at \(tick)")
+            if race.lastEvents.contains(.ropeSnapped(car: 0, target: .car(1))) {
+                snappedClean = race.state.ropes.isEmpty && race.state.cars[0].spin == 0 && race.state.cars[0].damage == 0
+                break
             }
-            if race.lastEvents.contains(.ropeSnapped(car: 0, target: .car(1))) { snapped = true }
         }
-        #expect(snapped)
+        #expect(snappedClean)
+    }
+
+    @Test("Letting go inside the safe window drops the line clean")
+    func earlyReleaseIsClean() {
+        var race = chase(gap: 1.2, speed: 0)
+        let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        race.step(input: held, rivalInputs: [.idle(tick: 0)])
+        race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
         #expect(race.state.ropes.isEmpty)
+        #expect(race.state.cars[0].spin == 0)
+        #expect(race.state.cars[0].stunSeconds == 0)
+        #expect(race.state.cars[0].damage == 0)
+    }
+
+    @Test("Holding a ship to the cap snaps harder than letting go in the loaded window")
+    func overholdSnapsHarderThanALateRelease() {
+        func spin(releaseAfter: Double?) -> Double {
+            var race = chase(gap: 1.4, speed: 0)
+            let held = PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+            race.step(input: held, rivalInputs: [.idle(tick: 0)])
+            let caught = race.state.elapsed
+            while !race.state.ropes.isEmpty, race.state.elapsed - caught < (releaseAfter ?? 100) {
+                race.step(input: held, rivalInputs: [.idle(tick: 0)])
+            }
+            if releaseAfter != nil, !race.state.ropes.isEmpty {
+                race.step(input: .idle(tick: 0), rivalInputs: [.idle(tick: 0)])
+            }
+            #expect(race.state.ropes.isEmpty)
+            #expect(race.state.cars[0].stunSeconds > 0)
+            #expect(race.state.cars[0].damage > 0)
+            return abs(race.state.cars[0].spin)
+        }
+        let late = spin(releaseAfter: 0.55)
+        let capped = spin(releaseAfter: nil)
+        #expect(late > 2, "a late release barely whipped: \(late)")
+        #expect(capped > late, "riding the cap (\(capped)) should out-spin a midway release (\(late))")
     }
 
     @Test("Caught on a beam, the bolt pad zaps the holder: the hold snaps, no bolt flies, the holder floods")
@@ -1386,7 +1416,7 @@ struct BermTests {
         #expect(turn < 1e-9)
         #expect(plainTurn > turn)
         #expect(bank.state.player.damage == 0)
-        #expect(bank.state.deformation.deepest > 0)
+        #expect(bank.state.deformation.deepest == 0)
         let (released, releasedAlong, releasedTurn) = ride(bank: true, steps: 240)
         let (_, _, plainReleasedTurn) = ride(bank: false, steps: 240)
         print("berm release: entry along 1.000, exit along \(releasedAlong), heading delta \(releasedTurn) rad vs plain \(plainReleasedTurn) rad")
@@ -1394,22 +1424,18 @@ struct BermTests {
         #expect(releasedTurn < plainReleasedTurn)
         #expect(!released.state.player.railContact)
         #expect(released.state.player.damage == 0)
-        #expect(released.state.deformation.deepest > 0)
+        #expect(released.state.deformation.deepest == 0)
     }
 
-    @Test("Stuffing a Gravity Berm nose first earns no drive and morphs the rail")
+    @Test("Stuffing a Gravity Berm nose first earns no drive and leaves the rail straight")
     func squareHit() {
         let (bank, _, _) = ride(bank: true, noseFirst: true)
         let (plain, _, _) = ride(bank: false, noseFirst: true)
         #expect(bank.state.player.speed < 1.2)
         #expect(bank.state.player.damage > 0)
         #expect(abs(bank.state.player.damage - plain.state.player.damage) < 0.01)
-        #expect(bank.state.deformation.deepest > 0)
-        #expect(bank.state.deformation.revision > 0)
-        let hasLeft = bank.state.deformation.left.contains(where: { $0 > 0 })
-        let side: RailSide = hasLeft ? .left : .right
-        let contact = (hasLeft ? bank.state.deformation.left.firstIndex(where: { $0 > 0 }) : bank.state.deformation.right.firstIndex(where: { $0 > 0 }))!
-        #expect(simd_distance(bank.track.railPoint(side, index: contact), bank.track.railPoint(side, index: contact, deformation: bank.state.deformation)) > 0)
+        #expect(bank.state.deformation.deepest == 0)
+        #expect(bank.state.deformation.revision == 0)
     }
 
     @Test("Repeated berm grinding cannot compound past the speed cap")
@@ -1437,8 +1463,7 @@ struct BermTests {
         }
         #expect(peak > race.configuration.terminalSpeed)
         #expect(race.state.player.damage == 0)
-        #expect(race.state.deformation.deepest > 0)
-        #expect(race.state.deformation.deepest <= race.configuration.bendCap)
+        #expect(race.state.deformation.deepest == 0)
     }
 
     @Test("A berm holds on the outside rail of corner sequences and leaves the rail where it is")
@@ -1524,7 +1549,7 @@ struct GravityRutTests {
         #expect(map.lanes(at: 10).count == 2)
     }
 
-    @Test("Ships racing across laps carve dynamic ruts into the track")
+    @Test("A race leaves the tarmac uncut")
     func shipsCarveRuts() {
         let track = TrackCatalog.track(id: "iansmaze")
         var engine = TrackEngine(track: track, laps: 1, pilots: 1)
@@ -1539,13 +1564,8 @@ struct GravityRutTests {
             engine.step(input: PlayerInput(tick: engine.state.tick, torque: 0, thrust: true))
         }
 
-        #expect(engine.state.rutMap.revision > 0)
-        let anyWear = (0 ..< track.samples.count).contains { sample in
-            (0 ..< TrackRutMap.binCount).contains { bin in
-                engine.state.rutMap.wear(at: sample, bin: bin) > 0
-            }
-        }
-        #expect(anyWear)
+        #expect(engine.state.rutMap.revision == 0)
+        #expect(engine.state.rutMap.wear.allSatisfy { $0 == 0 })
     }
 
     @Test("Low friction allows zero-gravity coasting with near-zero deceleration")
@@ -1580,10 +1600,10 @@ struct GravityRutTests {
         return (before, engine.state.player)
     }
 
-    @Test("A rut leans a ship toward its middle without shaking or turning it")
+    @Test("A painted rut does not grab the ship")
     func aRutIsFeltNotForced() {
         let (before, after) = steppedInRut(headingOffset: 0)
-        #expect(after.inRut)
+        #expect(!after.inRut)
         #expect(after.rutWobbleTicks == 0)
         #expect(after.heading == before.heading)
     }

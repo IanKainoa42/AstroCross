@@ -57,9 +57,10 @@ struct BotTacticsTests {
         #expect(input.torque != 0)
     }
     @Test func laserAndLassoActuallySpawn() {
-        // 0.0 is a laser window for car 1; 3.4 a lasso window it takes
-        // (1.2 is one of the two in five it lets go).
-        for attackTime in [0.0, 3.4] {
+        // 0.0 is a laser window for car 1. 6.0 is window 5: a lasso it
+        // takes, and one of the windows aimed dead on (1.2 is a lasso it
+        // lets go).
+        for attackTime in [0.0, 6.0] {
             var engine = CloseRacingFixtures.engine()
             CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
             CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
@@ -99,6 +100,35 @@ struct BotTacticsTests {
             if abs(atan2(sin(off), cos(off))) > 0.1 { wide += 1 }
         }
         #expect(wide == 4, "wide \(wide)")
+    }
+    @Test func mostShipLassosMiss() {
+        var chances = 0
+        var caught = 0
+        for window in 0 ..< 20 {
+            guard (window + 1) % 2 == 0 else { continue }
+            if (window / 2 + 1) % 5 < 2 { continue }
+            chances += 1
+            var engine = CloseRacingFixtures.engine()
+            CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 0.5)
+            CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.65, speed: 0.5)
+            engine.state.elapsed = (Double(window) + 0.5) * 1.1
+            var weapon = BotWeaponPlan()
+            for _ in 0 ..< 90 {
+                let input = weapon.apply(to: .idle(tick: engine.state.tick), route: nil,
+                    context: CloseRacingFixtures.context(engine))
+                engine.step(inputs: [0: .idle(tick: engine.state.tick), 1: input])
+                if engine.state.ropes.contains(where: { rope in
+                    guard rope.owner == 1, case .car = rope.target else { return false }
+                    return true
+                }) {
+                    caught += 1
+                    break
+                }
+            }
+        }
+        #expect(chances >= 6)
+        #expect(caught >= 1, "a dead-on window never connected")
+        #expect(caught * 3 <= chances, "caught \(caught) of \(chances)")
     }
     @Test func aPassedUpLassoFiresNothing() {
         var engine = CloseRacingFixtures.engine()

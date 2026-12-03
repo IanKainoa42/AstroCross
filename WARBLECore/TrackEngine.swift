@@ -49,11 +49,6 @@ public struct TrackEngine: Sendable {
     /// Harder hits cost more than their speed alone: 1 at a unit closing
     /// speed, three quarters at half of it, capped at double.
     static func impactWeight(_ closing: Double) -> Double { min(2, 0.5 + 0.5 * closing) }
-    /// Smallest dent worth pressing into a rail. A shallow berm ride must
-    /// still leave a mark (`BermTests`), so this stays low; `bendRadius`
-    /// is what keeps a light touch from reading as a nick.
-    static let dentFloor = 0.0002
-    static let bendThreshold = 0.1
     static let headOnDamageLow = 0.75
     static let headOnDamageHigh = 0.95
     static let strikeThreshold = 0.12
@@ -1121,9 +1116,9 @@ public struct TrackEngine: Sendable {
     }
 
     /// Rails, then laps. The per-ship work is `Self.settle`, pure; this
-    /// applies what that tick did to the things every ship shares -- the rail
-    /// it dented, the rut it wore, the flag it took -- before the next ship
-    /// on the grid is settled against them.
+    /// applies what that tick did to the things every ship shares -- the flag
+    /// it took -- before the next ship on the grid is settled against them.
+    /// Rails stay as authored and the tarmac is not carved (wire v74).
     private mutating func settle(car index: Int, events: inout [TrackEvent]) {
         guard !state.cars[index].wrecked else { return }
         let settled = Self.settle(
@@ -1138,19 +1133,6 @@ public struct TrackEngine: Sendable {
             elapsed: state.elapsed
         )
         events += settled.events
-        if let bend = settled.bend {
-            state.deformation.bend(
-                bend.side,
-                around: bend.sampleIndex,
-                by: bend.amount,
-                radius: configuration.bendRadius,
-                cap: configuration.bendCap,
-                track: track
-            )
-        }
-        if let wear = settled.wear {
-            state.rutMap.deposit(around: wear.sampleIndex, normalizedOffset: wear.normalizedOffset, amount: wear.amount, radius: wear.radius)
-        }
         if settled.finished {
             state.finishOrder.append(index)
             let place = state.finishOrder.count
@@ -1203,15 +1185,13 @@ public struct TrackEngine: Sendable {
         track: TrackGeometry,
         configuration: TrackConfiguration,
         deformation: RailDeformation,
-        rutMap: TrackRutMap,
+        rutMap _: TrackRutMap,
         phase: RacePhase,
         lapsToWin: Int,
         elapsed: Double
     ) -> SettledShip {
         var car = ship
         var events: [TrackEvent] = []
-        var bend: RailBend?
-        var wear: RutWear?
         var finished = false
         // A berm's drive stops at a fifth over terminal speed, but a berm
         // never brakes: a ship that came in faster than that keeps what it
@@ -1244,7 +1224,6 @@ public struct TrackEngine: Sendable {
                     into: into,
                     track: track,
                     configuration: configuration,
-                    bend: &bend,
                     events: &events
                 )
                 // A rail face turned back against the run is a tooth: the
@@ -1406,51 +1385,6 @@ public struct TrackEngine: Sendable {
             }
         }
 
-        // A rut is as wide as a hull whatever the road's width, so its
-        // radius in bins moves with the road.
-        let rutRadius = max(1.5, min(4.0, configuration.rutHalfWidth / (halfWidth / Double(TrackRutMap.centerBin))))
-
-        var currentlyInRut = false
-
-        if !car.railContact, phase == .racing || phase == .finished {
-            // A rut is felt, not forced. It leans a ship toward its middle
-            // with a soft damped spring, sideways only -- it never turns the
-            // nose or bends the path -- and only while the ship is flown
-            // along it. Point the nose across and it lets go.
-            if let rut = rutMap.rutChannel(at: placement.sampleIndex, normalizedOffset: normU, reach: rutRadius + 1) {
-                let deltaOffset = rut.centerOffset * halfWidth - placement.offset
-                let nose = SIMD2(cos(car.heading), sin(car.heading))
-                let hold = TrackGeometry.smoothstep(0.80, 0.97, abs(simd_dot(nose, placement.tangent)))
-                let grip = configuration.rutGrip * min(1.0, rut.wear) * hold
-                if grip > 0 {
-                    currentlyInRut = true
-                    let stiffness = 12.0 * grip
-                    let damping = 1.4 * stiffness.squareRoot()
-                    let lateral = simd_dot(car.velocity, placement.normal)
-                    car.velocity += placement.normal * ((deltaOffset * stiffness - lateral * damping) * dt)
-
-                    // The reward for sitting in it: drive along the groove.
-                    if abs(deltaOffset) < 0.5 * configuration.rutHalfWidth {
-                        let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-                        if car.speed < cap, car.speed > 1e-6 {
-                            let boost = configuration.rutDrive * min(1.0, rut.wear) * hold * configuration.thrustAcceleration * dt
-                            car.velocity *= min(cap, car.speed + boost) / car.speed
-                        }
-                    }
-                }
-            }
-            // No shake: the wobble fields stay on the wire, at rest.
-            car.rutWobbleTicks = 0
-            car.rutWobbleIntensity = 0
-            car.inRut = currentlyInRut
-
-            // Carve wear into the tarmac
-            let thrustFactor = car.thrusting ? 2.2 : 1.0
-            let slipFactor = 1.0 + min(2.0, abs(car.heading - atan2(car.velocity.y, car.velocity.x)))
-            let wearAmount = configuration.rutWearRate * (dt / (1.0 / 120.0)) * thrustFactor * slipFactor
-            wear = RutWear(sampleIndex: placement.sampleIndex, normalizedOffset: normU, amount: wearAmount, radius: rutRadius)
-        }
-
         // Center Berm Ridge: provides banking grip and drive along the inside line of corners
         // A painted one on a straight holds the middle of the road instead
         // of a corner's inside line.
@@ -1525,7 +1459,7 @@ public struct TrackEngine: Sendable {
         if track.berm(side, at: placement.sampleIndex) > 0, car.speed > bermCap {
             car.velocity *= bermCap / car.speed
         }
-        return SettledShip(car: car, events: events, bend: bend, wear: wear, finished: finished)
+        return SettledShip(car: car, events: events, finished: finished)
     }
 
     /// A ship on a rail has its nose drawn along it, the way it is heading,
@@ -1560,7 +1494,6 @@ public struct TrackEngine: Sendable {
         into: Double,
         track: TrackGeometry,
         configuration: TrackConfiguration,
-        bend: inout RailBend?,
         events: inout [TrackEvent]
     ) {
         let b = track.berm(side, at: placement.sampleIndex)
@@ -1631,13 +1564,6 @@ public struct TrackEngine: Sendable {
         // to still be called a glance dents the rail (below) but is free.
         let damageFactor = TrackGeometry.smoothstep(Self.headOnDamageLow, Self.headOnDamageHigh, angle)
         car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * damageFactor * Self.impactWeight(into))
-
-        // Harder and squarer bends more: a glance nudges the rail, a square
-        // hit at speed reshapes it for everyone's next lap.
-        let dent = configuration.bendPerHit * max(0, into - Self.bendThreshold) * (0.1 + 0.9 * headOn * headOn)
-        if dent > Self.dentFloor {
-            bend = RailBend(side: side, sampleIndex: placement.sampleIndex, amount: dent)
-        }
 
         // One report per contact, plus one per fresh kick while grinding
         // along a rail, so a rhythm section sounds like rhythm.

@@ -141,7 +141,9 @@ final class TrackScene: SKScene {
     lazy var ropeNode: SKShapeNode = {
         let node = SKShapeNode()
         node.strokeColor = Self.ropeColor
-        node.glowWidth = 2
+        node.glowWidth = 0.6
+        node.lineWidth = 0.8
+        node.lineCap = .round
         node.zPosition = 19
         return node
     }()

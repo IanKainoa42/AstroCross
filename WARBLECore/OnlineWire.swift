@@ -187,7 +187,13 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// scaling). Built-in rhythms and blueprints keep their old geometry, but
     /// the physics configuration and a custom track's lay-out changed, so an
     /// older peer would fly different tracks.
-    public static let currentVersion: UInt16 = 72
+    /// 73: a thinner tractor beam, ship holds capped at `shipRopeSeconds`,
+    /// and a late or overlong release whips the holder. An older peer would
+    /// catch, cling, and let go on different rules.
+    /// 74: rails no longer bend and ruts are neither carved nor felt. An
+    /// older peer would be racing a different track by the end of a lap,
+    /// and would still be shipping the wear that used to clog the link.
+    public static let currentVersion: UInt16 = 74
 
     public var version: UInt16
     public var sequence: UInt64

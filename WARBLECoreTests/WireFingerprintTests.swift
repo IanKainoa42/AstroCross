@@ -61,6 +61,8 @@ import simd
         70: "457e18f3a505fd69",
         71: "4407e65a11ce8494",
         72: "da357991cbf94403",
+        73: "3bb2969b0b91729e",
+        74: "83c6fe165fb85a3d",
     ]
 
     @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {

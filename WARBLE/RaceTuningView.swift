@@ -136,28 +136,10 @@ struct RaceTuningView: View {
                             readout: { "\(Int(($0 * 100).rounded()))%" },
                             detail: "Share of your along-rail speed you keep after a square rail hit."
                         )
-                        TuningSlider(
-                            title: "Bend per hit",
-                            value: $tuning.bendPerHit,
-                            range: 0 ... 0.15,
-                            step: 0.001,
-                            readout: { $0.formatted(.number.precision(.fractionLength(3))) },
-                            detail: "How deep a rail dents each time something slams it."
-                        )
                     }
                 }
-                GroupBox("Gravity Ruts, Berms & Kickers") {
+                GroupBox("Berms & Kickers") {
                     VStack(spacing: 14) {
-                        TuningSlider(
-                            title: "Rut wear rate",
-                            value: $tuning.rutWearRate,
-                            range: 0.001 ... 0.02,
-                            step: 0.001,
-                            readout: { $0.formatted(.number.precision(.fractionLength(3))) },
-                            detail: "How fast ships carve grooves into the track as laps go by."
-                        )
-                        TuningSlider(title: "Rut groove grip", value: $tuning.rutGrip, range: 0 ... 1, step: 0.05, detail: "How firmly a carved groove holds your ship in its line.")
-                        TuningSlider(title: "Rut drive boost", value: $tuning.rutDrive, range: 0 ... 0.3, step: 0.02, detail: "Extra speed you carry while riding a carved groove.")
                         TuningSlider(title: "Outside berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "Pink berm (banked outer rail): how much of the rebound it soaks up instead of bouncing you.")
                         TuningSlider(title: "Outside berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02, detail: "Pink berm: extra along-rail speed you carry riding it.")
                         TuningSlider(title: "Outside berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "Pink berm: how hard it pulls a riding ship against the rail.")

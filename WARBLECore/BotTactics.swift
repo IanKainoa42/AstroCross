@@ -26,14 +26,20 @@ enum BotCatchUp {
     }
 }
 
-/// Aim, then press the same beam pad a human pilot has, and hold it for
-/// `ropeSeconds` once it catches.
+/// Aim, then press the same beam pad a human pilot has. A wall whip is
+/// held for `ropeSeconds`. A ship is held through the safe window, and one
+/// catch in four is clung to until the line breaks.
 struct BotWeaponPlan: Sendable {
     private var target: RopeTarget?
     private var began = 0.0
     private var nextAction = 0.0
+    /// Radians off the ship's middle this lasso is aimed. Zero is a fair
+    /// catch; anything else sits outside the beam.
+    private var aimBias = 0.0
     /// When the beam caught, while it holds.
     private var holding: Double?
+    /// Extra seconds past the safe window on this catch. Zero lets go clean.
+    private var overstay = 0.0
     /// When some ship's beam caught this bot, while it holds.
     private var held: Double?
     /// Bolts taken so far; two in five are pulled off the target.
@@ -42,6 +48,20 @@ struct BotWeaponPlan: Sendable {
     private var pullTicks = 0
     private var pullTorque = 0.0
     private(set) var maneuver: BotManeuver?
+
+    /// Heading error a ship lasso settles to before the pad goes down.
+    /// Wider than this and the press is still sweeping through the target.
+    static let lassoSettle = 0.02
+
+    /// Radians off the target's middle. Dead on for one window in five;
+    /// otherwise 10°–14°, outside the beam, so the press misses.
+    static func lassoBias(car: Int, window: Int) -> Double {
+        let roll = (window &* 3 &+ car &* 5) % 5
+        if roll == 0 { return 0 }
+        let side = (window &+ car) % 2 == 0 ? 1.0 : -1.0
+        let degrees = 10.0 + Double((window &* 7 &+ car) % 5)
+        return side * degrees * .pi / 180
+    }
 
     mutating func apply(to original: PlayerInput, route: BotRoute?, context c: BotContext) -> PlayerInput {
         var input = original
@@ -64,9 +84,18 @@ struct BotWeaponPlan: Sendable {
         held = nil
         if c.state.ropes.contains(where: { $0.owner == c.carIndex }) {
             target = nil
+            if holding == nil {
+                holding = c.state.elapsed
+                let tick = Int((c.state.elapsed / c.configuration.stepDuration).rounded())
+                overstay = (tick &+ c.carIndex &* 3) % 4 == 0 ? 0.55 : 0
+            }
             let since = holding ?? c.state.elapsed
-            holding = since
-            input.rope = c.state.elapsed - since < c.configuration.ropeSeconds
+            let ship = c.state.ropes.contains { rope in
+                guard rope.owner == c.carIndex, case .car = rope.target else { return false }
+                return true
+            }
+            let limit = ship ? c.configuration.ropeSafeSeconds + overstay : c.configuration.ropeSeconds
+            input.rope = c.state.elapsed - since < limit
             nextAction = c.state.elapsed + 1.0
             return input
         }
@@ -98,25 +127,46 @@ struct BotWeaponPlan: Sendable {
                 nextAction = c.state.elapsed + 0.5
                 return input
             }
-            let actual = TrackEngine.castRope(from: c.carIndex, charge: 1, state: c.state,
-                track: c.track, configuration: c.configuration)
-            let aimed: Bool
-            switch (wanted, actual.target) {
-            case (.car(let a), .car(let b)): aimed = a == b
-            case (.wall(let a), .wall(let b)): aimed = simd_distance(a,b) < 0.18
-            default: aimed = false
+            let direction = point - c.car.position
+            let error = atan2(sin(atan2(direction.y, direction.x) - c.car.heading),
+                              cos(atan2(direction.y, direction.x) - c.car.heading))
+            // A wall whip waits until the cast is on the anchor. A ship lasso
+            // presses when the nose reaches its aim, usually wide of the hull,
+            // and does not sweep the beam across them on the way.
+            let linedUp: Bool
+            var steer = error
+            switch wanted {
+            case .wall:
+                let actual = TrackEngine.castRope(from: c.carIndex, charge: 1, state: c.state,
+                    track: c.track, configuration: c.configuration)
+                if case .wall(let anchor) = actual.target, simd_distance(anchor, point) < 0.18 {
+                    linedUp = true
+                } else {
+                    linedUp = false
+                }
+            case .car:
+                steer = atan2(sin(error - aimBias), cos(error - aimBias))
+                linedUp = abs(steer) < Self.lassoSettle
             }
-            if aimed {
+            if linedUp {
+                // A wide ship aim that lands on the rail is a flub, not a
+                // wall whip. Pressing there is how a miss turned into a latch.
+                if case .car = wanted {
+                    let actual = TrackEngine.castRope(from: c.carIndex, charge: 1, state: c.state,
+                        track: c.track, configuration: c.configuration)
+                    if case .wall = actual.target {
+                        target = nil
+                        nextAction = c.state.elapsed + 0.8
+                        return input
+                    }
+                }
                 input.rope = true
                 target = nil
                 nextAction = c.state.elapsed + 1.5
                 maneuver = { if case .wall = wanted { return .wallSwing }; return .shipLasso }()
                 return input
             }
-            let direction = point - c.car.position
-            let error = atan2(sin(atan2(direction.y, direction.x) - c.car.heading),
-                              cos(atan2(direction.y, direction.x) - c.car.heading))
-            input.torque = max(-1, min(1, error / max(0.001, c.configuration.torqueRate * c.configuration.turnBoost * c.configuration.stepDuration)))
+            input.torque = max(-1, min(1, steer / max(0.001, c.configuration.torqueRate * c.configuration.turnBoost * c.configuration.stepDuration)))
             input.thrust = abs(error) < 0.25 && original.thrust
             input.tractor = false
             return input
@@ -139,7 +189,9 @@ struct BotWeaponPlan: Sendable {
                     nextAction = c.state.elapsed + c.configuration.ropeSeconds + 1.0
                     return input
                 }
-                target = .car(index); began = c.state.elapsed
+                target = .car(index)
+                began = c.state.elapsed
+                aimBias = Self.lassoBias(car: c.carIndex, window: window)
                 return apply(to: input, route: route, context: c)
             } else if distance < 1.2 {
                 // The cast above means dead on, so a bot that fired on it
