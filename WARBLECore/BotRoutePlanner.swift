@@ -89,7 +89,7 @@ enum BotRoutePlanner {
             routes.append(BotRoute(maneuver: c.track.centerOffset(at: index) >= 0 ? .bermLeft : .bermRight,
                 normalizedOffset: max(-1, min(1, c.track.centerOffset(at: index) / width)), anchor: nil, utility: 0))
         }
-        if let rut = c.state.rutMap.rutChannel(at: index, normalizedOffset: 0, reach: 20), rut.wear > 0.05 {
+        if c.state.rutMap.revision > 0, let rut = c.state.rutMap.rutChannel(at: index, normalizedOffset: 0, reach: 20), rut.wear > 0.05 {
             routes.append(BotRoute(maneuver: .rut, normalizedOffset: rut.centerOffset, anchor: nil, utility: 0))
         }
         // At most one wall candidate per pass keeps forecasting bounded even on rich terrain.

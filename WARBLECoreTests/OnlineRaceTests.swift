@@ -274,10 +274,9 @@ import simd
     }
 
     @Test func railAndRutPacketsStayBoundedAndAddUpToTheHostsTrack() throws {
-        // A full field worn into Serpent for a minute. Every dent ever made
-        // went four times a second until wire v36: past 100 KB a packet late
-        // in a race, over Game Center's reliable ceiling, and the backlog
-        // held up the guest's pads behind it.
+        // A full field on Serpent. Rails and ruts no longer change, so the
+        // wear stream stays quiet. Packet size for a synthetic full map is
+        // pinned by WearPacketCapTests.
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "serpent"
         tuning.rivalCount = 7
@@ -290,7 +289,7 @@ import simd
         var guestRails = RailDeformation(sampleCount: tuning.track.samples.count)
         var guestRuts = TrackRutMap(sampleCount: tuning.track.samples.count)
         var railPackets = 0
-        for tick in 1 ... 120 * 60 {
+        for tick in 1 ... 120 * 2 {
             engine.step(inputs: [:])
             if tick % 30 == 0 {
                 let dented = RailSnapshot(engine.state.deformation, since: sentRails, inputTicks: [1: UInt64(tick)])
@@ -316,7 +315,9 @@ import simd
                 }
             }
         }
-        #expect(railPackets > 10, "the field should have dented the rails")
+        #expect(railPackets == 0)
+        #expect(engine.state.deformation.deepest == 0)
+        #expect(engine.state.rutMap.wear.allSatisfy { $0 == 0 })
         let host = engine.state.deformation
         #expect(guestRails.revision == host.revision)
         for index in host.left.indices {

@@ -299,7 +299,7 @@ extension TrackScene {
             }
         }
         ropeNode.path = ropes
-        ropeNode.lineWidth = .random(in: 1.5 ... 2.5)
+        ropeNode.lineWidth = 0.8
     }
 
     /// While ready: the tractor beam's exact catch volume off the nose -- a

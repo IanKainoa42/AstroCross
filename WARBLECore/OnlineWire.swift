@@ -198,7 +198,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// expects of it. Delta residuals are Int32 varints, not Int16: the packed
     /// words (stun, damage, spin, flags) moved by more than an Int16 holds and
     /// forced a keyframe each time.
-    public static let currentVersion: UInt16 = 74
+    /// 75: a thinner tractor beam with ship holds capped at `shipRopeSeconds`
+    /// (a late release whips the holder), and rails no longer bend or cut
+    /// ruts. An older peer would catch, cling, and still be shipping the
+    /// wear that used to clog the link.
+    public static let currentVersion: UInt16 = 75
 
     public var version: UInt16
     public var sequence: UInt64

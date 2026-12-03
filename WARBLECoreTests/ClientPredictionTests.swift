@@ -451,10 +451,8 @@ private struct Table {
     }
 
     @Test func theGuestRidesTheDentItJustMadeUntilTheHostConfirmsIt() {
-        // Rails and ruts from the host only every half second: between two,
-        // the guest's own dents and wear stay in its copies across
-        // reconciliations, so its ship rides them as the host's does. Each
-        // packet then takes them over, and nothing changes under the ship.
+        // The race no longer dents rails or cuts ruts. The guest's copies
+        // stay flat with the host's across reconciliations.
         let tuning = soloTuning("serpent")
         var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
@@ -491,8 +489,10 @@ private struct Table {
             }
         }
         #expect(struck)
-        #expect(predictor.deformation.deepest > 0)
-        #expect(predictor.deformation == host.state.deformation, "the last packet carried every dent, and took them over")
+        #expect(predictor.deformation.deepest == 0)
+        #expect(host.state.deformation.deepest == 0)
+        #expect(predictor.deformation == host.state.deformation)
+        #expect(predictor.rutMap.wear == host.state.rutMap.wear)
     }
 
     @Test func rutDeltasAddUpToTheHostsMap() throws {
@@ -502,7 +502,7 @@ private struct Table {
         var guest = TrackRutMap(sampleCount: tuning.track.samples.count)
         var sent: TrackRutMap?
         var deltas: [RutSnapshot] = []
-        for tick in 0 ..< 120 * 45 {
+        for tick in 0 ..< 120 * 2 {
             host.step(input: pads(tick: tick))
             if tick % 120 == 119 {
                 let carved = RutSnapshot(host.state.rutMap, since: sent)
@@ -519,15 +519,14 @@ private struct Table {
                 guest = received.applied(to: guest)
             }
         }
-        #expect(host.state.rutMap.wear.contains { $0 > 0.05 }, "the ovals should have carved a groove by now")
+        #expect(host.state.rutMap.wear.allSatisfy { $0 == 0 })
         let whole = RutSnapshot(host.state.rutMap).applied(to: TrackRutMap(sampleCount: tuning.track.samples.count))
         #expect(guest.wear == whole.wear, "deltas in order rebuild the whole map")
         #expect(guest.revision == host.state.rutMap.revision)
         for (index, level) in guest.wear.enumerated() {
             #expect(abs(level - host.state.rutMap.wear[index]) <= 1.5 / 65535 / 2 + 1e-6)
         }
-        #expect(deltas.count > 1)
-        #expect(deltas.last!.indices.count < whole.wear.filter { $0 > 0 }.count, "a delta is smaller than the map")
+        #expect(deltas.isEmpty)
     }
 
     // MARK: Bookkeeping
