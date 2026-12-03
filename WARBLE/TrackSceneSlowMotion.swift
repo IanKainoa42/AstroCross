@@ -149,12 +149,12 @@ extension TrackScene {
         guard configuration.sprintStraights, configuration.sprintSpeed > configuration.baseSpeed else { return }
         let zone = track.sprintZone
         let count = min(zone.count, track.samples.count)
-        guard count > 2, zone.contains(where: { $0 > 0.02 }) else { return }
+        guard count > 2, zone.contains(where: { $0 > 0.55 }) else { return }
         let path = CGMutablePath()
         var index = 0
         while index < count {
             let at = index % count
-            guard zone[at] > 0.02 else { index += 1; continue }
+            guard zone[at] > 0.55 else { index += 1; continue }
             let i0 = at
             let i1 = (at + 1) % count
             let s0 = track.samples[i0]
@@ -183,7 +183,7 @@ extension TrackScene {
         trackLayer.addChild(wash)
 
         for bucket in 0 ..< 4 {
-            let lo = Double(bucket) * 0.25 + 0.02
+            let lo = 0.55 + Double(bucket) * 0.11
             let hi = lo + 0.25
             let overlay = CGMutablePath()
             for index in 0 ..< count {

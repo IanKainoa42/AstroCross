@@ -525,12 +525,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// default, so an engine built without tuning flies at full speed.
     /// Most of a race flies at this clock: slow motion.
     public var baseSpeed = 1.0
-    /// The clock on a sprint straight: full speed (Ian, 2026-11-29: "most of
-    /// the race slow mo with some longer straights get a sprint full speed").
+    /// The clock on this track's straightest road. The sharpest bend is
+    /// `TrackEngine.cornerClock` (half speed); everything between is the
+    /// road's own bend, not a straight-or-not switch.
     public var sprintSpeed = 1.0
     public var sprintStraights = false
-    /// Game seconds to ease up to the sprint clock, and back down to slow
-    /// motion before the corner (`TrackGeometry.sprintBrake` road ahead of it).
+    /// Game seconds to ease toward a straighter clock, and back down into a bend.
     public var sprintUpSeconds = 0.5
     public var sprintDownSeconds = 0.35
     /// How much of the slow base clock the steering makes up: torque per

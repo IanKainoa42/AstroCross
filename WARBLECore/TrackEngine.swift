@@ -304,7 +304,7 @@ public struct TrackEngine: Sendable {
         to next: TrackGeometry.RhythmPocket,
         aim: TrackBlueprint.ThrowAim
     ) -> TossFlight? {
-        let launchIndex = throwRampSamples(on: track, from: pin, to: next)?.exit ?? pin.sampleIndex
+        let launchIndex = takeoffIndex(on: track, pocket: pin)
         let sample = track.samples[launchIndex]
         let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
         let toss = TrackGeometry.Toss(
@@ -318,8 +318,9 @@ public struct TrackEngine: Sendable {
         let radius = configuration.shipRadius
         let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
         let heading = throwAimDirection(aim, tangent: sample.tangent, normal: sample.normal)
-        let entry = track.samples[next.sampleIndex]
-        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
+        let entry = track.samples[landingIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
         let path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
@@ -340,8 +341,9 @@ public struct TrackEngine: Sendable {
         )
         guard simd_length_squared(throwDir) > 1e-9 else { return nil }
         let heading = throwDir
-        let entry = track.samples[next.sampleIndex]
-        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: next.sampleIndex) - radius))
+        let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
+        let entry = track.samples[landingIndex]
+        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
         let path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
@@ -354,7 +356,8 @@ public struct TrackEngine: Sendable {
         to next: TrackGeometry.RhythmPocket
     ) -> TossFlight? {
         guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
-        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
+        let lip = takeoffIndex(on: track, pocket: pin)
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: lip)
     }
 
     /// Map overlay and aim tuning: laid toss + coasting preview, no engine sim.
@@ -380,14 +383,87 @@ public struct TrackEngine: Sendable {
         return builderThrowFlightFast(on: track, from: pin, to: next, aim: aim)
     }
 
+    /// The crest of a pocket: where its rail sticks out furthest. That is
+    /// the takeoff the arrow is drawn from.
+    public static func takeoffIndex(on track: TrackGeometry, pocket: TrackGeometry.RhythmPocket) -> Int {
+        let count = track.samples.count
+        let pin = pocket.sampleIndex
+        let side = pocket.side
+        var best = pin
+        var bestWidth = track.halfWidth(side, index: pin)
+        func consider(_ index: Int) {
+            let width = track.halfWidth(side, index: index)
+            if width > bestWidth + 1e-6 {
+                bestWidth = width
+                best = index
+            }
+        }
+        func step(from: Int, to: Int) -> Double {
+            var run = track.samples[to].arcLength - track.samples[from].arcLength
+            if run <= 0 { run += track.totalLength }
+            return run
+        }
+        var index = pin
+        var walked = 0.0
+        while walked < 2 {
+            let next = (index + 1) % count
+            if walked > 0.02, track.berm(side, at: next) < 0.08 { break }
+            walked += step(from: index, to: next)
+            index = next
+            consider(index)
+        }
+        index = pin
+        walked = 0
+        while walked < 2 {
+            let prev = (index + count - 1) % count
+            if walked > 0.02, track.berm(side, at: prev) < 0.08 { break }
+            walked += step(from: prev, to: index)
+            index = prev
+            consider(index)
+        }
+        return best
+    }
+
+    /// Halfway down the landing face: midway from where that pocket's berm
+    /// starts upstream to the pin at the bottom of the valley.
+    static func halfwayDownLanding(on track: TrackGeometry, pin: Int, side: RailSide) -> Int {
+        let count = track.samples.count
+        func step(from: Int, to: Int) -> Double {
+            var run = track.samples[to].arcLength - track.samples[from].arcLength
+            if run <= 0 { run += track.totalLength }
+            return run
+        }
+        var index = pin
+        var face = 0.0
+        while face < 2.5 {
+            let prev = (index + count - 1) % count
+            if face > 0.02, track.berm(side, at: prev) < 0.08 { break }
+            face += step(from: prev, to: index)
+            index = prev
+        }
+        guard face > 1e-3 else { return pin }
+        let target = face * 0.5
+        var back = 0.0
+        index = pin
+        while back < target {
+            let prev = (index + count - 1) % count
+            let run = step(from: prev, to: index)
+            if back + run >= target { return prev }
+            back += run
+            index = prev
+        }
+        return index
+    }
+
     static func landingTarget(
         on track: TrackGeometry,
         pocket: TrackGeometry.RhythmPocket,
         side: RailSide,
         configuration: TrackConfiguration
     ) -> (point: SIMD2<Double>, tangent: SIMD2<Double>) {
-        let sample = track.samples[pocket.sampleIndex]
-        let point = sample.point + sample.normal * (side.sign * (track.halfWidth(side, index: pocket.sampleIndex) - configuration.shipRadius))
+        let index = halfwayDownLanding(on: track, pin: pocket.sampleIndex, side: side)
+        let sample = track.samples[index]
+        let point = sample.point + sample.normal * (side.sign * (track.halfWidth(side, index: index) - configuration.shipRadius))
         return (point, sample.tangent)
     }
 
@@ -656,10 +732,13 @@ public struct TrackEngine: Sendable {
         state.timeScale = Self.eased(state.timeScale, toward: timeScaleTarget, configuration: configuration)
     }
 
-    /// One tick of the clock's ease: up to the sprint clock over
-    /// `sprintUpSeconds`, back down over `sprintDownSeconds` of game time.
+    /// Half speed: the clock on this track's sharpest bend.
+    public static let cornerClock = 0.5
+
+    /// One tick of the clock's ease: up to full speed over `sprintUpSeconds`,
+    /// back toward a bend over `sprintDownSeconds` of game time.
     static func eased(_ scale: Double, toward target: Double, configuration: TrackConfiguration) -> Double {
-        let gap = max(0.01, abs(configuration.sprintSpeed - configuration.baseSpeed))
+        let gap = max(0.01, abs(configuration.sprintSpeed - Self.cornerClock))
         let dt = configuration.stepDuration
         if scale > target {
             return max(target, scale - gap * dt / max(dt, configuration.sprintDownSeconds))
@@ -667,9 +746,10 @@ public struct TrackEngine: Sendable {
         return min(target, scale + gap * dt / max(dt, configuration.sprintUpSeconds))
     }
 
-    /// The clock this tick eases toward: between slow motion and full speed by
-    /// how much green is under every pilot still racing (bots never count).
-    /// The weakest pilot sets the pace so nobody's corner is sped up alone.
+    /// The clock this tick eases toward. Straightness of the road under every
+    /// pilot still racing (bots never count): 1 is full speed, 0 is half
+    /// speed. The pilot in the tighter bend sets the pace, so nobody's
+    /// corner is sped up alone.
     public var timeScaleTarget: Double {
         Self.timeScaleTarget(state: state, track: track, configuration: configuration, pilots: humanSeats)
     }
@@ -691,8 +771,8 @@ public struct TrackEngine: Sendable {
             share = min(share, strength)
         }
         guard racing else { return configuration.baseSpeed }
-        let span = configuration.sprintSpeed - configuration.baseSpeed
-        return configuration.baseSpeed + span * share
+        let span = configuration.sprintSpeed - Self.cornerClock
+        return Self.cornerClock + span * share
     }
 
     /// Every ship is in: over the line or wrecked. Nothing left to race.

@@ -30,7 +30,8 @@ extension TrackGeometry {
 
     /// A pocket's throw: riding `side`, leaving it launches the ship off
     /// the lip at `pitch` (radians off the road, away from `side`), turned
-    /// `strength` of the way there. `landing` is the next pocket's pin.
+    /// `strength` of the way there. `landing` is the next pocket's pin, the
+    /// bottom of that valley. The ship is set down halfway down the face.
     public struct Toss: Equatable, Sendable {
         public var side: RailSide
         public var landing: Int
@@ -690,9 +691,13 @@ extension TrackGeometry {
             }
             guard strength > 0 else { continue }
             let landing = sampleAtLaid(to.at)
+            // The lip is the face on the way out of the pocket, not the
+            // trough. A ship in the bottom rides the berm; it leaves at the crest.
+            let lipFrom = from.at + half * 0.35
+            let lipTo = from.at + half + bermLead
             for index in 0 ..< count {
                 let s = samples[index].arcLength / scale
-                for u in [s - laidLength, s, s + laidLength] where u >= from.at - half && u <= from.at + half + bermLead {
+                for u in [s - laidLength, s, s + laidLength] where u >= lipFrom && u <= lipTo {
                     toss[index] = Toss(side: from.side, landing: landing, landingSide: to.side, strength: min(1, strength), pitch: min(maxTossPitch, pitch))
                 }
             }

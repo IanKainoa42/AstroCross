@@ -83,8 +83,8 @@ extension TrackScene {
                 chunk.paintings.forEach { $0.sprite.zPosition += Self.deckLift }
                 chunk.loose.forEach { $0.zPosition += Self.deckLift }
                 chunk.slopeMarks.zPosition += Self.deckLift
-                // A field throws light, not shade, down onto the road.
-                chunk.shadow.fillColor = Self.deckLatticeColor.withAlphaComponent(0.10)
+                // Shade on the road and the ships under the deck, one way.
+                chunk.shadow.fillColor = SKColor(white: 0, alpha: 0.45)
                 chunk.shadow.strokeColor = .clear
                 chunk.shadow.zPosition = Self.deckLift - 1
                 trackLayer.addChild(chunk.shadow)
@@ -92,8 +92,8 @@ extension TrackScene {
                 chunk.halo.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.40 * FeatureInk.glow)
                 chunk.halo.lineWidth = stroke(0.06, atLeast: 3)
                 chunk.lattice.run(.repeatForever(.sequence([
-                    .fadeAlpha(to: 1, duration: 1.1),
-                    .fadeAlpha(to: 0.45, duration: 1.1),
+                    .fadeAlpha(to: 1, duration: 1.6),
+                    .fadeAlpha(to: 0.78, duration: 1.6),
                 ])))
             }
             // Shells sit dark; only a ship riding them lights them (`ledGlow`).
@@ -552,8 +552,8 @@ extension TrackScene {
         chunk.rutLips.lineJoin = .round
         chunk.rutLips.zPosition = 1.3
 
-        // The force field's lattice, on a deck only.
-        chunk.lattice.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.30)
+        // The deck's weave, on a deck only.
+        chunk.lattice.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.5)
         chunk.lattice.lineWidth = stroke(0.008 * Self.weight(.bridge), atLeast: 0.7 * Self.weight(.bridge))
         chunk.lattice.zPosition = 0.5
 
@@ -816,13 +816,11 @@ extension TrackScene {
         chunk.tarmac.path = tarmac
 
         if raised {
-            // The deck's shadow falls off to the side, never along the road:
-            // shifted down the road too, it laid a dark bar across the ground
-            // where the deck ends.
-            let light = SIMD2<Double>(0.03, -0.04)
+            // The whole deck's shadow, pushed one way: away from the star
+            // that lights this sky. A sideways-only nudge never read as a cast.
+            let fall = bridgeShadowFall
             func shaded(_ side: RailSide, _ i: Int) -> CGPoint {
-                let normal = track.samples[wrap(i)].normal
-                return point(track.railPoint(side, index: wrap(i), deformation: deformation) + normal * simd_dot(light, normal))
+                point(track.railPoint(side, index: wrap(i), deformation: deformation) + fall)
             }
             let shadow = CGMutablePath()
             let own = Array(start ... end)
@@ -1367,6 +1365,45 @@ extension TrackScene {
         }
     }
 
+    /// The star the bridge's shadow falls away from. A sun if the sky has
+    /// one, otherwise a pulsar or a cluster; with none of those, a point
+    /// off the track where a star is hung for the occasion.
+    private func bridgeLight() -> (position: SIMD2<Double>, landmarkIndex: Int?) {
+        let lights = track.scenery.landmarks.enumerated().filter {
+            $0.element.kind == .sun || $0.element.kind == .pulsar || $0.element.kind == .cluster
+        }
+        if let star = lights.max(by: { a, b in
+            let aSun = a.element.kind == .sun
+            let bSun = b.element.kind == .sun
+            if aSun != bSun { return !aSun }
+            return a.element.size < b.element.size
+        }) {
+            return (star.element.position, star.offset)
+        }
+        var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
+        var high = -low
+        for sample in track.samples {
+            low = simd_min(low, sample.point)
+            high = simd_max(high, sample.point)
+        }
+        return (SIMD2(high.x + 2.0, high.y + 1.4), nil)
+    }
+
+    /// One world-space push, from the light through the bridge.
+    private func shadowOffset(awayFrom light: SIMD2<Double>) -> SIMD2<Double> {
+        var center = SIMD2<Double>.zero
+        var count = 0.0
+        for index in track.samples.indices where !track.hasBridges || track.isRaised(index) {
+            center += track.samples[index].point
+            count += 1
+        }
+        if count > 0 { center /= count }
+        let away = center - light
+        let length = simd_length(away)
+        let direction = length > 1e-4 ? away / length : SIMD2(0.78, -0.63)
+        return direction * Self.bridgeShadowReach
+    }
+
     func buildBackdrop() {
         var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
         var high = -low
@@ -1400,6 +1437,8 @@ extension TrackScene {
         // The track's sky: its colour, its glow, and its landmarks hung
         // behind the road, dim enough that every ship still reads.
         let scenery = track.scenery
+        let light = bridgeLight()
+        bridgeShadowFall = shadowOffset(awayFrom: light.position)
         backgroundColor = SceneryArt.background(scenery.theme)
         if let sky = SceneryArt.sky(scenery, size: size) {
             let wash = SKSpriteNode(texture: SKTexture(image: sky), size: size)
@@ -1407,16 +1446,25 @@ extension TrackScene {
             starLayer.addChild(wash)
         }
         let scale = displayScale
-        for landmark in scenery.landmarks {
-            let side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
-            guard side > 2 else { continue }
+        func hang(_ landmark: Scenery.Landmark, casting: Bool) {
+            var side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * pointsPerUnit * SceneryArt.extent(landmark.kind) * 2
+            if casting { side *= 1.08 }
+            guard side > 2 else { return }
             let image = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: side * scale)
             let node = SKSpriteNode(texture: SKTexture(image: image), size: CGSize(width: side, height: side))
             node.position = point(landmark.position)
             node.zRotation = CGFloat(landmark.turn)
-            node.alpha = SceneryArt.alpha(landmark.kind)
+            node.alpha = casting ? 1 : SceneryArt.alpha(landmark.kind)
             node.zPosition = -8
             trackLayer.addChild(node)
+        }
+        for (index, landmark) in scenery.landmarks.enumerated() {
+            hang(landmark, casting: index == light.landmarkIndex)
+        }
+        // A sky with no star of its own still gets one, off the road, so the
+        // bridge's shadow has something to fall away from.
+        if light.landmarkIndex == nil, track.hasBridges {
+            hang(Scenery.Landmark(kind: .sun, x: light.position.x, y: light.position.y, size: 0.7, hue: 0.08), casting: true)
         }
 
         // Stars across the glass itself; the view never moves, so neither do they.

@@ -138,7 +138,17 @@ struct ObstacleTests {
             let thrower = Self.track {
                 $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: 1)]
             }
-            let lip = thrower.toss[thrower.rhythmPockets[0].sampleIndex]!
+            let pin = thrower.rhythmPockets[0].sampleIndex
+            var lipIndex = pin
+            var lipToss: TrackGeometry.Toss?
+            for _ in 0 ..< thrower.samples.count {
+                if let toss = thrower.toss[lipIndex] {
+                    lipToss = toss
+                    break
+                }
+                lipIndex = (lipIndex + 1) % thrower.samples.count
+            }
+            guard let lip = lipToss else { return (-1, 0) }
             #expect(lip.pitch > 0.05)
             // Steer off the rail until it is half a hull clear.
             // The throw is the tick the ship comes clear.

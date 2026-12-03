@@ -242,7 +242,7 @@ struct LobbyView: View {
                 step: 0.1
             )
                 .accessibilityIdentifier("lobby-race-speed")
-            Toggle("SPRINTS", isOn: $tuning.sprintStraights)
+            Toggle("PACE", isOn: $tuning.sprintStraights)
                 .tint(.green)
                 .accessibilityIdentifier("lobby-sprints")
             Picker("FPS", selection: $tuning.onlineFrameRate) {

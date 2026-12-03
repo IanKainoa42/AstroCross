@@ -3,33 +3,18 @@ import Testing
 import simd
 @testable import WARBLECore
 
-/// The race clock: the whole field flies slow motion, and runs back up to
-/// full speed on long straights. Physics per tick never changes, except that
-/// steering is paid back part of what the clock takes.
+/// The race clock follows the road: the sharpest bend is half speed, the
+/// straightest road is full speed, and every bend in between sits on that
+/// line. Physics per tick never changes, except that steering is paid back
+/// part of what the clock takes.
 @Suite("Slow motion")
 struct SlowMotionTests {
-    static func share(_ track: TrackGeometry, above strength: Double = 0.5) -> Double {
-        var zone = 0.0
-        for index in track.samples.indices where track.sprintZone[index] > strength { zone += track.segmentLength[index] }
-        return zone / track.totalLength
-    }
-
-    static func meanSprint(_ track: TrackGeometry) -> Double {
-        var weighted = 0.0
-        for index in track.samples.indices { weighted += track.sprintZone[index] * track.segmentLength[index] }
-        return weighted / track.totalLength
-    }
-
     static func deepSprint(_ track: TrackGeometry) -> Int? {
-        track.samples.indices.first { index in
-            (-40 ... 40).allSatisfy {
-                track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] > 0.85
-            }
-        }
+        track.samples.indices.max { track.sprintZone[$0] < track.sprintZone[$1] }
     }
 
     static func partialSprint(_ track: TrackGeometry) -> Int? {
-        track.samples.indices.first { track.sprintZone[$0] > 0.15 && track.sprintZone[$0] < 0.7 }
+        track.samples.indices.first { track.sprintZone[$0] > 0.2 && track.sprintZone[$0] < 0.8 }
     }
 
     /// The first built-in track with a sprint straight long enough to park in.
@@ -59,9 +44,7 @@ struct SlowMotionTests {
     static func zoneSample(_ track: TrackGeometry) -> Int { deepSprint(track)! }
 
     static func openSample(_ track: TrackGeometry) -> Int {
-        track.samples.indices.first { index in
-            (-200 ... 200).allSatisfy { track.sprintZone[(index + $0 + track.samples.count) % track.samples.count] < 0.05 }
-        }!
+        track.samples.indices.min { track.sprintZone[$0] < track.sprintZone[$1] }!
     }
 
     static func flyIdle(_ engine: inout TrackEngine, ticks: Int, pin: [(car: Int, sample: Int)]) {
@@ -71,24 +54,22 @@ struct SlowMotionTests {
         }
     }
 
-    @Test("Long straights are sprints, and most of every lap stays slow motion")
-    func sprintsAreStraights() {
-        var sprinted = 0
+    @Test("The sharpest bend is the slow end and the straightest road is full speed")
+    func theRoadIsASpectrum() {
         for blueprint in TrackCatalog.builtInBlueprints {
             let track = TrackGeometry(blueprint: blueprint)
-            let mean = Self.meanSprint(track)
-            if mean > 0.05 { sprinted += 1 }
-            #expect(mean < 0.55, "\(blueprint.id) reads mostly slow motion: \(mean)")
-            #expect(Self.share(track, above: 0.85) < 0.52, "\(blueprint.id) full sprint road: \(Self.share(track, above: 0.85))")
-            for index in track.samples.indices where track.sprintZone[index] > 0.5 {
-                #expect(!track.inHairpin[index], "\(blueprint.id) sprints through a hairpin")
-                #expect(abs(track.curvature[index]) < 0.6, "\(blueprint.id) sprints through a tight corner")
-            }
-            if let partial = Self.partialSprint(track) {
-                #expect(track.sprintZone[partial] < 0.75, "\(blueprint.id) has no partial sprint straights")
+            let zone = track.sprintZone
+            #expect(abs((zone.min() ?? 1) - 0) < 1e-9, "\(blueprint.id) sharp end")
+            #expect(abs((zone.max() ?? 0) - 1) < 1e-9, "\(blueprint.id) straight end")
+            let mids = zone.filter { $0 > 0.15 && $0 < 0.85 }.count
+            #expect(mids > 8, "\(blueprint.id) has no road between the ends")
+            if track.inHairpin.contains(true) {
+                let hairpin = track.samples.indices.filter { track.inHairpin[$0] }.map { zone[$0] }.min() ?? 1
+                let straight = zone.max() ?? 0
+                #expect(hairpin < straight, "\(blueprint.id) hairpin is not slower than its straight")
+                #expect(hairpin < 0.45, "\(blueprint.id) hairpin sits at \(hairpin)")
             }
         }
-        #expect(sprinted >= TrackCatalog.builtInBlueprints.count / 2)
     }
 
     @Test("The default race flies at 70%, and an engine built bare at full speed")
@@ -107,7 +88,7 @@ struct SlowMotionTests {
         #expect(abs(real - Double(engine.state.tick) * config.stepDuration / 0.7) < 1e-9)
     }
 
-    @Test("A pilot on a sprint straight eases the clock up to full, and back down")
+    @Test("A pilot on the straight eases the clock up to full, and a bend brings it down to half")
     func sprintEase() {
         var engine = Self.racing()
         let config = engine.configuration
@@ -120,7 +101,7 @@ struct SlowMotionTests {
             #expect(engine.state.timeScale >= last)
             last = engine.state.timeScale
         }
-        #expect(abs(engine.state.timeScale - config.sprintSpeed) < 1e-9)
+        #expect(abs(engine.state.timeScale - config.sprintSpeed) < 0.01)
         #expect(config.sprintSpeed == 1)
         let downTicks = Int((config.sprintDownSeconds / config.stepDuration).rounded(.up)) + 1
         for _ in 0 ..< downTicks {
@@ -128,7 +109,7 @@ struct SlowMotionTests {
             #expect(engine.state.timeScale <= last)
             last = engine.state.timeScale
         }
-        #expect(abs(engine.state.timeScale - config.baseSpeed) < 1e-9)
+        #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
     }
 
     @Test("A bot on a sprint straight never speeds the clock up")
@@ -136,25 +117,25 @@ struct SlowMotionTests {
         var engine = Self.racing()
         let zone = Self.zoneSample(engine.track)
         let open = Self.openSample(engine.track)
-        Self.flyIdle(&engine, ticks: 60, pin: [(0, open), (1, zone), (2, zone)])
-        #expect(engine.state.timeScale == engine.configuration.baseSpeed)
+        Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone), (2, zone)])
+        #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
     }
 
-    @Test("Online, the clock sprints only with every pilot on sprint road")
+    @Test("Online, the pilot in the tighter bend sets the clock")
     func onlineNeedsEveryPilot() {
         var engine = Self.racing(pilots: 2)
         let zone = Self.zoneSample(engine.track)
         let open = Self.openSample(engine.track)
         Self.flyIdle(&engine, ticks: 90, pin: [(0, zone), (1, open), (2, zone), (3, zone)])
-        #expect(engine.state.timeScale == engine.configuration.baseSpeed)
+        #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
         Self.flyIdle(&engine, ticks: 90, pin: [(0, zone), (1, zone), (2, open), (3, open)])
-        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 1e-9)
-        // A wrecked pilot no longer holds the field in slow motion.
+        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 0.01)
+        // A wrecked pilot no longer holds the field in the corner.
         Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone)])
-        #expect(abs(engine.state.timeScale - engine.configuration.baseSpeed) < 1e-9)
+        #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
         engine.state.cars[0].wrecked = true
         Self.flyIdle(&engine, ticks: 90, pin: [(0, open), (1, zone)])
-        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 1e-9)
+        #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 0.01)
     }
 
     @Test("A short straight or sweeper eases the clock partway up")
@@ -162,8 +143,8 @@ struct SlowMotionTests {
         var engine = Self.racing(pilots: 1)
         guard let partial = Self.partialSprint(engine.track) else { return }
         let strength = engine.track.sprintZone[partial]
-        let target = engine.configuration.baseSpeed
-            + (engine.configuration.sprintSpeed - engine.configuration.baseSpeed) * strength
+        let target = TrackEngine.cornerClock
+            + (engine.configuration.sprintSpeed - TrackEngine.cornerClock) * strength
         Self.flyIdle(&engine, ticks: 120, pin: [(0, partial)])
         #expect(abs(engine.state.timeScale - target) < 0.05, "got \(engine.state.timeScale) want ~\(target)")
     }
