@@ -1108,36 +1108,68 @@ public struct TrackGeometry: Equatable, Sendable {
         return keys[0].width
     }
 
-    /// Smoothed |bend| over `sprintWindow` either side. 1 is this track's
-    /// straightest road, 0 its sharpest bend, and every sample in between
-    /// sits on that line. The clock reads it as full speed down to half.
-    static let sprintWindow = 0.12
+    /// |bend| blurred along the road (a Gaussian of `sprintBlur` track units,
+    /// as three box passes) and stretched so 1 is this track's straightest
+    /// stretch and 0 its sharpest bend. The blur is the fade: the clock
+    /// starts opening a couple of seconds before a straight and starts
+    /// closing a couple of seconds before the bend, and a short straight
+    /// between bends never reaches the top (Ian 2026-12-03: "a long fade in
+    /// and a long fade out... smooth across the entire lap").
+    static let sprintBlur = 1.5
+    /// The blurred map is stretched by a square root, so turns spread out
+    /// along the clock: the sharpest bend still bottoms at `cornerClock`, but
+    /// a mild bend slows only a little and a medium one about halfway (Ian
+    /// 2026-12-03: "that gradient needs to be spread among the turns too";
+    /// linear, most turns sat within a few points of the floor).
+    static let sprintContrast = 0.5
 
     static func sprintZones(curvature: [Double], segments: [Double]) -> [Double] {
         let count = curvature.count
         guard count > 2 else { return Array(repeating: 1, count: count) }
-        var bend = Array(repeating: 0.0, count: count)
-        for index in 0 ..< count {
-            var sum = abs(curvature[index]) * segments[index]
-            var walked = segments[index]
-            var back = index
-            var ahead = index
-            var reach = 0.0
-            while reach < sprintWindow {
-                back = (back - 1 + count) % count
-                ahead = (ahead + 1) % count
-                if back == index || ahead == index { break }
-                sum += abs(curvature[back]) * segments[back] + abs(curvature[ahead]) * segments[ahead]
-                walked += segments[back] + segments[ahead]
-                reach += segments[ahead]
-            }
-            bend[index] = sum / max(walked, 1e-9)
-        }
+        let lap = segments.reduce(0, +)
+        let reach = min(sprintBlur, lap / 16)
+        var bend = curvature.map(abs)
+        for _ in 0 ..< 3 { bend = boxBlur(bend, segments: segments, reach: reach) }
         let lo = bend.min() ?? 0
         let hi = bend.max() ?? 0
         let span = hi - lo
         guard span > 1e-5 else { return Array(repeating: 1, count: count) }
-        return bend.map { 1 - min(1, max(0, ($0 - lo) / span)) }
+        return bend.map { pow(1 - min(1, max(0, ($0 - lo) / span)), sprintContrast) }
+    }
+
+    /// Length-weighted mean of `values` within `reach` either side along a
+    /// closed lap.
+    static func boxBlur(_ values: [Double], segments: [Double], reach: Double) -> [Double] {
+        let count = values.count
+        guard count > 2, reach > 0 else { return values }
+        // Three laps end to end, so every window is a plain slice.
+        var at = [Double](repeating: 0, count: 3 * count + 1)
+        var mass = [Double](repeating: 0, count: 3 * count + 1)
+        var weight = [Double](repeating: 0, count: 3 * count + 1)
+        for k in 0 ..< 3 * count {
+            let i = k % count
+            let w = max(segments[i], 1e-9)
+            at[k + 1] = at[k] + w
+            mass[k + 1] = mass[k] + values[i] * w
+            weight[k + 1] = weight[k] + w
+        }
+        func firstAt(_ position: Double) -> Int {
+            var low = 0, high = 3 * count
+            while low < high {
+                let mid = (low + high) / 2
+                if at[mid] < position { low = mid + 1 } else { high = mid }
+            }
+            return low
+        }
+        var out = values
+        for i in 0 ..< count {
+            let k = i + count
+            let centre = at[k]
+            let from = min(k, firstAt(centre - reach))
+            let to = max(k + 1, firstAt(centre + reach))
+            out[i] = (mass[to] - mass[from]) / max(weight[to] - weight[from], 1e-12)
+        }
+        return out
     }
 
     static func smoothstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

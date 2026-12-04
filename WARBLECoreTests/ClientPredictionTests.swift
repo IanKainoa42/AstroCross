@@ -88,14 +88,16 @@ private struct Table {
         self.init(tuning: soloTuning(trackID), delay: delay)
     }
 
-    init(tuning: TrackTuningSnapshot, delay: Int) {
+    init(tuning: TrackTuningSnapshot, delay: Int, tweak: (inout TrackConfiguration) -> Void = { _ in }) {
         self.tuning = tuning
         self.delay = delay
-        host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
+        var configuration = tuning.configuration
+        tweak(&configuration)
+        host = TrackEngine(track: tuning.track, configuration: configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
         // As the green would: the guest holds weapons through lap one too.
         host.firstLapLock = true
-        guest = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
+        guest = ShipPredictor(track: tuning.track, configuration: configuration, car: host.state.cars[0])
         rails = host.state.deformation
         ruts = host.state.rutMap
     }
@@ -1057,8 +1059,10 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         tuning.crashOutMode = true
         // Low enough that the scripted lap is sure to hit it; the check is
         // that the guest wrecks where the host does, not where the limit sits.
+        // The berm cushion (wire v79) keeps the scripted lap off oval's rail
+        // entirely, so it is off here; `bermCushionsTheHit` pins the cushion.
         tuning.crashOutWallSpeed = 1.0
-        var table = Table(tuning: tuning, delay: 12)
+        var table = Table(tuning: tuning, delay: 12) { $0.bermCushionDepth = 0 }
         table.pilot = lapper(tuning)
         table.host.state.elapsed = 10
         table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
@@ -1087,7 +1091,9 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
             // Likewise the 1.0 clock: at 70% the turn boost steers the
             // oval's pilot cleaner and D-off corrections drop under the floor.
             tuning.raceSpeed = 1.0
-            var table = Table(tuning: tuning, delay: transit)
+            // And without the berm cushion (wire v79): it keeps this oval
+            // pilot off the berm rails, so D-off has nothing to correct.
+            var table = Table(tuning: tuning, delay: transit) { $0.bermCushionDepth = 0 }
             if delayOn { table.enableSharedDelay(delayTicks) }
             else {
                 table.applyExactDelay = true

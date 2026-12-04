@@ -735,15 +735,13 @@ public struct TrackEngine: Sendable {
     /// Half speed: the clock on this track's sharpest bend.
     public static let cornerClock = 0.5
 
-    /// One tick of the clock's ease: up to full speed over `sprintUpSeconds`,
-    /// back toward a bend over `sprintDownSeconds` of game time.
+    /// One tick of the clock's ease: a plain exponential follow with a
+    /// `clockEaseSeconds` time constant, so the clock never starts or stops
+    /// changing with a jolt -- not at a bend, and not online when another
+    /// pilot's road takes over the clock or a pilot drops out.
     static func eased(_ scale: Double, toward target: Double, configuration: TrackConfiguration) -> Double {
-        let gap = max(0.01, abs(configuration.sprintSpeed - Self.cornerClock))
-        let dt = configuration.stepDuration
-        if scale > target {
-            return max(target, scale - gap * dt / max(dt, configuration.sprintDownSeconds))
-        }
-        return min(target, scale + gap * dt / max(dt, configuration.sprintUpSeconds))
+        let follow = 1 - exp(-configuration.stepDuration / max(configuration.stepDuration, configuration.clockEaseSeconds))
+        return scale + (target - scale) * follow
     }
 
     /// The clock this tick eases toward. Straightness of the road under every
@@ -1054,6 +1052,11 @@ public struct TrackEngine: Sendable {
             }
             if car.counterBurnArmed, abs(torque) > 0.001 {
                 car.counterTurnRadians += torque * turnRate * steer * dt
+            } else if car.counterTurnRadians != 0 {
+                // Off the stick the wind-up leaks away, so a flip has to be
+                // one deliberate turn, not turn banked from corners ago.
+                car.counterTurnRadians *= exp(-dt / max(dt, configuration.counterTurnLeakSeconds))
+                if abs(car.counterTurnRadians) < 0.01 { car.counterTurnRadians = 0 }
             }
             if car.counterBurnArmed, abs(car.counterTurnRadians) >= configuration.counterTurnRadians {
                 car.counterBurnArmed = false
@@ -1378,6 +1381,7 @@ public struct TrackEngine: Sendable {
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
         let limit = width - configuration.shipRadius
+        cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
@@ -1553,12 +1557,29 @@ public struct TrackEngine: Sendable {
                 let across = nose.x * up.y - nose.y * up.x
                 car.spin += across * bankTurn.height * configuration.bankTurnSpin * dt
             }
-            // Climbing either kind of slope soaks the climb, so a ship
-            // burning up it slows instead of slamming the outer rail.
-            for (down, height) in [(hill.down, hill.height), (bankTurn.down, bankTurn.height)] where height > 0 {
-                let up = -placement.normal * down
+            // A hairpin's hill is a quarter pipe: the climb it soaks comes
+            // straight back as speed along the road, so a ship that rides
+            // up it hot is thrown out of the bowl hot instead of stalling on
+            // the wall (Ian 2026-12-03). Speed is kept, not added.
+            if hill.height > 0 {
+                let up = -placement.normal * hill.down
                 let climb = simd_dot(car.velocity, up)
-                if climb > 0 { car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * height * dt)) }
+                if climb > 0 {
+                    let before = simd_length_squared(car.velocity)
+                    car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * hill.height * dt))
+                    let along = simd_dot(car.velocity, placement.tangent)
+                    let onward: SIMD2<Double> = along >= 0 ? placement.tangent : -placement.tangent
+                    let carried = abs(along)
+                    let lost = max(0, before - simd_length_squared(car.velocity)) * configuration.hairpinHillReturn
+                    car.velocity += onward * (sqrt(carried * carried + lost) - carried)
+                }
+            }
+            // A bank turn's bank soaks the climb, so a ship burning up it
+            // slows instead of slamming the outer rail.
+            if bankTurn.height > 0 {
+                let up = -placement.normal * bankTurn.down
+                let climb = simd_dot(car.velocity, up)
+                if climb > 0 { car.velocity -= up * (climb * min(1, configuration.hairpinHillDamp * bankTurn.height * dt)) }
             }
         }
 
@@ -1657,6 +1678,44 @@ public struct TrackEngine: Sendable {
     /// rails are there to be ridden. A nose-first hit is thrown back out and
     /// hurts the hull. A kicker's ramp throws the ship off at any angle.
     ///
+    /// A berm's cushion (`bermCushionDepth`, `bermCushionRate`): speed into
+    /// the rail is caught before contact. A glance keeps its speed, turned
+    /// along the road; a square hit is simply soaked up.
+    static func cushion(
+        _ car: inout CarState,
+        side: RailSide,
+        placement: TrackGeometry.Placement,
+        limit: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) {
+        let depth = configuration.bermCushionDepth
+        guard depth > 0, !track.inHairpin[placement.sampleIndex] else { return }
+        let b = track.berm(side, at: placement.sampleIndex)
+        let gap = limit - abs(placement.offset)
+        guard b > 0, gap < depth else { return }
+        let outward = track.railOutward(side, at: placement, deformation: deformation)
+        // A kicker ramp or tooth face ahead is left to `strike`: a rhythm
+        // section must still throw, and a cushion would swallow the kick.
+        let forward = simd_dot(car.velocity, placement.tangent) >= 0
+        guard -simd_dot(outward, placement.tangent) * (forward ? 1 : -1) < 0.02 else { return }
+        let into = simd_dot(car.velocity, outward)
+        let speed = car.speed
+        guard into > 0, speed > 1e-9 else { return }
+        let sunk = 1 - max(0, gap) / depth
+        let caught = into * min(1, configuration.bermCushionRate * b * sunk * configuration.stepDuration)
+        let along = car.velocity - outward * into
+        let alongSpeed = simd_length(along)
+        var velocity = outward * (into - caught)
+        if alongSpeed > 1e-9 {
+            // Energy kept on a glance, soaked on a square hit.
+            let kept = (speed * speed - (into - caught) * (into - caught)).squareRoot()
+            velocity += along / alongSpeed * (alongSpeed + (kept - alongSpeed) * alongSpeed / speed)
+        }
+        car.velocity = velocity
+    }
+
     /// The reflection: the velocity is split into the part into the rail
     /// (`normalPart`, along `outward`) and the part along it. The along part
     /// is kept -- all of it for a glance, `headOnSpeedKept` of it nose-first

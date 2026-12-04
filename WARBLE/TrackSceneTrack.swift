@@ -352,6 +352,10 @@ extension TrackScene {
         } else {
             boundsMaxPan = .zero
         }
+        let onGlassX = CGFloat(extent.x) * pointsPerUnit
+        let onGlassY = CGFloat(extent.y) * pointsPerUnit
+        lapOnGlass = quarterTurn ? CGSize(width: onGlassY, height: onGlassX) : CGSize(width: onGlassX, height: onGlassY)
+        playArea = area.size
         panOffset = .zero
         let corners = [low, SIMD2(low.x, high.y), high, SIMD2(high.x, low.y)].map { worldLayer.convert(point($0), to: self) }
         let xs = corners.map(\.x), ys = corners.map(\.y)

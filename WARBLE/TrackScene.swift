@@ -196,6 +196,10 @@ final class TrackScene: SKScene {
     var appliedIanMazeCoverage: CGFloat = 0.8
     var panOffset: CGPoint = .zero
     var boundsMaxPan: CGPoint = .zero
+    /// The lap's rail envelope on the glass at race zoom (turned with the
+    /// map), and the play area it is framed in.
+    var lapOnGlass: CGSize = .zero
+    var playArea: CGSize = .zero
     /// The rail envelope on the scene, for the spectator camera's bounds.
     var sceneTrackBounds: CGRect = .zero
 
@@ -374,11 +378,14 @@ final class TrackScene: SKScene {
     /// The share of Ian's Maze visible at rest. Its resulting world scale is
     /// shared by every course; other maps deliberately do not normalize to it.
     /// Key 2: the default zoomed in from 80% to 50% (Ian, 2026-10-30: "way higher").
-    static let coverageKey = "ianMazeCoverage2"
-    static let coverageDefault: CGFloat = 0.5
+    /// Key 3: a phone zooms in further, to 20% (Ian, 2026-12-03, at 35% on his
+    /// iPhone: "the zoom in on the iPhone is way too little").
+    static let coverageKey = "ianMazeCoverage3"
+    static var coverageDefault: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 0.2 : 0.5 }
+    static let coverageRange: ClosedRange<CGFloat> = 0.12 ... 0.95
 
     var ianMazeCoverage: CGFloat {
-        cameraPreference(Self.coverageKey, default: Self.coverageDefault, in: 0.3 ... 0.95)
+        cameraPreference(Self.coverageKey, default: Self.coverageDefault, in: Self.coverageRange)
     }
 
     var cameraFollowAmount: CGFloat {
@@ -877,17 +884,24 @@ final class TrackScene: SKScene {
         shake *= CGFloat(exp(-dt * 14))
         if spectating {
             updateSpectatorCamera(dt: dt)
-        } else if pointsPerUnit > naturalPoints, let car = snapshot?.cars.first {
-            let target = followTarget(car)
-            let clampedX = min(max(target.x, -boundsMaxPan.x), boundsMaxPan.x) * cameraFollowAmount
-            let clampedY = min(max(target.y, -boundsMaxPan.y), boundsMaxPan.y) * cameraFollowAmount
-
-            // A gentle smooth on the centerline tracking. Because it ignores side-to-side car movement,
-            // the camera will glide perfectly along the track like a progress meter.
+        } else if let car = snapshot?.cars.first {
+            // Lean in first, then frame at the scale the glass will show:
+            // the pan leeway shrinks as the view leans in, and the view
+            // scales about the play area's middle, not the camera's.
+            let lean = 1.0 - CGFloat(exp(-dt * 6))
+            viewScale += (1 - Self.slowZoom * CGFloat(slowDepth) - viewScale) * lean
+            let along = followTarget(car)
+            let slackX = max(0, lapOnGlass.width - playArea.width * viewScale) / 2
+            let slackY = max(0, lapOnGlass.height - playArea.height * viewScale) / 2
+            let mid = areaMid
+            let goal = CGPoint(
+                x: min(max(along.x, -slackX), slackX) * cameraFollowAmount + mid.x * (1 - viewScale),
+                y: min(max(along.y, -slackY), slackY) * cameraFollowAmount + mid.y * (1 - viewScale)
+            )
             let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed)))
             panOffset = CGPoint(
-                x: panOffset.x * (1 - smooth) + clampedX * smooth,
-                y: panOffset.y * (1 - smooth) + clampedY * smooth
+                x: panOffset.x * (1 - smooth) + goal.x * smooth,
+                y: panOffset.y * (1 - smooth) + goal.y * smooth
             )
         } else {
             let smooth = 1.0 - CGFloat(exp(-dt * Double(cameraFollowSpeed) * 0.58))
@@ -895,10 +909,6 @@ final class TrackScene: SKScene {
                 x: panOffset.x * (1 - smooth),
                 y: panOffset.y * (1 - smooth)
             )
-        }
-        if !spectating {
-            let smooth = 1.0 - CGFloat(exp(-dt * 6))
-            viewScale += (1 - Self.slowZoom * CGFloat(slowDepth) - viewScale) * smooth
         }
 
         cameraNode.setScale(viewScale)

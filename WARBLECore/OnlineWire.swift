@@ -208,7 +208,15 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// rhythm throw leaves the lip and lands halfway down the next face. An
     /// older peer has no geometry for Command, and would run a different
     /// pace and land in the trough.
-    public static let currentVersion: UInt16 = 77
+    /// 78: the race clock blurs the road over a longer stretch and eases on
+    /// one exponential, a hairpin hill hands most of the climb back as a
+    /// quarter-pipe throw, and an unfinished counter-turn leaks away off the
+    /// stick. An older peer would fly a different clock and hairpin exit.
+    /// 79: a berm cushions a ship before the rail (`bermCushionDepth`,
+    /// `bermCushionRate`), the berm hold is doubled, and the race clock
+    /// spreads mild bends apart from tight ones (`sprintContrast`). An older
+    /// peer would strike harder and run a different clock.
+    public static let currentVersion: UInt16 = 79
 
     public var version: UInt16
     public var sequence: UInt64

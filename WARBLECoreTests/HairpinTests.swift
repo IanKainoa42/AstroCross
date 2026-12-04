@@ -141,6 +141,39 @@ struct HairpinTests {
         #expect(highest < 0.95, "reached the outer rail: \(highest) at \(outward)")
     }
 
+    @Test("A hairpin hill is a quarter pipe: a hot ship rides up and comes out still fast, carried along the road")
+    func hillThrowsYouOut() {
+        let track = Self.track()
+        let bowl = Self.indices(track, piece: Self.pin)
+        let index = bowl[bowl.count / 3]
+        func ride(returning share: Double) -> (speed: Double, progress: Double) {
+            var configuration = TrackTuningSnapshot.defaults.configuration
+            configuration.rivalCount = 0
+            configuration.hairpinHillReturn = share
+            var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+            let sample = track.samples[index]
+            let start = sample.point - sample.normal * (track.rightWidth[index] * 0.3)
+            let placement = track.placement(of: start, near: index)
+            race.state.cars[0].position = start
+            race.state.cars[0].velocity = -sample.normal * 1.6 + sample.tangent * 1.0
+            race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x)
+            race.state.cars[0].sampleIndex = placement.sampleIndex
+            race.state.cars[0].railOffset = placement.offset
+            race.state.cars[0].lastProgress = placement.progress
+            race.state.cars[0].lapProgress = placement.progress
+            race.state.phase = .racing
+            for _ in 0 ..< 60 {
+                race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+                #expect(!race.state.player.wrecked)
+            }
+            return (simd_length(race.state.player.velocity), race.state.player.lapProgress)
+        }
+        let pipe = ride(returning: 1)
+        let wall = ride(returning: 0)
+        #expect(pipe.speed > wall.speed * 1.2, "pipe \(pipe.speed) vs wall \(wall.speed)")
+        #expect(pipe.progress > wall.progress, "pipe \(pipe.progress) vs wall \(wall.progress)")
+    }
+
     static func bankTrack() -> TrackGeometry {
         TrackGeometry(blueprint: TrackBlueprint(id: "bank", name: "Bank", blurb: "", pieces: [
             .straight(4, hw), .right(1.2, 90, hw), .straight(3, hw), .bankTurn(left: true, hw),

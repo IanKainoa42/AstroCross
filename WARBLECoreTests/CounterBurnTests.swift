@@ -60,6 +60,24 @@ import Testing
         #expect(TrackEngine.fly(spent, control: coast, configuration: configuration).counterTurnBoostSeconds == 0)
     }
 
+    @Test func anUnfinishedFlipFadesOffTheStick() {
+        // Wind the nose most of the way round, then let go of the stick: the
+        // wind-up leaks away rather than waiting to be topped up later.
+        var car = ship(heading: 0)
+        let steer = PlayerInput(tick: 0, torque: 1, thrust: false)
+        let still = PlayerInput(tick: 0, torque: 0, thrust: false)
+        while abs(car.counterTurnRadians) < configuration.counterTurnRadians * 0.6 {
+            car = TrackEngine.fly(car, control: steer, configuration: configuration)
+        }
+        let wound = abs(car.counterTurnRadians)
+        for _ in 0 ..< Int(1 / configuration.stepDuration) {
+            car = TrackEngine.fly(car, control: still, configuration: configuration)
+        }
+        #expect(car.counterBurnArmed)
+        #expect(abs(car.counterTurnRadians) < wound * 0.2, "kept \(car.counterTurnRadians) of \(wound)")
+        #expect(!car.counterBurnHeld)
+    }
+
     @Test func aShortTurnEarnsNothing() {
         // Flipped by a quarter-turn of steering is not a counter-turn.
         var car = ship(heading: .pi)
