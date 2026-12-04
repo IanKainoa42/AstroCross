@@ -47,6 +47,8 @@ enum ShipPalette {
 @MainActor
 final class TrackScene: SKScene {
     var snapshot: TrackState? { didSet { render() } }
+    /// Times the render's parts for the link log; set by the session.
+    var phases: FramePhaseClock?
 
     /// Online, the seat this board flies. Colours and hulls follow the host's
     /// car numbers, so a ship is the same colour on every phone at the table.
@@ -124,6 +126,12 @@ final class TrackScene: SKScene {
     var chunkShown: [Bool] = []
     /// Damage arcs and smoke are drawn from these, never from fresh nodes.
     var arcPool: [SKShapeNode] = []
+    /// Bolts or ropes were drawn last frame, so the next frame has paths to clear.
+    var weaponsDrawn = false
+    /// Rail-heat flashes: a halo and a core each, reused. Making two shape
+    /// nodes per ship per few ticks, and keeping each alive for a second,
+    /// was the heaviest thing a ship grinding a rail did every frame.
+    var heatPool: [(halo: SKShapeNode, core: SKShapeNode)] = []
     var smokePool: [SKShapeNode] = []
     var smokeRadius: CGFloat = 0
     /// Which way the slope under the pilot pulls, drawn on the ship.
@@ -157,7 +165,7 @@ final class TrackScene: SKScene {
     /// Berm (left, right), slope and inside-berm cells light where a ship
     /// rides them and fade behind it, a comet trail. Per sample, 0...1.
     enum LED: Int, CaseIterable { case bermLeft, bermRight, slope, centre }
-    var ledLevel: [[Float]] = []
+    var ledField = LEDField(kinds: LED.allCases.count, count: 0)
     /// [kind][bucket][raised]: one node each for the whole track, rebuilt
     /// from the few cells alight, so it never grows with the race.
     var ledNodes: [[[SKShapeNode]]] = []
@@ -366,6 +374,9 @@ final class TrackScene: SKScene {
         return SKTexture(image: image)
     }()
     static let arcPoolSize = 6
+    static let heatPoolSize = 20
+    /// Sim ticks between one ship's rail flashes.
+    static let heatEveryTicks: UInt64 = 5
     static let smokePoolSize = 10
     static var centerBermColor: SKColor { FeatureInk.inside }
     static var centerBermGlow: SKColor { FeatureInk.lifted(FeatureInk.inside, by: -0.1).withAlphaComponent(0.55) }
@@ -722,6 +733,7 @@ final class TrackScene: SKScene {
         }
         build()
         guard isBuilt else { return }
+        phases?.begin(.track)
         cullChunks()
         if snapshot.deformation.revision != drawnRevision {
             refreshRails(snapshot.deformation)
@@ -735,8 +747,11 @@ final class TrackScene: SKScene {
         }
         if !rutDirty.isEmpty { drainRutRedraws(snapshot.rutMap) }
         bakePaintings()
+        phases?.end()
+        phases?.begin(.weapons)
         drawWeapons(snapshot)
         drawAim(snapshot)
+        phases?.end()
         if let pilot = snapshot.cars.first { impactMeter.position = point(pilot.position) }
         let now = CACurrentMediaTime()
         var dt = 1.0 / 60
@@ -746,7 +761,10 @@ final class TrackScene: SKScene {
         lastRenderTime = now
 
         updateSlowMotion(snapshot, dt: dt)
+        phases?.begin(.led)
         updateLEDs(snapshot, dt: dt)
+        phases?.end()
+        phases?.begin(.ships)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         // A worn field used to spawn arcs and smoke without limit: a few a
         // frame, on ships in view, keeps the effects from reading as lag.
@@ -819,10 +837,10 @@ final class TrackScene: SKScene {
             if car.speed > 0.05, !car.wrecked {
                 let velocityAngle = CGFloat(atan2(car.velocity.y, car.velocity.x))
                 let lineLength = CGFloat(car.speed) * 20.0
-                let path = CGMutablePath()
-                path.move(to: .zero)
-                path.addLine(to: CGPoint(x: lineLength, y: 0))
-                ship.velocityLine.path = path
+                // One unit line set when the ship is made, stretched to
+                // length: a new path on a shape node every frame, for every
+                // ship, is a re-stroke of it.
+                ship.velocityLine.xScale = lineLength
                 ship.velocityLine.position = position
                 ship.velocityLine.zRotation = velocityAngle
                 ship.velocityLine.isHidden = false
@@ -845,7 +863,7 @@ final class TrackScene: SKScene {
             ship.body.setScale(ship.bodyScale * grow)
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
-            if car.railContact, snapshot.tick >= ship.heatTick &+ 3 {
+            if car.railContact, snapshot.tick >= ship.heatTick &+ Self.heatEveryTicks, cameraNode.contains(ship.body) {
                 ship.heatTick = snapshot.tick
                 heat(under: car, deformation: snapshot.deformation)
             }
@@ -869,6 +887,7 @@ final class TrackScene: SKScene {
             }
         }
         if let pilot = snapshot.cars.first { showPull(under: pilot) }
+        phases?.end()
         updateShake(dt: dt)
     }
 

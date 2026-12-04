@@ -418,8 +418,8 @@ final class OnlineMatchCoordinator: NSObject,
     /// Once a frame from the race: closes a window of the meter now and
     /// then and puts its line in the log, so a pilot's sent log says what
     /// the link was doing, not just that it broke.
-    func meterFrame(at now: TimeInterval, work: TimeInterval) {
-        if let report = meter.frame(at: now, work: work) {
+    func meterFrame(at now: TimeInterval, work: TimeInterval, phases: FramePhaseSample? = nil) {
+        if let report = meter.frame(at: now, work: work, phases: phases) {
             note(report.line(role: isAuthoritative ? "HOST" : "GUEST"))
         }
     }

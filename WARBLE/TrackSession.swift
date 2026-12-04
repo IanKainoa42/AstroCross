@@ -65,6 +65,15 @@ final class TrackSession {
     @ObservationIgnored private var sinceGreen = 0.0
     /// The first frames after the green, for the link log (`StartupFrameWatch`).
     @ObservationIgnored private var startWatch = StartupFrameWatch()
+    /// Where each frame's work goes, for the link log's PHASE figures.
+    @ObservationIgnored private let phaseClock = FramePhaseClock()
+    /// The worst of the first frames of a session, before the green.
+    @ObservationIgnored private var loadWatch = LoadFrameWatch()
+    /// Name tags and hulls change with a roster, not every frame.
+    @ObservationIgnored private var tagGate = RefreshGate(interval: 0.5)
+    @ObservationIgnored private var hullGate = RefreshGate(interval: 0.5)
+    @ObservationIgnored private var pilotCountGate = RefreshGate(interval: 0.5)
+    @ObservationIgnored private var cachedPilotCount = 0
     /// Auto-accelerate hands the burn over only once the pilot has launched
     /// (pressed and let go) or a beat after the green: holding the burn on
     /// through the lights would jump every start, and switching it on at
@@ -271,6 +280,7 @@ final class TrackSession {
             shipScale: tuning.shipScale
         )
         scene.colorSeat = seat
+        scene.phases = phaseClock
         scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
         scene.snapshot = state
         refreshPreferences()
@@ -358,7 +368,7 @@ final class TrackSession {
     }
 
     private func refreshTags() {
-        guard let online else { return }
+        guard let online, tagGate.due(at: CACurrentMediaTime()) else { return }
         var tags: [Int: String] = [:]
         for (hostCar, name) in online.pilotNames {
             let car = OnlineSeating.localCar(hostCar, seat: seat)
@@ -381,9 +391,16 @@ final class TrackSession {
 
     /// Online, a guest's profile can land after the grid was drawn.
     private func refreshHulls() {
-        guard online != nil else { return }
+        guard online != nil, hullGate.due(at: CACurrentMediaTime()) else { return }
         let hulls = Self.gridHulls(cars: state.cars.count, seat: seat, online: online)
         if scene.hulls != hulls { scene.hulls = hulls }
+    }
+
+    /// How many pilots are seated, read a couple of times a second: it comes
+    /// from GameKit and only changes when someone joins or drops.
+    private func hostPilotCount(_ online: OnlineMatchCoordinator) -> Int {
+        if pilotCountGate.due(at: CACurrentMediaTime()) { cachedPilotCount = online.pilotNames.count }
+        return cachedPilotCount
     }
 
     var isOnline: Bool { online != nil }
@@ -739,6 +756,7 @@ final class TrackSession {
             online?.note(FrameHitch.betweenFramesMessage(milliseconds: Int((gap * 1000).rounded())))
         }
 
+        FramePhaseClock.current = phaseClock
         let began = CACurrentMediaTime()
         if isGuest {
             probe("guestFrame") { guestFrame(timestamp: timestamp, elapsed: elapsed) }
@@ -746,7 +764,10 @@ final class TrackSession {
             probe("hostFrame") { hostFrame(timestamp: timestamp, elapsed: elapsed) }
         }
         let work = CACurrentMediaTime() - began
-        online?.meterFrame(at: timestamp, work: work)
+        let phases = phaseClock.finishFrame(work: work)
+        for line in SlowCall.drain() { online?.note(line) }
+        online?.meterFrame(at: timestamp, work: work, phases: phases)
+        if online != nil, !loadWatch.isDone, let line = loadWatch.record(work: work, phases: phases) { online?.note(line) }
         if state.phase != .countdown, !startWatch.isDone {
             if let line = startWatch.record(work: work, gap: gap) { online?.note(line) }
         }
@@ -866,6 +887,7 @@ final class TrackSession {
             accumulator += elapsed * engine.state.timeScale
         }
         var stepped = false
+        phaseClock.begin(.sim)
         while accumulator >= step {
             accumulator -= step
             // Guest pads are stamped with the post-increment tick, which is
@@ -882,6 +904,7 @@ final class TrackSession {
             events += engine.lastEvents
             stepped = true
         }
+        phaseClock.end()
         // Snapshots keep their real-time cadence through slow motion; on
         // ticks they would drop to 21 Hz at 70%. Half a frame of
         // slack so 60 Hz frames land every second one.
@@ -904,7 +927,7 @@ final class TrackSession {
         if formPending, raceSettled { settleForm() }
         // Published once a frame, not once a tick: the HUD redraws at the
         // display's rate, not the physics'.
-        if let online, online.isAuthoritative, online.pilotNames.count > 1 {
+        if let online, online.isAuthoritative, hostPilotCount(online) > 1 {
             let step = engine.configuration.stepDuration
             let simNow = engine.state.realSeconds(stepDuration: step) + accumulator / max(engine.state.timeScale, 0.05)
             fieldSmoothing.insert(engine.state, arrivedAt: simNow)
@@ -922,7 +945,7 @@ final class TrackSession {
         } else {
             state = engine.state
         }
-        syncViewState()
+        phaseClock.measure(.view) { syncViewState() }
         if !events.isEmpty {
             scene.present(events)
             announce(events)
@@ -932,8 +955,10 @@ final class TrackSession {
             GameCenter.shared.record(submissions)
             checkForPersonalBest(submissions)
         }
-        refreshTags()
-        refreshHulls()
+        phaseClock.measure(.view) {
+            refreshTags()
+            refreshHulls()
+        }
         pushSceneSnapshot(state)
 
         guard let online else { return }
@@ -1091,6 +1116,7 @@ final class TrackSession {
             secondsSinceGo: (hostState?.phase ?? .countdown) == .countdown ? nil : sinceGreen
         )
         var replayStepsThisFrame = 0
+        phaseClock.begin(.receive)
         let waiting = online?.drainPendingSnapshots() ?? []
         if let newest = waiting.last {
             // Older packets that landed in the same frame still go to the
@@ -1100,6 +1126,7 @@ final class TrackSession {
                 replayStepsThisFrame += receive(newest.snapshot, arrivedAt: newest.arrivedAt, replayBudget: &replayBudget)
             }
         }
+        phaseClock.end()
         let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
         let cap = (hostState?.tick ?? 0) + lead
         accumulator += elapsed * clockScale
@@ -1108,6 +1135,7 @@ final class TrackSession {
         var stepsThisFrame = 0
         // Finished or wrecked cars are the host's to fly; do not chase cap
         // or spray pads (build 119's end-of-race 28–47 KB/s outbound spike).
+        phaseClock.begin(.sim)
         if ownShipFlying {
             heldPads = pads
             while accumulator >= step, tick < cap, stepsThisFrame < maximumGuestStepsPerFrame {
@@ -1163,9 +1191,12 @@ final class TrackSession {
                 online?.sendInput(window)
             }
         }
+        phaseClock.end()
         if ownShipFlying {
             probe("guestFrame.replay") {
-                replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+                phaseClock.measure(.replay) {
+                    replayStepsThisFrame += self.predictor?.continueReplay(phase: phase, budget: &replayBudget) ?? 0
+                }
             }
         }
         if replayStepsThisFrame > 0 {
@@ -1181,6 +1212,7 @@ final class TrackSession {
             announce(own)
         }
         guard let hostState else { return }
+        phaseClock.begin(.smooth)
         smoothing.decay(dt: elapsed)
         // The snapshot already describes a host that was this stale when it
         // was sent -- extrapolating only from arrival time renders the race
@@ -1206,9 +1238,12 @@ final class TrackSession {
             if let rope = predictor.rope { shown.ropes.append(rope) }
         }
         state = shown
-        syncViewState()
-        refreshTags()
-        refreshHulls()
+        phaseClock.end()
+        phaseClock.measure(.view) {
+            syncViewState()
+            refreshTags()
+            refreshHulls()
+        }
         pushSceneSnapshot(state)
     }
 
@@ -1266,7 +1301,7 @@ final class TrackSession {
         }
         // Rewind our ship to the host's word and fly the pads it has not
         // seen yet through again. `inputTicks` is in the host's numbering.
-        let replayed = predictor?.reconcile(
+        let replayed = phaseClock.measure(.replay) { predictor?.reconcile(
             authoritative: corrected.cars[0],
             acknowledgedTick: ack,
             phase: corrected.phase,
@@ -1276,7 +1311,7 @@ final class TrackSession {
             rutsTick: rutsTick,
             field: corrected,
             replayBudget: &replayBudget
-        ) ?? 0
+        ) ?? 0 }
         lastReconciledHostTick = corrected.tick
         lastReconciledAck = ack
         if let predictor {
@@ -1524,7 +1559,9 @@ final class TrackSession {
 
     private func pushSceneSnapshot(_ state: TrackState) {
         probe("pushSceneSnapshot") {
-            scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+            phaseClock.measure(.scene) {
+                scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+            }
         }
     }
 

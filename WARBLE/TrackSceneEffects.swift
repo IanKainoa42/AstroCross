@@ -74,6 +74,10 @@ extension TrackScene {
             actorLayer.addChild(tag)
 
             let velocityLine = SKShapeNode()
+            let unitLine = CGMutablePath()
+            unitLine.move(to: .zero)
+            unitLine.addLine(to: CGPoint(x: 1, y: 0))
+            velocityLine.path = unitLine
             velocityLine.strokeColor = tint.withAlphaComponent(0.4)
             velocityLine.lineWidth = 1.0
             velocityLine.zPosition = 10
@@ -251,6 +255,11 @@ extension TrackScene {
     func drawWeapons(_ snapshot: TrackState) {
         // A rebuilt scene empties the effect layer.
         if ropeNode.parent == nil { effectLayer.addChild(ropeNode) }
+        // Nothing in the air and nothing drawn last frame: the paths are
+        // already empty, and setting a shape node's path costs even then.
+        let anything = !snapshot.bolts.isEmpty || !snapshot.ropes.isEmpty
+        if !anything, !weaponsDrawn { return }
+        weaponsDrawn = anything
         var bolts: [Hull: CGMutablePath] = [:]
         // Fast, narrow Star-Wars-style laser rods. Their heading is their
         // flight velocity, so a turned-around ship visibly fires backward.
@@ -489,15 +498,31 @@ extension TrackScene {
         })
         let glow = CGFloat(min(1, car.speed / max(configuration.terminalSpeed, 1e-6)))
         let lift = track.isRaised(placement.sampleIndex) ? Self.deckLift : 0
-        let halo = SKShapeNode(path: path)
+        let pair: (halo: SKShapeNode, core: SKShapeNode)
+        if let free = heatPool.first(where: { $0.halo.parent == nil && $0.core.parent == nil }) {
+            pair = free
+        } else if heatPool.count < Self.heatPoolSize {
+            let halo = SKShapeNode()
+            halo.lineCap = .round
+            halo.lineWidth = stroke(0.045, atLeast: 3)
+            let core = SKShapeNode()
+            core.lineCap = .round
+            core.lineWidth = stroke(0.015, atLeast: 1.2)
+            pair = (halo, core)
+            heatPool.append(pair)
+        } else {
+            return
+        }
+        let (halo, core) = pair
+        halo.removeAllActions()
+        core.removeAllActions()
+        halo.path = path
+        core.path = path
+        halo.alpha = 1
+        core.alpha = 1
         halo.strokeColor = Self.dentColor.withAlphaComponent(0.3 + 0.35 * glow)
-        halo.lineWidth = stroke(0.045, atLeast: 3)
-        halo.lineCap = .round
         halo.zPosition = 7 + lift
-        let core = SKShapeNode(path: path)
         core.strokeColor = SKColor(red: 1, green: 0.94, blue: 0.72, alpha: 0.55 + 0.45 * glow)
-        core.lineWidth = stroke(0.015, atLeast: 1.2)
-        core.lineCap = .round
         core.zPosition = 7.1 + lift
         trackLayer.addChild(halo)
         trackLayer.addChild(core)
