@@ -354,6 +354,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// keeps a 2.4 kicker-overspeed ship aimed square at the rail under 90%
     /// of the way up (pinned by `outsideHillPushesIn`).
     public var hairpinHillDamp = 12.0
+    /// Share of the speed the hairpin hill soaks that it hands back along
+    /// the road: 1 is a lossless quarter pipe, 0 the old dead wall. 0.85,
+    /// not 1: at 1 a 2.4 ship aimed square at the outer rail rides all the
+    /// way up it (`outsideHillPushesIn`).
+    public var hairpinHillReturn = 0.85
     /// A bank turn's shove toward the inside at its top, the outer rail, as
     /// a share of `slopePull`: under the hill's, so the outer wall can still
     /// be reached flat out, but the hull is carried down toward the exit.
@@ -404,6 +409,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var counterTurnBoostDuration = 0.9
     /// Nose rotation that charges a burst: 270° (was 180°, Ian 2026-11-09).
     public var counterTurnRadians = 1.5 * Double.pi
+    /// How fast an unfinished flip's wind-up fades once the pilot stops
+    /// steering (time constant, seconds). 0.5 s: a pause of a second keeps
+    /// ~14% of it.
+    public var counterTurnLeakSeconds = 0.5
     /// Seconds the burst takes to build from its opening nudge to full push.
     public var counterBurnRamp = 0.3
     /// Retained for compatibility with older tuning; counter-turns use a
@@ -434,6 +443,16 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bermHold = 1.5
     /// Outward shove when a berm is stuffed into, scaled by squish.
     public var bermSpring = 1.35
+    /// A berm is a cushion, not a wall (wire v79, Ian 2026-12-03: "more
+    /// padded and supportive... more marshmallowy"). Over the last
+    /// `bermCushionDepth` before the rail (about 1.5 hulls) it catches the
+    /// ship's speed into the rail at up to `bermCushionRate` a second,
+    /// harder the deeper it sinks, and hands a glance's share of it on along
+    /// the road. A berm acts before contact, and what still reaches the rail
+    /// strikes softer: less hull, a smaller Crash Out score. Not in
+    /// hairpins, whose outside is a hill.
+    public var bermCushionDepth = 0.072
+    public var bermCushionRate = 15.0
     /// The inside (cyan) berm: a ridge on the corner's inside line, not a
     /// rail. Drive along it, hold against drifting wide, steer onto it.
     public var insideBermDrive = 0.12
@@ -530,9 +549,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// road's own bend, not a straight-or-not switch.
     public var sprintSpeed = 1.0
     public var sprintStraights = false
-    /// Game seconds to ease toward a straighter clock, and back down into a bend.
-    public var sprintUpSeconds = 0.5
-    public var sprintDownSeconds = 0.35
+    /// Time constant of the clock's follow, game seconds. The road's own
+    /// blur (`TrackGeometry.sprintBlur`) does most of the fading; this
+    /// smooths whatever is left, online pilots handing the clock over included.
+    public var clockEaseSeconds = 0.6
     /// How much of the slow base clock the steering makes up: torque per
     /// game tick is scaled by (1 / baseSpeed)^this, so at 70% a ship turns
     /// at 0.7^0.3 = 90% of its full-speed rate in real seconds, not 70%

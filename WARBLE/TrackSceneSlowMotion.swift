@@ -147,7 +147,9 @@ extension TrackScene {
     /// sweepers read as a little faster before the clock fully opens.
     func addSprintZones() {
         guard configuration.sprintStraights, configuration.sprintSpeed > configuration.baseSpeed else { return }
-        let zone = track.sprintZone
+        // Painted on straightness (the clock map before its square-root
+        // stretch), so the wash still marks only real straights.
+        let zone = track.sprintZone.map { $0 * $0 }
         let count = min(zone.count, track.samples.count)
         guard count > 2, zone.contains(where: { $0 > 0.55 }) else { return }
         let path = CGMutablePath()

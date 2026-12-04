@@ -116,12 +116,13 @@ struct TrackView: View {
                         .padding(.leading, 18)
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)
-                    HullDamageRibbon(damage: session.playerDamage, flash: hullDamageFlash)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                        .padding(.leading, 20)
-                        .padding(.bottom, 108)
-                        .allowsHitTesting(false)
                 }
+
+                FlipMeter(charge: session.flipCharge, ready: session.flipReady)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.leading, session.tuning.hullDamage ? 66 : 18)
+                    .padding(.top, hudBottom + 10)
+                    .allowsHitTesting(false)
 
                 if session.phase == .countdown {
                     StartLightsView(lit: session.redLights, green: false)

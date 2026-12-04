@@ -1330,7 +1330,7 @@ struct TrackTuningTests {
         #expect(defaults.headOnBounce == 0.05)
         #expect(defaults.bermGrab == 0.2)
         #expect(defaults.bermDrive == 0.22)
-        #expect(defaults.bermHold == 0.4)
+        #expect(defaults.bermHold == 0.8)
         #expect(defaults.railHold == 0.2)
         #expect(defaults.railScrape == 0.5)
         #expect(defaults.crashOutWallSpeed == 4.2)
@@ -1444,7 +1444,8 @@ struct BermTests {
         let (plain, _, _) = ride(bank: false, noseFirst: true)
         #expect(bank.state.player.speed < 1.2)
         #expect(bank.state.player.damage > 0)
-        #expect(abs(bank.state.player.damage - plain.state.player.damage) < 0.01)
+        // The berm cushions the dive (wire v79), so it lands softer, not harder.
+        #expect(bank.state.player.damage < plain.state.player.damage)
         #expect(bank.state.deformation.deepest == 0)
         #expect(bank.state.deformation.revision == 0)
     }

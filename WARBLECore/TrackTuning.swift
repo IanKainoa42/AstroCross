@@ -111,7 +111,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rutDrive: Double = 0.08,
         bermGrab: Double = 0.2,
         bermDrive: Double = 0.22,
-        bermHold: Double = 0.4,
+        bermHold: Double = 0.8,
         insideBermDrive: Double = 0.2,
         insideBermHold: Double = 13.5,
         insideBermSteer: Double = 6.5,
@@ -315,7 +315,7 @@ public final class TrackTuningStore {
         static let rutDrive = "warble.rutDrive2"
         static let bermGrab = "warble.bermGrab4"
         static let bermDrive = "warble.bermDrive4"
-        static let bermHold = "warble.bermHold2"
+        static let bermHold = "warble.bermHold3"
         static let insideBermDrive = "warble.insideBermDrive2"
         static let insideBermHold = "warble.insideBermHold2"
         static let insideBermSteer = "warble.insideBermSteer2"

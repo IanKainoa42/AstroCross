@@ -211,7 +211,15 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 78: Claw's double-kick rhythm section is narrower (pocket width 1.85
     /// to 1.4), so a ship at full burn is thrown off the rail again now the
     /// throw leaves from the lip. An older peer would draw the old pockets.
-    public static let currentVersion: UInt16 = 78
+    /// 79: the race clock blurs the road over a longer stretch and eases on
+    /// one exponential, a hairpin hill hands most of the climb back as a
+    /// quarter-pipe throw, and an unfinished counter-turn leaks away off the
+    /// stick. An older peer would fly a different clock and hairpin exit.
+    /// Also 79: a berm cushions a ship before the rail (`bermCushionDepth`,
+    /// `bermCushionRate`), the berm hold is doubled, and the race clock
+    /// spreads mild bends apart from tight ones (`sprintContrast`). An older
+    /// peer would strike harder and run a different clock.
+    public static let currentVersion: UInt16 = 79
 
     public var version: UInt16
     public var sequence: UInt64

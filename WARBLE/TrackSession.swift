@@ -32,6 +32,10 @@ final class TrackSession {
     private(set) var weaponsColdFirstLap = false
     private(set) var ropeAttached = false
     private(set) var playerDamage = 0.0
+    /// How far round the pilot's counter-turn flip is wound (0...1, in
+    /// twentieths), and whether a burst is charged waiting for a gas press.
+    private(set) var flipCharge = 0.0
+    private(set) var flipReady = false
     private(set) var isPaused = false
 
     @ObservationIgnored var torque = 0.0
@@ -432,6 +436,11 @@ final class TrackSession {
         if TrackHUD.statsBehindTrack { showBackdropStats() }
         let quantizedDamage = (state.player.damage * 100).rounded() / 100
         if playerDamage != quantizedDamage { playerDamage = quantizedDamage }
+        let player = state.player
+        let wound = player.counterBurnArmed ? abs(player.counterTurnRadians) / max(0.001, engine.configuration.counterTurnRadians) : 0
+        let quantizedFlip = (min(1, wound) * 20).rounded() / 20
+        if flipCharge != quantizedFlip { flipCharge = quantizedFlip }
+        if flipReady != player.counterBurnHeld { flipReady = player.counterBurnHeld }
     }
 
     private func refreshPreferences() {

@@ -144,6 +144,50 @@ struct RailFeelTests {
         }
     }
 
+    /// A ship on the straight's centre line flying `degrees` off the road
+    /// into the right rail, no input, until it first strikes. The strike's
+    /// speed into the rail, or 0 if it never struck, and its speed after.
+    static func dive(_ track: TrackGeometry, degrees: Double, _ tweak: (inout TrackConfiguration) -> Void = { _ in }) -> (impact: Double, speed: Double) {
+        let configuration = Self.configuration(tweak)
+        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+        let span = track.pieceSpans[straight]
+        let index = track.sampleIndex(atArcLength: span.lowerBound + (span.upperBound - span.lowerBound) * 0.3)
+        let sample = track.samples[index]
+        let angle = degrees * .pi / 180
+        let direction = sample.tangent * cos(angle) - sample.normal * sin(angle)
+        race.state.cars[0].position = sample.point
+        race.state.cars[0].velocity = direction * 1.35
+        race.state.cars[0].heading = atan2(direction.y, direction.x)
+        let placement = track.placement(of: sample.point, near: index)
+        race.state.cars[0].sampleIndex = placement.sampleIndex
+        race.state.cars[0].lastProgress = placement.progress
+        race.state.cars[0].lapProgress = placement.progress
+        race.state.cars[0].railOffset = placement.offset
+        race.state.phase = .racing
+        var impact = 0.0
+        for _ in 0 ..< 180 {
+            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+            for event in race.lastEvents {
+                if case let .railStrike(_, _, _, _, speed) = event { impact = max(impact, speed) }
+            }
+        }
+        return (impact, race.state.player.speed)
+    }
+
+    @Test("A berm is a cushion: it catches a dive before the rail, so a square hit lands about half as hard and a glance never strikes")
+    func bermCushionsTheHit() {
+        for degrees in [20.0, 45.0, 80.0] {
+            let rail = Self.dive(Self.lab(), degrees: degrees)
+            let berm = Self.dive(Self.lab([Self.straightBerm]), degrees: degrees)
+            let bare = Self.dive(Self.lab([Self.straightBerm]), degrees: degrees) { $0.bermCushionDepth = 0 }
+            print("dive \(degrees)°: rail \(rail), berm \(berm), uncushioned berm \(bare)")
+            #expect(rail.impact > 0)
+            #expect(berm.impact <= bare.impact * 0.6)
+            if degrees > 60 { #expect(berm.impact > 0, "a square hit is still felt") }
+            if degrees < 30 { #expect(berm.impact == 0 && berm.speed >= 1.35, "a glance keeps its speed") }
+        }
+    }
+
     @Test("The same corner is clearly faster on a berm than on a plain rail")
     func bermCornerIsFaster() {
         let configuration = Self.configuration {

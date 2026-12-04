@@ -285,40 +285,40 @@ struct ThinEdgeHullMeter: View {
     }
 }
 
-/// Wide hull bar near the player ship so damage reads at a glance.
-struct HullDamageRibbon: View {
-    let damage: Double
-    var flash: Bool = false
+/// The counter-turn wind-up: fills as the nose comes round against the
+/// travel, drains when the stick is let go, and fades out once empty. Full
+/// and charged it reads READY until the gas press spends it.
+struct FlipMeter: View {
+    let charge: Double
+    let ready: Bool
 
     var body: some View {
-        let integrity = max(0, min(1, 1 - damage))
-        let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
-        VStack(spacing: 4) {
-            HStack {
-                Text("HULL")
-                    .font(.system(size: 10, weight: .black, design: .rounded)).tracking(1.2)
-                Spacer()
-                Text("\(Int((integrity * 100).rounded()))%")
-                    .font(.system(size: 12, weight: .heavy, design: .monospaced))
+        let fill = ready ? 1 : max(0, min(1, charge))
+        let tint: Color = ready ? .orange : .cyan
+        VStack(spacing: 5) {
+            Text(ready ? "READY" : "FLIP")
+                .font(.system(size: 9, weight: .black, design: .rounded)).tracking(1)
+                .foregroundStyle(tint)
+            ZStack(alignment: .bottom) {
+                Capsule()
+                    .fill(.white.opacity(0.18))
+                    .frame(width: 8, height: 120)
+                Capsule()
+                    .fill(tint.gradient)
+                    .frame(width: 8, height: 120 * fill)
+                    .shadow(color: tint.opacity(0.85), radius: ready ? 9 : 4)
             }
-            .foregroundStyle(tint)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.white.opacity(0.15))
-                    Capsule()
-                        .fill(tint.gradient)
-                        .frame(width: max(6, geo.size.width * integrity))
-                        .shadow(color: tint.opacity(0.9), radius: flash ? 8 : 3)
-                }
-            }
-            .frame(height: 10)
         }
-        .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: 220)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(flash ? tint : .white.opacity(0.2), lineWidth: flash ? 2 : 1))
-        .animation(.easeOut(duration: 0.2), value: flash)
+        .padding(.horizontal, 6)
+        .background(.black.opacity(0.45), in: Capsule())
+        .overlay(Capsule().stroke(ready ? tint : .white.opacity(0.25), lineWidth: ready ? 2 : 1))
+        .opacity(ready ? 1 : min(1, fill * 4))
+        .animation(.easeOut(duration: 0.15), value: fill)
+        .animation(.easeOut(duration: 0.2), value: ready)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(ready ? "Counter-burn ready" : "Counter-turn \(Int((fill * 100).rounded())) percent")
+        .accessibilityIdentifier("hud-flip")
     }
 }
 
