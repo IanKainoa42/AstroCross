@@ -13,6 +13,8 @@ public struct LinkMeter: Sendable {
         public var longestFrameMilliseconds: Double
         /// The longest a frame's own work (stepping, drawing prep) took.
         public var longestWorkMilliseconds: Double
+        /// Where the frames' work went, per phase (average and worst).
+        public var phases: FramePhaseStats
         public var bytesIn: Int
         public var bytesOut: Int
         public var packetsIn: Int
@@ -58,6 +60,7 @@ public struct LinkMeter: Sendable {
                 "IN \(Self.kilobytes(bytesIn, per: seconds)) OUT \(Self.kilobytes(bytesOut, per: seconds))"
                     + (reliableBytesOut > 0 ? " (\(Self.kilobytes(reliableBytesOut, per: seconds)) REL)" : ""),
             ]
+            if !phases.isEmpty { parts.append(phases.line) }
             if snapshots > 0 {
                 parts.append("SNAP \(Int((Double(snapshots) / seconds).rounded()))/S GAP \(Int(longestSnapshotGapMilliseconds.rounded())) MS")
                 if largestSnapshotBytes > 0 || snapshotsDropped > 0 || snapshotsTrimmed > 0 {
@@ -140,6 +143,7 @@ public struct LinkMeter: Sendable {
     private var frames = 0
     private var longestFrame = 0.0
     private var longestWork = 0.0
+    private var phaseTally = FramePhaseTally()
     private var bytesIn = 0
     private var bytesOut = 0
     private var packetsIn = 0
@@ -183,7 +187,7 @@ public struct LinkMeter: Sendable {
     /// Once a frame, with the frame's timestamp and how long its own work
     /// took. Returns a report when a window has just closed.
     @discardableResult
-    public mutating func frame(at now: TimeInterval, work: TimeInterval) -> Report? {
+    public mutating func frame(at now: TimeInterval, work: TimeInterval, phases: FramePhaseSample? = nil) -> Report? {
         if windowStart == nil { windowStart = now }
         if let lastFrame {
             let interval = now - lastFrame
@@ -193,6 +197,7 @@ public struct LinkMeter: Sendable {
         }
         lastFrame = now
         longestWork = max(longestWork, work)
+        if let phases { phaseTally.add(phases) }
         guard let windowStart, now - windowStart >= windowSeconds else { return nil }
         let cadence = Report.percentile50(intervals.sorted())
         let slowLimit = cadence * slowFrameMultiplier
@@ -203,6 +208,7 @@ public struct LinkMeter: Sendable {
             slowFrames: slowFrames,
             longestFrameMilliseconds: longestFrame * 1000,
             longestWorkMilliseconds: longestWork * 1000,
+            phases: phaseTally.stats,
             bytesIn: bytesIn,
             bytesOut: bytesOut,
             packetsIn: packetsIn,
@@ -233,6 +239,7 @@ public struct LinkMeter: Sendable {
         frames = 0
         longestFrame = 0
         longestWork = 0
+        phaseTally.reset()
         bytesIn = 0
         bytesOut = 0
         packetsIn = 0

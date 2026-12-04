@@ -1,4 +1,5 @@
 import AVFAudio
+import WARBLECore
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -124,8 +125,30 @@ final class SpatialAudioCenter {
     @discardableResult
     func ensureRunning() -> Bool {
         guard isAppActive else { return false }
-        if !engine.isRunning { try? engine.start() }
+        if engine.isRunning { return true }
+        // Not on the frame: `engine.start()` took the main thread for 5.8 s
+        // (build 136 host, 15:32:51, inside the scene push) while the route
+        // was busy. The frame skips this cue and the next one finds it up.
+        startEngineInBackground()
+        return false
+    }
+
+    /// For setup, off the race frame, where the graph is about to be edited
+    /// and a start must finish first.
+    @discardableResult
+    func ensureRunningNow() -> Bool {
+        guard isAppActive else { return false }
+        if !engine.isRunning { SlowCall.measure("engine.start") { try? engine.start() } }
         return engine.isRunning
+    }
+
+    private let starter = BackgroundStarter(label: "warble.audio.engine-start")
+
+    private func startEngineInBackground() {
+        nonisolated(unsafe) let engine = self.engine
+        starter.request {
+            try? engine.start()
+        }
     }
 
     /// The only call site allowed to invoke `AVAudioPlayerNode.play()`.
@@ -136,7 +159,7 @@ final class SpatialAudioCenter {
     @discardableResult
     func start(_ node: AVAudioPlayerNode) -> Bool {
         guard ensureRunning() else { return false }
-        node.play()
+        SlowCall.measure("player.play") { node.play() }
         return true
     }
 
@@ -147,7 +170,7 @@ final class SpatialAudioCenter {
         engine.attach(voice)
         engine.connect(voice, to: environment, format: format)
         voice.renderingAlgorithm = .HRTF
-        _ = ensureRunning()
+        _ = ensureRunningNow()
         return voice
     }
 
@@ -177,11 +200,15 @@ final class SpatialAudioCenter {
         engine.connect(voice, to: speed, format: format)
         engine.connect(speed, to: environment, format: format)
         voice.renderingAlgorithm = .HRTF
-        _ = ensureRunning()
+        _ = ensureRunningNow()
         return (voice, speed)
     }
 
     func play(frequency: Double, duration: Double, positionX: Float) {
+        SlowCall.measure("tone") { playTone(frequency: frequency, duration: duration, positionX: positionX) }
+    }
+
+    private func playTone(frequency: Double, duration: Double, positionX: Float) {
         guard SoundBank.shared.enabled else { return }
         guard ensureRunning() else { return }
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
@@ -205,7 +232,7 @@ final class SpatialAudioCenter {
     private func resumeIfActive() {
         guard isAppActive else { return }
         #if os(iOS)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        SlowCall.measure("session.setActive") { try? AVAudioSession.sharedInstance().setActive(true) }
         #endif
         _ = ensureRunning()
     }

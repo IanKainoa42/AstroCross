@@ -126,7 +126,7 @@ extension TrackScene {
 
     func buildLEDs() {
         let count = track.samples.count
-        ledLevel = LED.allCases.map { _ in Array(repeating: 0, count: count) }
+        ledField = LEDField(kinds: LED.allCases.count, count: count)
         ledOffset = Array(repeating: 0, count: count)
         ledLane = Array(repeating: 0, count: count)
         ledDots = Array(repeating: false, count: count)
@@ -158,15 +158,10 @@ extension TrackScene {
     /// the rail, slope pull, inside-berm height, all scaled by speed.
     func updateLEDs(_ snapshot: TrackState, dt: Double) {
         let count = track.samples.count
-        guard ledLevel.count == LED.allCases.count, ledLevel[0].count == count, !ledNodes.isEmpty else { return }
-        let fade = Float(dt * 1.7)
-        var kindLit = Array(repeating: false, count: LED.allCases.count)
-        for k in 0 ..< ledLevel.count {
-            for i in 0 ..< count where ledLevel[k][i] > 0 {
-                ledLevel[k][i] = max(0, ledLevel[k][i] - fade)
-                if ledLevel[k][i] > 0.04 { kindLit[k] = true }
-            }
-        }
+        guard ledField.count == count, !ledNodes.isEmpty else { return }
+        // Only the cells alight are visited: a lap is thousands of samples
+        // and a trail a few dozen of them.
+        var kindLit = ledField.fade(by: Float(dt * 1.7))
         let top = max(configuration.terminalSpeed, 1e-6)
         // Just the cells under the ship and the one behind it; the fade
         // behind it does the trailing.
@@ -174,9 +169,7 @@ extension TrackScene {
             guard amount > 0.03 else { return }
             for (d, w) in [(0, Float(1)), (-ahead, Float(0.6))] {
                 let i = (centre + d + count) % count
-                let next = max(ledLevel[kind.rawValue][i], Float(min(1, amount)) * w)
-                ledLevel[kind.rawValue][i] = next
-                if next > 0.04 { kindLit[kind.rawValue] = true }
+                if ledField.raise(kind.rawValue, i, to: Float(min(1, amount)) * w) { kindLit[kind.rawValue] = true }
                 if kind == .slope { ledOffset[i] = offset }
                 if kind == .centre { ledLane[i] = lane }
             }
@@ -223,9 +216,8 @@ extension TrackScene {
                 continue
             }
             let paths = (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] }
-            for i in 0 ..< count {
-                let level = max(ledLevel[k][i], ledLevel[k][wrap(i + 1)])
-                guard level > 0.04 else { continue }
+            for i in ledField.drawnSegments(k) {
+                let level = ledField.segmentLevel(k, i)
                 let bucket = min(Self.ledBuckets - 1, Int(level * Float(Self.ledBuckets)))
                 let path = paths[bucket][track.isRaised(i) ? 1 : 0]
                 let j = wrap(i + 1)
@@ -274,6 +266,9 @@ extension TrackScene {
             for b in 0 ..< Self.ledBuckets {
                 for r in 0 ..< 2 {
                     let node = ledNodes[k][b][r]
+                    // A bucket with nothing in it that already shows nothing
+                    // is left alone: setting a shape node's path is not free.
+                    if paths[b][r].isEmpty, node.isHidden { continue }
                     node.path = paths[b][r]
                     node.isHidden = paths[b][r].isEmpty
                 }

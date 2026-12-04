@@ -1,4 +1,5 @@
 import AVFAudio
+import WARBLECore
 
 /// The recorded sounds, as opposed to the synthesised beeps in
 /// `SpatialAudioCenter`. They go through the same environment node, so a hit on
@@ -126,6 +127,10 @@ final class SoundBank {
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
     func play(_ cue: Cue, positionX: Float = 0, volume: Float = 1) {
+        SlowCall.measure("sfx") { playCue(cue, positionX: positionX, volume: volume) }
+    }
+
+    private func playCue(_ cue: Cue, positionX: Float, volume: Float) {
         let pick = Self.takes[cue]?.randomElement() ?? cue
         guard enabled, let buffer = buffers[pick], !voices.isEmpty else { return }
         guard SpatialAudioCenter.shared.ensureRunning() else { return }
@@ -142,6 +147,10 @@ final class SoundBank {
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
     /// `speed` is the ship's speed as a share of full-burn terminal.
     func driveThrusters(pressed: Bool, positionX: Float, dt: Double, speed: Double = 0) {
+        SlowCall.measure("thrusters") { driveThrustersNow(pressed: pressed, positionX: positionX, dt: dt, speed: speed) }
+    }
+
+    private func driveThrustersNow(pressed: Bool, positionX: Float, dt: Double, speed: Double) {
         guard enabled else {
             stopThrusters()
             return
