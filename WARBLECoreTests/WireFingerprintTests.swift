@@ -5,15 +5,14 @@ import simd
 @testable import WARBLECore
 
 /// Safeguard: anything two boards must agree on goes through one
-/// fingerprint, pinned to `WireEnvelope.currentVersion`. Change any of it and
+/// fingerprint, pinned to `OnlineVersions.simulationVersion`. Change any of it and
 /// this fails until the version is bumped, so a guest on an older build is
 /// turned away at the door with a reason instead of racing on mismatched
 /// rules (build 9: an unbumped `PlayerInput` change left a guest's ship on
 /// autopilot with no error).
 ///
 /// Three parts, reported separately when the fingerprint moves:
-/// - wire: every payload case, encoded from fixed values. A new field, a
-///   renamed key, a new case or a new associated value all move it.
+/// - wire + snapshots: see `WireFormatFingerprintTests` (`formatVersion`).
 /// - physics: the online race configuration. The guest predicts its own
 ///   ship on its own build's numbers, so a feel change the host has and the
 ///   guest does not shows up as corrections on every rail strike.
@@ -23,11 +22,9 @@ import simd
 ///   they fly only on the host, so their changes need no bump.
 /// - tracks: every online track's blueprint. A guest on old geometry draws
 ///   the host's ships off the rails.
-/// - snapshots: the keyframe cadence and ring size (wire v74). Behaviour two
-///   boards must share that no payload shape shows.
 @Suite("Wire fingerprint") struct WireFingerprintTests {
     /// One entry per wire version, oldest first. When the fingerprint moves:
-    /// bump `WireEnvelope.currentVersion` and ADD the new version's line.
+    /// bump `OnlineVersions.simulationVersion` and ADD the new version's line.
     /// Never edit an existing line -- that is the very bump this guards.
     static let pinned: [UInt16: String] = [
         40: "946fc2f3f5851fc4",
@@ -71,28 +68,35 @@ import simd
         79: "f86c704205009836",
     ]
 
-    @Test func theFingerprintIsPinnedToTheCurrentWireVersion() throws {
-        let parts = try Self.parts()
+    @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
+        let parts = try Self.simulationParts()
         let fingerprint = Self.hash(parts.map(\.hash).joined())
-        let version = WireEnvelope.currentVersion
+        let version = OnlineVersions.simulationVersion
         let breakdown = parts.map { "  \($0.name): \($0.hash)" }.joined(separator: "\n")
         if Self.pinned[version] == nil {
             Issue.record("""
-                Wire v\(version) has no pinned fingerprint. Add \
+                Simulation v\(version) has no pinned fingerprint. Add \
                 `\(version): "\(fingerprint)",` to WireFingerprintTests.pinned.
                 \(breakdown)
                 """)
         } else {
             #expect(Self.pinned[version] == fingerprint, """
-                Wire, physics or track data two boards must agree on has changed \
-                under wire v\(version). Bump WireEnvelope.currentVersion to \
+                Physics, tracks, or flight data guests predict against has changed \
+                under simulation v\(version). Bump `OnlineVersions.simulationVersion` to \
                 v\(version + 1) and add `\(version + 1): "\(fingerprint)",` to \
-                WireFingerprintTests.pinned (never edit an existing line).
+                WireFingerprintTests.pinned (never edit an existing line). Format-only \
+                changes go through `WireFormatFingerprintTests` and `formatVersion`.
                 \(breakdown)
                 """)
         }
-        #expect(Self.pinned.keys.max() == version, "pinned has a version newer than WireEnvelope.currentVersion")
-        #expect(Set(Self.pinned.values).count == Self.pinned.count, "two wire versions pinned to one fingerprint")
+        #expect(Self.pinned.keys.max() == version, "pinned has a simulation version newer than OnlineVersions.simulationVersion")
+        #expect(Set(Self.pinned.values).count == Self.pinned.count, "two simulation versions pinned to one fingerprint")
+    }
+
+    @Test func versionsShareOneSourceOfTruth() {
+        #expect(WireEnvelope.formatVersion == OnlineVersions.formatVersion)
+        #expect(WireEnvelope.simulationVersion == OnlineVersions.simulationVersion)
+        #expect(WireEnvelope.currentVersion == OnlineVersions.formatVersion)
     }
 
     /// The fixtures must reach every case: a case left out is a shape the
@@ -104,29 +108,27 @@ import simd
 
     // MARK: Parts
 
-    static func parts() throws -> [(name: String, hash: String)] {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let envelopes = payloads().enumerated().map { WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element) }
-        let wire = try encoder.encode(envelopes)
+    /// Guest determinism: physics, tracks, and scripted flight. Wire shapes are
+    /// `WireFormatFingerprintTests`; this set still matches the legacy pins
+    /// that also hashed wire fixtures (split fully on the next simulation bump).
+    static func simulationParts() throws -> [(name: String, hash: String)] {
+        let formatParts = try WireFormatFingerprintTests.formatParts()
         var physicsTuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
-        // Field size is lobby policy (pilots plus bots) and is not a feel
-        // constant a guest predicts against -- flight already leaves bots
-        // off the grid. Pin the historical default so a fill-to-eight
-        // policy change does not move the wire fingerprint.
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
         let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
-        // How the host picks a delta's base and how many keyframes a guest
-        // holds: two boards that disagree drop each other's deltas.
-        let snapshots = Data("keyframeEvery=\(SnapshotStream.keyframeEvery) ring=\(SnapshotStream.ringSize)".utf8)
+        // Same order the single fingerprint always hashed (wire, physics,
+        // tracks, flight, snapshots), so every pinned line above stays valid.
+        func part(_ name: String) -> (name: String, hash: String) { formatParts.first { $0.name == name }! }
         return [
-            ("wire", hash(wire)),
+            part("wire"),
             ("physics", hash(physics)),
             ("tracks", hash(tracks)),
             ("flight", hash(flight())),
-            ("snapshots", hash(snapshots)),
+            part("snapshots"),
         ]
     }
 

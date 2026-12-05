@@ -219,7 +219,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// `bermCushionRate`), the berm hold is doubled, and the race clock
     /// spreads mild bends apart from tight ones (`sprintContrast`). An older
     /// peer would strike harder and run a different clock.
-    public static let currentVersion: UInt16 = 79
+    /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
+    public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
+    public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
+    /// Format version on the wire (`OnlineVersions.formatVersion`).
+    public static var currentVersion: UInt16 { OnlineVersions.formatVersion }
 
     public var version: UInt16
     public var sequence: UInt64
