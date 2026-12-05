@@ -109,7 +109,7 @@ import simd
     // MARK: Parts
 
     /// Guest determinism: physics, tracks, and scripted flight. Wire shapes are
-    /// `WireFormatFingerprintTests`; at v75 this set still matches the legacy pin
+    /// `WireFormatFingerprintTests`; this set still matches the legacy pins
     /// that also hashed wire fixtures (split fully on the next simulation bump).
     static func simulationParts() throws -> [(name: String, hash: String)] {
         let formatParts = try WireFormatFingerprintTests.formatParts()
@@ -120,10 +120,15 @@ import simd
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
-        return formatParts + [
+        // Same order the single fingerprint always hashed (wire, physics,
+        // tracks, flight, snapshots), so every pinned line above stays valid.
+        func part(_ name: String) -> (name: String, hash: String) { formatParts.first { $0.name == name }! }
+        return [
+            part("wire"),
             ("physics", hash(physics)),
             ("tracks", hash(tracks)),
             ("flight", hash(flight())),
+            part("snapshots"),
         ]
     }
 

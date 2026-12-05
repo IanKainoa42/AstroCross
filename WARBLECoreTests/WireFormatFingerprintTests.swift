@@ -13,13 +13,16 @@ import Testing
     /// an existing line.
     static let pinnedWire: [UInt16: String] = [
         75: "1546ead6ee2ba7ab",
+        79: "a6ef20c66e591ec5",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
+        79: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
         75: "411b4027f04d60a1",
+        79: "75e2acb74b9f584a",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
