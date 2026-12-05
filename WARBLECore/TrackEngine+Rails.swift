@@ -155,13 +155,14 @@ extension TrackEngine {
         cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
-            let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
             let squish = track.bermSquish(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
             var into = simd_dot(car.velocity, outward)
+            // Spring is the squish, not the hold: a soft berm still throws
+            // you back out even when its wall pull is capped or zero.
             if b > 0, squish > 0, into > 0 {
-                let spring = min(into, squish * configuration.bermSpring * holdScale)
+                let spring = min(into, squish * configuration.bermSpring)
                 car.velocity += outward * spring
                 into = max(0, into - spring)
             }
@@ -259,12 +260,15 @@ extension TrackEngine {
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
-        // A wall holds a ship riding it -- a berm up to `bermHold`, a plain
-        // rail harder, up to `railHold` -- drawing the hull back onto itself
-        // without costing it speed. The outside wall of a bend already holds
-        // a ship by the turn alone, so the hold only makes up what the turn
-        // does not: whatever the corner, a burn aimed off the wall harder
-        // than the hold peels the ship away.
+        // A wall can tug a ship riding it -- a berm only up to its clamped
+        // hold (min(hold, squish, holdCap), so it never really holds and
+        // never more than it squishes), a plain rail harder, up to
+        // `railHold` -- drawing the hull back onto itself without costing it
+        // speed. The outside wall of a bend already holds a ship by the
+        // turn alone, so the hold only makes up what the turn does not:
+        // whatever the corner, a burn aimed off the wall harder than the
+        // hold peels the ship away. A berm authored 100% hold / 0% squish
+        // has no tug at all.
         let grip = wallGrip(car, track: track, configuration: configuration, deformation: deformation)
         if grip > 0 {
             let wallSide: RailSide = placement.offset >= 0 ? .left : .right

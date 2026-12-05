@@ -529,7 +529,9 @@ struct RhythmTests {
         let track = TrackGeometry(blueprint: blueprint)
         let index = Self.index(track, piece: Self.straight, along: 0.5)
         #expect(track.bermSquish(.left, at: index) > 0.4)
-        #expect(track.bermHoldScale(.left, at: index) > 1.2)
+        // Authored hold 1.4 still bakes, but effective hold is min(1.4, 0.6, 0.5).
+        #expect(track.rawBermHoldScale(.left, at: index) > 1.2)
+        #expect(abs(track.bermHoldScale(.left, at: index) - 0.5) < 0.02)
     }
 
     @Test("Duplicating a rhythm shifts every pocket forward by its lap span")
