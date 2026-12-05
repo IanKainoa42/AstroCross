@@ -33,7 +33,7 @@ xcodebuild test -project WARBLE.xcodeproj -scheme WARBLE -destination 'platform=
 
 The `WARBLE` scheme's test action only runs `WARBLECoreTests` (see `project.yml`); there is no UI test target.
 
-**Screenshot/automation launch args:** `-startRace` boots straight to the grid (skips Game Center sign-in sheet), `-trackBuilder` opens the Track Builder on launch.
+**Screenshot/automation launch args:** `-startRace` boots straight to the grid (skips Game Center sign-in sheet), `-trackBuilder` opens the Track Builder on launch; add `-builderTool Jumps` (any `ShapeTool` raw value), `-jumpMode aim|move` and `-builderJump <index>` to open it on a tool, Jumps mode and jump.
 
 **Simulator taps are portrait device points; the app runs landscape-locked.** For a landscape point `(x, y)` on an `874x402` screen, tap `(402 - y, x)`. Confirm with `xcrun simctl io <id> screenshot`.
 

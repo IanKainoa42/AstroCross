@@ -71,9 +71,11 @@ extension RailShapeEditor {
             ))
             insideStart = nil
         case .jumps:
-            if let aim = nearestThrowAim(to: point, view) {
-                if focusedRhythm == aim.rhythm && selectedThrowLink == aim.link && selectedPocket == nil {
-                    focusedRhythm = nil
+            // Aim mode: a tap on an arrow picks that throw. Move mode: a tap
+            // on a pin picks that pin. Either way a tap on the other kind of
+            // handle just picks its jump.
+            if jumpMode == .aim, let aim = nearestThrowAim(to: point, view) {
+                if focusedRhythm == aim.rhythm && selectedThrowLink == aim.link {
                     selectedThrowLink = nil
                 } else {
                     focusedRhythm = aim.rhythm
@@ -83,18 +85,23 @@ extension RailShapeEditor {
                         blueprint.rhythms[aim.rhythm].ensureThrowAims()
                     }
                 }
+                FeedbackCenter.shared.tap()
                 return
             }
             if let pin = nearestPin(to: point, view) {
-                if focusedRhythm == pin.rhythm && selectedPocket == pin.pocket {
-                    focusedRhythm = nil
-                    selectedPocket = nil
-                    selectedThrowLink = nil
+                if jumpMode == .move {
+                    if focusedRhythm == pin.rhythm && selectedPocket == pin.pocket {
+                        selectedPocket = nil
+                    } else {
+                        focusedRhythm = pin.rhythm
+                        selectedPocket = pin.pocket
+                        selectedThrowLink = nil
+                    }
                 } else {
                     focusedRhythm = pin.rhythm
-                    selectedPocket = pin.pocket
-                    selectedThrowLink = nil
+                    selectedPocket = nil
                 }
+                FeedbackCenter.shared.tap()
                 return
             }
             if let rhythm = nearestRhythm(to: point, view) {
@@ -252,16 +259,27 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.controlPressed()
             }
         case .jumps:
-            guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm) else {
+            guard jumpMode == .move else {
+                notice = "Switch to Move pins to remove a pin"
+                return
+            }
+            guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm),
+                  blueprint.rhythms[pin.rhythm].pockets.indices.contains(pin.pocket) else {
                 notice = "No pin there to remove"
                 return
             }
             // A pin off a triple or quad; a double's pin takes the double with it.
             if blueprint.rhythms[pin.rhythm].count > 2 {
                 blueprint.rhythms[pin.rhythm].pockets.remove(at: pin.pocket)
+                // One aim per pair: one pin fewer, one throw fewer.
+                if blueprint.rhythms[pin.rhythm].throwAims != nil { blueprint.rhythms[pin.rhythm].ensureThrowAims() }
+                selectedPocket = nil
+                selectedThrowLink = nil
+                notice = "Pin removed · Undo puts it back"
             } else {
                 blueprint.rhythms.remove(at: pin.rhythm)
                 focusedRhythm = nil
+                notice = "Jump removed · Undo puts it back"
             }
             FeedbackCenter.shared.controlPressed()
         case .islands:
@@ -327,7 +345,11 @@ extension RailShapeEditor {
             bermStart = nil
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
         case .jumps:
-            if let aim = nearestThrowAim(to: start, view) {
+            // One mode, one kind of handle: nothing else under the finger
+            // can be taken by mistake, and a miss pans the map.
+            switch jumpMode {
+            case .aim:
+                guard let aim = nearestThrowAim(to: start, view) else { return nil }
                 focusedRhythm = aim.rhythm
                 selectedThrowLink = aim.link
                 selectedPocket = nil
@@ -335,13 +357,16 @@ extension RailShapeEditor {
                     blueprint.rhythms[aim.rhythm].ensureThrowAims()
                 }
                 beginThrowAimDrag(rhythm: aim.rhythm, link: aim.link, view: view)
+                FeedbackCenter.shared.tap()
                 return hold(.throwAim(rhythm: aim.rhythm, link: aim.link), at: aim.launch, near: aim.sampleIndex)
+            case .move:
+                guard let pin = nearestPin(to: start, view) else { return nil }
+                focusedRhythm = pin.rhythm
+                selectedThrowLink = nil
+                selectedPocket = pin.pocket
+                FeedbackCenter.shared.tap()
+                return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
             }
-            guard let pin = nearestPin(to: start, view) else { return nil }
-            focusedRhythm = pin.rhythm
-            selectedThrowLink = nil
-            selectedPocket = pin.pocket
-            return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
@@ -403,7 +428,9 @@ extension RailShapeEditor {
                 return
             }
             if case .throwAim(let rhythm, let link) = drag {
-                let finger = view.screen(dragGrab + view.world(move))
+                // The finger itself, not the launch dragged by the finger's
+                // travel: the grab is on the knob, away from the launch.
+                let finger = CGPoint(x: start.x + move.width, y: start.y + move.height)
                 applyThrowAimDrag(rhythm: rhythm, link: link, finger: finger, view: view, launchWorld: dragGrab, sampleIndex: dragHint)
                 return
             }
@@ -712,6 +739,9 @@ extension RailShapeEditor {
             }
         }
 
+        // The piece picked in the builder's list.
+        drawPieceHighlight(in: &context, view: view)
+
         // Islands: solid, rounded at both ends, as wide as they stand.
         for block in track.blocks where block.spine.count >= 1 {
             var spine = Path()
@@ -751,36 +781,8 @@ extension RailShapeEditor {
             context.stroke(arrow, with: .color(.white.opacity(0.9)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
 
-        // Rhythm pins, each on its pocket's rail, numbered in the order flown.
-        let jumping = tool == .jumps
-        var pinOrder: [Int: Int] = [:]
-        for pin in track.rhythmPockets {
-            let order = pinOrder[pin.rhythm, default: 0]
-            pinOrder[pin.rhythm] = order + 1
-            let at = view.screen(track.railPoint(pin.side, index: pin.sampleIndex))
-            let chosen = jumping && focusedRhythm == pin.rhythm
-            let pinChosen = chosen && selectedPocket == pin.pocket
-            let grabbed = drag == .pin(rhythm: pin.rhythm, pocket: pin.pocket)
-            let radius: CGFloat = grabbed ? 11 : jumping ? 8 : 5
-            let dot = Path(ellipseIn: CGRect(x: at.x - radius, y: at.y - radius, width: radius * 2, height: radius * 2))
-            context.fill(dot, with: .color(Self.mint.opacity(jumping ? 1 : 0.6)))
-            context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
-            if chosen {
-                let ringRadius = radius + (pinChosen ? 6 : 4)
-                let ring = Path(ellipseIn: CGRect(x: at.x - ringRadius, y: at.y - ringRadius, width: ringRadius * 2, height: ringRadius * 2))
-                context.stroke(ring, with: .color(.white.opacity(pinChosen ? 1 : 0.75)), lineWidth: pinChosen ? 2.5 : 2)
-            }
-            if jumping {
-                context.draw(
-                    Text("\(order + 1)")
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.black),
-                    at: at
-                )
-            }
-        }
-
-        drawTosses(in: &context, view: view, bright: jumping)
+        // Rhythm pins and their throws, up or down by the Jumps mode.
+        drawJumps(in: &context, view: view)
 
         // Where each painted stretch starts and ends.
         if tool == .berms {
@@ -936,7 +938,10 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
-        hold.minimumPressDuration = 0.45
+        // Long enough that a pin pressed and then dragged slowly is moved,
+        // not removed; a wobble while holding still counts as a hold.
+        hold.minimumPressDuration = 0.6
+        hold.allowableMovement = 8
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned))
         pan.maximumNumberOfTouches = 1
         pan.allowedScrollTypesMask = []
