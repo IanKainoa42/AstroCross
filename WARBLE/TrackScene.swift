@@ -287,7 +287,13 @@ final class TrackScene: SKScene {
     static var bankColor: SKColor { FeatureInk.bank }
     static var slopeColor: SKColor { FeatureInk.slope }
     /// A bridge deck: a road you can still see the crossing through.
-    static var deckColor: SKColor { FeatureInk.lifted(FeatureInk.bridge, by: -0.12).withAlphaComponent(0.62) }
+    static var deckColor: SKColor { deckColor(tier: 1) }
+    /// Each deck up is a shade lighter than the one it crosses.
+    static func deckColor(tier: Int) -> SKColor {
+        FeatureInk.lifted(FeatureInk.bridge, by: -0.12 + 0.14 * CGFloat(max(0, tier - 1))).withAlphaComponent(0.62 + 0.1 * CGFloat(max(0, tier - 1)))
+    }
+    /// How far up the draw order a level sits: `deckLift` per tier.
+    static func lift(_ tier: Int) -> CGFloat { deckLift * CGFloat(max(0, min(tier, TrackGeometry.tierLimit - 1))) }
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for the light to run once down a slope's chevrons.
     static let flowPeriod: TimeInterval = 0.9
@@ -526,8 +532,8 @@ final class TrackScene: SKScene {
         var drawnDamage = -1.0
         /// The tick this ship last left heat on a rail.
         var heatTick: UInt64 = 0
-        /// Up on a bridge, drawn over the road and ships below it.
-        var raised = false
+        /// Which level it is up on, drawn over the roads and ships below it.
+        var tier = 0
         var bodyScale: CGFloat = 1
         /// How far the plumes' length jumps frame to frame, from the look.
         var flicker: CGFloat = 0.1
@@ -576,8 +582,8 @@ final class TrackScene: SKScene {
         starLayer.zPosition = -20
         trackLayer.zPosition = 0
         actorLayer.zPosition = 20
-        // Above a bridge deck (+deckLift) and the ships on it.
-        effectLayer.zPosition = 60
+        // Above the top bridge deck (+deckLift a tier) and the ships on it.
+        effectLayer.zPosition = 60 + Self.lift(TrackGeometry.tierLimit - 1) - Self.deckLift
         // Fixed to the glass: it rides the camera, so a zoomed-out spectator
         // never sees past its edges.
         cameraNode.addChild(starLayer)
@@ -692,7 +698,7 @@ final class TrackScene: SKScene {
         node.strokeColor = FeatureInk.lifted(Self.kickerColor, by: 0.3)
         node.lineWidth = stroke(0.05 * Self.weight(.kicker), atLeast: 3)
         node.glowWidth = stroke(0.03, atLeast: 2)
-        node.zPosition = 5.5 + (track.isRaised(hit) ? Self.deckLift : 0)
+        node.zPosition = 5.5 + Self.lift(track.tier(hit))
         node.alpha = 1
         node.isHidden = false
         node.run(.sequence([.fadeOut(withDuration: 0.45), .hide()]))
@@ -858,10 +864,10 @@ final class TrackScene: SKScene {
             // Up a ramp the hull grows a touch, and over the crest it moves
             // above the road it is crossing.
             let sample = min(max(0, car.sampleIndex), track.samples.count - 1)
-            let raised = track.isRaised(sample)
-            if raised != ship.raised {
-                ship.raised = raised
-                let shift = raised ? Self.deckLift : -Self.deckLift
+            let tier = track.tier(sample)
+            if tier != ship.tier {
+                let shift = Self.lift(tier) - Self.lift(ship.tier)
+                ship.tier = tier
                 for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.velocityLine] + (ship.ring.map { [$0] } ?? []) {
                     node.zPosition += shift
                 }

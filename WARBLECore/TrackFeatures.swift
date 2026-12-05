@@ -52,6 +52,8 @@ extension TrackGeometry {
         /// Where its middle sits across the road, like `Placement.offset`.
         public var offset: Double
         public var raised: Bool
+        /// Which level it stands on (`TrackGeometry.tier`).
+        public var tier: Int = 0
         /// Which of the blueprint's islands it is.
         public var island: Int
 
@@ -747,6 +749,7 @@ extension TrackGeometry {
                 reach: spine * scale + radius,
                 offset: max(-1, min(1, island.across)) * (island.across >= 0 ? left[middle] : right[middle]),
                 raised: height[middle] >= 0.5,
+                tier: Int((height[middle] + 0.5).rounded(.down)),
                 island: number
             ))
         }

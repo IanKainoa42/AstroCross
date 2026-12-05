@@ -59,7 +59,7 @@ extension TrackScene {
         (kickerMask, teethMask, jumpMask) = Self.kickers(on: track)
         buildBackdrop()
         let count = track.samples.count
-        spans = Self.spans(count: count, raised: track.isRaised)
+        spans = Self.spans(count: count, level: track.tier)
         chunkOf = Array(repeating: 0, count: count)
         for (index, span) in spans.enumerated() {
             for i in span { chunkOf[i] = index }
@@ -79,16 +79,20 @@ extension TrackScene {
             // A chunk up on a bridge draws over the road and ships beneath
             // it, and throws a shadow down onto them. No chunk is part deck
             // and part ground: one that was drew ground over the deck.
-            if track.isRaised(span.lowerBound) {
-                chunk.paintings.forEach { $0.sprite.zPosition += Self.deckLift }
-                chunk.loose.forEach { $0.zPosition += Self.deckLift }
-                chunk.slopeMarks.zPosition += Self.deckLift
+            // A deck over a deck goes up another `deckLift`, darker
+            // underneath and lighter on top, so the stack reads at a glance.
+            let tier = track.tier(span.lowerBound)
+            if tier > 0 {
+                let lift = Self.lift(tier)
+                chunk.paintings.forEach { $0.sprite.zPosition += lift }
+                chunk.loose.forEach { $0.zPosition += lift }
+                chunk.slopeMarks.zPosition += lift
                 // Shade on the road and the ships under the deck, one way.
-                chunk.shadow.fillColor = SKColor(white: 0, alpha: 0.45)
+                chunk.shadow.fillColor = SKColor(white: 0, alpha: tier > 1 ? 0.55 : 0.45)
                 chunk.shadow.strokeColor = .clear
-                chunk.shadow.zPosition = Self.deckLift - 1
+                chunk.shadow.zPosition = lift - 1
                 trackLayer.addChild(chunk.shadow)
-                chunk.tarmac.fillColor = Self.deckColor
+                chunk.tarmac.fillColor = Self.deckColor(tier: tier)
                 chunk.halo.strokeColor = Self.deckLatticeColor.withAlphaComponent(0.40 * FeatureInk.glow)
                 chunk.halo.lineWidth = stroke(0.06, atLeast: 3)
                 chunk.lattice.run(.repeatForever(.sequence([
@@ -133,7 +137,7 @@ extension TrackScene {
         for (i, _) in marks(0 ..< count, every: Self.ledDotSpacing) { ledDots[i] = true }
         ledNodes = LED.allCases.map { kind in
             (0 ..< Self.ledBuckets).map { bucket in
-                (0 ..< 2).map { raised in
+                (0 ..< TrackGeometry.tierLimit).map { tier in
                     let node = SKShapeNode()
                     let colour = Self.ledColours[kind.rawValue]
                     let level = CGFloat(bucket + 1) / CGFloat(Self.ledBuckets)
@@ -143,7 +147,7 @@ extension TrackScene {
                     node.lineWidth = stroke(0.006 + 0.004 * Double(level), atLeast: 0.8 + level)
                     node.lineJoin = .round
                     let base: CGFloat = kind == .slope ? 0.75 : kind == .centre ? 1.6 : 4.3
-                    node.zPosition = base + CGFloat(bucket) * 0.001 + (raised == 1 ? Self.deckLift : 0)
+                    node.zPosition = base + CGFloat(bucket) * 0.001 + Self.lift(tier)
                     node.isHidden = true
                     trackLayer.addChild(node)
                     return node
@@ -208,18 +212,18 @@ extension TrackScene {
             let k = kind.rawValue
             guard kindLit[k] else {
                 for b in 0 ..< Self.ledBuckets {
-                    for r in 0 ..< 2 where !ledNodes[k][b][r].isHidden {
+                    for r in 0 ..< TrackGeometry.tierLimit where !ledNodes[k][b][r].isHidden {
                         ledNodes[k][b][r].path = nil
                         ledNodes[k][b][r].isHidden = true
                     }
                 }
                 continue
             }
-            let paths = (0 ..< Self.ledBuckets).map { _ in [CGMutablePath(), CGMutablePath()] }
+            let paths = (0 ..< Self.ledBuckets).map { _ in (0 ..< TrackGeometry.tierLimit).map { _ in CGMutablePath() } }
             for i in ledField.drawnSegments(k) {
                 let level = ledField.segmentLevel(k, i)
                 let bucket = min(Self.ledBuckets - 1, Int(level * Float(Self.ledBuckets)))
-                let path = paths[bucket][track.isRaised(i) ? 1 : 0]
+                let path = paths[bucket][min(track.tier(i), TrackGeometry.tierLimit - 1)]
                 let j = wrap(i + 1)
                 switch kind {
                 case .bermLeft, .bermRight:
@@ -264,7 +268,7 @@ extension TrackScene {
                 }
             }
             for b in 0 ..< Self.ledBuckets {
-                for r in 0 ..< 2 {
+                for r in 0 ..< TrackGeometry.tierLimit {
                     let node = ledNodes[k][b][r]
                     // A bucket with nothing in it that already shows nothing
                     // is left alone: setting a shape node's path is not free.
@@ -285,7 +289,7 @@ extension TrackScene {
             for spot in block.spine.dropFirst() { path.addLine(to: point(spot)) }
             if block.spine.count == 1 { path.addLine(to: point(block.spine[0])) }
             let width = CGFloat(block.radius * 2) * pointsPerUnit
-            let lift: CGFloat = block.raised ? Self.deckLift : 0
+            let lift = Self.lift(block.tier)
             let rim = SKShapeNode(path: path)
             rim.strokeColor = Self.railColor.withAlphaComponent(0.95)
             rim.lineWidth = width + stroke(0.02, atLeast: 2)
@@ -438,11 +442,11 @@ extension TrackScene {
 
     /// Chunks of at most `chunkSize` samples, cut again wherever the track
     /// goes up onto a deck or comes down off one.
-    static func spans(count: Int, raised: (Int) -> Bool) -> [Range<Int>] {
+    static func spans(count: Int, level: (Int) -> Int) -> [Range<Int>] {
         guard count > 0 else { return [] }
         var spans: [Range<Int>] = []
         var start = 0
-        for i in 1 ... count where i == count || i - start == chunkSize || raised(i) != raised(i - 1) {
+        for i in 1 ... count where i == count || i - start == chunkSize || level(i) != level(i - 1) {
             spans.append(start ..< i)
             start = i
         }
@@ -805,9 +809,10 @@ extension TrackScene {
         // The tarmac overlaps its neighbours by a sample so no seam shows --
         // the ground's slips under a deck, but a deck stops at its own edge,
         // or it would lap over the road past it.
-        let raised = track.isRaised(start)
-        let before = !raised || track.isRaised(wrap(start - 1)) ? 1 : 0
-        let after = !raised || track.isRaised(wrap(end)) ? 1 : 0
+        let level = track.tier(start)
+        let raised = level > 0
+        let before = !raised || track.tier(wrap(start - 1)) >= level ? 1 : 0
+        let after = !raised || track.tier(wrap(end)) >= level ? 1 : 0
         let tarmac = CGMutablePath()
         let span = Array((start - before) ... (end + after))
         tarmac.addLines(between: span.map { rail(.left, $0) } + span.reversed().map { rail(.right, $0) })
@@ -1499,7 +1504,7 @@ extension TrackScene {
         line.strokeColor = .clear
         // Over the rails, berms and kickers, so nothing painted up to the
         // line runs across it; and up on the deck if the line is on one.
-        line.zPosition = 6.5 + (track.isRaised(0) ? Self.deckLift : 0)
+        line.zPosition = 6.5 + Self.lift(track.tier(0))
         trackLayer.addChild(line)
     }
 }
