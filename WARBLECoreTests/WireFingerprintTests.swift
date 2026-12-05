@@ -12,7 +12,9 @@ import simd
 /// autopilot with no error).
 ///
 /// Three parts, reported separately when the fingerprint moves:
-/// - wire + snapshots: see `WireFormatFingerprintTests` (`formatVersion`).
+/// - wire: every payload case encoded from fixed values, tuning defaults included
+///   (the format fingerprint hashes the same fixtures with tuning values blanked).
+/// - snapshots: keyframe cadence and ring size.
 /// - physics: the online race configuration. The guest predicts its own
 ///   ship on its own build's numbers, so a feel change the host has and the
 ///   guest does not shows up as corrections on every rail strike.
@@ -108,28 +110,37 @@ import simd
 
     // MARK: Parts
 
-    /// Guest determinism: physics, tracks, and scripted flight. Wire shapes are
-    /// `WireFormatFingerprintTests`; this set still matches the legacy pins
-    /// that also hashed wire fixtures (split fully on the next simulation bump).
-    static func simulationParts() throws -> [(name: String, hash: String)] {
-        let formatParts = try WireFormatFingerprintTests.formatParts()
-        var physicsTuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
+    /// Guest determinism: physics, tracks, scripted flight, and the raw wire
+    /// fixture. The raw "wire" part is encoded with the real
+    /// `TrackTuningSnapshot.defaults`, so a tuning-default change moves THIS
+    /// fingerprint (simulation) and not the format fingerprint, which hashes the
+    /// same fixtures with the tuning values normalised away
+    /// (`WireFormatFingerprintTests.formatParts`). Part order is the order the
+    /// single fingerprint always hashed (wire, physics, tracks, flight,
+    /// snapshots), so every pinned line above stays valid.
+    static func simulationParts(tuning base: TrackTuningSnapshot = .defaults) throws -> [(name: String, hash: String)] {
+        var physicsTuning = OnlineSeating.raceTuning(base, pilots: 2)
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
         let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let tracks = try encoder.encode(TrackCatalog.builtInBlueprints.filter { onlineIDs.contains($0.id) })
-        // Same order the single fingerprint always hashed (wire, physics,
-        // tracks, flight, snapshots), so every pinned line above stays valid.
-        func part(_ name: String) -> (name: String, hash: String) { formatParts.first { $0.name == name }! }
+        let wire = try encoder.encode(envelopes(tuning: base))
+        let snapshots = Data(WireFormatFingerprintTests.snapshotStreamText.utf8)
         return [
-            part("wire"),
+            ("wire", hash(wire)),
             ("physics", hash(physics)),
             ("tracks", hash(tracks)),
-            ("flight", hash(flight())),
-            part("snapshots"),
+            ("flight", hash(flight(tuning: base))),
+            ("snapshots", hash(snapshots)),
         ]
+    }
+
+    static func envelopes(tuning: TrackTuningSnapshot = .defaults) -> [WireEnvelope] {
+        payloads(tuning: tuning).enumerated().map {
+            WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element)
+        }
     }
 
     /// Every online track, two pilots round a full lap on scripted pads,
@@ -137,9 +148,9 @@ import simd
     /// bot autopilot: bot changes run on the host only and must not demand a
     /// bump. Wrecks are off so both ships reach every feature on the lap;
     /// the wreck limits are already in the physics part.
-    static func flight() -> String {
+    static func flight(tuning base: TrackTuningSnapshot = .defaults) -> String {
         TrackCatalog.onlineTracks.map { track in
-            var tuning = OnlineSeating.raceTuning(.defaults, pilots: 2)
+            var tuning = OnlineSeating.raceTuning(base, pilots: 2)
             tuning.trackID = track.id
             tuning.rivalCount = 1
             tuning.hullDamage = false
@@ -193,13 +204,12 @@ import simd
 
     // MARK: Fixtures -- fixed values only, never anything a race produced
 
-    static func payloads() -> [WirePayload] {
+    static func payloads(tuning: TrackTuningSnapshot = .defaults) -> [WirePayload] {
         let input = PlayerInput(tick: 1234, torque: -0.75, thrust: true, fire: true, tractor: false, rope: true, launchReaction: 0.21)
-        let tuning = TrackTuningSnapshot.defaults
         var series = GrandPrix(rounds: 4, cars: 3)
         series.results = [[2, 0, 1]]
         series.trackIDs = ["oval"]
-        let state = fixtureState()
+        let state = fixtureState(tuning: tuning)
         var bent = state.deformation
         bent.bend(.left, around: 40, by: 0.05, radius: 0.24, cap: 0.3, track: fixtureTrack)
         var carved = state.rutMap
@@ -248,12 +258,15 @@ import simd
 
     static let fixtureTrack = TrackCatalog.track(id: "oval")
 
-    static func fixtureState() -> TrackState {
-        var tuning = TrackTuningSnapshot.defaults
+    static func fixtureState(tuning base: TrackTuningSnapshot = .defaults) -> TrackState {
+        var tuning = base
         tuning.trackID = "oval"
         tuning.rivalCount = 2
         var state = TrackEngine(track: fixtureTrack, configuration: tuning.configuration, laps: 3, pilots: 2).state
         state.tick = 4321
+        // Fixed, not the configured start value (0.7 today): the wire fixture must
+        // not carry a tuning default, or the format fingerprint would see it.
+        state.timeScale = 0.7
         state.phase = .racing
         state.elapsed = 36
         for index in state.cars.indices {
