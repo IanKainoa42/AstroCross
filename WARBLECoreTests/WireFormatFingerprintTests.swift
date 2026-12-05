@@ -13,7 +13,9 @@ import Testing
     /// an existing line.
     static let pinnedWire: [UInt16: String] = [
         75: "1546ead6ee2ba7ab",
-        79: "a6ef20c66e591ec5",
+        // 79 re-seeded when the wire part became tuning-free (it used to hash the
+        // tuning defaults). Wire byte unchanged; simulation pins 40-79 untouched.
+        79: "49a1706139068fac",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -22,7 +24,7 @@ import Testing
 
     static let pinned: [UInt16: String] = [
         75: "411b4027f04d60a1",
-        79: "75e2acb74b9f584a",
+        79: "c795c3a19f85f54a",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
@@ -70,17 +72,69 @@ import Testing
         }
     }
 
-    static func formatParts() throws -> [(name: String, hash: String)] {
+    static let snapshotStreamText = "keyframeEvery=\(SnapshotStream.keyframeEvery) ring=\(SnapshotStream.ringSize)"
+
+    /// Wire layout only. The fixtures are encoded with whatever tuning is
+    /// passed, then every leaf value under a `tuning` key is replaced by its
+    /// JSON type, so the hash sees the tuning snapshot's keys and types (a new,
+    /// renamed or retyped field moves it) but never a default value (that is
+    /// the simulation fingerprint's job, `WireFingerprintTests`).
+    ///
+    /// v79 note: until this change the "wire" part hashed the real defaults, so
+    /// a tuning-default tweak demanded a `formatVersion` bump. The v79 pins
+    /// below were re-seeded for the tuning-free hash; the wire byte stays 79
+    /// and no simulation pin (40-79) moved.
+    static func formatParts(tuning: TrackTuningSnapshot = .defaults) throws -> [(name: String, hash: String)] {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let envelopes = WireFingerprintTests.payloads().enumerated().map {
-            WireEnvelope(version: 0, sequence: UInt64($0.offset), payload: $0.element)
-        }
-        let wire = try encoder.encode(envelopes)
-        let snapshots = Data("keyframeEvery=\(SnapshotStream.keyframeEvery) ring=\(SnapshotStream.ringSize)".utf8)
+        let raw = try encoder.encode(WireFingerprintTests.envelopes(tuning: tuning))
+        let layout = try encoder.encode(JSONShape.tuningFree(try JSONDecoder().decode(JSONShape.self, from: raw)))
+        let snapshots = Data(snapshotStreamText.utf8)
         return [
-            ("wire", WireFingerprintTests.hash(wire)),
+            ("wire", WireFingerprintTests.hash(layout)),
             ("snapshots", WireFingerprintTests.hash(snapshots)),
         ]
+    }
+}
+
+/// Minimal JSON tree, so the format fixture can blank values without CoreFoundation.
+enum JSONShape: Codable, Equatable {
+    case null, bool(Bool), number(Double), string(String), array([JSONShape]), object([String: JSONShape])
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let v = try? c.decode(Bool.self) { self = .bool(v) }
+        else if let v = try? c.decode(Double.self) { self = .number(v) }
+        else if let v = try? c.decode(String.self) { self = .string(v) }
+        else if let v = try? c.decode([JSONShape].self) { self = .array(v) }
+        else { self = .object(try c.decode([String: JSONShape].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .null: try c.encodeNil()
+        case .bool(let v): try c.encode(v)
+        case .number(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        }
+    }
+
+    /// Every leaf under a `tuning` key becomes its type name; everything else is untouched.
+    static func tuningFree(_ node: JSONShape, underTuning: Bool = false) -> JSONShape {
+        switch node {
+        case .object(let fields):
+            return .object(fields.reduce(into: [:]) { $0[$1.key] = tuningFree($1.value, underTuning: underTuning || $1.key == "tuning") })
+        case .array(let items):
+            return .array(items.map { tuningFree($0, underTuning: underTuning) })
+        case .null where underTuning: return .string("null")
+        case .bool where underTuning: return .string("bool")
+        case .number where underTuning: return .string("number")
+        case .string where underTuning: return .string("string")
+        default: return node
+        }
     }
 }
