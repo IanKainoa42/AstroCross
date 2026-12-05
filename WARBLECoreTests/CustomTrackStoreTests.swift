@@ -224,4 +224,45 @@ struct CustomTrackStoreTests {
         let track = TrackGeometry(blueprint: bermed)
         #expect(track.blueprint == bermed)
     }
+
+    @Test("Berm hold and squish survive save, catalog lookup, and a fresh store load")
+    func bermHoldAndSquishSurviveSaveAndReload() {
+        withStore { store, defaults in
+            var track = bermed
+            #expect(!track.berms.isEmpty)
+            track.berms[0].hold = 0.4
+            track.berms[0].squish = 0.65
+            if track.berms.count > 1 {
+                track.berms[1].hold = 0.25
+                track.berms[1].squish = 0.5
+            }
+            let saved = store.save(blueprint: track)
+            #expect(saved.berms[0].hold == 0.4)
+            #expect(saved.berms[0].squish == 0.65)
+            #expect(TrackCatalog.blueprint(id: saved.id)?.berms[0].hold == 0.4)
+            #expect(TrackCatalog.blueprint(id: saved.id)?.berms[0].squish == 0.65)
+
+            // What a relaunch reads: a new store on the same defaults.
+            let reloaded = CustomTrackStore(defaults: defaults).customTracks
+            let loaded = reloaded.first { $0.id == saved.id }
+            #expect(loaded?.berms[0].hold == 0.4)
+            #expect(loaded?.berms[0].squish == 0.65)
+            if track.berms.count > 1 {
+                #expect(loaded?.berms[1].hold == 0.25)
+                #expect(loaded?.berms[1].squish == 0.5)
+            }
+
+            // The raw JSON on disk still has the keys, so they cannot be
+            // dropped on encode and defaulted back to 100% hold / 0% squish.
+            let data = defaults.data(forKey: "AstroCross.CustomTracks")
+            let json = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            #expect(json.contains("\"hold\":"))
+            #expect(json.contains("\"squish\":"))
+
+            // Opening the builder runs these migrations; they must keep feel.
+            let prepared = saved.migratingPieceBerms().paintingInsideBerms(from: TrackGeometry(blueprint: saved))
+            #expect(prepared.berms[0].hold == 0.4)
+            #expect(prepared.berms[0].squish == 0.65)
+        }
+    }
 }
