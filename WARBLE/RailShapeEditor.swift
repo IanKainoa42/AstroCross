@@ -16,12 +16,25 @@ enum ShapeTool: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    var symbol: String {
+        switch self {
+        case .rails: "slider.horizontal.below.rectangle"
+        case .berms: "road.lanes.curved.right"
+        case .inside: "scribble"
+        case .jumps: "figure.jumprope"
+        case .islands: "capsule.fill"
+        case .slopes: "triangle.bottomhalf.filled"
+        case .pads: "square.dashed.inset.filled"
+        case .scenery: "moon.stars.fill"
+        }
+    }
+
     var hint: String {
         switch self {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Two taps: berm · tap berm: hold & squish · drag ends · hold: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
-        case .jumps: "Drag the throw arrow (rotate to aim) · drag pins to move pockets · tap to select · hold pin: remove"
+        case .jumps: "Move pins or aim throws: pick the mode top-left"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
@@ -70,6 +83,10 @@ struct RailShapeEditor: View {
     @Binding var focusedRhythm: Int?
     let track: TrackGeometry
     let tool: ShapeTool
+    /// Whether a drag on a jump moves its pin or aims its throw.
+    @Binding var jumpMode: JumpHandleMode
+    /// The piece selected in the builder's list, glowing on the map.
+    var highlightPiece: Int?
     var tint: Color = .cyan
 
     @State var zoom: CGFloat = 1
@@ -107,6 +124,10 @@ struct RailShapeEditor: View {
     /// The sky's stars, glow and tint panel is up.
     @State var tuningSky = false
     @State var notice: String?
+    /// A slider panel folded down to its title, to see the map under it.
+    @State var panelFolded = false
+    /// The map's size, so a panel never covers all of it.
+    @State var mapSize: CGSize = .zero
     @State var tossCache = TossFlightCache()
     /// Fast arrow while dragging; heavy clamp/snap runs once on release.
     @State var throwAimDragLive: ThrowAimDragLive?
@@ -182,9 +203,12 @@ struct RailShapeEditor: View {
                     onScroll: { phase, move in scrolled(phase, move) }
                 )
                 zoomControls
-                    .padding(10)
+                    .padding(.trailing, 10)
+                    // Below the builder's tool chips, which sit over the map's top.
+                    .padding(.top, 52)
             }
             .overlay(alignment: .bottomTrailing) {
+                Group {
                 if tool == .rails, let index = selected, blueprint.handles.indices.contains(index) {
                     handlePanel(index)
                         .padding(10)
@@ -210,27 +234,56 @@ struct RailShapeEditor: View {
                     skyPanel
                         .padding(10)
                 }
+                }
+                // Out of the way while a finger drags on the map, so the
+                // thing being dragged is never under the panel.
+                .opacity(drag == nil ? 1 : 0.15)
+                .allowsHitTesting(drag == nil)
+                .animation(.easeOut(duration: 0.12), value: drag == nil)
             }
+            .onAppear { mapSize = proxy.size }
+            .onChange(of: proxy.size) { _, size in mapSize = size }
             .overlay(alignment: .bottomLeading) {
-                Text(notice ?? tool.hint)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
-                    .foregroundStyle(notice == nil ? .white.opacity(0.55) : .orange)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.black.opacity(0.6)))
-                    .padding(10)
-                    .allowsHitTesting(false)
+                // The hint gives way to an open panel; a notice always shows.
+                if notice != nil || !panelOpen || proxy.size.width > 560 {
+                    Text(notice ?? (tool == .jumps ? jumpHint : tool.hint))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(notice == nil ? .white.opacity(0.7) : .orange)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: panelOpen ? max(120, proxy.size.width - 290) : proxy.size.width - 20, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.6)))
+                        .padding(10)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .overlay(alignment: .topLeading) {
             // Below the builder's tool chips, which sit over the map's top.
-            if tool == .scenery { sceneryBar.padding(.leading, 10).padding(.top, 52) }
+            if tool == .scenery {
+                sceneryBar.padding(.leading, 10).padding(.top, 52)
+            } else if tool == .jumps {
+                jumpModeBar.padding(.leading, 10).padding(.top, 52)
+            }
         }
         .clipped()
         .preference(key: ShapePanelOpen.self, value: panelOpen)
-        .onChange(of: tool) { clearSelection(); notice = nil }
+        .onChange(of: tool) { _, new in
+            // The builder's jump list switches to Jumps and picks a jump in
+            // one go: keep that pick rather than clear it.
+            let keep = new == .jumps ? focusedRhythm : nil
+            clearSelection()
+            focusedRhythm = keep
+            notice = nil
+        }
+        .onChange(of: jumpMode) {
+            cancelThrowAimDrag()
+            if jumpMode == .move { selectedThrowLink = nil } else { selectedPocket = nil }
+            notice = nil
+        }
         .onChange(of: blueprint.pieces) { clearSelection() }
         // Selections are indices: one dropped (a remap, a removal) can
         // leave them pointing at the wrong entry. An append shifts nothing.
@@ -266,11 +319,15 @@ struct RailShapeEditor: View {
         }
     }
 
-    private func clearSelection() {
+    private func cancelThrowAimDrag() {
         throwAimDragLive = nil
         throwAimDragDraft = nil
         throwAimDragStrength = nil
         throwAimDragStartSpan = nil
+    }
+
+    private func clearSelection() {
+        cancelThrowAimDrag()
         bermStart = nil
         insideStart = nil
         selected = nil
@@ -288,25 +345,50 @@ struct RailShapeEditor: View {
 
     /// A panel of sliders over the map's corner.
     private func panel<Content: View>(_ title: String, close: @escaping () -> Void, accent: Color, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
+        let sliders = content()
+        // Never taller than leaves the map usable: long panels scroll, and
+        // the chevron folds any panel down to its title.
+        let tallest = max(110, mapSize.height - 175)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 2) {
                 Text(title)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { panelFolded.toggle() }
+                } label: {
+                    Image(systemName: panelFolded ? "chevron.up.circle.fill" : "chevron.down.circle.fill")
+                        .font(.system(size: 16))
+                        .frame(width: 32, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(panelFolded ? "Show sliders" : "Fold sliders away")
                 Button(action: close) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .frame(width: 28, height: 24)
+                        .font(.system(size: 16))
+                        .frame(width: 32, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close sliders")
             }
-            content()
+            if !panelFolded {
+                ViewThatFits(in: .vertical) {
+                    VStack(alignment: .leading, spacing: 6) { sliders }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) { sliders }
+                    }
+                    .scrollIndicators(.visible)
+                }
+                .frame(maxHeight: tallest)
+            }
         }
         .padding(10)
         .frame(width: 250)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.78)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.82)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.5), lineWidth: 1))
         .foregroundStyle(.white)
     }
@@ -346,9 +428,12 @@ struct RailShapeEditor: View {
                 .pickerStyle(.segmented)
                 .frame(width: 64)
                 Button {
+                    guard blueprint.rhythms.indices.contains(index) else { return }
                     blueprint.rhythms.remove(at: index)
                     focusedRhythm = nil
                     selectedPocket = nil
+                    selectedThrowLink = nil
+                    FeedbackCenter.shared.controlPressed()
                 } label: {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
@@ -382,6 +467,7 @@ struct RailShapeEditor: View {
             .controlSize(.small)
             .font(.system(size: 10, weight: .semibold))
             .tint(Self.mint)
+            jumpNudgeRow(index)
             Toggle("Aim throws", isOn: Binding(
                 get: { rhythm.throwAims != nil },
                 set: { on in
@@ -394,16 +480,29 @@ struct RailShapeEditor: View {
             .toggleStyle(.switch)
             .tint(Self.mint)
             if let aims = rhythm.throwAims {
-                Text("Grab the arrow shaft or head and rotate around the launch. Pull length changes power.")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .fixedSize(horizontal: false, vertical: true)
                 ForEach(aims.indices, id: \.self) { link in
                     let aim = aims[link]
-                    let picked = selectedThrowLink == link
-                    Text("Throw \(link + 1) → \(link + 2): \(Int(aim.heading.rounded()))° · \(Int((aim.strength * 100).rounded()))%\(picked ? " · selected" : "")")
-                        .font(.system(size: 10, weight: picked ? .heavy : .semibold, design: .rounded))
+                    let picked = jumpMode == .aim && selectedThrowLink == link
+                    // A row picks that throw and switches to Aim, so the
+                    // step buttons above work on it.
+                    Button {
+                        FeedbackCenter.shared.tap()
+                        jumpMode = .aim
+                        selectedPocket = nil
+                        selectedThrowLink = link
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: picked ? "scope" : "arrow.up.forward")
+                                .font(.system(size: 9, weight: .bold))
+                            Text("Throw \(link + 1) → \(link + 2): \(Int(aim.heading.rounded()))° · \(Int((aim.strength * 100).rounded()))%")
+                                .font(.system(size: 10, weight: picked ? .heavy : .semibold, design: .rounded))
+                            Spacer(minLength: 0)
+                        }
                         .foregroundStyle(picked ? Self.mint : .white.opacity(0.85))
+                        .frame(minHeight: 22)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 if let link = selectedThrowLink, aims.indices.contains(link) {
                     let pocket = TrackBlueprint.Rhythm.metrics(for: aims[link])
@@ -810,57 +909,6 @@ struct RailShapeEditor: View {
         return best?.mark
     }
 
-    /// Each toss as the race throws it: flown through the real
-    /// `TrackEngine` (`tossFlight`), so the mint arrow is the heading a ship
-    /// leaves the lip on and the dashed guideline its coasting path to
-    /// where it meets the far rail. Nothing here re-derives the throw.
-    func drawTosses(in context: inout GraphicsContext, view: MapView, bright: Bool) {
-        let count = track.samples.count
-        guard count > 0, track.toss.count == count else { return }
-        let alpha = bright ? 1.0 : 0.5
-        for mapped in mappedTossFlightsForDraw() {
-            let flight = mapped.flight
-            let toss = flight.toss
-            let chosen = bright && focusedRhythm == mapped.rhythm && selectedThrowLink == mapped.link
-            let dragging = bright && drag == .throwAim(rhythm: mapped.rhythm, link: mapped.link)
-            let active = chosen || dragging
-            let from2 = view.screen(flight.launch)
-            var guide = Path()
-            guide.move(to: from2)
-            for point in flight.path.dropFirst() { guide.addLine(to: view.screen(point)) }
-            context.stroke(guide, with: .color(Self.mint.opacity((active ? 0.85 : 0.6) * alpha)), style: StrokeStyle(lineWidth: active ? 2 : 1.5, dash: [5, 4]))
-            if let landed = flight.landing {
-                let dot = view.screen(landed)
-                context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
-            }
-            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
-            let dx = tip.x - from2.x, dy = tip.y - from2.y
-            let angle = atan2(dy, dx)
-            var head: CGFloat = 7 + 5 * CGFloat(toss.strength)
-            if active { head += 4 }
-            if dragging { head += 3 }
-            var arrow = Path()
-            arrow.move(to: from2)
-            arrow.addLine(to: tip)
-            arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
-            arrow.addLine(to: tip)
-            arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
-            let width = (2 + 3 * CGFloat(toss.strength)) + (active ? 2 : 0) + (dragging ? 1 : 0)
-            let strokeWidth = width
-            context.stroke(arrow, with: .color(.black.opacity(0.75 * alpha)), style: StrokeStyle(lineWidth: strokeWidth + 3, lineCap: .round, lineJoin: .round))
-            context.stroke(arrow, with: .color(Self.mint.opacity((active ? 1 : 0.92) * alpha)), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round, lineJoin: .round))
-            if bright {
-                let label = CGPoint(x: tip.x + 14 * cos(angle), y: tip.y + 14 * sin(angle))
-                context.draw(
-                    Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
-                        .font(.system(size: 10, weight: active ? .heavy : .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(active ? 1 : 0.85)),
-                    at: label
-                )
-            }
-        }
-    }
-
     /// Cached fast toss flights for the map (no per-link engine sim).
     func mappedTossFlights() -> [MappedThrowFlight] {
         if tossCache.blueprint == track.blueprint { return tossCache.mapped }
@@ -907,50 +955,6 @@ struct RailShapeEditor: View {
         track.rhythmPocketsInLapOrder(rhythm)
     }
 
-    /// Nearest throw arrow on the map for direct manipulation.
-    func nearestThrowAim(to point: CGPoint, _ view: MapView) -> (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int)? {
-        if case .throwAim(let rhythm, let link) = drag {
-            if let live = throwAimDragLive, live.rhythm == rhythm, live.link == link {
-                return (rhythm, link, live.flight.launch, live.launchSample)
-            }
-        }
-        let slop = max(52, Self.throwReach * 1.8)
-        var best: (rhythm: Int, link: Int, launch: SIMD2<Double>, sampleIndex: Int, distance: CGFloat)?
-        if let focused = focusedRhythm, let link = selectedThrowLink,
-           let hit = mappedTossFlightsForDraw().first(where: { $0.rhythm == focused && $0.link == link }) {
-            let flight = hit.flight
-            let from = view.screen(flight.launch)
-            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * flight.toss.strength))
-            let dist = min(point.distance(to: from), point.distance(to: tip), point.distanceToSegment(from, tip))
-            if dist < slop * 1.4 {
-                return (focused, link, flight.launch, hit.launchSample)
-            }
-        }
-        let flights: [MappedThrowFlight]
-        if let live = throwAimDragLive {
-            var cached = mappedTossFlights()
-            cached.removeAll { $0.rhythm == live.rhythm && $0.link == live.link }
-            cached.append(MappedThrowFlight(rhythm: live.rhythm, link: live.link, launchSample: live.launchSample, flight: live.flight))
-            flights = cached
-        } else {
-            flights = mappedTossFlightsForDraw()
-        }
-        for mapped in flights {
-            let flight = mapped.flight
-            let from = view.screen(flight.launch)
-            let toss = flight.toss
-            let tip = view.screen(flight.launch + flight.heading * (0.25 + 0.35 * toss.strength))
-            let along = point.distanceToSegment(from, tip)
-            let head = min(point.distance(to: tip), along)
-            let distance = along * 0.85 + head * 0.35
-            if distance < slop, distance < (best?.distance ?? .infinity) {
-                best = (mapped.rhythm, mapped.link, flight.launch, mapped.launchSample, distance)
-            }
-        }
-        guard let best else { return nil }
-        return (best.rhythm, best.link, best.launch, best.sampleIndex)
-    }
-
     /// Finger pose → quantized aim (cheap each pan tick).
     func throwAimFromFinger(
         finger: CGPoint,
@@ -965,14 +969,16 @@ struct RailShapeEditor: View {
         let ahead = view.screen(sample.point + sample.tangent * 0.08)
         let behind = view.screen(sample.point - sample.tangent * 0.08)
         let road = atan2(Double(ahead.y - behind.y), Double(ahead.x - behind.x))
-        var heading = (road - atan2(Double(finger.y - launchScreen.y), Double(finger.x - launchScreen.x))) * 180 / .pi
-        if heading > 180 { heading -= 360 }
-        if heading <= -180 { heading += 360 }
+        let heading = TrackBlueprint.ThrowAim.heading(
+            roadAngle: road,
+            fingerAngle: atan2(Double(finger.y - launchScreen.y), Double(finger.x - launchScreen.x))
+        )
         let span = hypot(finger.x - launchScreen.x, finger.y - launchScreen.y)
-        let scale = max(36, view.perUnit * 0.55)
+        // Turning is the main move: power only changes once the knob is
+        // pulled clearly in or out, and then the knob follows the finger.
         var strength = baseStrength
         if let baseSpan, abs(span - baseSpan) > max(14, baseSpan * 0.18) {
-            strength = min(1, max(0.12, span / scale))
+            strength = TrackBlueprint.ThrowAim.strength(arrowLength: Double(span) / max(1, view.perUnit))
         }
         return TrackBlueprint.Rhythm.quantized(TrackBlueprint.ThrowAim(heading: heading, strength: strength))
     }
@@ -982,11 +988,11 @@ struct RailShapeEditor: View {
         throwAimDragStrength = strength
         if let mapped = mappedTossFlightsForDraw().first(where: { $0.rhythm == rhythm && $0.link == link }) {
             let toss = mapped.flight.toss
-            let tip = view.screen(mapped.flight.launch + mapped.flight.heading * (0.25 + 0.35 * toss.strength))
+            let tip = view.screen(mapped.flight.launch + mapped.flight.heading * Self.arrowLength(toss.strength))
             let from = view.screen(mapped.flight.launch)
             throwAimDragStartSpan = hypot(tip.x - from.x, tip.y - from.y)
         } else {
-            throwAimDragStartSpan = CGFloat(0.25 + 0.35 * strength) * max(36, view.perUnit * 0.55)
+            throwAimDragStartSpan = CGFloat(Self.arrowLength(strength)) * view.perUnit
         }
     }
 
@@ -1049,18 +1055,6 @@ struct RailShapeEditor: View {
         guard link + 1 < pockets.count else { return }
         let draft = throwAimDragDraft ?? aims[link]
         commitThrowAimDraft(rhythm: rhythm, link: link, aim: TrackBlueprint.Rhythm.quantized(draft))
-    }
-
-    /// The pin a rhythm pocket shows on its rail, nearest the point.
-    func nearestPin(to point: CGPoint, _ view: MapView) -> TrackGeometry.RhythmPocket? {
-        var best: (pin: TrackGeometry.RhythmPocket, distance: CGFloat)?
-        for pin in track.rhythmPockets {
-            let distance = point.distance(to: view.screen(track.railPoint(pin.side, index: pin.sampleIndex)))
-            if distance < Self.reach, distance < (best?.distance ?? .infinity) {
-                best = (pin, distance)
-            }
-        }
-        return best?.pin
     }
 
     /// The rhythm whose flown toss passes nearest the point.
