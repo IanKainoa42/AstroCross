@@ -38,6 +38,9 @@ extension TrackGeometry {
         public var landingSide: RailSide
         public var strength: Double
         public var pitch: Double
+        /// A ride-line cutout's throw. Its exit closes gently, so the
+        /// engine measures leaving the rail on one continuous reading.
+        public var ride = false
     }
 
     /// A solid block: every point within `radius` of its spine, a line
@@ -581,9 +584,9 @@ extension TrackGeometry {
         var points: [(at: Double, across: Double)]
     }
 
-    static func layLine(_ line: TrackBlueprint.InsideLine, arc: (TrackBlueprint.Spot) -> Double?, length: Double) -> LaidLine? {
+    static func layLine(_ line: TrackBlueprint.InsideLine, arc: (TrackBlueprint.Spot) -> Double?, length: Double, limit: Double = 1, smoothing: Double = lineSmoothing) -> LaidLine? {
         var points: [(at: Double, across: Double)] = line.points.compactMap { point in
-            arc(point.at).map { ($0, max(-1, min(1, point.across))) }
+            arc(point.at).map { ($0, max(-limit, min(limit, point.across))) }
         }
         guard points.count >= 2, length > 0 else { return nil }
         // Unwrap round the lap, each step the short way.
@@ -600,7 +603,7 @@ extension TrackGeometry {
             kept.append(point)
         }
         guard kept.count >= 2, kept[kept.count - 1].at - kept[0].at > 0.05 else { return nil }
-        return LaidLine(points: smoothed(kept))
+        return LaidLine(points: smoothed(kept, over: smoothing))
     }
 
     /// Spacing a drawn line is resampled at before it is smoothed.
@@ -612,7 +615,7 @@ extension TrackGeometry {
     /// along the lap, then averaged three times over `lineSmoothing` either
     /// way, the window shrinking to nothing at the ends so they stay where
     /// they were drawn.
-    static func smoothed(_ points: [(at: Double, across: Double)]) -> [(at: Double, across: Double)] {
+    static func smoothed(_ points: [(at: Double, across: Double)], over window: Double = lineSmoothing) -> [(at: Double, across: Double)] {
         guard let first = points.first, let last = points.last else { return points }
         let steps = max(2, Int(((last.at - first.at) / lineStep).rounded(.up)))
         var next = 1
@@ -623,7 +626,7 @@ extension TrackGeometry {
             let t = max(0, min(1, (at - a.at) / max(b.at - a.at, 1e-9)))
             return a.across + (b.across - a.across) * t
         }
-        let reach = max(1, Int((lineSmoothing / ((last.at - first.at) / Double(steps))).rounded()))
+        let reach = max(1, Int((window / ((last.at - first.at) / Double(steps))).rounded()))
         for _ in 0 ..< 3 {
             var sums = [0.0]
             for value in across { sums.append(sums[sums.count - 1] + value) }

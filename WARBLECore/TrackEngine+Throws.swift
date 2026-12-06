@@ -5,6 +5,13 @@ extension TrackEngine {
     /// Speed a full toss adds as it throws a ship off the lip (10%),
     /// scaled by the toss's strength.
     public static let tossBoost = 0.1
+    /// How hard a ride line steers travel onto itself, per second at full
+    /// hold, and how hard being off it leans the wanted travel back.
+    public static let rideSteer = 9.0
+    public static let rideSpring = 8.0
+    /// Past this hold the ride line flies a pocket's throw and the landing
+    /// assist stands down: the line already says where the ship lands.
+    static let rideTakesTheThrow = 0.15
 
     /// Unit throw direction for a builder aim on the road frame (same as slope
     /// pads: degrees from tangent, positive toward the left rail).

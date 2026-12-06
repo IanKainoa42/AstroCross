@@ -18,6 +18,7 @@ extension RailShapeEditor {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
         case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
+        case .ride: "Ride line: draw one stroke · go past a rail to cut a jump there"
         }
     }
 
@@ -31,7 +32,7 @@ extension RailShapeEditor {
                     FeedbackCenter.shared.tap()
                     withAnimation(.easeInOut(duration: 0.15)) { jumpMode = mode }
                 } label: {
-                    Label(mode == .move ? "Move pins" : "Aim throws", systemImage: mode == .move ? "arrow.left.and.right.circle.fill" : "scope")
+                    Label(mode.title, systemImage: mode.symbol)
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .padding(.horizontal, 10)
                         .frame(minHeight: 34)
@@ -252,7 +253,61 @@ extension RailShapeEditor {
             } else {
                 nudgeTip("Tap an arrow to turn it or change its power a step at a time.")
             }
+        case .ride:
+            nudgeTip("Throws are read off the ride line · tap a throw below to fine-tune it.")
         }
+    }
+
+    /// Ride-line controls under the mode switch: how hard it pulls, whether
+    /// it cuts the road, and clearing it.
+    var rideLineBar: some View {
+        let line = blueprint.rideLine
+        return VStack(alignment: .leading, spacing: 6) {
+            if let line {
+                HStack(spacing: 6) {
+                    Text("Pull")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                    Slider(value: Binding(
+                        get: { line.pull },
+                        set: { value in blueprint.rideLine?.pull = (value * 20).rounded() / 20 }
+                    ), in: 0 ... 1)
+                    .frame(width: 110)
+                    .tint(Self.mint)
+                    Text(line.pull > 0 ? "\(Int((line.pull * 100).rounded()))%" : "Off")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .frame(width: 36, alignment: .trailing)
+                }
+                HStack(spacing: 6) {
+                    Toggle("Cut road", isOn: Binding(
+                        get: { line.cut },
+                        set: { on in blueprint.rideLine?.cut = on }
+                    ))
+                    .toggleStyle(.button)
+                    .buttonStyle(.bordered)
+                    .tint(Self.mint)
+                    Button {
+                        FeedbackCenter.shared.controlPressed()
+                        blueprint.rideLine = nil
+                        notice = "Ride line cleared · Undo puts it back"
+                    } label: {
+                        Label("Clear ride line", systemImage: "trash")
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                }
+                .font(.system(size: 11, weight: .semibold))
+                .controlSize(.small)
+            } else {
+                Text("No ride line yet")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.65)))
     }
 
     private func nudgeTip(_ text: String) -> some View {
@@ -290,5 +345,23 @@ extension RailShapeEditor {
         aims[link] = aims[link].nudged(degrees: degrees, strength: strength)
         blueprint.rhythms[index].throwAims = aims
         blueprint.rhythms[index].syncPocketGeometryFromAims()
+    }
+}
+
+extension JumpHandleMode {
+    var title: String {
+        switch self {
+        case .move: "Move pins"
+        case .aim: "Aim throws"
+        case .ride: "Ride line"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .move: "arrow.left.and.right.circle.fill"
+        case .aim: "scope"
+        case .ride: "scribble.variable"
+        }
     }
 }

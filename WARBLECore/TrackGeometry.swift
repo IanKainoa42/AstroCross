@@ -93,6 +93,17 @@ public struct TrackGeometry: Equatable, Sendable {
     public let toss: [Toss?]
     /// The solid blocks on the road.
     public let blocks: [Block]
+    /// The pilot-drawn ride line: how hard it holds at each sample (0 off
+    /// it) and where it runs, signed like `Placement.offset`.
+    public let rideStrength: [Double]
+    public let rideOffset: [Double]
+    /// The blueprint's pull, 0...1; 0 with no line.
+    public let ridePull: Double
+    /// The rails before the ride line cut the road back, for the builder
+    /// to ghost what was cut. Equal to the widths with no cut.
+    public let uncutLeft: [Double]
+    public let uncutRight: [Double]
+    public var hasRideLine: Bool { ridePull > 0 && rideStrength.contains { $0 > 0 } }
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
@@ -112,6 +123,18 @@ public struct TrackGeometry: Equatable, Sendable {
     /// The offset from the centreline of a place set `across` the road.
     public func offset(across: Double, at index: Int) -> Double {
         across * (across >= 0 ? leftWidth[index] : rightWidth[index])
+    }
+
+    /// `across`, measured on the road before a ride line cut it: the scale a
+    /// ride line is drawn and laid on.
+    public func uncutAcross(offset: Double, at index: Int) -> Double {
+        let width = offset >= 0 ? uncutLeft[index] : uncutRight[index]
+        return width > 1e-9 ? max(-1, min(1, offset / width)) : 0
+    }
+
+    /// The offset of a place set `across` the uncut road.
+    public func uncutOffset(across: Double, at index: Int) -> Double {
+        across * (across >= 0 ? uncutLeft[index] : uncutRight[index])
     }
 
     /// Pockets for one rhythm in lap flight order -- pin numbers, toss links,
@@ -533,6 +556,47 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
 
+        // The ride line: where it runs, how hard it holds, and the road it
+        // cuts away outside a corridor round it. Never in a hairpin or bank
+        // turn, and never over the grid, where the field lines up abreast.
+        let uncutLeft = left
+        let uncutRight = right
+        var rideStrength = Array(repeating: 0.0, count: count)
+        var rideOffset = rideStrength
+        if let ride = blueprint.rideLine,
+           let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing) {
+            let spare = 0.16 + Self.gridRowSpacing * Double((TrackEngine.maximumRivals + Self.gridColumns) / Self.gridColumns)
+            // Where the line runs past a rail, that rail opens out round it,
+            // smoothed along the lap so the bulge eases in like the track.
+            var openLeft = Array(repeating: 0.0, count: count)
+            var openRight = openLeft
+            for index in 0 ..< count {
+                let s = samples[index].arcLength / running * laid.length
+                guard let felt = Self.lineHold(line, at: s, length: laid.length) else { continue }
+                rideStrength[index] = felt.strength
+                let offset = felt.across * (felt.across >= 0 ? uncutLeft[index] : uncutRight[index])
+                rideOffset[index] = offset
+                guard !inHairpin[index], bankTurn[index] == 0 else { continue }
+                openLeft[index] = felt.strength * max(0, offset + Self.rideRoom - uncutLeft[index])
+                openRight[index] = felt.strength * max(0, -offset + Self.rideRoom - uncutRight[index])
+            }
+            openLeft = Self.easedAlongLap(openLeft, samples: samples, length: running)
+            openRight = Self.easedAlongLap(openRight, samples: samples, length: running)
+            for index in 0 ..< count {
+                left[index] += openLeft[index]
+                right[index] += openRight[index]
+                guard rideStrength[index] > 0 else { continue }
+                let offset = rideOffset[index]
+                guard ride.cut, !inHairpin[index], bankTurn[index] == 0 else { continue }
+                let arc = samples[index].arcLength
+                let share = rideStrength[index]
+                    * Self.smoothstep(0.3, 0.6, arc)
+                    * Self.smoothstep(spare, spare + 0.4, running - arc)
+                guard share > 0 else { continue }
+                left[index] -= share * max(0, left[index] - max(Self.pinchFloor, offset + Self.rideCorridor))
+                right[index] -= share * max(0, right[index] - max(Self.pinchFloor, -offset + Self.rideCorridor))
+            }
+        }
 
         id = blueprint.id
         name = blueprint.name
@@ -578,12 +642,17 @@ public struct TrackGeometry: Equatable, Sendable {
             RhythmPocket(rhythm: $0.rhythm, pocket: $0.pocket, side: $0.side, sampleIndex: sample(atLaid: $0.at))
         }
         func offsets(_ across: [Double]) -> [Double] {
-            (0 ..< count).map { across[$0] * (across[$0] >= 0 ? left[$0] : right[$0]) }
+            (0 ..< count).map { across[$0] * (across[$0] >= 0 ? uncutLeft[$0] : uncutRight[$0]) }
         }
+        self.rideStrength = rideStrength
+        self.rideOffset = rideOffset
+        ridePull = rideStrength.contains { $0 > 0 } ? max(0, min(1, blueprint.rideLine?.pull ?? 0)) : 0
+        self.uncutLeft = uncutLeft
+        self.uncutRight = uncutRight
         centerOffset = offsets(centerAcross)
         insideLanes = [InsideLane(strength: paintedLane, offset: Array(repeating: 0, count: count))]
             + zip(lineStrength, lineAcross).map { InsideLane(strength: $0, offset: offsets($1)) }
-        toss = Self.layTosses(
+        var tosses = Self.layTosses(
             pockets: rhythm.pockets,
             rhythms: blueprint.rhythms,
             samples: samples,
@@ -593,12 +662,16 @@ public struct TrackGeometry: Equatable, Sendable {
             laidLength: laid.length,
             sampleAtLaid: sample(atLaid:)
         )
+        for (index, ride) in Self.layRideTosses(samples: samples, left: left, right: right, uncutLeft: uncutLeft, uncutRight: uncutRight, length: running).enumerated() where tosses[index] == nil {
+            tosses[index] = ride
+        }
+        toss = tosses
         blocks = Self.layBlocks(
             blueprint.islands,
             arc: laidArc,
             samples: samples,
-            left: left,
-            right: right,
+            left: uncutLeft,
+            right: uncutRight,
             height: height,
             scale: scale,
             sampleAtLaid: sample(atLaid:)
@@ -620,6 +693,145 @@ public struct TrackGeometry: Equatable, Sendable {
     public static let pinchSlope = 0.6
     /// A pinch never squeezes a lane thinner than this, rail to centre.
     public static let pinchFloor = 0.06
+    /// Road a cut ride line keeps either side of itself.
+    public static let rideCorridor = 0.16
+    /// Road an opened rail keeps past the ride line: a hull's width, so a
+    /// ship flying the line rides the cutout's rail and is thrown off it.
+    public static let rideRoom = 0.05
+    /// How far either way a ride stroke is smoothed before it opens the
+    /// rail: light, so the cutout follows the stroke; `easedAlongLap` then
+    /// eases the opened rail like the track.
+    public static let rideSmoothing = 0.12
+    /// How far either way each pass eases an opened rail along the lap.
+    public static let rideEase = 0.08
+
+    /// A cutout must open the rail at least this far to count as a jump.
+    public static let rideJumpFloor = 0.03
+    /// How far ahead the next cutout may sit and still be the landing.
+    public static let rideJumpReach = 2.0
+    /// How far past a cutout its throw still fires.
+    public static let rideJumpTail = 0.2
+
+    /// Every cutout a ride line opens is a jump (Ian, 2026-12-05: "those
+    /// cutout pieces should be the jumps"): a ship riding its rail is
+    /// thrown off the way out, at the steepest the rail climbs back in,
+    /// harder the deeper the cutout, toward the next cutout ahead (or the
+    /// far side of the road just past it when none is near).
+    static func layRideTosses(samples: [Sample], left: [Double], right: [Double], uncutLeft: [Double], uncutRight: [Double], length: Double) -> [Toss?] {
+        let count = samples.count
+        var tosses = [Toss?](repeating: nil, count: count)
+        struct Cutout { var side: RailSide; var start: Int; var peak: Int; var end: Int; var depth: Double }
+        var cutouts: [Cutout] = []
+        for side in [RailSide.left, .right] {
+            let open = (0 ..< count).map { side == .left ? left[$0] - uncutLeft[$0] : right[$0] - uncutRight[$0] }
+            guard let quiet = open.indices.first(where: { open[$0] < rideJumpFloor }) else { continue }
+            var current: Cutout?
+            for step in 1 ... count {
+                let index = (quiet + step) % count
+                if open[index] >= rideJumpFloor {
+                    if current == nil { current = Cutout(side: side, start: index, peak: index, end: index, depth: 0) }
+                    current!.end = index
+                    if open[index] > current!.depth {
+                        current!.peak = index
+                        current!.depth = open[index]
+                    }
+                } else if let done = current {
+                    cutouts.append(done)
+                    current = nil
+                }
+            }
+        }
+        cutouts.sort { samples[$0.peak].arcLength < samples[$1.peak].arcLength }
+        func ahead(_ from: Int, _ to: Int) -> Double {
+            var run = samples[to].arcLength - samples[from].arcLength
+            if run < 0 { run += length }
+            return run
+        }
+        for (number, cutout) in cutouts.enumerated() {
+            let rail = cutout.side == .left ? left : right
+            let uncut = cutout.side == .left ? uncutLeft : uncutRight
+            var pitch = 0.0
+            var index = cutout.peak
+            while index != cutout.end {
+                let next = (index + 1) % count
+                var run = samples[next].arcLength - samples[index].arcLength
+                if run <= 0 { run += length }
+                pitch = max(pitch, atan2(rail[index] - rail[next], run))
+                index = next
+            }
+            let others = cutouts.indices.filter { $0 != number }.map { cutouts[$0] }
+            let next = others.min { ahead(cutout.peak, $0.peak) < ahead(cutout.peak, $1.peak) }
+            let landing: Int
+            let landingSide: RailSide
+            if let next, ahead(cutout.peak, next.peak) <= rideJumpReach {
+                landing = next.peak
+                landingSide = next.side
+            } else {
+                var at = cutout.end
+                while ahead(cutout.end, at) < 0.6 { at = (at + 1) % count }
+                landing = at
+                landingSide = cutout.side == .left ? .right : .left
+            }
+            let dig = min(1, cutout.depth / max(uncut[cutout.peak], 0.05))
+            let toss = Toss(side: cutout.side, landing: landing, landingSide: landingSide,
+                            strength: min(1, 0.35 + 0.65 * dig), pitch: min(maxTossPitch, pitch), ride: true)
+            // Off the way out: from a third of the way down the exit face,
+            // through `rideJumpTail` past the cutout, where the closing rail
+            // stops pushing a ship riding it and it comes away.
+            let lip = ahead(cutout.peak, cutout.end) * 0.35
+            let through = ahead(cutout.peak, cutout.end) + rideJumpTail
+            index = cutout.peak
+            while ahead(cutout.peak, index) <= through {
+                if ahead(cutout.peak, index) >= lip, tosses[index] == nil { tosses[index] = toss }
+                index = (index + 1) % count
+                if index == cutout.peak { break }
+            }
+        }
+        return tosses
+    }
+
+    /// `values` widened by the blur's reach, then averaged three times over
+    /// `rideEase` of lap either way, wrapping past the line. The widening
+    /// keeps the eased rail at least as far out as asked everywhere; the
+    /// three-deep box blur is near a bell, so the opening starts and ends
+    /// with no corner in it.
+    static func easedAlongLap(_ values: [Double], samples: [Sample], length: Double) -> [Double] {
+        guard values.contains(where: { $0 > 0 }) else { return values }
+        let count = values.count
+        func pass(_ input: [Double], reach: Double, _ combine: ([Double]) -> Double) -> [Double] {
+            (0 ..< count).map { index in
+                var window = [input[index]]
+                for direction in [-1, 1] {
+                    var step = 1
+                    while step < count / 2 {
+                        let other = (index + direction * step + count) % count
+                        var gap = abs(samples[other].arcLength - samples[index].arcLength)
+                        gap = min(gap, length - gap)
+                        guard gap <= reach else { break }
+                        window.append(input[other])
+                        step += 1
+                    }
+                }
+                return combine(window)
+            }
+        }
+        var current = pass(values, reach: 3 * rideEase) { $0.max() ?? 0 }
+        for _ in 0 ..< 3 {
+            current = pass(current, reach: rideEase) { $0.reduce(0, +) / Double($0.count) }
+        }
+        return current
+    }
+
+    /// The ride line at a sample: how hard it pulls (strength × pull),
+    /// where it runs across, and which way it runs.
+    public func ride(at index: Int) -> (hold: Double, offset: Double, direction: SIMD2<Double>)? {
+        guard ridePull > 0, rideStrength.indices.contains(index), rideStrength[index] > 0 else { return nil }
+        let next = (index + 1) % samples.count
+        let lean = rideStrength[next] > 0 ? rideOffset[next] - rideOffset[index] : 0
+        let direction = samples[index].tangent + samples[index].normal * (lean / max(segmentLength[index], 1e-9))
+        let length = simd_length(direction)
+        return (rideStrength[index] * ridePull, rideOffset[index], length > 1e-9 ? direction / length : samples[index].tangent)
+    }
     /// How close a full chicane pulls its rail to the centreline: under a
     /// ship's radius, so no ship threads the middle between two pockets.
     public static let chicaneFloor = 0.02
