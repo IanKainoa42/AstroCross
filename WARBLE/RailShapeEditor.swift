@@ -114,6 +114,8 @@ struct RailShapeEditor: View {
     /// The handle whose push and reach sliders are up.
     @State var selected: Int?
     @State var selectedPocket: Int?
+    /// The ride-line anchor whose Bezier handles are showing.
+    @State var rideFocus: Int?
     /// Which throw link (0 = first pin → second) is selected for map aiming.
     @State var selectedThrowLink: Int?
     @State var selectedIsland: Int?
@@ -150,6 +152,8 @@ struct RailShapeEditor: View {
         case landmark(Int)
         case stroke
         case rideStroke
+        case rideAnchor(Int)
+        case rideArm(Int, forward: Bool)
     }
 
     struct StrokePoint: Equatable {
@@ -284,10 +288,12 @@ struct RailShapeEditor: View {
             let keep = new == .jumps ? focusedRhythm : nil
             clearSelection()
             focusedRhythm = keep
+            if new == .jumps, jumpMode == .ride { makeRideLineEditable() }
             notice = nil
         }
         .onChange(of: jumpMode) {
             cancelThrowAimDrag()
+            if jumpMode == .ride { makeRideLineEditable() }
             if jumpMode != .aim { selectedThrowLink = nil }
             if jumpMode != .move { selectedPocket = nil }
             notice = nil
@@ -341,6 +347,7 @@ struct RailShapeEditor: View {
         selected = nil
         focusedRhythm = nil
         selectedPocket = nil
+        rideFocus = nil
         selectedThrowLink = nil
         selectedBerm = nil
         selectedIsland = nil

@@ -577,7 +577,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var rideStrength = Array(repeating: 0.0, count: count)
         var rideOffset = rideStrength
         if let ride = blueprint.rideLine,
-           let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing) {
+           let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing, curve: ride.curve == true, handles: ride.handles) {
             let spare = 0.16 + Self.gridRowSpacing * Double((TrackEngine.maximumRivals + Self.gridColumns) / Self.gridColumns)
             // Where the line runs past a rail, that rail opens out round it,
             // smoothed along the lap so the bulge eases in like the track.
