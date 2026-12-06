@@ -1114,11 +1114,13 @@ extension TrackScene {
         }
         frame = frame.insetBy(dx: -2, dy: -2).integral
         painting.baking = true
-        Task.detached(priority: .userInitiated) {
+        let generation = bakeGeneration
+        Task.detached(priority: .userInitiated) { [weak painting, weak sprite, weak self] in
             let image = Self.paint(brushes, in: frame, scale: scale)
             await MainActor.run {
-                painting.baking = false
-                guard let image else { return }
+                guard let self, self.bakeGeneration == generation else { return }
+                painting?.baking = false
+                guard let image, let sprite, let painting else { return }
                 sprite.texture = SKTexture(cgImage: image)
                 sprite.size = frame.size
                 sprite.position = CGPoint(x: frame.midX, y: frame.midY)
@@ -1417,6 +1419,18 @@ extension TrackScene {
         return direction * Self.bridgeShadowReach
     }
 
+
+    /// Compiling the grid shader on every race's first build was tens of
+    /// milliseconds, and a new source-compiled shader each time held the
+    /// old ones. One compiled shader, copied per grid, with its own uniforms.
+    private static let compiledDotShader = SKShader(source: TrackScene.dotShaderSource)
+
+    static func makeDotShader(uniforms: [SKUniform]) -> SKShader {
+        let shader = (compiledDotShader.copy() as? SKShader) ?? SKShader(source: TrackScene.dotShaderSource)
+        shader.uniforms = uniforms
+        return shader
+    }
+
     func buildBackdrop() {
         var low = SIMD2<Double>(repeating: .greatestFiniteMagnitude)
         var high = -low
@@ -1441,7 +1455,7 @@ extension TrackScene {
         ground.anchorPoint = .zero
         ground.position = origin
         ground.zPosition = -5
-        ground.shader = SKShader(source: Self.dotShaderSource, uniforms: [
+        ground.shader = Self.makeDotShader(uniforms: [
             SKUniform(name: "u_cells", vectorFloat2: vector_float2(Float(cells.x), Float(cells.y))),
             SKUniform(name: "u_half", float: Float(side / (CGFloat(step) * pointsPerUnit) / 2)),
         ])
