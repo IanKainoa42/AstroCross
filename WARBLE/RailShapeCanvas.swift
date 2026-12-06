@@ -72,7 +72,20 @@ extension RailShapeEditor {
             insideStart = nil
         case .jumps:
             if jumpMode == .ride {
-                notice = "Drag one stroke along the road to draw the ride line"
+                makeRideLineEditable()
+                if let anchor = nearestRideAnchor(to: point, view) {
+                    rideFocus = rideFocus == anchor.index ? nil : anchor.index
+                    if rideFocus != nil { notice = "Drag the square handles to stretch the curve · longer = smoother" }
+                    return
+                }
+                if addRideAnchor(at: point, view) {
+                    FeedbackCenter.shared.controlPressed()
+                    notice = "Point added · drag it to bend the line · drag its handles to smooth it · hold it to remove"
+                } else {
+                    notice = track.hasRideLine
+                        ? "Drag a point to bend the line · tap the line to add one · hold a point to remove it"
+                        : "Drag one stroke along the road to draw the ride line"
+                }
                 return
             }
             // Aim mode: a tap on an arrow picks that throw. Move mode: a tap
@@ -263,8 +276,20 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.controlPressed()
             }
         case .jumps:
+            if jumpMode == .ride, let anchor = nearestRideAnchor(to: point, view), var line = blueprint.rideLine {
+                guard line.points.count > 2 else {
+                    notice = "A line needs two points · Clear ride line removes it"
+                    return
+                }
+                line.points.remove(at: anchor.index)
+                if line.handles?.indices.contains(anchor.index) == true { line.handles?.remove(at: anchor.index) }
+                blueprint.rideLine = line
+                rideFocus = nil
+                FeedbackCenter.shared.controlPressed()
+                return
+            }
             guard jumpMode == .move else {
-                notice = jumpMode == .ride ? "Clear ride line removes the line" : "Switch to Move pins to remove a pin"
+                notice = jumpMode == .ride ? "Hold a point to remove it · Clear ride line removes the line" : "Switch to Move pins to remove a pin"
                 return
             }
             guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm),
@@ -371,8 +396,18 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.tap()
                 return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
             case .ride:
-                // Anywhere on or off the road starts the line; off the road
-                // the rail opens out to take it.
+                // On an anchor: move it. Anywhere else on or off the road
+                // starts a fresh line; off the road the rail opens out to take it.
+                makeRideLineEditable()
+                if let arm = nearestRideArm(to: start, view) {
+                    FeedbackCenter.shared.tap()
+                    return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
+                }
+                if let anchor = nearestRideAnchor(to: start, view) {
+                    FeedbackCenter.shared.tap()
+                    rideFocus = anchor.index
+                    return hold(.rideAnchor(anchor.index), at: anchor.world, near: anchor.sampleIndex)
+                }
                 let placement = track.placement(of: view.world(start))
                 stroke = [StrokePoint(
                     arc: placement.progress * track.totalLength,
@@ -488,6 +523,10 @@ extension RailShapeEditor {
                 blueprint.pads[index].across = (across * 50).rounded() / 50
             case .landmark:
                 return
+            case .rideAnchor(let index):
+                moveRideAnchor(index, arc: arc, across: rideAcross(placement))
+            case .rideArm(let index, let forward):
+                moveRideArm(index, forward: forward, arc: arc, across: rideAcross(placement))
             case .stroke, .rideStroke:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(
@@ -534,19 +573,17 @@ extension RailShapeEditor {
     }
 
     private func finishRideStroke() {
+        rideFocus = nil
         defer { stroke = [] }
         guard stroke.count >= 4 else {
             notice = "Draw further along the road for a ride line"
             return
         }
         var next = blueprint
-        next.rideLine = TrackBlueprint.RideLine(
-            points: stroke.map { .init(at: track.spot(atArcLength: $0.arc), across: ($0.across * 100).rounded() / 100) },
-            // A fresh stroke starts off the road: no pull, no cut. The
-            // toggles under it opt in again.
-            pull: TrackBlueprint.RideLine.defaultPull,
-            cut: false
-        )
+        // A fresh stroke starts off the road: no pull, no cut (the toggles
+        // under it opt in again), as a few anchors to fix it up with.
+        next.rideLine = anchoredRideLine(stroke.map { (arc: $0.arc, across: $0.across) },
+                                         pull: TrackBlueprint.RideLine.defaultPull, cut: false)
         let laid = TrackGeometry(blueprint: next)
         guard laid.rideStrength.contains(where: { $0 > 0 }) else {
             notice = "That line didn't take · draw it along the road, not across"
@@ -555,8 +592,8 @@ extension RailShapeEditor {
         blueprint = next
         let opened = laid.leftWidth.indices.contains { laid.leftWidth[$0] > laid.uncutLeft[$0] + 1e-6 || laid.rightWidth[$0] > laid.uncutRight[$0] + 1e-6 }
         notice = opened
-            ? "Ride line drawn · each cutout past the rail is a jump · Undo takes it back"
-            : "Ride line drawn · draw past a rail to cut a jump there"
+            ? "Ride line drawn · drag its points to fix it · each cutout past the rail is a jump"
+            : "Ride line drawn · drag a point past a rail to cut a jump there"
         FeedbackCenter.shared.controlPressed()
     }
 
@@ -708,6 +745,7 @@ extension RailShapeEditor {
             context.stroke(ghost, with: .color(.white.opacity(riding ? 0.4 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             context.stroke(line, with: .color(Self.slopeGreen.opacity(riding ? 0.95 : 0.6)), style: StrokeStyle(lineWidth: riding ? 3 : 2, lineCap: .round, lineJoin: .round))
             drawRideJumps(in: &context, view: view, riding: riding)
+            if riding { drawRideAnchors(in: &context, view: view) }
         }
         guard riding, stroke.count >= 1 else { return }
         var path = Path()

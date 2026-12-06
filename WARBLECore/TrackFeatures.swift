@@ -592,7 +592,7 @@ extension TrackGeometry {
         var points: [(at: Double, across: Double)]
     }
 
-    static func layLine(_ line: TrackBlueprint.InsideLine, arc: (TrackBlueprint.Spot) -> Double?, length: Double, limit: Double = 1, smoothing: Double = lineSmoothing) -> LaidLine? {
+    static func layLine(_ line: TrackBlueprint.InsideLine, arc: (TrackBlueprint.Spot) -> Double?, length: Double, limit: Double = 1, smoothing: Double = lineSmoothing, curve: Bool = false, handles: [TrackBlueprint.RideLine.Handle]? = nil) -> LaidLine? {
         var points: [(at: Double, across: Double)] = line.points.compactMap { point in
             arc(point.at).map { ($0, max(-limit, min(limit, point.across))) }
         }
@@ -604,14 +604,108 @@ extension TrackGeometry {
             if step < -length / 2 { step += length }
             points[index].at = points[index - 1].at + step
         }
+        // Handles only count while they line up one for one with the anchors.
+        var arms = handles.flatMap { $0.count == points.count ? $0 : nil }
         // Drawn against the run, it reads the other way round.
-        if points[points.count - 1].at < points[0].at { points.reverse() }
+        if points[points.count - 1].at < points[0].at {
+            points.reverse()
+            arms = nil   // anchors are stored forward; a reversed set's arms mean nothing
+        }
         var kept = [points[0]]
-        for point in points.dropFirst() where point.at > kept[kept.count - 1].at + 1e-6 {
+        var keptArms = arms.map { [$0[0]] }
+        for (index, point) in points.enumerated().dropFirst() where point.at > kept[kept.count - 1].at + 1e-6 {
             kept.append(point)
+            keptArms?.append(arms![index])
         }
         guard kept.count >= 2, kept[kept.count - 1].at - kept[0].at > 0.05 else { return nil }
-        return LaidLine(points: smoothed(kept, over: smoothing))
+        return LaidLine(points: curve ? curved(kept, handles: keptArms).map { ($0.at, max(-limit, min(limit, $0.across))) } : smoothed(kept, over: smoothing))
+    }
+
+    /// A freehand stroke as a few anchors: Douglas-Peucker on (along,
+    /// across), keeping a point wherever dropping it would move the line
+    /// more than `tolerance` of a half width. The ends always stay.
+    public static func anchors(of stroke: [(at: Double, across: Double)], tolerance: Double = 0.1) -> [Int] {
+        guard stroke.count > 2 else { return Array(stroke.indices) }
+        var keep = Set([0, stroke.count - 1])
+        var spans = [(0, stroke.count - 1)]
+        while let (lo, hi) = spans.popLast() {
+            guard hi > lo + 1 else { continue }
+            let a = stroke[lo], b = stroke[hi]
+            var worst = 0.0, at = lo
+            for i in lo + 1 ..< hi {
+                let t = (stroke[i].at - a.at) / max(b.at - a.at, 1e-9)
+                let error = abs(stroke[i].across - (a.across + (b.across - a.across) * t))
+                if error > worst { worst = error; at = i }
+            }
+            guard worst > tolerance else { continue }
+            keep.insert(at)
+            spans.append((lo, at))
+            spans.append((at, hi))
+        }
+        return keep.sorted()
+    }
+
+    /// Anchors joined by a smooth curve that passes through every one:
+    /// cubic Hermite in `at`, each anchor's slope the Catmull-Rom chord of
+    /// its neighbours (one-sided at the ends), resampled at `lineStep`.
+    /// The automatic handle at every anchor: the Catmull-Rom slope (chord
+    /// of its neighbours, one-sided at the ends), each arm a third of the
+    /// gap on its side, which lays the same curve as a cubic Hermite.
+    public static func autoHandles(_ points: [(at: Double, across: Double)]) -> [TrackBlueprint.RideLine.Handle] {
+        let n = points.count
+        return (0 ..< n).map { i in
+            let a = points[max(0, i - 1)], b = points[min(n - 1, i + 1)]
+            let slope = (b.across - a.across) / max(b.at - a.at, 1e-9)
+            let ahead = i < n - 1 ? (points[i + 1].at - points[i].at) / 3 : (i > 0 ? (points[i].at - points[i - 1].at) / 3 : 0.1)
+            let behind = i > 0 ? (points[i].at - points[i - 1].at) / 3 : ahead
+            return .init(along: ahead, across: slope * ahead, back: behind)
+        }
+    }
+
+    /// Longest an arm may reach along the lap, as a share of the gap to the
+    /// next anchor on its side. Under 0.9 each, a segment's controls keep
+    /// the curve moving forward along the lap however the two arms meet.
+    public static let armReach = 0.9
+
+    /// A smooth curve through every anchor, resampled every `lineStep`:
+    /// one cubic Bezier per gap, its controls the anchors' arms (the
+    /// automatic ones where `handles` is nil). An arm longer than
+    /// `armReach` of its gap is shortened, keeping its direction.
+    static func curved(_ points: [(at: Double, across: Double)], handles: [TrackBlueprint.RideLine.Handle]? = nil) -> [(at: Double, across: Double)] {
+        guard let first = points.first, let last = points.last, points.count >= 2 else { return points }
+        let arms = handles ?? autoHandles(points)
+        // Out arm of anchor i and in arm of anchor i+1, as control offsets.
+        func arm(_ along: Double, _ across: Double, gap: Double) -> (Double, Double) {
+            let along = max(along, 1e-6)
+            let scale = min(1, armReach * gap / along)
+            return (along * scale, across * scale)
+        }
+        var curve: [(at: Double, across: Double)] = [first]
+        for i in 0 ..< points.count - 1 {
+            let a = points[i], b = points[i + 1]
+            let gap = max(b.at - a.at, 1e-9)
+            let out = arm(arms[i].along, arms[i].across, gap: gap)
+            let inSlope = arms[i + 1].across / max(arms[i + 1].along, 1e-9)
+            let back = arm(arms[i + 1].back, inSlope * arms[i + 1].back, gap: gap)
+            let c1 = (at: a.at + out.0, across: a.across + out.1)
+            let c2 = (at: b.at - back.0, across: b.across - back.1)
+            let count = max(8, Int((gap / lineStep * 6).rounded(.up)))
+            for step in 1 ... count {
+                let t = Double(step) / Double(count), u = 1 - t
+                let w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t
+                curve.append((w0 * a.at + w1 * c1.at + w2 * c2.at + w3 * b.at,
+                              w0 * a.across + w1 * c1.across + w2 * c2.across + w3 * b.across))
+            }
+        }
+        let steps = max(2, Int(((last.at - first.at) / lineStep).rounded(.up)))
+        var next = 1
+        return (0 ... steps).map { step in
+            let at = first.at + (last.at - first.at) * Double(step) / Double(steps)
+            while next < curve.count - 1, curve[next].at < at { next += 1 }
+            let a = curve[next - 1], b = curve[next]
+            let t = max(0, min(1, (at - a.at) / max(b.at - a.at, 1e-12)))
+            return (at, a.across + (b.across - a.across) * t)
+        }
     }
 
     /// Spacing a drawn line is resampled at before it is smoothed.

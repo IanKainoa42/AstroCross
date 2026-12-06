@@ -133,6 +133,82 @@ struct RideLineTests {
         #expect(jump < 0.02, "steps \(jump)")
     }
 
+    @Test("An anchored line runs a smooth curve through every anchor, and a stroke thins to a few anchors")
+    func anchorsMakeACurve() throws {
+        // A wobbly stroke: a slow swell plus hand shake.
+        let stroke = (0 ... 200).map { step -> (at: Double, across: Double) in
+            let at = Double(step) * 0.02
+            return (at, 0.8 * sin(at * 1.2) + 0.01 * sin(Double(step) * 2.7))
+        }
+        let kept = TrackGeometry.anchors(of: stroke)
+        #expect(kept.first == 0 && kept.last == stroke.count - 1)
+        #expect(kept.count >= 3 && kept.count <= 14, "\(kept.count) anchors")
+        let curve = TrackGeometry.curved(kept.map { stroke[$0] })
+        for anchor in kept.map({ stroke[$0] }) {
+            let nearest = try #require(curve.min { abs($0.at - anchor.at) < abs($1.at - anchor.at) })
+            #expect(abs(nearest.across - anchor.across) < 0.03)
+        }
+        var worst = 0.0
+        for point in stroke {
+            let nearest = try #require(curve.min { abs($0.at - point.at) < abs($1.at - point.at) })
+            worst = max(worst, abs(nearest.across - point.across))
+        }
+        #expect(worst < 0.1, "curve strays \(worst) from the stroke")
+        // No corners: the slope never jumps between resampled steps.
+        var kink = 0.0
+        for index in 1 ..< curve.count - 1 {
+            let a = (curve[index].across - curve[index - 1].across) / (curve[index].at - curve[index - 1].at)
+            let b = (curve[index + 1].across - curve[index].across) / (curve[index + 1].at - curve[index].at)
+            kink = max(kink, abs(b - a))
+        }
+        #expect(kink < 0.1, "kink \(kink)")
+        // On a track: an anchored line past a rail still opens it and throws.
+        var blueprint = Self.blueprint(line: true, reach: 1.6)
+        let points = blueprint.rideLine!.points
+        blueprint.rideLine = TrackBlueprint.RideLine(points: points, curve: true)
+        let track = TrackGeometry(blueprint: blueprint)
+        #expect(track.rideCutouts.map(\.side) == [.left, .right, .left])
+        let back = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        #expect(back.rideLine?.curve == true)
+    }
+
+    @Test("Handles shape the curve: auto arms match, a longer arm swings it wider, it still passes every anchor")
+    func handlesShapeTheCurve() throws {
+        let anchors: [(at: Double, across: Double)] = [(0, 0), (1, 1), (2, 0)]
+        let plain = TrackGeometry.curved(anchors)
+        let auto = TrackGeometry.curved(anchors, handles: TrackGeometry.autoHandles(anchors))
+        #expect(zip(plain, auto).allSatisfy { abs($0.across - $1.across) < 1e-9 })
+        // Flat arms at the peak, short then long: the long one holds the
+        // line up near 1 for longer either side of it.
+        func at(_ curve: [(at: Double, across: Double)], _ x: Double) throws -> Double {
+            try #require(curve.min { abs($0.at - x) < abs($1.at - x) }).across
+        }
+        var short = TrackGeometry.autoHandles(anchors)
+        short[1] = .init(along: 0.1, across: 0, back: 0.1)
+        var long = short
+        long[1] = .init(along: 0.85, across: 0, back: 0.85)
+        let tight = TrackGeometry.curved(anchors, handles: short)
+        let wide = TrackGeometry.curved(anchors, handles: long)
+        #expect(try at(wide, 0.6) > at(tight, 0.6) + 0.1)
+        #expect(try at(wide, 1.4) > at(tight, 1.4) + 0.1)
+        for curve in [tight, wide] {
+            #expect(try abs(at(curve, 1) - 1) < 0.02)
+            #expect(zip(curve, curve.dropFirst()).allSatisfy { $1.at > $0.at })
+        }
+        // An arm far past the next anchor is shortened, never folds back.
+        long[1] = .init(along: 9, across: 4, back: 9)
+        let folded = TrackGeometry.curved(anchors, handles: long)
+        #expect(folded.allSatisfy { $0.across.isFinite })
+        // Handles ride the blueprint and lay on a track.
+        var blueprint = Self.blueprint(line: true, reach: 1.6)
+        let points = blueprint.rideLine!.points
+        let arms = points.map { _ in TrackBlueprint.RideLine.Handle(along: 0.3, across: 0, back: 0.3) }
+        blueprint.rideLine = TrackBlueprint.RideLine(points: points, curve: true, handles: arms)
+        #expect(!TrackGeometry(blueprint: blueprint).rideCutouts.isEmpty)
+        let back = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        #expect(back.rideLine?.handles == arms)
+    }
+
     @Test("By default a line inside the rails leaves the road alone")
     func insideTheRailsChangesNothing() {
         var blueprint = Self.blueprint(line: true, reach: 0.85)

@@ -401,6 +401,32 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var pull: Double
         /// Whether the road outside the line's corridor is cut away.
         public var cut: Bool
+        /// The points are anchors a pilot drags in the builder, and the line
+        /// runs a smooth curve through them (cubic Hermite, Catmull-Rom
+        /// tangents). Nil: an old freehand stroke, resampled and smoothed.
+        public var curve: Bool?
+        /// One Bezier handle per anchor, in step with `points`, dragged in
+        /// the builder to shape the curve. Nil (or out of step): every
+        /// anchor takes the automatic Catmull-Rom handle.
+        public var handles: [Handle]?
+
+        /// An anchor's two control arms, along the lap (arc length) and across
+        /// the road (half widths). The arms point opposite ways, so the curve
+        /// stays smooth through the anchor, but may differ in length.
+        public struct Handle: Codable, Equatable, Sendable {
+            /// The arm toward the next anchor: forward along the lap, ≥ 0.
+            public var along: Double
+            public var across: Double
+            /// Length of the arm back toward the previous anchor, along the
+            /// lap; it points exactly opposite the forward arm.
+            public var back: Double
+
+            public init(along: Double, across: Double, back: Double) {
+                self.along = along
+                self.across = across
+                self.back = back
+            }
+        }
 
         /// Off: the line leaves the road alone and only builds jumps where it
         /// is drawn past a rail (Ian, 2026-12-05: "It shouldn't affect the
@@ -408,10 +434,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// outside of the track"). Pull and the corridor cut are opt-in.
         public static let defaultPull = 0.0
 
-        public init(points: [InsideLine.Point], pull: Double = RideLine.defaultPull, cut: Bool = false) {
+        public init(points: [InsideLine.Point], pull: Double = RideLine.defaultPull, cut: Bool = false, curve: Bool? = nil, handles: [Handle]? = nil) {
             self.points = points
             self.pull = pull
             self.cut = cut
+            self.curve = curve
+            self.handles = handles
         }
     }
 
