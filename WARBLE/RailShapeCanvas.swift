@@ -78,13 +78,20 @@ extension RailShapeEditor {
                     if rideFocus != nil { notice = "Drag either square on its own · Smooth links them · Delete removes the point" }
                     return
                 }
+                if let hit = rideLineHit(at: point, view), hit != activeRide {
+                    rideLineIndex = hit
+                    rideFocus = nil
+                    FeedbackCenter.shared.tap()
+                    notice = "Line \(hit + 1) of \(blueprint.rideLines.count) · drag its points · tap it to add one"
+                    return
+                }
                 if addRideAnchor(at: point, view) {
                     FeedbackCenter.shared.controlPressed()
                     notice = "Point added · drag it to bend the line · drag its handles to smooth it · hold it to remove"
                 } else {
                     notice = track.hasRideLine
-                        ? "Drag a point to bend the line · tap the line to add one · hold a point to remove it"
-                        : "Drag one stroke along the road to draw the ride line"
+                        ? "Drag a point to bend · tap a line to pick it, again to add a point · a new stroke adds a line"
+                        : "Drag a stroke along the road to draw a ride line"
                 }
                 return
             }
@@ -281,7 +288,7 @@ extension RailShapeEditor {
                 return
             }
             guard jumpMode == .move else {
-                notice = jumpMode == .ride ? "Hold a point to remove it · Clear ride line removes the line" : "Switch to Move pins to remove a pin"
+                notice = jumpMode == .ride ? "Hold a point to remove it · Delete line removes the line" : "Switch to Move pins to remove a pin"
                 return
             }
             guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm),
@@ -572,20 +579,21 @@ extension RailShapeEditor {
             return
         }
         var next = blueprint
-        // A fresh stroke starts off the road: no pull, no cut (the toggles
-        // under it opt in again), as a few anchors to fix it up with.
-        next.rideLine = anchoredRideLine(stroke.map { (arc: $0.arc, across: $0.across) },
-                                         pull: TrackBlueprint.RideLine.defaultPull, cut: false)
+        // A fresh stroke is a new line beside the others: no cut (the
+        // toggle under it opts in), as a few anchors to fix it up with.
+        next.rideLines.append(anchoredRideLine(stroke.map { (arc: $0.arc, across: $0.across) },
+                                               pull: TrackBlueprint.RideLine.defaultPull, cut: false))
         let laid = TrackGeometry(blueprint: next)
-        guard laid.rideStrength.contains(where: { $0 > 0 }) else {
+        guard laid.rideStrengths.last?.contains(where: { $0 > 0 }) == true else {
             notice = "That line didn't take · draw it along the road, not across"
             return
         }
         blueprint = next
+        rideLineIndex = next.rideLines.count - 1
         let opened = laid.leftWidth.indices.contains { laid.leftWidth[$0] > laid.uncutLeft[$0] + 1e-6 || laid.rightWidth[$0] > laid.uncutRight[$0] + 1e-6 }
         notice = opened
-            ? "Ride line drawn · drag its points to fix it · each cutout past the rail is a jump"
-            : "Ride line drawn · drag a point past a rail to cut a jump there"
+            ? "Line \(next.rideLines.count) drawn · drag its points to fix it · each cutout past the rail is a jump"
+            : "Line \(next.rideLines.count) drawn · drag a point past a rail to cut a jump there"
         FeedbackCenter.shared.controlPressed()
     }
 
@@ -719,6 +727,7 @@ extension RailShapeEditor {
         if track.hasRideLine {
             var ghost = Path()
             var line = Path()
+            var others = Path()
             for (slot, index) in indices.enumerated() {
                 let next = indices[(slot + 1) % indices.count]
                 let sample = track.samples[index]
@@ -730,11 +739,21 @@ extension RailShapeEditor {
                     ghost.move(to: view.screen(sample.point + sample.normal * side.sign * uncut[index]))
                     ghost.addLine(to: view.screen(after.point + after.normal * side.sign * uncut[next]))
                 }
-                guard track.rideStrength[index] > 0.05, track.rideStrength[next] > 0.05 else { continue }
-                line.move(to: view.screen(sample.point + sample.normal * track.rideOffset[index]))
-                line.addLine(to: view.screen(after.point + after.normal * track.rideOffset[next]))
+                for number in track.rideStrengths.indices {
+                    let strength = track.rideStrengths[number], offset = track.rideOffsets[number]
+                    guard strength[index] > 0.05, strength[next] > 0.05 else { continue }
+                    if number == activeRide {
+                        line.move(to: view.screen(sample.point + sample.normal * offset[index]))
+                        line.addLine(to: view.screen(after.point + after.normal * offset[next]))
+                    } else {
+                        others.move(to: view.screen(sample.point + sample.normal * offset[index]))
+                        others.addLine(to: view.screen(after.point + after.normal * offset[next]))
+                    }
+                }
             }
             context.stroke(ghost, with: .color(.white.opacity(riding ? 0.4 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            // The line being edited stands out; the others sit back until tapped.
+            context.stroke(others, with: .color(Self.slopeGreen.opacity(riding ? 0.5 : 0.6)), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             context.stroke(line, with: .color(Self.slopeGreen.opacity(riding ? 0.95 : 0.6)), style: StrokeStyle(lineWidth: riding ? 3 : 2, lineCap: .round, lineJoin: .round))
             drawRideJumps(in: &context, view: view, riding: riding)
             if riding { drawRideAnchors(in: &context, view: view) }

@@ -602,9 +602,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// the track draws `Scenery.generated` -- an empty one is a bare sky on
     /// purpose. Cosmetic only; the engine never reads it.
     public var scenery: Scenery?
-    /// The one ride line, if drawn. Custom tracks only: no catalog track
-    /// has one, so online racing never flies it.
-    public var rideLine: RideLine?
+    /// The ride lines drawn, each opening the rails where it runs past
+    /// them. Custom tracks only: no catalog track has one, so online racing
+    /// never flies them. Saved before several were allowed, a track carried
+    /// one under `rideLine`; it reads back as a list of one.
+    public var rideLines: [RideLine]
 
     public init(
         id: String,
@@ -621,7 +623,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pads: [SlopePad] = [],
         origin: String? = nil,
         scenery: Scenery? = nil,
-        rideLine: RideLine? = nil
+        rideLines: [RideLine] = []
     ) {
         self.id = id
         self.name = name
@@ -637,11 +639,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.pads = pads
         self.origin = origin
         self.scenery = scenery
-        self.rideLine = rideLine
+        self.rideLines = rideLines
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -662,7 +664,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pads = try container.decodeIfPresent([SlopePad].self, forKey: .pads) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
         scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
-        rideLine = try container.decodeIfPresent(RideLine.self, forKey: .rideLine)
+        rideLines = try container.decodeIfPresent([RideLine].self, forKey: .rideLines)
+            ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -681,7 +684,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !pads.isEmpty { try container.encode(pads, forKey: .pads) }
         try container.encodeIfPresent(origin, forKey: .origin)
         try container.encodeIfPresent(scenery, forKey: .scenery)
-        try container.encodeIfPresent(rideLine, forKey: .rideLine)
+        if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
     }
 
     /// The same track with every piece's berm lifted off the piece and
@@ -749,9 +752,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
             return copy.points.count >= 2 ? copy : nil
         }
-        rideLine = rideLine.flatMap { line in
+        rideLines = rideLines.compactMap { line in
             var copy = line
             copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
+            if copy.points.count != line.points.count { copy.handles = nil }
             return copy.points.count >= 2 ? copy : nil
         }
         islands = islands.compactMap { island in
@@ -773,7 +777,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             insideBerms = insideBerms.map { _ in [] }
             rhythms = []
             insideLines = []
-            rideLine = nil
+            rideLines = []
             islands = []
             slopes = []
             pads = []

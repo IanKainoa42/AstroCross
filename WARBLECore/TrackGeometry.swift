@@ -93,13 +93,14 @@ public struct TrackGeometry: Equatable, Sendable {
     public let toss: [Toss?]
     /// The solid blocks on the road.
     public let blocks: [Block]
-    /// The pilot-drawn ride line: how much of it lies at each sample (0 off
-    /// it) and where it runs, signed like `Placement.offset`. It never pulls
-    /// a ship (Ian 2026-12-06); a saved `pull` is ignored.
-    public let rideStrength: [Double]
-    public let rideOffset: [Double]
-    /// How far the ride line opened each rail out at each sample; empty
-    /// with no line.
+    /// The pilot-drawn ride lines, one array per line in blueprint order:
+    /// how much of it lies at each sample (0 off it) and where it runs,
+    /// signed like `Placement.offset`. A line that did not lay is all 0.
+    /// They never pull a ship (Ian 2026-12-06); a saved `pull` is ignored.
+    public let rideStrengths: [[Double]]
+    public let rideOffsets: [[Double]]
+    /// How far the ride lines opened each rail out at each sample (the
+    /// widest line wins); empty with no line.
     let rideOpenLeft: [Double]
     let rideOpenRight: [Double]
     /// The rails before the ride line cut the road back, for the builder
@@ -107,7 +108,7 @@ public struct TrackGeometry: Equatable, Sendable {
     public let uncutLeft: [Double]
     public let uncutRight: [Double]
     /// A line was drawn, pull or not: the builder and the race show it.
-    public var hasRideLine: Bool { rideStrength.contains { $0 > 0 } }
+    public var hasRideLine: Bool { rideStrengths.contains { $0.contains { $0 > 0 } } }
     /// Each cutout the ride line opened past a rail: a jump, ridden from
     /// `start` through its deepest point `peak` to `end`.
     public struct RideCutout: Equatable, Sendable {
@@ -573,49 +574,74 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
 
-        // The ride line: where it runs, how hard it holds, and the road it
-        // cuts away outside a corridor round it. Never in a hairpin or bank
-        // turn, and never over the grid, where the field lines up abreast.
+        // The ride lines: where each runs, and the road it cuts away outside
+        // a corridor round it. Never in a hairpin or bank turn, and never
+        // over the grid, where the field lines up abreast. Where several
+        // lines open the same rail, the widest opening wins.
         let uncutLeft = left
         let uncutRight = right
-        var rideStrength = Array(repeating: 0.0, count: count)
-        var rideOffset = rideStrength
+        var rideStrengths: [[Double]] = []
+        var rideOffsets: [[Double]] = []
         var openedLeft: [Double] = []
         var openedRight: [Double] = []
-        if let ride = blueprint.rideLine,
-           let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing, curve: ride.curve == true, handles: ride.handles) {
+        if !blueprint.rideLines.isEmpty {
             let spare = 0.16 + Self.gridRowSpacing * Double((TrackEngine.maximumRivals + Self.gridColumns) / Self.gridColumns)
-            // Where the line runs past a rail, that rail opens out round it,
-            // smoothed along the lap so the bulge eases in like the track.
             var openLeft = Array(repeating: 0.0, count: count)
             var openRight = openLeft
-            for index in 0 ..< count {
-                let s = samples[index].arcLength / running * laid.length
-                guard let felt = Self.lineHold(line, at: s, length: laid.length) else { continue }
-                rideStrength[index] = felt.strength
-                let offset = felt.across * (felt.across >= 0 ? uncutLeft[index] : uncutRight[index])
-                rideOffset[index] = offset
-                guard !inHairpin[index], bankTurn[index] == 0 else { continue }
-                openLeft[index] = felt.strength * max(0, offset + Self.rideRoom - uncutLeft[index])
-                openRight[index] = felt.strength * max(0, -offset + Self.rideRoom - uncutRight[index])
+            for ride in blueprint.rideLines {
+                var strength = Array(repeating: 0.0, count: count)
+                var offsets = strength
+                defer { rideStrengths.append(strength); rideOffsets.append(offsets) }
+                guard let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing, curve: ride.curve == true, handles: ride.handles) else { continue }
+                // Where the line runs past a rail, that rail opens out round
+                // it, smoothed along the lap so the bulge eases in like the track.
+                var lineLeft = Array(repeating: 0.0, count: count)
+                var lineRight = lineLeft
+                for index in 0 ..< count {
+                    let s = samples[index].arcLength / running * laid.length
+                    guard let felt = Self.lineHold(line, at: s, length: laid.length) else { continue }
+                    strength[index] = felt.strength
+                    let offset = felt.across * (felt.across >= 0 ? uncutLeft[index] : uncutRight[index])
+                    offsets[index] = offset
+                    guard !inHairpin[index], bankTurn[index] == 0 else { continue }
+                    lineLeft[index] = felt.strength * max(0, offset + Self.rideRoom - uncutLeft[index])
+                    lineRight[index] = felt.strength * max(0, -offset + Self.rideRoom - uncutRight[index])
+                }
+                lineLeft = Self.easedAlongLap(lineLeft, samples: samples, length: running)
+                lineRight = Self.easedAlongLap(lineRight, samples: samples, length: running)
+                for index in 0 ..< count {
+                    openLeft[index] = max(openLeft[index], lineLeft[index])
+                    openRight[index] = max(openRight[index], lineRight[index])
+                }
             }
-            openLeft = Self.easedAlongLap(openLeft, samples: samples, length: running)
-            openRight = Self.easedAlongLap(openRight, samples: samples, length: running)
             openedLeft = openLeft
             openedRight = openRight
             for index in 0 ..< count {
                 left[index] += openLeft[index]
                 right[index] += openRight[index]
-                guard rideStrength[index] > 0 else { continue }
-                let offset = rideOffset[index]
-                guard ride.cut, !inHairpin[index], bankTurn[index] == 0 else { continue }
+            }
+            // A cutting line trims the road to its corridor. Under two
+            // cutting lines the road keeps the wider of the two trims.
+            let opened = (left, right)
+            var trimmed: (left: Double, right: Double)?
+            for index in 0 ..< count {
+                trimmed = nil
+                guard !inHairpin[index], bankTurn[index] == 0 else { continue }
                 let arc = samples[index].arcLength
-                let share = rideStrength[index]
-                    * Self.smoothstep(0.3, 0.6, arc)
-                    * Self.smoothstep(spare, spare + 0.4, running - arc)
-                guard share > 0 else { continue }
-                left[index] -= share * max(0, left[index] - max(Self.pinchFloor, offset + Self.rideCorridor))
-                right[index] -= share * max(0, right[index] - max(Self.pinchFloor, -offset + Self.rideCorridor))
+                for (number, ride) in blueprint.rideLines.enumerated() where ride.cut {
+                    let share = rideStrengths[number][index]
+                        * Self.smoothstep(0.3, 0.6, arc)
+                        * Self.smoothstep(spare, spare + 0.4, running - arc)
+                    guard share > 0 else { continue }
+                    let offset = rideOffsets[number][index]
+                    let l = opened.0[index] - share * max(0, opened.0[index] - max(Self.pinchFloor, offset + Self.rideCorridor))
+                    let r = opened.1[index] - share * max(0, opened.1[index] - max(Self.pinchFloor, -offset + Self.rideCorridor))
+                    trimmed = (max(trimmed?.left ?? l, l), max(trimmed?.right ?? r, r))
+                }
+                if let trimmed {
+                    left[index] = trimmed.left
+                    right[index] = trimmed.right
+                }
             }
         }
 
@@ -665,8 +691,8 @@ public struct TrackGeometry: Equatable, Sendable {
         func offsets(_ across: [Double]) -> [Double] {
             (0 ..< count).map { across[$0] * (across[$0] >= 0 ? uncutLeft[$0] : uncutRight[$0]) }
         }
-        self.rideStrength = rideStrength
-        self.rideOffset = rideOffset
+        self.rideStrengths = rideStrengths
+        self.rideOffsets = rideOffsets
         rideOpenLeft = openedLeft
         rideOpenRight = openedRight
         self.uncutLeft = uncutLeft
