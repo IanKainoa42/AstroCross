@@ -86,7 +86,11 @@ extension TrackEngine {
 
         func gap(_ car: CarState) -> (gap: Double, placement: TrackGeometry.Placement) {
             let at = track.placement(of: car.position, near: car.sampleIndex)
-            return (track.halfWidth(pin.side, at: at, deformation: race.state.deformation) - pin.side.sign * at.offset, at)
+            // A ride toss reads the rail snapped, as `settle` does for it.
+            let width = toss.ride
+                ? track.halfWidth(pin.side, index: at.sampleIndex, deformation: race.state.deformation)
+                : track.halfWidth(pin.side, at: at, deformation: race.state.deformation)
+            return (width - pin.side.sign * at.offset, at)
         }
 
         var launch: SIMD2<Double>?
@@ -129,6 +133,18 @@ extension TrackEngine {
         }
         guard let launch else { return nil }
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
+    }
+
+    /// Each ride-line cutout's throw as the race flies it, for the builder's
+    /// arrow and guideline. Cutouts the engine never throws off are left out.
+    public static func rideTossFlights(on track: TrackGeometry) -> [TossFlight] {
+        track.rideCutouts.enumerated().compactMap { number, cutout in
+            guard let toss = (cutout.peak ... cutout.peak + track.samples.count).lazy
+                .compactMap({ track.toss[$0 % track.samples.count] }).first(where: { $0.ride && $0.side == cutout.side }) else { return nil }
+            let pin = TrackGeometry.RhythmPocket(rhythm: -1, pocket: number, side: cutout.side, sampleIndex: cutout.peak)
+            let next = TrackGeometry.RhythmPocket(rhythm: -1, pocket: number + 1, side: toss.landingSide, sampleIndex: toss.landing)
+            return tossFlight(on: track, from: pin, to: next)
+        }
     }
 
     /// Samples where a pocket's throw is laid toward `next`: entry on the

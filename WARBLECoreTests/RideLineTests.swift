@@ -111,6 +111,26 @@ struct RideLineTests {
             if !onToss, wasOnToss { wasOnToss = false }
         }
         #expect(thrownCount >= 2, "thrown \(thrownCount) times")
+        // The builder's guideline: every cutout has a flown throw to draw.
+        #expect(track.rideCutouts.map(\.side) == [.left, .right, .left])
+        let flights = TrackEngine.rideTossFlights(on: track)
+        #expect(flights.count == 3, "\(flights.count) flights")
+        #expect(flights.allSatisfy { $0.path.count > 2 })
+    }
+
+    @Test("The inside berm swells Silk: none at the ends, full at the middle, no corner")
+    func insideBermIsSilk() {
+        let span = 10.0
+        #expect(TrackGeometry.centerBermEnvelope(at: 0.5, along: span) == 0)
+        #expect(TrackGeometry.centerBermEnvelope(at: 9.5, along: span) == 0)
+        #expect(TrackGeometry.centerBermEnvelope(at: 5, along: span) > 0.99)
+        var last = 0.0, jump = 0.0
+        for step in 0 ... 1000 {
+            let value = TrackGeometry.centerBermEnvelope(at: span * Double(step) / 1000, along: span)
+            jump = max(jump, abs(value - last))
+            last = value
+        }
+        #expect(jump < 0.02, "steps \(jump)")
     }
 
     @Test("By default a line inside the rails leaves the road alone")

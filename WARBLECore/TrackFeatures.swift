@@ -293,16 +293,24 @@ extension TrackGeometry {
         }
     }
 
-    /// The cyan center berm is shorter than the outer rail berm, concentrated on the apex middle 60%
-    /// of the turn so pilots have room to dive in, transfer across ruts, or skip the corner.
-    private static func centerBermEnvelope(at u: Double, along span: Double) -> Double {
+    /// The cyan inside berm's rise along its corner: "Silk" (look sheet 2C,
+    /// Ian 2026-12-06) -- the middle 80%, swelling and settling on quintic
+    /// ramps each 47% of that, so it has no flat top and no corner anywhere.
+    static func centerBermEnvelope(at u: Double, along span: Double) -> Double {
         guard span > 0 else { return 0 }
-        let start = span * 0.20
-        let end = span * 0.80
+        let start = span * 0.10
+        let end = span * 0.90
         guard u >= start && u <= end else { return 0 }
         let trimmedSpan = end - start
         let localU = u - start
-        return smoothstep(0, trimmedSpan * 0.25, localU) * smoothstep(0, trimmedSpan * 0.25, trimmedSpan - localU)
+        let ramp = trimmedSpan * 0.47
+        return smootherstep(0, ramp, localU) * smootherstep(0, ramp, trimmedSpan - localU)
+    }
+
+    static func smootherstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
+        guard edge1 > edge0 else { return x >= edge1 ? 1 : 0 }
+        let t = min(1, max(0, (x - edge0) / (edge1 - edge0)))
+        return t * t * t * (t * (t * 6 - 15) + 10)
     }
 
     /// How far along the lap a small handle's pull reaches before the rail
