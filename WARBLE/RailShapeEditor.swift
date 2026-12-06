@@ -298,6 +298,10 @@ struct RailShapeEditor: View {
             if jumpMode != .move { selectedPocket = nil }
             notice = nil
         }
+        .onAppear {
+            // Opened straight onto the ride line (launch args, a reopened builder).
+            if tool == .jumps, jumpMode == .ride { makeRideLineEditable() }
+        }
         .onChange(of: blueprint.pieces) { clearSelection() }
         // Selections are indices: one dropped (a remap, a removal) can
         // leave them pointing at the wrong entry. An append shifts nothing.

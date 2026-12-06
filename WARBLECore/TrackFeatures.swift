@@ -622,25 +622,33 @@ extension TrackGeometry {
     }
 
     /// A freehand stroke as a few anchors: Douglas-Peucker on (along,
-    /// across), keeping a point wherever dropping it would move the line
-    /// more than `tolerance` of a half width. The ends always stay.
-    public static func anchors(of stroke: [(at: Double, across: Double)], tolerance: Double = 0.1) -> [Int] {
+    /// across), most important first. Each round keeps the one point whose
+    /// loss would move the line most, until nothing strays more than
+    /// `tolerance` of a half width or `limit` anchors are kept. The ends
+    /// always stay; a peak goes in before a wobble on a flank.
+    public static func anchors(of stroke: [(at: Double, across: Double)], tolerance: Double = 0.1, limit: Int = .max) -> [Int] {
         guard stroke.count > 2 else { return Array(stroke.indices) }
-        var keep = Set([0, stroke.count - 1])
-        var spans = [(0, stroke.count - 1)]
-        while let (lo, hi) = spans.popLast() {
-            guard hi > lo + 1 else { continue }
+        func worst(_ lo: Int, _ hi: Int) -> (error: Double, at: Int) {
             let a = stroke[lo], b = stroke[hi]
-            var worst = 0.0, at = lo
+            var worst = (error: 0.0, at: lo)
             for i in lo + 1 ..< hi {
                 let t = (stroke[i].at - a.at) / max(b.at - a.at, 1e-9)
                 let error = abs(stroke[i].across - (a.across + (b.across - a.across) * t))
-                if error > worst { worst = error; at = i }
+                if error > worst.error { worst = (error, i) }
             }
-            guard worst > tolerance else { continue }
-            keep.insert(at)
-            spans.append((lo, at))
-            spans.append((at, hi))
+            return worst
+        }
+        var keep = [0, stroke.count - 1]
+        var spans = [(lo: 0, hi: stroke.count - 1, split: worst(0, stroke.count - 1))]
+        while keep.count < max(2, limit),
+              let pick = spans.indices.max(by: { spans[$0].split.error < spans[$1].split.error }),
+              spans[pick].split.error > tolerance {
+            let span = spans.remove(at: pick)
+            let at = span.split.at
+            keep.append(at)
+            for (lo, hi) in [(span.lo, at), (at, span.hi)] where hi > lo + 1 {
+                spans.append((lo, hi, worst(lo, hi)))
+            }
         }
         return keep.sorted()
     }
@@ -669,9 +677,10 @@ extension TrackGeometry {
 
     /// A smooth curve through every anchor, resampled every `lineStep`:
     /// one cubic Bezier per gap, its controls the anchors' arms (the
-    /// automatic ones where `handles` is nil). An arm longer than
+    /// automatic ones where `handles` is nil); a broken handle's back arm
+    /// goes its own way. An arm longer than
     /// `armReach` of its gap is shortened, keeping its direction.
-    static func curved(_ points: [(at: Double, across: Double)], handles: [TrackBlueprint.RideLine.Handle]? = nil) -> [(at: Double, across: Double)] {
+    public static func curved(_ points: [(at: Double, across: Double)], handles: [TrackBlueprint.RideLine.Handle]? = nil) -> [(at: Double, across: Double)] {
         guard let first = points.first, let last = points.last, points.count >= 2 else { return points }
         let arms = handles ?? autoHandles(points)
         // Out arm of anchor i and in arm of anchor i+1, as control offsets.
@@ -685,10 +694,9 @@ extension TrackGeometry {
             let a = points[i], b = points[i + 1]
             let gap = max(b.at - a.at, 1e-9)
             let out = arm(arms[i].along, arms[i].across, gap: gap)
-            let inSlope = arms[i + 1].across / max(arms[i + 1].along, 1e-9)
-            let back = arm(arms[i + 1].back, inSlope * arms[i + 1].back, gap: gap)
+            let back = arm(arms[i + 1].back, arms[i + 1].backRise, gap: gap)
             let c1 = (at: a.at + out.0, across: a.across + out.1)
-            let c2 = (at: b.at - back.0, across: b.across - back.1)
+            let c2 = (at: b.at - back.0, across: b.across + back.1)
             let count = max(8, Int((gap / lineStep * 6).rounded(.up)))
             for step in 1 ... count {
                 let t = Double(step) / Double(count), u = 1 - t

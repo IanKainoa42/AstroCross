@@ -209,6 +209,38 @@ struct RideLineTests {
         #expect(back.rideLine?.handles == arms)
     }
 
+    @Test("A limit keeps the biggest bends first; a broken handle turns a corner and still passes its anchor")
+    func fewerAnchorsAndBrokenArms() throws {
+        // Two bumps of different heights on a shaky stroke.
+        let stroke = (0 ... 300).map { step -> (at: Double, across: Double) in
+            let at = Double(step) * 0.02
+            let bumps = 1.2 * exp(-pow(at - 2, 2) * 4) + 0.5 * exp(-pow(at - 4.5, 2) * 4)
+            return (at, bumps + 0.03 * sin(Double(step) * 2.7))
+        }
+        let free = TrackGeometry.anchors(of: stroke)
+        let three = TrackGeometry.anchors(of: stroke, limit: 3)
+        #expect(three.count == 3 && free.count > 3, "\(free.count) free")
+        #expect(abs(stroke[three[1]].at - 2) < 0.15, "middle anchor at \(stroke[three[1]].at), not the tall peak")
+        #expect(TrackGeometry.anchors(of: stroke, limit: 5).count == 5)
+        // A broken handle: both arms climb away from a valley, a corner.
+        let anchors: [(at: Double, across: Double)] = [(0, 1), (1, 0), (2, 1)]
+        var arms = TrackGeometry.autoHandles(anchors)
+        arms[1] = .init(along: 0.4, across: 0.4, back: 0.4, backAcross: 0.4)
+        let corner = TrackGeometry.curved(anchors, handles: arms)
+        func at(_ x: Double) throws -> Double {
+            try #require(corner.min { abs($0.at - x) < abs($1.at - x) }).across
+        }
+        #expect(try abs(at(1) - 0) < 0.02)
+        #expect(try at(0.8) > 0.05 && at(1.2) > 0.05, "both flanks rise off the corner")
+        #expect(abs(arms[1].backRise - 0.4) < 1e-9)
+        // Linked (backAcross nil) mirrors the forward arm.
+        let linked = TrackBlueprint.RideLine.Handle(along: 0.5, across: 0.25, back: 0.2)
+        #expect(abs(linked.backRise + 0.1) < 1e-9)
+        let line = TrackBlueprint.RideLine(points: [], curve: true, handles: [arms[1], linked])
+        let back = try JSONDecoder().decode(TrackBlueprint.RideLine.self, from: JSONEncoder().encode(line))
+        #expect(back.handles == [arms[1], linked])
+    }
+
     @Test("By default a line inside the rails leaves the road alone")
     func insideTheRailsChangesNothing() {
         var blueprint = Self.blueprint(line: true, reach: 0.85)

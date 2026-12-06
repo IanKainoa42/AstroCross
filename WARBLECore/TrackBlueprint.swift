@@ -411,20 +411,29 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var handles: [Handle]?
 
         /// An anchor's two control arms, along the lap (arc length) and across
-        /// the road (half widths). The arms point opposite ways, so the curve
-        /// stays smooth through the anchor, but may differ in length.
+        /// the road (half widths). Linked (`backAcross` nil) the arms point
+        /// opposite ways, so the curve stays smooth through the anchor; broken,
+        /// each side moves on its own and the anchor can be a corner.
         public struct Handle: Codable, Equatable, Sendable {
             /// The arm toward the next anchor: forward along the lap, ≥ 0.
             public var along: Double
             public var across: Double
-            /// Length of the arm back toward the previous anchor, along the
-            /// lap; it points exactly opposite the forward arm.
+            /// Length of the arm back toward the previous anchor, along the lap.
             public var back: Double
+            /// Where the back arm ends across the road, from the anchor. Nil:
+            /// linked, straight opposite the forward arm.
+            public var backAcross: Double?
 
-            public init(along: Double, across: Double, back: Double) {
+            public init(along: Double, across: Double, back: Double, backAcross: Double? = nil) {
                 self.along = along
                 self.across = across
                 self.back = back
+                self.backAcross = backAcross
+            }
+
+            /// The back arm's end across the road, from the anchor.
+            public var backRise: Double {
+                backAcross ?? -across / max(along, 1e-9) * back
             }
         }
 
