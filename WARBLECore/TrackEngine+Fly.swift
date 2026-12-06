@@ -18,6 +18,8 @@ extension TrackEngine {
     ) -> Double {
         guard car.strikeCooldown == 0 else { return 0 }
         let side: RailSide = car.railOffset >= 0 ? .left : .right
+        // A rail a ride line opened never holds a ship: ride it or leave it.
+        guard !track.rideOpens(side, at: car.sampleIndex) else { return 0 }
         let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
         let gap = limit - abs(car.railOffset)
         return 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
@@ -58,7 +60,6 @@ extension TrackEngine {
         var car = ship
         guard configuration.tossLandingAssist > 0, !car.wrecked, car.speed > 0.12 else { return car }
         let placement = track.placement(of: car.position, near: car.sampleIndex)
-        guard (track.ride(at: placement.sampleIndex)?.hold ?? 0) <= rideTakesTheThrow else { return car }
         let left = track.halfWidth(.left, at: placement) - placement.offset - configuration.shipRadius
         let right = track.halfWidth(.right, at: placement) + placement.offset - configuration.shipRadius
         guard left > 0.04, right > 0.04 else { return car }
@@ -66,7 +67,8 @@ extension TrackEngine {
         let count = track.samples.count
         for step in 0 ..< 28 {
             let idx = (placement.sampleIndex + step) % count
-            guard let toss = track.toss[idx], toss.landing != idx else { continue }
+            // A ride cutout is a boost, not a guided landing.
+            guard let toss = track.toss[idx], !toss.ride, toss.landing != idx else { continue }
             let target = landingTarget(
                 on: track,
                 pocket: TrackGeometry.RhythmPocket(rhythm: 0, pocket: 0, side: toss.landingSide, sampleIndex: toss.landing),

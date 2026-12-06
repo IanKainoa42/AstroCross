@@ -5,13 +5,24 @@ extension TrackEngine {
     /// Speed a full toss adds as it throws a ship off the lip (10%),
     /// scaled by the toss's strength.
     public static let tossBoost = 0.1
-    /// How hard a ride line steers travel onto itself, per second at full
-    /// hold, and how hard being off it leans the wanted travel back.
-    public static let rideSteer = 9.0
-    public static let rideSpring = 8.0
-    /// Past this hold the ride line flies a pocket's throw and the landing
-    /// assist stands down: the line already says where the ship lands.
-    static let rideTakesTheThrow = 0.15
+    /// A ride-line cutout never turns a ship (Ian 2026-12-06: "it shouldn't
+    /// just feel like a conveyor belt"). Leaving one adds speed along its
+    /// aim -- toward the next cutout -- `rideKick` of the ship's speed at
+    /// full strength, scaled by how square the ship already flies that way
+    /// (cosine squared, nothing past 90 degrees). Hit it wrong and you keep
+    /// your wrong line, barely boosted.
+    public static let rideKick = 0.3
+
+    /// The speed a cutout's lip adds to a ship travelling `velocity`: along
+    /// the lip's aim, as hard as the ship is lined up with it. Shared with
+    /// the builder's flown arrow.
+    public static func rideThrow(_ toss: TrackGeometry.Toss, velocity: SIMD2<Double>, tangent: SIMD2<Double>, normal: SIMD2<Double>) -> SIMD2<Double> {
+        let speed = simd_length(velocity)
+        guard speed > 1e-6 else { return velocity }
+        let aim = tangent * cos(toss.pitch) - normal * (toss.side.sign * sin(toss.pitch))
+        let lined = max(0, simd_dot(velocity / speed, aim))
+        return velocity + aim * speed * rideKick * toss.strength * lined * lined
+    }
 
     /// Unit throw direction for a builder aim on the road frame (same as slope
     /// pads: degrees from tangent, positive toward the left rail).

@@ -93,12 +93,15 @@ public struct TrackGeometry: Equatable, Sendable {
     public let toss: [Toss?]
     /// The solid blocks on the road.
     public let blocks: [Block]
-    /// The pilot-drawn ride line: how hard it holds at each sample (0 off
-    /// it) and where it runs, signed like `Placement.offset`.
+    /// The pilot-drawn ride line: how much of it lies at each sample (0 off
+    /// it) and where it runs, signed like `Placement.offset`. It never pulls
+    /// a ship (Ian 2026-12-06); a saved `pull` is ignored.
     public let rideStrength: [Double]
     public let rideOffset: [Double]
-    /// The blueprint's pull, 0...1; 0 with no line.
-    public let ridePull: Double
+    /// How far the ride line opened each rail out at each sample; empty
+    /// with no line.
+    let rideOpenLeft: [Double]
+    let rideOpenRight: [Double]
     /// The rails before the ride line cut the road back, for the builder
     /// to ghost what was cut. Equal to the widths with no cut.
     public let uncutLeft: [Double]
@@ -483,9 +486,10 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
             }
             for run in insideRuns ?? [] {
-                // Painted runs already mark where a berm shows (painting copies
-                // the drawn Silk berm's extent), so they keep their eased ends.
-                centerBerm[index] = max(centerBerm[index], Self.bermRun(run, at: s, length: laid.length).strength)
+                // Painting copies the drawn Silk berm's whole swell, so a
+                // painted run swells Silk over its span (Ian 2026-12-06: the
+                // painted ones were still flat-topped plateaus).
+                centerBerm[index] = max(centerBerm[index], Self.paintedBerm(run, at: s, length: laid.length))
                 paintedLane[index] = centerBerm[index]
             }
             for (number, line) in lines.enumerated() {
@@ -576,6 +580,8 @@ public struct TrackGeometry: Equatable, Sendable {
         let uncutRight = right
         var rideStrength = Array(repeating: 0.0, count: count)
         var rideOffset = rideStrength
+        var openedLeft: [Double] = []
+        var openedRight: [Double] = []
         if let ride = blueprint.rideLine,
            let line = Self.layLine(TrackBlueprint.InsideLine(points: ride.points), arc: laidArc, length: laid.length, limit: TrackBlueprint.rideOvershoot, smoothing: Self.rideSmoothing, curve: ride.curve == true, handles: ride.handles) {
             let spare = 0.16 + Self.gridRowSpacing * Double((TrackEngine.maximumRivals + Self.gridColumns) / Self.gridColumns)
@@ -595,6 +601,8 @@ public struct TrackGeometry: Equatable, Sendable {
             }
             openLeft = Self.easedAlongLap(openLeft, samples: samples, length: running)
             openRight = Self.easedAlongLap(openRight, samples: samples, length: running)
+            openedLeft = openLeft
+            openedRight = openRight
             for index in 0 ..< count {
                 left[index] += openLeft[index]
                 right[index] += openRight[index]
@@ -659,7 +667,8 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         self.rideStrength = rideStrength
         self.rideOffset = rideOffset
-        ridePull = rideStrength.contains { $0 > 0 } ? max(0, min(1, blueprint.rideLine?.pull ?? 0)) : 0
+        rideOpenLeft = openedLeft
+        rideOpenRight = openedRight
         self.uncutLeft = uncutLeft
         self.uncutRight = uncutRight
         centerOffset = offsets(centerAcross)
@@ -837,16 +846,12 @@ public struct TrackGeometry: Equatable, Sendable {
         return current
     }
 
-    /// The ride line at a sample: how hard it pulls (strength × pull),
-    /// where it runs across, and which way it runs.
-    public func ride(at index: Int) -> (hold: Double, offset: Double, direction: SIMD2<Double>)? {
-        guard ridePull > 0, rideStrength.indices.contains(index), rideStrength[index] > 0 else { return nil }
-        let next = (index + 1) % samples.count
-        let lean = rideStrength[next] > 0 ? rideOffset[next] - rideOffset[index] : 0
-        let direction = samples[index].tangent + samples[index].normal * (lean / max(segmentLength[index], 1e-9))
-        let length = simd_length(direction)
-        return (rideStrength[index] * ridePull, rideOffset[index], length > 1e-9 ? direction / length : samples[index].tangent)
+    /// Whether the ride line opened `side`'s rail out at a sample.
+    public func rideOpens(_ side: RailSide, at index: Int) -> Bool {
+        let open = side == .left ? rideOpenLeft : rideOpenRight
+        return open.indices.contains(index) && open[index] > 0.005
     }
+
     /// How close a full chicane pulls its rail to the centreline: under a
     /// ship's radius, so no ship threads the middle between two pockets.
     public static let chicaneFloor = 0.02
