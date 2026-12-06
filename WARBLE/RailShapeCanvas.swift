@@ -853,18 +853,31 @@ extension RailShapeEditor {
             context.stroke(hairpin, with: .color(Self.hairpinAmber), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             context.stroke(bank, with: .color(Self.bankGold), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             // Inside berms where they hold: down the middle, or wherever
-            // across the road a line was drawn.
+            // across the road a line was drawn. Each is a lens as wide as it
+            // is strong, so its Silk swell shows here as in the race (Ian
+            // 2026-12-06: a constant-width line read as unchanged).
             var inside = Path()
+            var swell = Path()
+            let widest = CGFloat(tool == .inside ? 8 : 6) / CGFloat(max(view.perUnit, 1e-6))
             for lane in track.insideLanes.indices {
                 let strength = track.insideLanes[lane].strength
                 for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
                     let next = indices[(slot + 1) % indices.count]
+                    guard strength[index] > 0.02 || strength[next] > 0.02 else { continue }
+                    let a = track.insideBermPoint(lane: lane, at: index), b = track.insideBermPoint(lane: lane, at: next)
+                    let na = track.samples[index].normal * Double(widest) * strength[index]
+                    let nb = track.samples[next].normal * Double(widest) * strength[next]
+                    var quad = Path()
+                    quad.addLines([view.screen(a + na), view.screen(b + nb), view.screen(b - nb), view.screen(a - na)])
+                    quad.closeSubpath()
+                    swell.addPath(quad)
                     guard strength[index] > 0.05, strength[next] > 0.05 else { continue }
-                    inside.move(to: view.screen(track.insideBermPoint(lane: lane, at: index)))
-                    inside.addLine(to: view.screen(track.insideBermPoint(lane: lane, at: next)))
+                    inside.move(to: view.screen(a))
+                    inside.addLine(to: view.screen(b))
                 }
             }
-            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: tool == .inside ? 3 : 2, lineCap: .round))
+            context.fill(swell, with: .color(Self.insideBlue.opacity(tool == .inside ? 0.55 : 0.4)))
+            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
         }
 
         drawRideLine(in: &context, view: view, indices: indices)

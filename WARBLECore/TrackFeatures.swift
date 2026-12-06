@@ -236,11 +236,12 @@ extension TrackGeometry {
 
     /// Where an inside berm is drawn, as arc-length runs round the lap,
     /// wrapping past the line. Whether painted or drawn down a rail berm.
-    public func insideBermRuns() -> [(start: Double, end: Double)] {
+    /// `above` 0.5 is where it shows; a hair above 0 is its whole swell.
+    public func insideBermRuns(above floor: Double = 0.5) -> [(start: Double, end: Double)] {
         let count = samples.count
         guard count > 0 else { return [] }
-        func on(_ index: Int) -> Bool { centerBerm[index] >= 0.5 }
-        if !centerBerm.contains(where: { $0 < 0.5 }) { return [(0, totalLength)] }
+        func on(_ index: Int) -> Bool { centerBerm[index] >= floor }
+        if !centerBerm.contains(where: { $0 < floor }) { return [(0, totalLength)] }
         guard let first = (0 ..< count).first(where: { on($0) && !on(($0 - 1 + count) % count) }) else { return [] }
         var runs: [(start: Double, end: Double)] = []
         var index = first
@@ -305,6 +306,26 @@ extension TrackGeometry {
         let localU = u - start
         let ramp = trimmedSpan * 0.47
         return smootherstep(0, ramp, localU) * smootherstep(0, ramp, trimmedSpan - localU)
+    }
+
+    /// A painted inside berm's rise: the same Silk swell over the whole
+    /// painted span, untrimmed, since painting copies the drawn berm's whole
+    /// swell -- so a painted copy is the drawn one, not a plateau.
+    static func paintedBermEnvelope(at u: Double, along span: Double) -> Double {
+        guard span > 0, u >= 0, u <= span else { return 0 }
+        let ramp = span * 0.47
+        return smootherstep(0, ramp, u) * smootherstep(0, ramp, span - u)
+    }
+
+    /// One painted inside berm run at `s`, wrapping past the line.
+    static func paintedBerm(_ run: BermRun, at s: Double, length: Double) -> Double {
+        if run.ring { return 1 }
+        let span = run.end - run.start
+        var felt = 0.0
+        for u in [s - length, s, s + length] where u >= run.start && u <= run.end {
+            felt = max(felt, paintedBermEnvelope(at: u - run.start, along: span))
+        }
+        return felt
     }
 
     static func smootherstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

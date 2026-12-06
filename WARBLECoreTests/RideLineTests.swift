@@ -241,13 +241,32 @@ struct RideLineTests {
         #expect(back.handles == [arms[1], linked])
     }
 
+    @Test("A cutout boosts as hard as you are lined up with its aim, and never turns you")
+    func cutoutBoostIsEarned() {
+        let toss = TrackGeometry.Toss(side: .left, landing: 0, landingSide: .right, strength: 1, pitch: 0.3, ride: true)
+        let tangent = SIMD2<Double>(1, 0), normal = SIMD2<Double>(0, 1)
+        let aim = tangent * cos(0.3) - normal * sin(0.3)
+        func thrown(_ angle: Double) -> SIMD2<Double> {
+            let travel = atan2(aim.y, aim.x) + angle
+            return TrackEngine.rideThrow(toss, velocity: SIMD2(cos(travel), sin(travel)), tangent: tangent, normal: normal)
+        }
+        let square = simd_length(thrown(0)), off = simd_length(thrown(0.9)), wrong = simd_length(thrown(2.0))
+        #expect(abs(square - (1 + TrackEngine.rideKick)) < 1e-9)
+        #expect(off > 1 && off < 1 + TrackEngine.rideKick * 0.45, "\(off)")
+        #expect(abs(wrong - 1) < 1e-9)
+        // Off line it keeps most of its own line: turned well under half the miss.
+        let missed = thrown(0.9)
+        let turned = 0.9 - abs(atan2(missed.y, missed.x) - atan2(aim.y, aim.x))
+        #expect(turned < 0.3, "\(turned)")
+    }
+
     @Test("By default a line inside the rails leaves the road alone")
     func insideTheRailsChangesNothing() {
         var blueprint = Self.blueprint(line: true, reach: 0.85)
         blueprint.rideLine = TrackBlueprint.RideLine(points: blueprint.rideLine!.points)
         let track = TrackGeometry(blueprint: blueprint)
         #expect(track.leftWidth == track.uncutLeft && track.rightWidth == track.uncutRight)
-        #expect(track.ride(at: track.sampleIndex(atArcLength: track.pieceSpans[Self.straight].lowerBound + 0.5)) == nil)
+        #expect(!track.rideOpens(.left, at: track.sampleIndex(atArcLength: track.pieceSpans[Self.straight].lowerBound + 0.5)))
     }
 
     @Test("A guest predicting its own ship along a ride line matches the host")

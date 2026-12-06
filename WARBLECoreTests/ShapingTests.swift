@@ -715,6 +715,9 @@ struct RhythmTests {
         straight.insideBerms = [.init(side: .left, from: .init(piece: Self.straight, along: 0.2), to: .init(piece: Self.straight, along: 0.8))]
         let held = TrackGeometry(blueprint: straight)
         #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.5)) > 0.99)
+        // It swells Silk over what was painted, never a flat-topped plateau.
+        let quarter = held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.3))
+        #expect(quarter > 0.05 && quarter < 0.9, "\(quarter)")
         #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.05)) == 0)
         #expect(held.centerBerm(at: Self.index(held, piece: Self.straight, along: 0.95)) == 0)
         #expect(held.bermLeft == TrackGeometry(blueprint: Self.blueprint()).bermLeft)

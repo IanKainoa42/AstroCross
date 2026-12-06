@@ -258,25 +258,12 @@ extension RailShapeEditor {
         }
     }
 
-    /// Ride-line controls under the mode switch: how hard it pulls, whether
-    /// it cuts the road, and clearing it.
+    /// Ride-line controls under the mode switch: point tools, whether it
+    /// cuts the road, and clearing it. It never pulls a ship.
     var rideLineBar: some View {
         let line = blueprint.rideLine
         return VStack(alignment: .leading, spacing: 6) {
             if let line {
-                HStack(spacing: 6) {
-                    Text("Pull")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                    Slider(value: Binding(
-                        get: { line.pull },
-                        set: { value in blueprint.rideLine?.pull = (value * 20).rounded() / 20 }
-                    ), in: 0 ... 1)
-                    .frame(width: 110)
-                    .tint(Self.mint)
-                    Text(line.pull > 0 ? "\(Int((line.pull * 100).rounded()))%" : "Off")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                        .frame(width: 36, alignment: .trailing)
-                }
                 if let focus = rideFocus, line.points.indices.contains(focus) {
                     HStack(spacing: 6) {
                         Text("Point \(focus + 1)")

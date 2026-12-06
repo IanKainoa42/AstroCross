@@ -716,7 +716,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     public func paintingInsideBerms(from track: TrackGeometry) -> TrackBlueprint {
         guard insideBerms == nil else { return self }
         var copy = self
-        copy.insideBerms = track.insideBermRuns().map { run in
+        copy.insideBerms = track.insideBermRuns(above: 0.001).map { run in
             BermStretch(side: .left, from: track.spot(atArcLength: run.start), to: track.spot(atArcLength: run.end))
         }
         return copy
