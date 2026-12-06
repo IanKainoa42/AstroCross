@@ -63,9 +63,8 @@ enum SceneryArt {
         // A big Mac window at 2x would be tens of megabytes of mostly
         // empty glass; a star is under two points across, so 1x does.
         let pixels = size.width * size.height * 4 > 2_000_000 ? 1 : min(scale, 2)
-        let key = "stars-\(scenery.theme.rawValue)-\(count)-\(Int(size.width))x\(Int(size.height))@\(pixels)"
-        // Only the latest field is kept: a resize must not pile up old ones.
-        if let stars = lastStars, stars.key == key { return stars.image }
+        let key = Self.starKey(scenery: scenery, count: count, size: size, pixels: pixels)
+        if let stars = starsCache[key] { return stars }
         let tint = starTint(scenery.theme)
         var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
         let format = UIGraphicsImageRendererFormat()
@@ -91,7 +90,7 @@ enum SceneryArt {
                 }
             }
         }
-        lastStars = (key, image)
+        starsCache[key] = image
         return image
     }
 
@@ -105,7 +104,17 @@ enum SceneryArt {
         }
     }
 
-    private static var lastStars: (key: String, image: UIImage)?
+    /// One field per theme and snapped size, so a lobby prewarm of every
+    /// online track is still there at GO. The old single-slot cache was
+    /// overwritten by the last track the lobby painted, and every other
+    /// track baked a 300–420 star field on the first race frame.
+    private static var starsCache = BoundedCache<String, UIImage>(maximum: 32)
+
+    static func starKey(scenery: Scenery, count: Int, size: CGSize, pixels: CGFloat) -> String {
+        let snapped = BoundedCache<String, UIImage>.snapped(size)
+        return "stars-\(scenery.theme.rawValue)-\(count)-\(snapped.width)x\(snapped.height)@\(Int(pixels))"
+    }
+
 
     /// The glass-fixed glow behind everything, one per sky and size.
     static func sky(_ scenery: Scenery, size: CGSize) -> UIImage? {
@@ -116,7 +125,7 @@ enum SceneryArt {
         let turn = CGFloat(scenery.tint ?? 0)
         let glows = washes(theme).map { (hue: ($0.hue + turn + 1).truncatingRemainder(dividingBy: 1), alpha: min(0.3, $0.alpha * strength)) }
         guard !glows.isEmpty, strength > 0, size.width > 1, size.height > 1 else { return nil }
-        let key = "sky-\(theme.rawValue)-\(strength)-\(turn)-\(Int(size.width))x\(Int(size.height))"
+        let key = Self.skyKey(theme: theme, strength: strength, turn: turn, size: size)
         if let cached = skies[key] { return cached }
         // Soft enough that a quarter-size image scaled up loses nothing.
         let small = CGSize(width: size.width / 4, height: size.height / 4)
@@ -132,7 +141,6 @@ enum SceneryArt {
                 ])
             }
         }
-        if skies.count >= maximumSkies { skies.removeAll() }
         skies[key] = image
         return image
     }
@@ -140,8 +148,13 @@ enum SceneryArt {
     /// Skies apart from the landmarks: keyed by glow, tint and glass size,
     /// so a slider sweep in the builder or a window resize must not pile
     /// them up. Room for every online track's sky the lobby prewarms.
-    private static var skies: [String: UIImage] = [:]
-    private static let maximumSkies = 32
+    private static var skies = BoundedCache<String, UIImage>(maximum: 32)
+
+    static func skyKey(theme: Scenery.Theme, strength: CGFloat, turn: CGFloat, size: CGSize) -> String {
+        let snapped = BoundedCache<String, UIImage>.snapped(size)
+        return "sky-\(theme.rawValue)-\(strength)-\(turn)-\(snapped.width)x\(snapped.height)"
+    }
+
 
     // MARK: Landmarks
 

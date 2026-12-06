@@ -224,7 +224,9 @@ public struct LoadFrameWatch: Sendable {
 /// which call it was in, not just that it stalled.
 public enum SlowCall {
     /// Seconds a call may take before it is worth a line in the log.
-    public static let threshold: TimeInterval = 0.1
+    /// 16 ms: a once-a-window audio hitch of 20–95 ms (build 139) was
+    /// invisible at 100 ms, which only named the multi-second stalls.
+    public static let threshold: TimeInterval = 0.016
     nonisolated(unsafe) private static var pending: [String] = []
 
     @discardableResult

@@ -241,6 +241,8 @@ final class TrackScene: SKScene {
     /// Walks track chunks across display frames so the first race frame
     /// after GO cannot spend 150–280 ms in `build()` (build 119).
     var buildProgress = IncrementalBuild()
+    /// Bakes from a previous grid must not land on this one, or keep it alive.
+    var bakeGeneration: UInt64 = 0
     var buildDeformation: RailDeformation?
     static let chunksPerBuildFrame = IncrementalBuild.defaultLimit
     static let buildFrameSeconds: CFTimeInterval = 0.004
@@ -595,6 +597,29 @@ final class TrackScene: SKScene {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    /// Drops every node and cancels in-flight bakes so a finished race
+    /// cannot keep this scene (and its textures) alive into the next one.
+    /// Build 139's LOAD SCN frame grew from 64 ms to 104 ms across a series.
+    func teardown() {
+        bakeGeneration &+= 1
+        isBuilt = false
+        builtSinceReset = false
+        buildProgress.reset()
+        buildDeformation = nil
+        starLayer.removeAllChildren()
+        trackLayer.removeAllChildren()
+        actorLayer.removeAllChildren()
+        effectLayer.removeAllChildren()
+        chunks = []
+        chunkBounds = []
+        chunkShown = []
+        ships = []
+        heatPool = []
+        kickerFlashes = []
+        ghosts = []
+        ledField = LEDField(kinds: LED.allCases.count, count: 0)
+    }
+
     /// A fresh grid: possibly a different track, a different field. The new
     /// state comes in with it, so the rails are never built from the old
     /// track's dents.
@@ -607,6 +632,7 @@ final class TrackScene: SKScene {
         builtSinceReset = false
         buildProgress.reset()
         buildDeformation = nil
+        bakeGeneration &+= 1
         layoutMoved()
         lastRenderTime = nil
         shake = 0
@@ -709,9 +735,13 @@ final class TrackScene: SKScene {
 
     override func didChangeSize(_ oldSize: CGSize) {
         super.didChangeSize(oldSize)
+        // A 1-point SwiftUI flicker used to throw away a finished track and
+        // bake the backdrop again. Less than a point is not a new layout.
+        if abs(size.width - oldSize.width) < 1, abs(size.height - oldSize.height) < 1 { return }
         isBuilt = false
         buildProgress.reset()
         buildDeformation = nil
+        bakeGeneration &+= 1
         layoutMoved()
         build()
         render()

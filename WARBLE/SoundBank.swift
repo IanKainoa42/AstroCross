@@ -91,7 +91,10 @@ final class SoundBank {
     /// Decode every clip up front. Cheap enough to do on the first frame of a
     /// match and much better than discovering the decode cost mid-rally.
     func warm() {
-        guard !loaded else { return }
+        guard !loaded else {
+            keepAlive()
+            return
+        }
         loaded = true
         let format = SpatialAudioCenter.shared.mixFormat
         let loopingCues: Set<Cue> = [.engineLoop, .thrustersBackgroundLayer, .thrustersRevAlt, .thrustersRevB, .thrustersRevC]
@@ -123,6 +126,40 @@ final class SoundBank {
         let (lVoice, lSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
         loopVoice = lVoice
         loopSpeed = lSpeed
+
+        silence = Self.silentBuffer(format: format)
+        keepAlive()
+    }
+
+    /// A short silent loop, so a player node can stay `isPlaying` and a
+    /// later cue only has to schedule, not `stop()`/`play()` on the race
+    /// frame (those were the 20–95 ms AUD spikes in build 139).
+    private var silence: AVAudioPCMBuffer?
+
+    private static func silentBuffer(format: AVAudioFormat, frames: AVAudioFrameCount = 1024) -> AVAudioPCMBuffer? {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return nil }
+        buffer.frameLength = frames
+        if let channels = buffer.floatChannelData {
+            for channel in 0 ..< Int(format.channelCount) {
+                for i in 0 ..< Int(frames) { channels[channel][i] = 0 }
+            }
+        }
+        return buffer
+    }
+
+    /// Start every voice on a silent loop if it is not already playing.
+    /// Called at warm and when a session comes back to the foreground.
+    func keepAlive() {
+        guard loaded else { return }
+        _ = SpatialAudioCenter.shared.ensureRunningNow()
+        var nodes = voices
+        nodes.append(contentsOf: [bgVoice, revVoice, rumbleVoice, loopVoice].compactMap { $0 })
+        guard let silence else { return }
+        for node in nodes where !node.isPlaying {
+            node.volume = 0
+            node.scheduleBuffer(silence, at: nil, options: .loops)
+            SpatialAudioCenter.shared.start(node)
+        }
     }
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
@@ -136,12 +173,10 @@ final class SoundBank {
         guard SpatialAudioCenter.shared.ensureRunning() else { return }
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
-        voice.stop()
         let categoryVol = Float(cue == .chime ? uiVolume : sfxVolume)
         voice.volume = volume * Float(masterVolume) * categoryVol
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        SpatialAudioCenter.shared.start(voice)
+        scheduleCue(voice, buffer: buffer, label: "sfx.schedule")
     }
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
@@ -181,18 +216,9 @@ final class SoundBank {
         let presence = max(rpmShare, bgSpool * 0.22)
 
         if let bg = bgVoice, let buffer = buffers[.thrustersBackgroundLayer] {
-            if bgSpool > 0.001 {
-                bg.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-                // Subtle torch layer volume underneath everything
-                bg.volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
-                bgSpeed?.rate = speedRate
-                if !bg.isPlaying, running {
-                    bg.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    SpatialAudioCenter.shared.start(bg)
-                }
-            } else if bg.isPlaying {
-                bg.stop()
-            }
+            let on = bgSpool > 0.001
+            let volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
+            driveLoop(bg, buffer: buffer, on: on, volume: volume, rate: speedRate, positionX: positionX, running: running, speed: bgSpeed)
         }
 
         // 2. Rev burst layer (punchy initial attack over the top, naturally tapering over long burns)
@@ -210,54 +236,26 @@ final class SoundBank {
             revJitter = Float.random(in: 0.94 ... 1.06)
         }
         if let rev = revVoice, let buffer = buffers[revTake] ?? buffers[.thrustersRevAlt] {
-            if revSpool > 0.001 {
-                rev.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-                // Punchy initial burst that settles into sustained drone over ~3.5 seconds
-                let sustainDecay = max(0.40, 1.0 - (revSustainTime / 4.0) * 0.60)
-                let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
-                rev.volume = revVol
-                // Pitch rises slightly with spool up
-                revSpeed?.rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
-                if !rev.isPlaying, running {
-                    rev.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    SpatialAudioCenter.shared.start(rev)
-                }
-            } else if rev.isPlaying {
-                rev.stop()
-            }
+            let on = revSpool > 0.001
+            let sustainDecay = max(0.40, 1.0 - (revSustainTime / 4.0) * 0.60)
+            let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
+            let rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
+            driveLoop(rev, buffer: buffer, on: on, volume: revVol, rate: rate, positionX: positionX, running: running, speed: revSpeed)
         }
 
         // 3. Growl: the RPM note, heavy at a crawl and climbing with rpmShare.
         if let rumble = rumbleVoice, let buffer = rumbleBuffer {
-            if engineOn {
-                rumble.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-                let rumbleRate = 1 + Self.rumblePitchClimb * rpmShare
-                // Swell as the note passes a fifth and an octave.
-                let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
-                rumble.volume = 0.6 * presence * (0.4 + 0.6 * rpmShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
-                rumbleSpeed?.rate = rumbleRate * clockRate
-                if !rumble.isPlaying, running {
-                    rumble.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    SpatialAudioCenter.shared.start(rumble)
-                }
-            } else if rumble.isPlaying {
-                rumble.stop()
-            }
+            let rumbleRate = 1 + Self.rumblePitchClimb * rpmShare
+            let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
+            let volume = 0.6 * presence * (0.4 + 0.6 * rpmShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
+            driveLoop(rumble, buffer: buffer, on: engineOn, volume: volume, rate: rumbleRate * clockRate, positionX: positionX, running: running, speed: rumbleSpeed)
         }
 
         // 4. Two-stroke bed: slow idle to flat-out under the growl.
         if let loop = loopVoice, let buffer = buffers[.engineLoop] {
-            if engineOn {
-                loop.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-                loop.volume = Self.loopPeakVolume * pow(presence, 0.82) * Float(masterVolume * engineVolume) * 0.5
-                loopSpeed?.rate = (Self.loopBaseRate + Self.loopRateClimb * rpmShare) * clockRate
-                if !loop.isPlaying, running {
-                    loop.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
-                    SpatialAudioCenter.shared.start(loop)
-                }
-            } else if loop.isPlaying {
-                loop.stop()
-            }
+            let volume = Self.loopPeakVolume * pow(presence, 0.82) * Float(masterVolume * engineVolume) * 0.5
+            let rate = (Self.loopBaseRate + Self.loopRateClimb * rpmShare) * clockRate
+            driveLoop(loop, buffer: buffer, on: engineOn, volume: volume, rate: rate, positionX: positionX, running: running, speed: loopSpeed)
         }
     }
 
@@ -267,19 +265,45 @@ final class SoundBank {
         guard SpatialAudioCenter.shared.ensureRunning() else { return }
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
-        voice.stop()
         // Release throttle sound: clean blow-off / exhaust cut
         voice.volume = 0.65 * Float(masterVolume * engineVolume)
         voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        SpatialAudioCenter.shared.start(voice)
+        scheduleCue(voice, buffer: buffer, label: "sfx.schedule")
+    }
+
+
+    /// Schedule a one-shot and a silent loop behind it, and only `play()`
+    /// when the node is idle. `stop()` then `play()` on a live node was
+    /// the mid-race AUD hitch (build 139, 20–95 ms once a window).
+    private func scheduleCue(_ voice: AVAudioPlayerNode, buffer: AVAudioPCMBuffer, label: String) {
+        SlowCall.measure(label) {
+            voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
+            if let silence { voice.scheduleBuffer(silence, at: nil, options: .loops) }
+        }
+        if !voice.isPlaying {
+            SpatialAudioCenter.shared.start(voice)
+        }
+    }
+
+    /// Run a looping bed: mute it when it should be quiet, never `stop()`
+    /// it on the frame.
+    private func driveLoop(_ node: AVAudioPlayerNode, buffer: AVAudioPCMBuffer, on: Bool, volume: Float, rate: Float, positionX: Float, running: Bool, speed: AVAudioUnitVarispeed?) {
+        node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+        node.volume = on ? volume : 0
+        speed?.rate = rate
+        if on, !node.isPlaying, running {
+            SlowCall.measure("thrusters.schedule") {
+                node.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+            }
+            SpatialAudioCenter.shared.start(node)
+        }
     }
 
     func stopThrusters() {
-        bgVoice?.stop()
-        revVoice?.stop()
-        rumbleVoice?.stop()
-        loopVoice?.stop()
+        bgVoice?.volume = 0
+        revVoice?.volume = 0
+        rumbleVoice?.volume = 0
+        loopVoice?.volume = 0
         speedShare = 0
         rpmShare = 0
         bgSpool = 0

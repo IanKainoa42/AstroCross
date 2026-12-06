@@ -606,6 +606,8 @@ final class TrackSession {
         stopInactiveInputHeartbeat()
         frameDriver?.stop()
         frameDriver = nil
+        scene.teardown()
+        if FramePhaseClock.current === phaseClock { FramePhaseClock.current = nil }
         previousTimestamp = nil
         settleForm()
         SoundBank.shared.stopEverything()
@@ -691,6 +693,7 @@ final class TrackSession {
             if inactiveSince == nil { inactiveSince = CACurrentMediaTime() }
             startInactiveInputHeartbeat()
         } else {
+            SoundBank.shared.keepAlive()
             stopInactiveInputHeartbeat()
             if let inactiveSince {
                 self.inactiveSince = nil

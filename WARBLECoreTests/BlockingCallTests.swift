@@ -40,4 +40,13 @@ struct BlockingCallTests {
         #expect(SlowCall.drain() == ["HITCH 5700 MS IN engine.start"])
         #expect(SlowCall.drain().isEmpty)
     }
+
+    @Test("A 20 ms audio call is named, a 2 ms call is not")
+    func midFrameAudioHitchIsNamed() {
+        _ = SlowCall.drain()
+        var time = 0.0
+        SlowCall.measure("sfx.schedule", now: { time }) { time += 0.073 }
+        SlowCall.measure("sfx.schedule", now: { time }) { time += 0.002 }
+        #expect(SlowCall.drain() == ["HITCH 73 MS IN sfx.schedule"])
+    }
 }
