@@ -75,7 +75,7 @@ extension RailShapeEditor {
                 makeRideLineEditable()
                 if let anchor = nearestRideAnchor(to: point, view) {
                     rideFocus = rideFocus == anchor.index ? nil : anchor.index
-                    if rideFocus != nil { notice = "Drag the square handles to stretch the curve · longer = smoother" }
+                    if rideFocus != nil { notice = "Drag either square on its own · Smooth links them · Delete removes the point" }
                     return
                 }
                 if addRideAnchor(at: point, view) {
@@ -276,16 +276,8 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.controlPressed()
             }
         case .jumps:
-            if jumpMode == .ride, let anchor = nearestRideAnchor(to: point, view), var line = blueprint.rideLine {
-                guard line.points.count > 2 else {
-                    notice = "A line needs two points · Clear ride line removes it"
-                    return
-                }
-                line.points.remove(at: anchor.index)
-                if line.handles?.indices.contains(anchor.index) == true { line.handles?.remove(at: anchor.index) }
-                blueprint.rideLine = line
-                rideFocus = nil
-                FeedbackCenter.shared.controlPressed()
+            if jumpMode == .ride, let anchor = nearestRideAnchor(to: point, view) {
+                deleteRideAnchor(anchor.index)
                 return
             }
             guard jumpMode == .move else {

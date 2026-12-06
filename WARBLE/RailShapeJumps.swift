@@ -18,7 +18,7 @@ extension RailShapeEditor {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
         case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
-        case .ride: "Ride line: draw one stroke · drag points to bend · click a point for handles · tap the line to add, hold a point to remove"
+        case .ride: "Ride line: draw one stroke · drag points to bend · click a point for its two handles · tap the line to add · Delete removes a point"
         }
     }
 
@@ -277,7 +277,38 @@ extension RailShapeEditor {
                         .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         .frame(width: 36, alignment: .trailing)
                 }
+                if let focus = rideFocus, line.points.indices.contains(focus) {
+                    HStack(spacing: 6) {
+                        Text("Point \(focus + 1)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                        Button { smoothRideAnchor(focus) } label: {
+                            Label("Smooth", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                                .frame(minHeight: 28).contentShape(Rectangle())
+                        }
+                        .tint(Self.mint)
+                        Button { resetRideAnchor(focus) } label: {
+                            Label("Reset", systemImage: "arrow.counterclockwise")
+                                .frame(minHeight: 28).contentShape(Rectangle())
+                        }
+                        .tint(.white)
+                        Button { deleteRideAnchor(focus) } label: {
+                            Label("Delete point", systemImage: "xmark.circle")
+                                .frame(minHeight: 28).contentShape(Rectangle())
+                        }
+                        .tint(.red)
+                        .keyboardShortcut(.delete, modifiers: [])
+                    }
+                    .buttonStyle(.bordered)
+                    .font(.system(size: 11, weight: .semibold))
+                    .controlSize(.small)
+                }
                 HStack(spacing: 6) {
+                    Button { simplifyRideLine() } label: {
+                        Label("Fewer points", systemImage: "minus.circle")
+                            .frame(minHeight: 28).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Self.mint)
                     Toggle("Cut road", isOn: Binding(
                         get: { line.cut },
                         set: { on in blueprint.rideLine?.cut = on }
