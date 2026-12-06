@@ -248,10 +248,19 @@ extension TrackEngine {
            -toss.side.sign * simd_dot(car.velocity, placement.normal) > 0.05 * car.speed,
            track.halfWidth(toss.side, index: ship.sampleIndex, deformation: deformation) - toss.side.sign * ship.railOffset
                < configuration.shipRadius * 1.5,
-           track.halfWidth(toss.side, at: placement, deformation: deformation) - toss.side.sign * placement.offset
+           (toss.ride
+               // A cutout's exit peels so gently that the snapped reading
+               // above and the interpolated one can step past the line
+               // between them; read it the same way both ticks.
+               ? track.halfWidth(toss.side, index: placement.sampleIndex, deformation: deformation)
+               : track.halfWidth(toss.side, at: placement, deformation: deformation)) - toss.side.sign * placement.offset
                >= configuration.shipRadius * 1.5 {
             let speed = car.speed
-            if speed > 1e-6, let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
+            if (track.ride(at: placement.sampleIndex)?.hold ?? 0) > Self.rideTakesTheThrow {
+                // A ride line flies the throw itself: keep the boost, not the redirect.
+                car.velocity *= 1 + Self.tossBoost * toss.strength
+                bermCap = max(bermCap, car.speed)
+            } else if speed > 1e-6, let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
                 car.velocity = heading * speed * (1 + Self.tossBoost * toss.strength)
                 // Still over the berm it left: its cap must not take the boost back.
                 bermCap = max(bermCap, car.speed)
@@ -401,6 +410,23 @@ extension TrackEngine {
                         }
                     }
                 }
+            }
+        }
+
+        // A ride line steers travel onto itself and along it, softly: the
+        // travel turns toward the line's own direction plus a lean back
+        // toward it, a share of the error a tick. Speed is never touched,
+        // and a ship flying more than square off the line is let be.
+        if let ride = track.ride(at: placement.sampleIndex), !car.wrecked,
+           phase == .racing || phase == .finished, car.speed > 1e-6 {
+            let toward = (ride.offset - placement.offset) * Self.rideSpring
+            let wanted = ride.direction + placement.normal * toward
+            let travel = atan2(car.velocity.y, car.velocity.x)
+            var error = atan2(wanted.y, wanted.x) - travel
+            error = atan2(sin(error), cos(error))
+            if abs(error) < .pi / 2 {
+                let turned = travel + error * min(1, ride.hold * Self.rideSteer * dt)
+                car.velocity = SIMD2(cos(turned), sin(turned)) * car.speed
             }
         }
 

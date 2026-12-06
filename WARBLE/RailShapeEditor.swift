@@ -147,6 +147,7 @@ struct RailShapeEditor: View {
         case pad(Int)
         case landmark(Int)
         case stroke
+        case rideStroke
     }
 
     struct StrokePoint: Equatable {
@@ -266,7 +267,11 @@ struct RailShapeEditor: View {
             if tool == .scenery {
                 sceneryBar.padding(.leading, 10).padding(.top, 52)
             } else if tool == .jumps {
-                jumpModeBar.padding(.leading, 10).padding(.top, 52)
+                VStack(alignment: .leading, spacing: 6) {
+                    jumpModeBar
+                    if jumpMode == .ride { rideLineBar }
+                }
+                .padding(.leading, 10).padding(.top, 52)
             }
         }
         .clipped()
@@ -281,7 +286,8 @@ struct RailShapeEditor: View {
         }
         .onChange(of: jumpMode) {
             cancelThrowAimDrag()
-            if jumpMode == .move { selectedThrowLink = nil } else { selectedPocket = nil }
+            if jumpMode != .aim { selectedThrowLink = nil }
+            if jumpMode != .move { selectedPocket = nil }
             notice = nil
         }
         .onChange(of: blueprint.pieces) { clearSelection() }

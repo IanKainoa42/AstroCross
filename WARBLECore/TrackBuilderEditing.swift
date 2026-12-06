@@ -17,6 +17,9 @@ public enum JumpHandleMode: String, CaseIterable, Codable, Sendable {
     /// Drag the knob at an arrow's head to turn and stretch the throw. Pins
     /// are drawn faint and cannot be grabbed or removed.
     case aim
+    /// Draw one stroke through the road and the pockets: the ride line.
+    /// Pins and arrows are drawn faint and cannot be grabbed.
+    case ride
 }
 
 /// A jump handle a touch can take hold of.

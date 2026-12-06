@@ -387,6 +387,34 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
     }
 
+    /// The line a pilot means to ride through a run of jumps, drawn as one
+    /// stroke (Ian, 2026-12-05). The road outside a corridor round it is cut
+    /// away (`cut`, kept on the blueprint so it comes back when switched
+    /// off or the line is cleared), and ships on it are steered gently
+    /// along it, never sped up or slowed (`TrackEngine.rideAlong`). Drawn
+    /// over a rhythm, its pins are seated where the line bottoms out in each
+    /// pocket, so a ship lands on the first half of a pocket and leaves off
+    /// the second instead of sailing to the far end (`seatingRhythms`).
+    public struct RideLine: Codable, Equatable, Sendable {
+        public var points: [InsideLine.Point]
+        /// How hard it steers, 0...1. Soft: a pilot can steer off it.
+        public var pull: Double
+        /// Whether the road outside the line's corridor is cut away.
+        public var cut: Bool
+
+        /// Off: the line leaves the road alone and only builds jumps where it
+        /// is drawn past a rail (Ian, 2026-12-05: "It shouldn't affect the
+        /// regular track. The only time it should affect anything is when I go
+        /// outside of the track"). Pull and the corridor cut are opt-in.
+        public static let defaultPull = 0.0
+
+        public init(points: [InsideLine.Point], pull: Double = RideLine.defaultPull, cut: Bool = false) {
+            self.points = points
+            self.pull = pull
+            self.cut = cut
+        }
+    }
+
     /// A solid block on the road, set anywhere on it: ships go round it or
     /// bounce off it. Rounded at both ends, it runs along the road.
     public struct Island: Codable, Equatable, Sendable {
@@ -537,6 +565,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// the track draws `Scenery.generated` -- an empty one is a bare sky on
     /// purpose. Cosmetic only; the engine never reads it.
     public var scenery: Scenery?
+    /// The one ride line, if drawn. Custom tracks only: no catalog track
+    /// has one, so online racing never flies it.
+    public var rideLine: RideLine?
 
     public init(
         id: String,
@@ -552,7 +583,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         slopes: [BermStretch] = [],
         pads: [SlopePad] = [],
         origin: String? = nil,
-        scenery: Scenery? = nil
+        scenery: Scenery? = nil,
+        rideLine: RideLine? = nil
     ) {
         self.id = id
         self.name = name
@@ -568,10 +600,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.pads = pads
         self.origin = origin
         self.scenery = scenery
+        self.rideLine = rideLine
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -592,6 +625,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pads = try container.decodeIfPresent([SlopePad].self, forKey: .pads) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
         scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
+        rideLine = try container.decodeIfPresent(RideLine.self, forKey: .rideLine)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -610,6 +644,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !pads.isEmpty { try container.encode(pads, forKey: .pads) }
         try container.encodeIfPresent(origin, forKey: .origin)
         try container.encodeIfPresent(scenery, forKey: .scenery)
+        try container.encodeIfPresent(rideLine, forKey: .rideLine)
     }
 
     /// The same track with every piece's berm lifted off the piece and
@@ -677,6 +712,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
             return copy.points.count >= 2 ? copy : nil
         }
+        rideLine = rideLine.flatMap { line in
+            var copy = line
+            copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
+            return copy.points.count >= 2 ? copy : nil
+        }
         islands = islands.compactMap { island in
             var copy = island
             guard let moved = spot(island.at) else { return nil }
@@ -696,6 +736,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             insideBerms = insideBerms.map { _ in [] }
             rhythms = []
             insideLines = []
+            rideLine = nil
             islands = []
             slopes = []
             pads = []

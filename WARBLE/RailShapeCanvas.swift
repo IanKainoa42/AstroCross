@@ -71,6 +71,10 @@ extension RailShapeEditor {
             ))
             insideStart = nil
         case .jumps:
+            if jumpMode == .ride {
+                notice = "Drag one stroke along the road to draw the ride line"
+                return
+            }
             // Aim mode: a tap on an arrow picks that throw. Move mode: a tap
             // on a pin picks that pin. Either way a tap on the other kind of
             // handle just picks its jump.
@@ -260,7 +264,7 @@ extension RailShapeEditor {
             }
         case .jumps:
             guard jumpMode == .move else {
-                notice = "Switch to Move pins to remove a pin"
+                notice = jumpMode == .ride ? "Clear ride line removes the line" : "Switch to Move pins to remove a pin"
                 return
             }
             guard let pin = nearestPin(to: point, view), blueprint.rhythms.indices.contains(pin.rhythm),
@@ -366,6 +370,16 @@ extension RailShapeEditor {
                 selectedPocket = pin.pocket
                 FeedbackCenter.shared.tap()
                 return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
+            case .ride:
+                // Anywhere on or off the road starts the line; off the road
+                // the rail opens out to take it.
+                let placement = track.placement(of: view.world(start))
+                stroke = [StrokePoint(
+                    arc: placement.progress * track.totalLength,
+                    across: rideAcross(placement),
+                    sampleIndex: placement.sampleIndex
+                )]
+                return hold(.rideStroke, at: view.world(start), near: placement.sampleIndex)
             }
         case .islands:
             guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
@@ -474,11 +488,13 @@ extension RailShapeEditor {
                 blueprint.pads[index].across = (across * 50).rounded() / 50
             case .landmark:
                 return
-            case .stroke:
+            case .stroke, .rideStroke:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(
                     arc: arc,
-                    across: track.across(offset: placement.offset, at: placement.sampleIndex),
+                    across: drag == .rideStroke
+                        ? rideAcross(placement)
+                        : track.across(offset: placement.offset, at: placement.sampleIndex),
                     sampleIndex: placement.sampleIndex
                 ))
             }
@@ -487,6 +503,7 @@ extension RailShapeEditor {
                 finalizeThrowAimDrag(rhythm: rhythm, link: link)
             }
             if drag == .stroke { finishStroke() }
+            if drag == .rideStroke { finishRideStroke() }
             drag = nil
             dragStart = nil
             dragFit = nil
@@ -505,6 +522,42 @@ extension RailShapeEditor {
         blueprint.insideLines.append(.init(points: stroke.map {
             .init(at: track.spot(atArcLength: $0.arc), across: ($0.across * 100).rounded() / 100)
         }))
+    }
+
+    /// Across the uncut road for the ride stroke, allowed well past the rail:
+    /// wherever it goes out, the rail opens to take it.
+    private func rideAcross(_ placement: TrackGeometry.Placement) -> Double {
+        let width = placement.offset >= 0 ? track.uncutLeft[placement.sampleIndex] : track.uncutRight[placement.sampleIndex]
+        guard width > 1e-9 else { return 0 }
+        let limit = TrackBlueprint.rideOvershoot
+        return max(-limit, min(limit, placement.offset / width))
+    }
+
+    private func finishRideStroke() {
+        defer { stroke = [] }
+        guard stroke.count >= 4 else {
+            notice = "Draw further along the road for a ride line"
+            return
+        }
+        var next = blueprint
+        next.rideLine = TrackBlueprint.RideLine(
+            points: stroke.map { .init(at: track.spot(atArcLength: $0.arc), across: ($0.across * 100).rounded() / 100) },
+            // A fresh stroke starts off the road: no pull, no cut. The
+            // toggles under it opt in again.
+            pull: TrackBlueprint.RideLine.defaultPull,
+            cut: false
+        )
+        let laid = TrackGeometry(blueprint: next)
+        guard laid.rideStrength.contains(where: { $0 > 0 }) else {
+            notice = "That line didn't take · draw it along the road, not across"
+            return
+        }
+        blueprint = next
+        let opened = laid.leftWidth.indices.contains { laid.leftWidth[$0] > laid.uncutLeft[$0] + 1e-6 || laid.rightWidth[$0] > laid.uncutRight[$0] + 1e-6 }
+        notice = opened
+            ? "Ride line drawn · each cutout past the rail is a jump · Undo takes it back"
+            : "Ride line drawn · draw past a rail to cut a jump there"
+        FeedbackCenter.shared.controlPressed()
     }
 
     func pinched(_ phase: UIGestureRecognizer.State, _ scale: CGFloat, _ anchor: CGPoint, _ view: MapView) {
@@ -630,6 +683,41 @@ extension RailShapeEditor {
         context.stroke(arrows, with: .color(Self.slopeGreen.opacity(0.95 * alpha)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
     }
 
+    /// The ride line in green over the road, and the road it cut away as a
+    /// dashed ghost of the old rails.
+    func drawRideLine(in context: inout GraphicsContext, view: MapView, indices: [Int]) {
+        let riding = tool == .jumps && jumpMode == .ride
+        if track.hasRideLine {
+            var ghost = Path()
+            var line = Path()
+            for (slot, index) in indices.enumerated() {
+                let next = indices[(slot + 1) % indices.count]
+                let sample = track.samples[index]
+                let after = track.samples[next]
+                for side in RailSide.allCases {
+                    let uncut = side == .left ? track.uncutLeft : track.uncutRight
+                    let width = side == .left ? track.leftWidth : track.rightWidth
+                    guard uncut[index] - width[index] > 0.01 || uncut[next] - width[next] > 0.01 else { continue }
+                    ghost.move(to: view.screen(sample.point + sample.normal * side.sign * uncut[index]))
+                    ghost.addLine(to: view.screen(after.point + after.normal * side.sign * uncut[next]))
+                }
+                guard track.rideStrength[index] > 0.05, track.rideStrength[next] > 0.05 else { continue }
+                line.move(to: view.screen(sample.point + sample.normal * track.rideOffset[index]))
+                line.addLine(to: view.screen(after.point + after.normal * track.rideOffset[next]))
+            }
+            context.stroke(ghost, with: .color(.white.opacity(riding ? 0.4 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            context.stroke(line, with: .color(Self.slopeGreen.opacity(riding ? 0.95 : 0.6)), style: StrokeStyle(lineWidth: riding ? 3 : 2, lineCap: .round, lineJoin: .round))
+        }
+        guard riding, stroke.count >= 1 else { return }
+        var path = Path()
+        for (number, point) in stroke.enumerated() {
+            let sample = track.samples[point.sampleIndex]
+            let at = view.screen(sample.point + sample.normal * track.uncutOffset(across: point.across, at: point.sampleIndex))
+            if number == 0 { path.move(to: at) } else { path.addLine(to: at) }
+        }
+        context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+    }
+
     func draw(in context: inout GraphicsContext, view: MapView) {
         let count = track.samples.count
         let step = zoom > 3 ? 1 : 2
@@ -700,6 +788,8 @@ extension RailShapeEditor {
             }
             context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: tool == .inside ? 3 : 2, lineCap: .round))
         }
+
+        drawRideLine(in: &context, view: view, indices: indices)
 
         // Where each painted inside berm starts and ends.
         if tool == .inside {

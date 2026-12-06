@@ -511,7 +511,7 @@ extension TrackScene {
         chunk.guideLines.zPosition = 1
 
         // Centerline dashes - distinct, high-visibility track dashes
-        chunk.dashes.strokeColor = SKColor(white: 1, alpha: 0.35)
+        chunk.dashes.strokeColor = track.hasRideLine ? SKColor(red: 0.45, green: 1, blue: 0.55, alpha: 0.6) : SKColor(white: 1, alpha: 0.35)
         chunk.dashes.lineWidth = stroke(0.012, atLeast: 1.0)
         chunk.dashes.zPosition = 1.2
 
@@ -774,10 +774,15 @@ extension TrackScene {
         chunk.centerBermGlow.path = centerGlowPath
         chunk.centerBerm.path = centerLinePath
 
+        // The centre dashes, or on a drawn ride line, dashes down the line.
         let dashes = CGMutablePath()
+        let ride = track.hasRideLine
         for i in start ..< end where (i / 6).isMultiple(of: 2) {
-            dashes.move(to: point(track.samples[i].point))
-            dashes.addLine(to: point(track.samples[wrap(i + 1)].point))
+            let next = wrap(i + 1)
+            let a = track.samples[i], b = track.samples[next]
+            let shift = ride && track.rideStrength[i] > 0.05 && track.rideStrength[next] > 0.05
+            dashes.move(to: point(a.point + a.normal * (shift ? track.rideOffset[i] : 0)))
+            dashes.addLine(to: point(b.point + b.normal * (shift ? track.rideOffset[next] : 0)))
         }
         chunk.dashes.path = dashes
 
