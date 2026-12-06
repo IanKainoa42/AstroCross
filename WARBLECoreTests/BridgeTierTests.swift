@@ -197,18 +197,16 @@ struct BridgeTierTests {
         #expect(TrackCatalog.track(id: "crossover").crossingNotice == nil)
     }
 
-    @Test("Stacking adds little to building a big track")
+    @Test("Stacking costs less than building the track it stacks")
     func stackingCost() {
         let track = TrackCatalog.track(id: "koru")
         let clock = ContinuousClock()
-        let elapsed = clock.measure {
-            for _ in 0 ..< 5 {
-                _ = TrackGeometry.stackTiers(height: track.height, samples: track.samples, left: track.leftWidth, right: track.rightWidth, length: track.totalLength)
-            }
+        // Both measured in the same breath, so machine load cancels out.
+        let stack = clock.measure {
+            _ = TrackGeometry.stackTiers(height: track.height, samples: track.samples, left: track.leftWidth, right: track.rightWidth, length: track.totalLength)
         }
         let whole = clock.measure { _ = TrackGeometry(blueprint: track.blueprint) }
-        print("stackTiers koru x5: \(elapsed); whole geometry x1: \(whole)")
-        #expect(elapsed < .seconds(2.5))
+        #expect(stack < whole, "stack \(stack) vs whole build \(whole)")
     }
 
     // MARK: Compatibility
