@@ -18,10 +18,10 @@ struct RideLineTests {
             (0.02, 0), (0.08, 0.2), (0.167, reach), (0.26, 0.2), (0.333, -0.3),
             (0.5, -reach), (0.6, -0.2), (0.667, 0.3), (0.833, reach), (0.93, 0.2), (0.98, 0),
         ]
-        blueprint.rideLine = .init(
+        blueprint.rideLines = [.init(
             points: swing.map { .init(at: .init(piece: straight, along: $0.0), across: $0.1) },
             pull: pull, cut: cut
-        )
+        )]
         return blueprint
     }
 
@@ -32,7 +32,12 @@ struct RideLineTests {
         #expect(!String(decoding: data, as: UTF8.self).contains("rideLine"))
         let lined = Self.blueprint(line: true)
         let back = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(lined))
-        #expect(back.rideLine == lined.rideLine)
+        #expect(back.rideLines == lined.rideLines)
+        // Saved with one line under the old `rideLine` key: a list of one.
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(lined)) as! [String: Any]
+        old["rideLine"] = (old.removeValue(forKey: "rideLines") as! [Any])[0]
+        let legacy = try JSONDecoder().decode(TrackBlueprint.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(legacy.rideLines == lined.rideLines)
         let track = TrackGeometry(blueprint: plain)
         #expect(!track.hasRideLine)
         #expect(track.uncutLeft == track.leftWidth && track.uncutRight == track.rightWidth)
@@ -43,8 +48,8 @@ struct RideLineTests {
         let track = TrackGeometry(blueprint: Self.blueprint(line: true))
         let span = track.pieceSpans[Self.straight]
         var cutSome = false
-        for index in track.samples.indices where span.contains(track.samples[index].arcLength) && track.rideStrength[index] > 0.99 {
-            let offset = track.rideOffset[index]
+        for index in track.samples.indices where span.contains(track.samples[index].arcLength) && track.rideStrengths[0][index] > 0.99 {
+            let offset = track.rideOffsets[0][index]
             #expect(track.leftWidth[index] >= min(track.uncutLeft[index], offset + TrackGeometry.rideCorridor) - 1e-9)
             #expect(track.rightWidth[index] >= min(track.uncutRight[index], -offset + TrackGeometry.rideCorridor) - 1e-9)
             if track.leftWidth[index] < track.uncutLeft[index] - 0.05 || track.rightWidth[index] < track.uncutRight[index] - 0.05 { cutSome = true }
@@ -57,12 +62,12 @@ struct RideLineTests {
     @Test("A stroke drawn past a rail opens that rail out to it, and only there")
     func opensPastTheRail() {
         var blueprint = Self.blueprint(line: true, reach: 1.6)
-        blueprint.rideLine = TrackBlueprint.RideLine(points: blueprint.rideLine!.points)
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: blueprint.rideLines[0].points)]
         let track = TrackGeometry(blueprint: blueprint)
         let span = track.pieceSpans[Self.straight]
         let peak = track.sampleIndex(atArcLength: span.lowerBound + 0.5 * (span.upperBound - span.lowerBound))
-        #expect(track.rightWidth[peak] >= -track.rideOffset[peak] + TrackGeometry.rideRoom - 1e-6,
-                "rail \(track.rightWidth[peak]) short of the line at \(-track.rideOffset[peak])")
+        #expect(track.rightWidth[peak] >= -track.rideOffsets[0][peak] + TrackGeometry.rideRoom - 1e-6,
+                "rail \(track.rightWidth[peak]) short of the line at \(-track.rideOffsets[0][peak])")
         #expect(track.rightWidth[peak] > track.uncutRight[peak] + 0.1)
         let far = track.sampleIndex(atArcLength: span.upperBound + 2)
         #expect(track.leftWidth[far] == track.uncutLeft[far] && track.rightWidth[far] == track.uncutRight[far])
@@ -80,7 +85,7 @@ struct RideLineTests {
     @Test("Every cutout is a jump: thrown off its way out toward the next cutout")
     func cutoutsAreJumps() {
         var blueprint = Self.blueprint(line: true, reach: 1.6)
-        blueprint.rideLine = TrackBlueprint.RideLine(points: blueprint.rideLine!.points)
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: blueprint.rideLines[0].points)]
         let track = TrackGeometry(blueprint: blueprint)
         let span = track.pieceSpans[Self.straight]
         let thrown = track.samples.indices.compactMap { index in track.toss[index].map { (index, $0) } }
@@ -99,7 +104,7 @@ struct RideLineTests {
             let car = race.state.player
             guard track.samples[car.sampleIndex].arcLength < span.upperBound - 0.05 else { break }
             let ahead = (car.sampleIndex + 6) % track.samples.count
-            let target = track.samples[ahead].point + track.samples[ahead].normal * track.rideOffset[ahead]
+            let target = track.samples[ahead].point + track.samples[ahead].normal * track.rideOffsets[0][ahead]
             let want = atan2(target.y - car.position.y, target.x - car.position.x)
             var off = want - car.heading
             off = atan2(sin(off), cos(off))
@@ -164,12 +169,12 @@ struct RideLineTests {
         #expect(kink < 0.1, "kink \(kink)")
         // On a track: an anchored line past a rail still opens it and throws.
         var blueprint = Self.blueprint(line: true, reach: 1.6)
-        let points = blueprint.rideLine!.points
-        blueprint.rideLine = TrackBlueprint.RideLine(points: points, curve: true)
+        let points = blueprint.rideLines[0].points
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: points, curve: true)]
         let track = TrackGeometry(blueprint: blueprint)
         #expect(track.rideCutouts.map(\.side) == [.left, .right, .left])
         let back = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
-        #expect(back.rideLine?.curve == true)
+        #expect(back.rideLines.first?.curve == true)
     }
 
     @Test("Handles shape the curve: auto arms match, a longer arm swings it wider, it still passes every anchor")
@@ -201,12 +206,12 @@ struct RideLineTests {
         #expect(folded.allSatisfy { $0.across.isFinite })
         // Handles ride the blueprint and lay on a track.
         var blueprint = Self.blueprint(line: true, reach: 1.6)
-        let points = blueprint.rideLine!.points
+        let points = blueprint.rideLines[0].points
         let arms = points.map { _ in TrackBlueprint.RideLine.Handle(along: 0.3, across: 0, back: 0.3) }
-        blueprint.rideLine = TrackBlueprint.RideLine(points: points, curve: true, handles: arms)
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: points, curve: true, handles: arms)]
         #expect(!TrackGeometry(blueprint: blueprint).rideCutouts.isEmpty)
         let back = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
-        #expect(back.rideLine?.handles == arms)
+        #expect(back.rideLines.first?.handles == arms)
     }
 
     @Test("A limit keeps the biggest bends first; a broken handle turns a corner and still passes its anchor")
@@ -263,7 +268,7 @@ struct RideLineTests {
     @Test("By default a line inside the rails leaves the road alone")
     func insideTheRailsChangesNothing() {
         var blueprint = Self.blueprint(line: true, reach: 0.85)
-        blueprint.rideLine = TrackBlueprint.RideLine(points: blueprint.rideLine!.points)
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: blueprint.rideLines[0].points)]
         let track = TrackGeometry(blueprint: blueprint)
         #expect(track.leftWidth == track.uncutLeft && track.rightWidth == track.uncutRight)
         #expect(!track.rideOpens(.left, at: track.sampleIndex(atArcLength: track.pieceSpans[Self.straight].lowerBound + 0.5)))
@@ -280,6 +285,26 @@ struct RideLineTests {
             guest = TrackEngine.stepShip(guest, control: input, track: track, configuration: host.configuration,
                                          deformation: host.state.deformation, rutMap: host.state.rutMap, phase: .racing).car
             #expect(simd_distance(guest.position, host.state.cars[0].position) < 1e-6)
+        }
+    }
+
+    @Test("Two ride lines each open their own cutouts; one alone is unchanged")
+    func twoLinesBothCut() {
+        var one = Self.blueprint(line: true)
+        let first = one.rideLines[0]
+        one.rideLines = [TrackBlueprint.RideLine(points: Array(first.points.prefix(5)))]
+        var other = Self.blueprint(line: true)
+        other.rideLines = [TrackBlueprint.RideLine(points: Array(first.points.suffix(5)))]
+        var both = one
+        both.rideLines += other.rideLines
+        let a = TrackGeometry(blueprint: one), b = TrackGeometry(blueprint: other), ab = TrackGeometry(blueprint: both)
+        #expect(!a.rideCutouts.isEmpty && !b.rideCutouts.isEmpty)
+        #expect(ab.rideCutouts.count >= a.rideCutouts.count + b.rideCutouts.count - 1)
+        #expect(ab.rideStrengths.count == 2)
+        #expect(ab.rideStrengths[0] == a.rideStrengths[0] && ab.rideStrengths[1] == b.rideStrengths[0])
+        for index in ab.samples.indices {
+            #expect(ab.leftWidth[index] >= max(a.leftWidth[index], b.leftWidth[index]) - 1e-9)
+            #expect(ab.rightWidth[index] >= max(a.rightWidth[index], b.rightWidth[index]) - 1e-9)
         }
     }
 }

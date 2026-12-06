@@ -116,6 +116,8 @@ struct RailShapeEditor: View {
     @State var selectedPocket: Int?
     /// The ride-line anchor whose Bezier handles are showing.
     @State var rideFocus: Int?
+    /// Which ride line is being edited, when there are several.
+    @State var rideLineIndex = 0
     /// Which throw link (0 = first pin → second) is selected for map aiming.
     @State var selectedThrowLink: Int?
     @State var selectedIsland: Int?

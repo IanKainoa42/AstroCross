@@ -18,7 +18,7 @@ extension RailShapeEditor {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
         case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
-        case .ride: "Ride line: draw one stroke · drag points to bend · click a point for its two handles · tap the line to add · Delete removes a point"
+        case .ride: "Ride lines: each stroke adds a line · tap a line to pick it · drag points to bend · click a point for its handles · tap the picked line to add · Delete removes a point"
         }
     }
 
@@ -258,12 +258,36 @@ extension RailShapeEditor {
         }
     }
 
-    /// Ride-line controls under the mode switch: point tools, whether it
-    /// cuts the road, and clearing it. It never pulls a ship.
+    /// Ride-line controls under the mode switch: which line is picked,
+    /// point tools, whether it cuts the road, and deleting it. A line
+    /// never pulls a ship.
     var rideLineBar: some View {
-        let line = blueprint.rideLine
+        let line = rideLine
         return VStack(alignment: .leading, spacing: 6) {
-            if let line {
+            if let line, let active = activeRide {
+                if blueprint.rideLines.count > 1 {
+                    HStack(spacing: 6) {
+                        Button {
+                            rideLineIndex = (active + blueprint.rideLines.count - 1) % blueprint.rideLines.count
+                            rideFocus = nil
+                            FeedbackCenter.shared.tap()
+                        } label: {
+                            Image(systemName: "chevron.left").frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                        }
+                        Text("Line \(active + 1) of \(blueprint.rideLines.count)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                        Button {
+                            rideLineIndex = (active + 1) % blueprint.rideLines.count
+                            rideFocus = nil
+                            FeedbackCenter.shared.tap()
+                        } label: {
+                            Image(systemName: "chevron.right").frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                    .controlSize(.small)
+                }
                 if let focus = rideFocus, line.points.indices.contains(focus) {
                     HStack(spacing: 6) {
                         Text("Point \(focus + 1)")
@@ -298,17 +322,17 @@ extension RailShapeEditor {
                     .tint(Self.mint)
                     Toggle("Cut road", isOn: Binding(
                         get: { line.cut },
-                        set: { on in blueprint.rideLine?.cut = on }
+                        set: { on in rideLine?.cut = on }
                     ))
                     .toggleStyle(.button)
                     .buttonStyle(.bordered)
                     .tint(Self.mint)
                     Button {
                         FeedbackCenter.shared.controlPressed()
-                        blueprint.rideLine = nil
-                        notice = "Ride line cleared · Undo puts it back"
+                        rideLine = nil
+                        notice = "Line deleted · Undo puts it back"
                     } label: {
-                        Label("Clear ride line", systemImage: "trash")
+                        Label("Delete line", systemImage: "trash")
                             .frame(minHeight: 28)
                             .contentShape(Rectangle())
                     }
