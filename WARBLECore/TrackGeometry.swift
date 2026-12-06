@@ -103,7 +103,18 @@ public struct TrackGeometry: Equatable, Sendable {
     /// to ghost what was cut. Equal to the widths with no cut.
     public let uncutLeft: [Double]
     public let uncutRight: [Double]
-    public var hasRideLine: Bool { ridePull > 0 && rideStrength.contains { $0 > 0 } }
+    /// A line was drawn, pull or not: the builder and the race show it.
+    public var hasRideLine: Bool { rideStrength.contains { $0 > 0 } }
+    /// Each cutout the ride line opened past a rail: a jump, ridden from
+    /// `start` through its deepest point `peak` to `end`.
+    public struct RideCutout: Equatable, Sendable {
+        public var side: RailSide
+        public var start: Int
+        public var peak: Int
+        public var end: Int
+        public var depth: Double
+    }
+    public let rideCutouts: [RideCutout]
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
@@ -472,7 +483,9 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
             }
             for run in insideRuns ?? [] {
-                centerBerm[index] = max(centerBerm[index], Self.bermRun(run, at: s, length: laid.length).strength)
+                // A painted inside berm swells the same "Silk" way (look sheet 2C).
+                let felt = Self.bermRun(run, at: s, length: laid.length)
+                centerBerm[index] = max(centerBerm[index], run.ring ? felt.strength : felt.center)
                 paintedLane[index] = centerBerm[index]
             }
             for (number, line) in lines.enumerated() {
@@ -662,9 +675,11 @@ public struct TrackGeometry: Equatable, Sendable {
             laidLength: laid.length,
             sampleAtLaid: sample(atLaid:)
         )
-        for (index, ride) in Self.layRideTosses(samples: samples, left: left, right: right, uncutLeft: uncutLeft, uncutRight: uncutRight, length: running).enumerated() where tosses[index] == nil {
+        let ridden = Self.layRideTosses(samples: samples, left: left, right: right, uncutLeft: uncutLeft, uncutRight: uncutRight, length: running)
+        for (index, ride) in ridden.tosses.enumerated() where tosses[index] == nil {
             tosses[index] = ride
         }
+        rideCutouts = ridden.cutouts
         toss = tosses
         blocks = Self.layBlocks(
             blueprint.islands,
@@ -717,10 +732,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// thrown off the way out, at the steepest the rail climbs back in,
     /// harder the deeper the cutout, toward the next cutout ahead (or the
     /// far side of the road just past it when none is near).
-    static func layRideTosses(samples: [Sample], left: [Double], right: [Double], uncutLeft: [Double], uncutRight: [Double], length: Double) -> [Toss?] {
+    static func layRideTosses(samples: [Sample], left: [Double], right: [Double], uncutLeft: [Double], uncutRight: [Double], length: Double) -> (tosses: [Toss?], cutouts: [RideCutout]) {
         let count = samples.count
         var tosses = [Toss?](repeating: nil, count: count)
-        struct Cutout { var side: RailSide; var start: Int; var peak: Int; var end: Int; var depth: Double }
+        typealias Cutout = RideCutout
         var cutouts: [Cutout] = []
         for side in [RailSide.left, .right] {
             let open = (0 ..< count).map { side == .left ? left[$0] - uncutLeft[$0] : right[$0] - uncutRight[$0] }
@@ -787,7 +802,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 if index == cutout.peak { break }
             }
         }
-        return tosses
+        return (tosses, cutouts)
     }
 
     /// `values` widened by the blur's reach, then averaged three times over

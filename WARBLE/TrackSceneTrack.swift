@@ -485,6 +485,15 @@ extension TrackScene {
                 if gap <= half { jumps[pocket.side.rawValue][index] = true }
             }
         }
+        // So is every cutout a ride line opened past a rail.
+        for cutout in track.rideCutouts {
+            var index = cutout.start
+            while true {
+                jumps[cutout.side.rawValue][index] = true
+                if index == cutout.end { break }
+                index = (index + 1) % count
+            }
+        }
         return (bumps, teeth, jumps)
     }
 

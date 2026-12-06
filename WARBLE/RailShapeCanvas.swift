@@ -707,6 +707,7 @@ extension RailShapeEditor {
             }
             context.stroke(ghost, with: .color(.white.opacity(riding ? 0.4 : 0.22)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
             context.stroke(line, with: .color(Self.slopeGreen.opacity(riding ? 0.95 : 0.6)), style: StrokeStyle(lineWidth: riding ? 3 : 2, lineCap: .round, lineJoin: .round))
+            drawRideJumps(in: &context, view: view, riding: riding)
         }
         guard riding, stroke.count >= 1 else { return }
         var path = Path()
@@ -716,6 +717,53 @@ extension RailShapeEditor {
             if number == 0 { path.move(to: at) } else { path.addLine(to: at) }
         }
         context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [6, 4]))
+    }
+
+    /// Each cutout as a jump: its rail in the jump mint, a pin at its
+    /// deepest point, and the throw the race makes off it -- arrow and
+    /// dashed guideline, flown through the engine like a rhythm pocket's.
+    func drawRideJumps(in context: inout GraphicsContext, view: MapView, riding: Bool) {
+        let count = track.samples.count
+        let alpha = riding ? 1.0 : 0.6
+        var ramps = Path()
+        for cutout in track.rideCutouts {
+            var index = cutout.start
+            ramps.move(to: view.screen(track.railPoint(cutout.side, index: index)))
+            while index != cutout.end {
+                index = (index + 1) % count
+                ramps.addLine(to: view.screen(track.railPoint(cutout.side, index: index)))
+            }
+        }
+        context.stroke(ramps, with: .color(.black.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round))
+        context.stroke(ramps, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
+        for cutout in track.rideCutouts {
+            let at = view.screen(track.railPoint(cutout.side, index: cutout.peak))
+            let dot = Path(ellipseIn: CGRect(x: at.x - 5, y: at.y - 5, width: 10, height: 10))
+            context.fill(dot, with: .color(Self.mint.opacity(alpha)))
+            context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
+        }
+        for flight in rideTossFlights() {
+            let (from, tip) = arrowEnds(flight, view)
+            var guide = Path()
+            guide.move(to: from)
+            for point in flight.path.dropFirst() { guide.addLine(to: view.screen(point)) }
+            context.stroke(guide, with: .color(Self.mint.opacity(0.75 * alpha)), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+            if let landed = flight.landing {
+                let dot = view.screen(landed)
+                context.fill(Path(ellipseIn: CGRect(x: dot.x - 4, y: dot.y - 4, width: 8, height: 8)), with: .color(Self.mint.opacity(alpha)))
+            }
+            let angle = atan2(tip.y - from.y, tip.x - from.x)
+            let head: CGFloat = 7 + 5 * CGFloat(flight.toss.strength)
+            var arrow = Path()
+            arrow.move(to: from)
+            arrow.addLine(to: tip)
+            arrow.move(to: CGPoint(x: tip.x - head * cos(angle - 0.45), y: tip.y - head * sin(angle - 0.45)))
+            arrow.addLine(to: tip)
+            arrow.addLine(to: CGPoint(x: tip.x - head * cos(angle + 0.45), y: tip.y - head * sin(angle + 0.45)))
+            let width = 2 + 3 * CGFloat(flight.toss.strength)
+            context.stroke(arrow, with: .color(.black.opacity(0.75 * alpha)), style: StrokeStyle(lineWidth: width + 3, lineCap: .round, lineJoin: .round))
+            context.stroke(arrow, with: .color(Self.mint.opacity(0.92 * alpha)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
     }
 
     func draw(in context: inout GraphicsContext, view: MapView) {

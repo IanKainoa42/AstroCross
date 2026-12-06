@@ -67,6 +67,8 @@ struct MappedThrowFlight {
 final class TossFlightCache {
     var blueprint: TrackBlueprint?
     var mapped: [MappedThrowFlight] = []
+    var rideBlueprint: TrackBlueprint?
+    var rideFlights: [TrackEngine.TossFlight] = []
 }
 
 /// Thrown while the pilot drags an aim arrow: instant overlay before the
@@ -950,6 +952,15 @@ struct RailShapeEditor: View {
         tossCache.blueprint = track.blueprint
         tossCache.mapped = mapped
         return mapped
+    }
+
+    /// Each ride-line cutout's throw, flown once per blueprint.
+    func rideTossFlights() -> [TrackEngine.TossFlight] {
+        if tossCache.rideBlueprint == track.blueprint { return tossCache.rideFlights }
+        let flights = track.rideCutouts.isEmpty ? [] : TrackEngine.rideTossFlights(on: track)
+        tossCache.rideBlueprint = track.blueprint
+        tossCache.rideFlights = flights
+        return flights
     }
 
     func mappedTossFlightsForDraw() -> [MappedThrowFlight] {
