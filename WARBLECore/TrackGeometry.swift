@@ -483,9 +483,9 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
             }
             for run in insideRuns ?? [] {
-                // A painted inside berm swells the same "Silk" way (look sheet 2C).
-                let felt = Self.bermRun(run, at: s, length: laid.length)
-                centerBerm[index] = max(centerBerm[index], run.ring ? felt.strength : felt.center)
+                // Painted runs already mark where a berm shows (painting copies
+                // the drawn Silk berm's extent), so they keep their eased ends.
+                centerBerm[index] = max(centerBerm[index], Self.bermRun(run, at: s, length: laid.length).strength)
                 paintedLane[index] = centerBerm[index]
             }
             for (number, line) in lines.enumerated() {
