@@ -144,6 +144,23 @@ public struct PeerLatency: Equatable, Sendable {
 
     public mutating func reset() { estimators = [:] }
 
+    /// The link the shared input delay must cover: the slowest measured
+    /// guest's smoothed round trip and that guest's jitter. Nil until some
+    /// guest has answered a ping. `seated` limits it to boards in the race.
+    public func slowest(among seated: Set<String>? = nil) -> (milliseconds: Double, jitterMilliseconds: Double)? {
+        var worst: (milliseconds: Double, jitterMilliseconds: Double)?
+        for (peer, estimator) in estimators where seated?.contains(peer) ?? true {
+            guard let milliseconds = estimator.milliseconds, milliseconds.isFinite, milliseconds >= 0 else { continue }
+            // The delay covers one way plus jitter, so the worst is the
+            // largest sum, not only the longest average.
+            let jitter = estimator.jitterMilliseconds
+            if worst.map({ milliseconds / 2 + jitter > $0.milliseconds / 2 + $0.jitterMilliseconds }) ?? true {
+                worst = (milliseconds, jitter)
+            }
+        }
+        return worst
+    }
+
     /// Real seconds of one-way lag per car, index = car. Cars with no
     /// measured peer (the host's own, bots, a guest who has not answered a
     /// ping yet) read zero: no guess is better than the bootstrap's.

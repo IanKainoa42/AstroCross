@@ -273,6 +273,26 @@ public struct TrackEngine: Sendable {
         return row.indices.contains(car) ? row[car] : state.cars[car].position
     }
 
+    /// Ticks the shooter in `seat` was looking back; zero for none.
+    func rewind(of seat: Int) -> Int {
+        pilotRewind.indices.contains(seat) ? max(0, pilotRewind[seat]) : 0
+    }
+
+    /// The field as the pilot in `shooter` saw it: every other car where it
+    /// was `rewind(of:)` ticks ago, the shooter's own ship where it is now
+    /// (a guest flies its own ship ahead, so the host's present is what its
+    /// screen had). Only positions move back; the rest is the present, so a
+    /// catch made on the rewound field holds and hauls in the present.
+    func field(seenBy shooter: Int) -> [CarState] {
+        let looked = rewind(of: shooter)
+        guard looked > 0, carTrail.count >= looked else { return state.cars }
+        var cars = state.cars
+        for index in cars.indices where index != shooter {
+            cars[index].position = position(of: index, ticksAgo: looked)
+        }
+        return cars
+    }
+
     /// Every ship is in: over the line or wrecked. Nothing left to race.
     public var isSettled: Bool {
         state.cars.allSatisfy { $0.finishSeconds != nil || $0.wrecked }

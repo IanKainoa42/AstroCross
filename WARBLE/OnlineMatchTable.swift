@@ -616,11 +616,12 @@ extension OnlineMatchCoordinator {
         hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
         racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
-        let rtt = roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        // Sized for the slowest guest at the table, not whoever answered first.
+        let link = sharedDelayLink
         let delay = SharedInputDelay.resolvedTicks(
             policy: SharedInputDelay.Policy.load(),
-            rttMilliseconds: rtt,
-            jitterMilliseconds: roundTrip.jitterMilliseconds
+            rttMilliseconds: link.milliseconds,
+            jitterMilliseconds: link.jitterMilliseconds
         )
         inputDelayTicks = delay
         lateInputCount = 0

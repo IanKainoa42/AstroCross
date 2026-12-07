@@ -5,8 +5,8 @@ import simd
 
 /// Automatic lag handling: a spike is a blip in the round trip, correction
 /// feel follows the link, a hard snap eases, the playout buffer starts sized
-/// for the jitter, and the host judges a guest's bolts against the field the
-/// guest saw.
+/// for the jitter, and the host judges a guest's bolts, beams and ropes against the field the
+/// guest saw. The shared delay covers the slowest guest, not the first pong.
 @Suite("Lag compensation")
 struct LagCompensationTests {
     // MARK: Round trip
@@ -199,5 +199,105 @@ struct LagCompensationTests {
         engine.pilotRewind = []
         engine.step(inputs: [0: .idle(tick: engine.state.tick)])
         #expect(engine.carTrail.isEmpty)
+    }
+
+    /// A target that sat on the guest's nose when they looked, and has since
+    /// stepped well off it. The beam / rope is a tube test from the shooter
+    /// in the present against the field they saw.
+    private static func beam(rewind: [Int]) -> RopeTarget? {
+        let track = SlowMotionTests.sprintTrack
+        var config = TrackTuningSnapshot.defaults.configuration
+        config.rivalCount = 1
+        var engine = TrackEngine(track: track, configuration: config, laps: 3, pilots: 2)
+        engine.state.phase = .racing
+        let s = SlowMotionTests.zoneSample(track)
+        let here = track.samples[s].point
+        var dir = track.samples[(s + 1) % track.samples.count].point - here
+        dir /= simd_length(dir)
+        let old = here + dir * 1.2
+        let now = here + dir * 1.2 + SIMD2(-dir.y, dir.x) * 1.4
+        engine.state.cars[0].position = now
+        engine.state.cars[0].sampleIndex = s
+        engine.state.cars[1].position = here
+        engine.state.cars[1].sampleIndex = s
+        engine.state.cars[1].heading = atan2(dir.y, dir.x)
+        engine.pilotRewind = rewind
+        engine.carTrail = Array(repeating: [old, here], count: 12)
+        return engine.castRope(from: 1, charge: 1).target
+    }
+
+    private static func beamCaught(_ target: RopeTarget?) -> Bool {
+        if case .car(0) = target { return true }
+        return false
+    }
+
+    @Test("A guest's beam catches the ship where its shooter saw it, not where the host has it now")
+    func theHostRewindsAGuestsBeam() {
+        #expect(Self.beamCaught(Self.beam(rewind: [0, 10])), "the shooter saw the target on the line")
+        #expect(!Self.beamCaught(Self.beam(rewind: [0, 0])), "judged on the host's present, the cone is empty")
+    }
+
+    @Test("A guest's rope catch uses the same rewind as the beam, and only that shooter's")
+    func theHostRewindsAGuestsRope() {
+        #expect(Self.beamCaught(Self.beam(rewind: [0, 10])))
+        #expect(!Self.beamCaught(Self.beam(rewind: [10, 0])), "a rewind on the target's seat moves nothing")
+        #expect(!Self.beamCaught(Self.beam(rewind: [])), "no rewinds is the old behaviour")
+        #expect(!Self.beamCaught(Self.beam(rewind: [0, TrackEngine.maximumRewindTicks])), "12 trail entries cannot reach 30 ticks back")
+        // Through fireWeapons: a fresh pad on the guest's seat hangs the
+        // rope on the ship they saw, not the one the host has now.
+        let track = SlowMotionTests.sprintTrack
+        var config = TrackTuningSnapshot.defaults.configuration
+        config.rivalCount = 1
+        var engine = TrackEngine(track: track, configuration: config, laps: 3, pilots: 2)
+        engine.state.phase = .racing
+        let s = SlowMotionTests.zoneSample(track)
+        let here = track.samples[s].point
+        var dir = track.samples[(s + 1) % track.samples.count].point - here
+        dir /= simd_length(dir)
+        let old = here + dir * 1.2
+        let now = here + dir * 1.2 + SIMD2(-dir.y, dir.x) * 1.4
+        engine.state.cars[0].position = now
+        engine.state.cars[0].sampleIndex = s
+        engine.state.cars[1].position = here
+        engine.state.cars[1].sampleIndex = s
+        engine.state.cars[1].heading = atan2(dir.y, dir.x)
+        engine.pilotRewind = [0, 10]
+        engine.carTrail = Array(repeating: [old, here], count: 12)
+        var events: [TrackEvent] = []
+        engine.fireWeapons(controls: [
+            PlayerInput(tick: 0, torque: 0, thrust: false),
+            PlayerInput(tick: 0, torque: 0, thrust: false, rope: true)
+        ], events: &events)
+        #expect(engine.state.ropes.contains { $0.owner == 1 && $0.target == .car(0) }, "the catch hung on the ship they saw")
+        #expect(events.contains { if case .ropeCast(1, .car(0), _, _) = $0 { return true }; return false })
+    }
+
+    // MARK: Shared delay covers the slowest guest
+
+    @Test("The shared delay is sized for the slowest measured guest, not the first pong")
+    func sharedDelayCoversTheSlowestGuest() {
+        var latency = PeerLatency()
+        #expect(latency.slowest() == nil, "nobody has answered yet")
+        #expect(latency.slowest(among: ["a"]) == nil)
+        latency.record(80, from: "fast")
+        latency.record(200, from: "slow")
+        latency.record(120, from: "mid")
+        let worst = latency.slowest()
+        #expect(worst?.milliseconds == 200)
+        #expect(latency.slowest(among: ["fast", "mid"])?.milliseconds == 120, "a seat that left is not covered")
+        #expect(latency.slowest(among: ["spectator"]) == nil, "an unanswered seat is not guessed")
+        // A jittery nearer guest can still be the one the delay must cover:
+        // one way plus jitter, not the average alone. The same samples the
+        // estimator would see on the wire: a steady 60 ms link then a 400
+        // ms stall, against a smooth 140 ms guest.
+        var jittery = PeerLatency()
+        for _ in 0 ..< 3 { jittery.record(60, from: "near") }
+        jittery.record(400, from: "near")
+        for _ in 0 ..< 4 { jittery.record(140, from: "far") }
+        let pick = jittery.slowest()
+        let near = jittery.estimators["near"]
+        let far = jittery.estimators["far"]
+        #expect(pick?.milliseconds == near?.milliseconds, "the spike on the near link is the larger need")
+        #expect((pick?.jitterMilliseconds ?? 0) > (far?.jitterMilliseconds ?? 0))
     }
 }

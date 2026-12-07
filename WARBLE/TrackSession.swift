@@ -1078,10 +1078,10 @@ final class TrackSession {
         guard SharedInputDelay.Policy.load() == .auto else { return }
         guard timestamp - delayAdjustedAt >= SharedInputDelay.adjustInterval else { return }
         delayAdjustedAt = timestamp
-        let rtt = online.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        let link = online.sharedDelayLink
         let target = SharedInputDelay.targetTicks(
-            rttMilliseconds: rtt,
-            jitterMilliseconds: online.roundTrip.jitterMilliseconds
+            rttMilliseconds: link.milliseconds,
+            jitterMilliseconds: link.jitterMilliseconds
         )
         let late = max(online.meter.lateInputsInWindow, online.meter.lastReportedLateInputs)
         let allowDown = !SharedInputDelay.shouldHoldDelay(lateInputs: late)
