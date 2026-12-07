@@ -32,6 +32,8 @@ struct SlowMotionTests {
         config.rivalCount = 3
         var engine = TrackEngine(track: sprintTrack, configuration: config, laps: 3, pilots: pilots)
         engine.state.phase = .racing
+        // Skipping the countdown: a race already under way flies at its clock.
+        engine.state.timeScale = config.baseSpeed
         return engine
     }
 
@@ -73,6 +75,66 @@ struct SlowMotionTests {
                 #expect(hairpin < 0.5, "\(blueprint.id) hairpin sits at \(hairpin)")
             }
         }
+    }
+
+    @Test("The countdown runs at full speed on the slow default tuning, hold and all")
+    func theCountdownIsNotTimeScaled() {
+        var config = TrackTuningSnapshot.defaults.configuration
+        #expect(config.baseSpeed == 0.7 && config.sprintStraights, "the default race is slow motion")
+        config.rivalCount = 3
+        let hold = 1.25
+        var engine = TrackEngine(track: Self.sprintTrack, configuration: config, laps: 3, pilots: 1, startHold: hold)
+        let step = config.stepDuration
+        let lightsOutAt = config.stagingSeconds + config.countdownSeconds + hold
+        #expect(engine.state.timeScale == 1)
+        #expect(TrackEngine.countdownClock == 1)
+
+        // The host's frame loop: `elapsed * timeScale` into the accumulator,
+        // one 60 Hz frame at a time. Real seconds until the green.
+        var accumulator = 0.0
+        var real = 0.0
+        var greenAt: Double?
+        var lightsLit: [Double] = []
+        var shown = 0
+        let frame = 1.0 / 60
+        while real < 20, greenAt == nil {
+            real += frame
+            accumulator += frame * engine.state.timeScale
+            while accumulator >= step, greenAt == nil {
+                accumulator -= step
+                engine.step(inputs: [0: .idle(tick: engine.state.tick)])
+                if engine.state.phase == .countdown {
+                    #expect(engine.state.timeScale == 1, "tick \(engine.state.tick) clock \(engine.state.timeScale)")
+                    #expect(engine.state.slowSeconds == 0)
+                    let lights = TrackEngine.redLights(tick: engine.state.tick, configuration: config)
+                    if lights > shown { shown = lights; lightsLit.append(real) }
+                } else {
+                    greenAt = real
+                }
+            }
+        }
+        let green = try! #require(greenAt)
+        // Real seconds equal game seconds, to a frame or two.
+        #expect(abs(green - lightsOutAt) < 3 * frame, "green after \(green) s, want \(lightsOutAt)")
+        // At the old 0.7 clock this took lightsOutAt / 0.7 = 8.9 s.
+        #expect(green < lightsOutAt / 0.7 - 2)
+        #expect(lightsLit.count == 3)
+        for (offset, at) in lightsLit.enumerated() {
+            let want = config.stagingSeconds + Double(offset) * config.countdownSeconds / 3
+            #expect(abs(at - want) < 3 * frame, "red \(offset + 1) at \(at) s, want \(want)")
+        }
+        // Real time and game time still agree at the green; the slow clock
+        // starts there and eases in, never snapping.
+        #expect(abs(engine.state.realSeconds(stepDuration: step) - Double(engine.state.tick) * step) < 1e-9)
+        var last = engine.state.timeScale
+        var low = last
+        for _ in 0 ..< Int(3 / step) {
+            engine.step(inputs: [0: .idle(tick: engine.state.tick)])
+            #expect(abs(engine.state.timeScale - last) < 0.01, "the clock jumped")
+            last = engine.state.timeScale
+            low = min(low, last)
+        }
+        #expect(low < 0.9, "slow motion starts after the green")
     }
 
     @Test("The default race flies at 70%, and an engine built bare at full speed")

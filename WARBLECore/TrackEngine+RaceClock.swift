@@ -15,6 +15,13 @@ extension TrackEngine {
     /// Half speed: the clock on this track's sharpest bend.
     public static let cornerClock = 0.5
 
+    /// Full speed: the clock for the whole countdown (staging, the three
+    /// reds and the random hold). Ian 2026-12-06: the lights felt like slow
+    /// motion because the grid sat at `baseSpeed` (0.7) -- a 5.75-7.25 game
+    /// second start took 8.2-10.4 real seconds. The slow clock now starts
+    /// at the green and eases in over `clockEaseSeconds`.
+    public static let countdownClock = 1.0
+
     /// One tick of the clock's ease: a plain exponential follow with a
     /// `clockEaseSeconds` time constant, so the clock never starts or stops
     /// changing with a jolt -- not at a bend, and not online when another
@@ -33,6 +40,7 @@ extension TrackEngine {
     }
 
     public static func timeScaleTarget(state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, pilots: Int) -> Double {
+        if state.phase == .countdown { return Self.countdownClock }
         guard configuration.sprintStraights, state.phase == .racing else { return configuration.baseSpeed }
         var share = 1.0
         var racing = false
