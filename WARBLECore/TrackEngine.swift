@@ -103,7 +103,10 @@ public struct TrackEngine: Sendable {
             deformation: RailDeformation(sampleCount: track.samples.count),
             rutMap: TrackRutMap(sampleCount: track.samples.count)
         )
-        state.timeScale = configuration.baseSpeed
+        // The lights run at full speed: the grid starts on the countdown
+        // clock (1), never the slow-motion `baseSpeed`. The clock eases down
+        // to the race's clock only after the green (`timeScaleTarget`).
+        state.timeScale = Self.countdownClock
     }
     /// Ships on a grid built from `configuration`: the pilot and the rivals.
     public static func field(for configuration: TrackConfiguration) -> Int {
