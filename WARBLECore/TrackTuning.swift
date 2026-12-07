@@ -232,7 +232,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
             ? min(max(counterTurnBoostDuration, 0), 5) : 0.9
         // Rides the host's tuning online, like the refire.
         configuration.baseSpeed = Self.clampedRaceSpeed(raceSpeed)
-        configuration.sprintStraights = sprintStraights
+        // The shared clock is always the road's (Ian 2026-12-06: "the track
+        // is the ground truth"). `sprintStraights` stays in the snapshot so
+        // the wire and saved settings keep their shape, but nothing reads it.
+        configuration.sprintStraights = true
         return configuration
     }
 }

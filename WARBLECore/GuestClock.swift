@@ -114,3 +114,30 @@ public struct GuestIngressStats: Equatable, Sendable {
         recentArrivals = []
     }
 }
+/// Each other board's round trip, measured by this board's own pings. The
+/// host broadcasts one ping a second and every guest answers, so the pongs
+/// are told apart by who sent them: one pending slot, as before, could only
+/// ever score whichever guest answered first.
+public struct PeerLatency: Equatable, Sendable {
+    public private(set) var estimators: [String: RoundTripEstimator] = [:]
+
+    public init() {}
+
+    public mutating func record(_ milliseconds: Double, from peer: String) {
+        estimators[peer, default: RoundTripEstimator()].record(milliseconds)
+    }
+
+    public mutating func reset() { estimators = [:] }
+
+    /// Real seconds of one-way lag per car, index = car. Cars with no
+    /// measured peer (the host's own, bots, a guest who has not answered a
+    /// ping yet) read zero: no guess is better than the bootstrap's.
+    public func leads(seating: [String: Int], excluding local: String, cars: Int) -> [Double] {
+        var leads = Array(repeating: 0.0, count: max(0, cars))
+        for (peer, car) in seating where peer != local && leads.indices.contains(car) {
+            guard let milliseconds = estimators[peer]?.milliseconds, milliseconds.isFinite, milliseconds > 0 else { continue }
+            leads[car] = milliseconds / 2 / 1000
+        }
+        return leads
+    }
+}

@@ -91,6 +91,8 @@ final class TrackScene: SKScene {
     let effectLayer = SKNode()
     /// Slow motion (`TrackSceneSlowMotion.swift`).
     var slowDepth = 0.0
+    /// How slow this pilot's own road feels (`LocalClock`), client-side only.
+    var localClock = LocalClock()
     var sprinting = false
     var ghosts: [Ghosts] = []
     var ghostClock = 0.0

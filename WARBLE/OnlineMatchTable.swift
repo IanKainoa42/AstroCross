@@ -646,6 +646,7 @@ extension OnlineMatchCoordinator {
         eventGate.reset()
         pendingAuthoritativeSnapshots.reset()
         roundTrip.reset()
+        peerLatency.reset()
         resetGuestIngress()
         resetWirePipeline()
         pendingEvents = []
@@ -716,6 +717,7 @@ extension OnlineMatchCoordinator {
     private func sendPing() {
         let sentAt = DispatchTime.now().uptimeNanoseconds
         pendingPing = sentAt
+        lastPingSentAt = sentAt
         sendQuietly(.ping(nanoseconds: sentAt), to: nil, mode: .unreliable)
     }
 
@@ -1057,7 +1059,13 @@ extension OnlineMatchCoordinator {
             guard lifecycle.acceptsNetworkMessages else { return }
             sendQuietly(.pong(nanoseconds: sentAt), to: playerID, mode: .unreliable)
         case let .pong(sentAt):
-            guard lifecycle.acceptsNetworkMessages, pendingPing == sentAt else { return }
+            guard lifecycle.acceptsNetworkMessages else { return }
+            // Every board answers the broadcast: score each one on its own.
+            if sentAt == lastPingSentAt {
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds &- sentAt) / 1_000_000
+                if elapsed.isFinite, elapsed >= 0, elapsed < 10_000 { peerLatency.record(elapsed, from: playerID) }
+            }
+            guard pendingPing == sentAt else { return }
             pingMilliseconds = Int((DispatchTime.now().uptimeNanoseconds - sentAt) / 1_000_000)
             pendingPing = nil
         }
@@ -1327,6 +1335,7 @@ extension OnlineMatchCoordinator {
         role = .automatch
         pingMilliseconds = nil
         roundTrip.reset()
+        peerLatency.reset()
         pendingAuthoritativeSnapshots.reset()
         resetGuestIngress()
         pendingPing = nil

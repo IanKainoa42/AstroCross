@@ -889,6 +889,9 @@ final class TrackSession {
         var snapshotDue = false
         syncSharedInputDelay()
         adjustSharedDelay(timestamp: timestamp)
+        // Each guest's road is read where their screen has them, not where
+        // the host's copy lags (`TrackEngine.timeScaleTarget`).
+        if let online, online.isAuthoritative { engine.pilotLeads = online.pilotLeads(cars: engine.state.cars.count) }
         // The grid waits on the paint: lights stay dark until every chunk
         // of track has baked in, or `paintWaitSeconds` has gone by.
         if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {

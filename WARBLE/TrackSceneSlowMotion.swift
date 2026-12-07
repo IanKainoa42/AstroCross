@@ -5,8 +5,11 @@ import WARBLECore
 /// effects hang on the game clock, ships leave hull-coloured afterimages, the
 /// view leans in, the edges dim and the sound thickens. A sprint straight
 /// lifts all of it at once: the view pulls back, the sound opens and a
-/// whoosh plays. All of it keys off `TrackState.timeScale`, so a guest sees
-/// what the host sees.
+/// whoosh plays. The shared clock (`TrackState.timeScale`) still sets how
+/// fast the world runs, but the FEEL keys off the pilot's own road
+/// (`LocalClock`, eased on `clockEaseSeconds`): a rival in a hairpin no
+/// longer pulls your cockpit into slow motion, and nothing here is networked.
+/// A spectator, or a pilot out of the race, feels the shared clock.
 extension TrackScene {
     /// How slow the clock is: 0 at full speed, 1 at 70% or slower. Most of a
     /// race sits at 1, so every effect it drives is kept light.
@@ -21,11 +24,17 @@ extension TrackScene {
     static let ghostLife: Double = 0.24
 
     func updateSlowMotion(_ snapshot: TrackState, dt: Double) {
-        let scale = snapshot.timeScale.isFinite && snapshot.timeScale > 0 ? snapshot.timeScale : 1
+        let shared = snapshot.timeScale.isFinite && snapshot.timeScale > 0 ? snapshot.timeScale : 1
+        // The pilot's own road, not the table's: the first car is the pilot.
+        let target = LocalClock.target(
+            car: spectating ? nil : snapshot.cars.first, state: snapshot, track: track, configuration: configuration
+        )
+        localClock.advance(toward: target, dt: dt, configuration: configuration)
+        let scale = localClock.scale
         let depth = Self.slowMotionDepth(timeScale: scale)
         slowDepth = depth
-        // Sparks, rings and smoke run on the game clock.
-        effectLayer.speed = CGFloat(scale)
+        // Sparks, rings and smoke fly in the world, which runs on the shared clock.
+        effectLayer.speed = CGFloat(shared)
         SoundBank.shared.clockRate = Float(scale.squareRoot())
         SpatialAudioCenter.shared.setSlowMotion(depth: depth)
         if snapshot.phase == .racing, depth < 0.5, !sprinting {
@@ -43,6 +52,7 @@ extension TrackScene {
 
     func resetSlowMotion() {
         slowDepth = 0
+        localClock.reset()
         sprinting = false
         ghosts = []
         ghostClock = 0

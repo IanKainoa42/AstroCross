@@ -163,9 +163,9 @@ struct RaceTuningView: View {
                             detail: "How fast the race clock runs. The physics never change, only how many ticks fly each second."
                         )
                         .accessibilityIdentifier("race-speed-slider")
-                        Toggle("Speed follows the road", isOn: $tuning.sprintStraights)
-                            .tint(.green)
-                            .accessibilityIdentifier("sprint-toggle")
+                        Text("The race clock follows the road: the average of every pilot's bend. Your own screen slows by your own corner.")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.55))
                     }
                 }
                 GroupBox("Derby") {

@@ -219,18 +219,24 @@ struct SlowMotionTests {
         #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
     }
 
-    @Test("Online, the pilot in the tighter bend sets the clock")
-    func onlineNeedsEveryPilot() {
+    @Test("Online, the average of every pilot's road sets the clock")
+    func onlineAveragesEveryPilot() {
         var engine = Self.racing(pilots: 2)
         let zone = Self.zoneSample(engine.track)
         let open = Self.openSample(engine.track)
+        let mean = (TrackEngine.cornerClock + engine.configuration.sprintSpeed) / 2
+        // One in a bend and one on a straight: halfway, not the bend's half speed.
         Self.flyIdle(&engine, ticks: 600, pin: [(0, zone), (1, open), (2, zone), (3, zone)])
-        #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
+        #expect(abs(engine.state.timeScale - mean) < 0.01)
+        Self.flyIdle(&engine, ticks: 600, pin: [(0, open), (1, zone), (2, open), (3, open)])
+        #expect(abs(engine.state.timeScale - mean) < 0.01)
         Self.flyIdle(&engine, ticks: 600, pin: [(0, zone), (1, zone), (2, open), (3, open)])
         #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 0.01)
-        // A wrecked pilot no longer holds the field in the corner.
-        Self.flyIdle(&engine, ticks: 600, pin: [(0, open), (1, zone)])
+        Self.flyIdle(&engine, ticks: 600, pin: [(0, open), (1, open), (2, zone), (3, zone)])
         #expect(abs(engine.state.timeScale - TrackEngine.cornerClock) < 0.01)
+        // A wrecked pilot no longer counts toward the field's clock.
+        Self.flyIdle(&engine, ticks: 600, pin: [(0, open), (1, zone)])
+        #expect(abs(engine.state.timeScale - mean) < 0.01)
         engine.state.cars[0].wrecked = true
         Self.flyIdle(&engine, ticks: 600, pin: [(0, open), (1, zone)])
         #expect(abs(engine.state.timeScale - engine.configuration.sprintSpeed) < 0.01)
