@@ -233,7 +233,7 @@ struct RailFeelTests {
         #expect(berm.state.player.speed >= 1.35)
     }
 
-    @Test("A stock berm (100% hold, 0% squish) lets the ship go, even at part throttle")
+    @Test("A berm holds the ship at part throttle and lets it go at full throttle, nose hard off")
     func bermPeelsAtFullThrottle() {
         let configuration = Self.configuration {
             // Pin this lab's rail/berm contract independently of garage defaults.
@@ -242,8 +242,7 @@ struct RailFeelTests {
         }
         let track = Self.lab([Self.straightBerm])
         var part = Self.riding(track, piece: Self.straight, along: 0.1, speed: 1.35, configuration: configuration)
-        let partLeave = Self.ticksToLeave(&part, angle: .pi / 4, duty: 2, limit: 150)
-        #expect(partLeave != nil && partLeave! < 150)
+        #expect(Self.ticksToLeave(&part, angle: .pi / 4, duty: 2, limit: 150) == nil)
         var full = Self.riding(track, piece: Self.straight, along: 0.1, speed: 1.35, configuration: configuration)
         let peel = Self.ticksToLeave(&full, angle: .pi / 4, limit: 150)
         #expect(peel != nil && peel! < 90)
@@ -307,10 +306,8 @@ struct RailFeelTests {
             print("berm entry at \(speed): \(hits), peak inward \(inward)")
             #expect(!hits.contains { $0.angle == 0 }, "a kicker launch at \(speed)")
             #expect(hits.allSatisfy { $0.severity < 0.2 })
-            // Stock berms no longer glue the hull to the wall, so the ship
-            // may drift off after entry; it still must not get kicked inward.
-            #expect(inward < 0.25)
-            #expect(Self.gap(race) < 6)
+            #expect(inward < 0.15)
+            #expect(Self.gap(race) < 0.5)
         }
     }
 }

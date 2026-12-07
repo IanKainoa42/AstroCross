@@ -545,22 +545,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
 
         /// Hold and squish for physics, with stock defaults.
-        /// Stock hold is 1 ("full"); squish 0 is a rigid berm.
         public var feltHold: Double { hold ?? 1 }
         public var feltSquish: Double { squish ?? 0 }
-
-        /// The strongest a berm is allowed to hold, as a share of stock
-        /// full hold (1). At most half: a berm may tug, it may not glue.
-        public static let holdCap = 0.5
-
-        /// Effective wall hold: never more than the berm squishes, and
-        /// never more than `holdCap`. Old saves that stored 100% hold and
-        /// 0% squish clamp to 0 and still decode.
-        public static func clampedHold(hold: Double, squish: Double) -> Double {
-            min(max(0, hold), max(0, squish), holdCap)
-        }
-
-        public var effectiveHold: Double { Self.clampedHold(hold: feltHold, squish: feltSquish) }
 
         /// The way a slope pulls, in degrees (see `angle`).
         public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }
