@@ -22,6 +22,11 @@ final class SpatialAudioCenter {
     /// still stops the engine so a later `play()` cannot fire under `.ambient`.
     static let resignStopDelay: TimeInterval = 3
     private var resignStopTask: Task<Void, Never>?
+    /// Every player-node call (play, schedule, stop, the tone's buffer) runs
+    /// here, never on the main thread: the frame asks and moves on. The
+    /// `SlowCall` marks stay on the asking side, so an enqueue that ever
+    /// holds the frame is still named in the log.
+    let audioQueue = AudioQueue(label: "warble.audio.play")
 
     private init() {
         #if os(iOS)
@@ -46,6 +51,7 @@ final class SpatialAudioCenter {
         environment.listenerPosition = AVAudio3DPoint(x: 0, y: 0, z: 0)
         environment.distanceAttenuationParameters.referenceDistance = 1
         player.renderingAlgorithm = .HRTF
+        audioQueue.setOpen(isAppActive)
         if isAppActive { try? engine.start() }
         #if os(iOS)
         // An interruption (a notification sound, a call) stops the engine and
@@ -84,6 +90,10 @@ final class SpatialAudioCenter {
     func setAppActive(_ active: Bool) {
         if isAppActive == active { return }
         isAppActive = active
+        // The gate shuts at once, on this thread: a cue already waiting on
+        // the audio queue finds it closed instead of playing into a stopped
+        // engine.
+        audioQueue.setOpen(active)
         if active {
             resignStopTask?.cancel()
             resignStopTask = nil
@@ -97,15 +107,22 @@ final class SpatialAudioCenter {
             // INACTIVE). After `resignStopDelay` the engine still comes
             // down, which is the #48 background crash fix.
             SoundBank.shared.stopEverything()
-            player.stop()
+            nonisolated(unsafe) let player = self.player
+            audioQueue.submitAlways { player.stop() }
             resignStopTask?.cancel()
             resignStopTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(Self.resignStopDelay))
                 guard let self, !Task.isCancelled, !self.isAppActive else { return }
-                if self.engine.isRunning { self.engine.stop() }
-                #if os(iOS)
-                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-                #endif
+                // In line behind any cue still waiting, off the main thread.
+                nonisolated(unsafe) let engine = self.engine
+                let queue = self.audioQueue
+                queue.submitAlways {
+                    guard !queue.isOpen else { return }
+                    if engine.isRunning { engine.stop() }
+                    #if os(iOS)
+                    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                    #endif
+                }
             }
         }
     }
@@ -151,16 +168,53 @@ final class SpatialAudioCenter {
         }
     }
 
-    /// The only call site allowed to invoke `AVAudioPlayerNode.play()`.
+    /// The only place allowed to invoke `AVAudioPlayerNode.play()`, and it
+    /// is never the main thread: the call is queued and returns at once.
     /// An ObjC exception catcher around `play()` was skipped: `playAndReturnError:`
     /// still raises `NSException` (not an `NSError`), and catching that can
-    /// leave the engine in an undefined state. The app-active gate plus
+    /// leave the engine in an undefined state. The app-active gate (checked
+    /// again on the queue, where a resign may have landed since the ask) plus
     /// stopping the engine in the background is the fix.
+    ///
+    /// Schedules `buffers` on `node` in order, then plays it if it is idle.
+    /// `onlyIfIdle` is for loops: a node already playing is left alone, and
+    /// a second ask while the first is still queued does nothing.
+    /// Returns false when the call was not queued (app inactive, engine down,
+    /// or the queue is full); it never waits for the audio system.
     @discardableResult
-    func start(_ node: AVAudioPlayerNode) -> Bool {
+    func enqueue(
+        _ node: AVAudioPlayerNode,
+        buffers: [(buffer: AVAudioPCMBuffer, options: AVAudioPlayerNodeBufferOptions)],
+        onlyIfIdle: Bool = false,
+        volume: Float? = nil,
+        positionX: Float? = nil
+    ) -> Bool {
         guard ensureRunning() else { return false }
-        SlowCall.measure("player.play") { node.play() }
-        return true
+        nonisolated(unsafe) let node = node
+        nonisolated(unsafe) let engine = self.engine
+        nonisolated(unsafe) let buffers = buffers
+        let queue = audioQueue
+        let starter = self.starter
+        return SlowCall.measure("player.play") {
+            queue.submit {
+                guard queue.isOpen else { return }
+                if onlyIfIdle, node.isPlaying { return }
+                if let volume { node.volume = volume }
+                if let positionX { node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1) }
+                for item in buffers { node.scheduleBuffer(item.buffer, at: nil, options: item.options) }
+                guard engine.isRunning else {
+                    starter.request { try? engine.start() }
+                    return
+                }
+                if !node.isPlaying { node.play() }
+            }
+        }
+    }
+
+    /// Stops voices in line with the cues already asked for.
+    func stop(_ nodes: [AVAudioPlayerNode]) {
+        nonisolated(unsafe) let nodes = nodes
+        audioQueue.submitAlways { for node in nodes { node.stop() } }
     }
 
     /// Another player node on the same environment, so a caller can hold its
@@ -208,25 +262,41 @@ final class SpatialAudioCenter {
         SlowCall.measure("tone") { playTone(frequency: frequency, duration: duration, positionX: positionX) }
     }
 
+    /// The buffer is built, scheduled and played on the audio queue, not the
+    /// frame; what the frame reads (the sound switches and volumes) is read
+    /// here, once, and handed over.
     private func playTone(frequency: Double, duration: Double, positionX: Float) {
         guard SoundBank.shared.enabled else { return }
         guard ensureRunning() else { return }
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
-        let frameCount = AVAudioFrameCount(sampleRate * duration)
-        guard frameCount > 0,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
-              let samples = buffer.floatChannelData?[0] else { return }
-        buffer.frameLength = frameCount
-        for frame in 0..<Int(frameCount) {
-            let progress = Double(frame) / Double(frameCount)
-            let envelope = Float(sin(.pi * progress)) * 0.22
-            samples[frame] = sin(Float(frame) * Float(2 * Double.pi * frequency / sampleRate)) * envelope
+        let volume = Float(SoundBank.shared.masterVolume * SoundBank.shared.uiVolume)
+        let sampleRate = self.sampleRate
+        nonisolated(unsafe) let node = self.player
+        nonisolated(unsafe) let engine = self.engine
+        let queue = audioQueue
+        let starter = self.starter
+        queue.submit {
+            guard queue.isOpen,
+                  let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
+            let frameCount = AVAudioFrameCount(sampleRate * duration)
+            guard frameCount > 0,
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameCount),
+                  let samples = buffer.floatChannelData?[0] else { return }
+            buffer.frameLength = frameCount
+            for frame in 0..<Int(frameCount) {
+                let progress = Double(frame) / Double(frameCount)
+                let envelope = Float(sin(.pi * progress)) * 0.22
+                samples[frame] = sin(Float(frame) * Float(2 * Double.pi * frequency / sampleRate)) * envelope
+            }
+            node.stop()
+            node.volume = volume
+            node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+            node.scheduleBuffer(buffer, at: nil, options: .interrupts)
+            guard engine.isRunning else {
+                starter.request { try? engine.start() }
+                return
+            }
+            node.play()
         }
-        player.stop()
-        player.volume = Float(SoundBank.shared.masterVolume * SoundBank.shared.uiVolume)
-        player.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        player.scheduleBuffer(buffer, at: nil, options: .interrupts)
-        start(player)
     }
 
     private func resumeIfActive() {

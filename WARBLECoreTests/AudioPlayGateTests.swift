@@ -4,8 +4,9 @@ import Testing
 /// Guards the recurring AVAudioPlayerNode crash (build 18 and 126):
 /// `play()` in the background while the engine still reports running.
 /// Every no-argument `.play()` on a player node must go through
-/// `SpatialAudioCenter.start(_:)`, which refuses when the app is inactive
-/// and the engine has been stopped.
+/// `SpatialAudioCenter.enqueue` (or the tone's queue block beside it): they run
+/// on the audio queue, which refuses when the app is inactive and the engine
+/// has been stopped.
 @Suite("Audio play gate")
 struct AudioPlayGateTests {
     @Test func everyPlayerNodePlayGoesThroughTheAppActiveGate() throws {
@@ -47,7 +48,7 @@ struct AudioPlayGateTests {
         }
 
         #expect(offenders.isEmpty, """
-            AVAudioPlayerNode.play() must go through SpatialAudioCenter.start(_:), \
+            AVAudioPlayerNode.play() must go through SpatialAudioCenter.enqueue, \
             which is gated on the app being active. Offending call sites:
             \(offenders.joined(separator: "\n"))
             """)
