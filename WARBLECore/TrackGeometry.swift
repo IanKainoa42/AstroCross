@@ -48,8 +48,14 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bankTurn: [Double]
     /// Where each blueprint piece starts and ends, in arc length.
     public let pieceSpans: [ClosedRange<Double>]
-    /// How far up a bridge each sample is: 0 on the ground, 1 on the deck.
+    /// How far up a bridge each sample is: 0 on the ground, 1 on the deck
+    /// (or any deck above it -- `deck` says which).
     public let height: [Double]
+    /// Each sample's level in tiers: 0 on the ground, 1 on a bridge, 2 on a
+    /// bridge over a bridge, ramps in between. See `stackTiers`.
+    public let deck: [Double]
+    /// Every spot where stretches of the lap cross, with the tier each takes.
+    public let crossings: [Crossing]
     /// Bank strength on each rail, independent of the inset depth.
     public let bermLeft: [Double]
     public let bermRight: [Double]
@@ -162,14 +168,23 @@ public struct TrackGeometry: Equatable, Sendable {
     public static let rampLength = 0.5
 
     /// On the deck rather than the ground: past halfway up the ramp.
-    public func isRaised(_ index: Int) -> Bool { height[index] >= 0.5 }
+    public func isRaised(_ index: Int) -> Bool { deck[index] >= 0.5 }
 
-    public var hasBridges: Bool { height.contains { $0 > 0 } && height.contains { $0 < 1 } }
+    /// Which level a sample is on: the nearest whole tier.
+    public func tier(_ index: Int) -> Int { Int((deck[index] + 0.5).rounded(.down)) }
+
+    /// The highest level on the lap.
+    public var topTier: Int { Int(((deck.max() ?? 0) + 0.5).rounded(.down)) }
+
+    public var hasBridges: Bool { deck.contains { $0 > 0 } && deck.contains { $0 < 1 } }
+
+    /// Crossings the builder should flag: levels that could not be separated.
+    public var unsafeCrossings: [Crossing] { crossings.filter { $0.problem != nil } }
 
     /// Two spots on the lap can touch: the same level, or so close along the
     /// lap that they are one stretch of road halfway up a ramp.
     public func sameLevel(_ a: Int, _ b: Int) -> Bool {
-        if abs(height[a] - height[b]) < 0.5 { return true }
+        if abs(deck[a] - deck[b]) < 0.5 { return true }
         let along = abs(samples[a].arcLength - samples[b].arcLength)
         return min(along, totalLength - along) < Self.rampLength * 1.2
     }
@@ -555,6 +570,18 @@ public struct TrackGeometry: Equatable, Sendable {
             }
         }
 
+        // Where three stretches cross, or two bridges, stack them apart.
+        // Walls pushed out by handles don't count: `clearRails` pulls those back
+        // off any road on the same level.
+        let stacked = Self.stackTiers(
+            height: height, samples: samples,
+            left: (0 ..< count).map { min(left[$0], naturalLeft[$0]) },
+            right: (0 ..< count).map { min(right[$0], naturalRight[$0]) },
+            length: running
+        )
+        let deck = stacked.deck
+        height = deck.map { min(1, $0) }
+
         var heldLeft = Array(repeating: 0.0, count: count)
         var heldRight = heldLeft
         if !allHandles.isEmpty || !rhythm.chicanes.isEmpty {
@@ -565,7 +592,7 @@ public struct TrackGeometry: Equatable, Sendable {
             Self.clearRails(
                 left: &left, right: &right,
                 naturalLeft: naturalLeft, naturalRight: naturalRight,
-                samples: samples, segments: segments, height: height, length: running
+                samples: samples, segments: segments, height: deck, length: running
             )
             // What each rail's handles asked for, less how far it moved.
             for index in 0 ..< count {
@@ -660,6 +687,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.hairpinHill = hairpinHill
         self.bankTurn = bankTurn
         self.height = height
+        self.deck = deck
+        crossings = stacked.crossings
         // A hairpin's outside wall is one wide berm: it carries the ship round
         // without driving it (`TrackEngine.strike` drops the berm's drive there).
         for index in 0 ..< count where hairpinTurns[index] != 0 {
@@ -722,7 +751,7 @@ public struct TrackGeometry: Equatable, Sendable {
             samples: samples,
             left: uncutLeft,
             right: uncutRight,
-            height: height,
+            height: deck,
             scale: scale,
             sampleAtLaid: sample(atLaid:)
         )
@@ -1094,12 +1123,12 @@ public struct TrackGeometry: Equatable, Sendable {
             if window < Self.placementWindow { return placement(of: position, near: hint) }
             // Lost track of it: look everywhere, but never jump off a bridge
             // onto the road underneath, or up onto one from below.
-            return nearest(to: position, from: 0, through: count - 1, level: hasBridges ? isRaised(hint) : nil)
+            return nearest(to: position, from: 0, through: count - 1, level: hasBridges ? tier(hint) : nil)
         }
         return nearest(to: position, from: 0, through: count - 1)
     }
 
-    func nearest(to position: SIMD2<Double>, from lower: Int, through upper: Int, level: Bool? = nil) -> Placement {
+    func nearest(to position: SIMD2<Double>, from lower: Int, through upper: Int, level: Int? = nil) -> Placement {
         let count = samples.count
         var bestIndex = 0
         var bestT = 0.0
@@ -1107,7 +1136,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var bestDistanceSquared = Double.greatestFiniteMagnitude
         for k in lower ... upper {
             let index = (k % count + count) % count
-            if let level, isRaised(index) != level { continue }
+            if let level, tier(index) != level { continue }
             let start = samples[index].point
             let edge = samples[(index + 1) % count].point - start
             let lengthSquared = simd_length_squared(edge)

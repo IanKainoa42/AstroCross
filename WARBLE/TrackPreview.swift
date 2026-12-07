@@ -52,11 +52,12 @@ struct TrackOutlineView: View {
             let rightRail = right.map(fit.map)
             // The ground and everything on it first, then the decks, so a
             // bridge covers the road it crosses -- berms and all.
-            for raised in [false, true] {
+            for level in 0 ... track.topTier {
+                let raised = level > 0
                 // One fill per level, so the seams between runs don't
                 // half-clear and leave a hairline of what's beneath.
                 var tarmac = Path()
-                for run in runs where run.raised == raised {
+                for run in runs where run.level == level {
                     tarmac.addLines(run.slots.map { leftRail[$0] } + run.slots.reversed().map { rightRail[$0] })
                     tarmac.closeSubpath()
                 }
@@ -66,7 +67,7 @@ struct TrackOutlineView: View {
                     context.blendMode = .normal
                 }
                 context.fill(tarmac, with: .color(.white.opacity(0.12)))
-                for run in runs where run.raised == raised {
+                for run in runs where run.level == level {
                     var rails = Path()
                     rails.addLines(run.slots.map { leftRail[$0] })
                     rails.move(to: rightRail[run.slots[0]])
@@ -75,12 +76,12 @@ struct TrackOutlineView: View {
                 }
                 // Outside wall berms in neon violet.
                 for side in RailSide.allCases {
-                    let berm = track.bermLine(side, indices: indices, rail: side == .left ? leftRail : rightRail, raised: raised)
+                    let berm = track.bermLine(side, indices: indices, rail: side == .left ? leftRail : rightRail, level: level)
                     context.stroke(berm, with: .color(Color(red: 0.82, green: 0.35, blue: 1.0).opacity(0.95)), lineWidth: 2.5)
                 }
                 // Center berm ridges along inside lines.
                 for lane in track.insideLanes.indices {
-                    for i in stride(from: 0, to: count, by: 4) where track.isRaised(i) == raised {
+                    for i in stride(from: 0, to: count, by: 4) where track.tier(i) == level {
                         let next = (i + 4) % count
                         if track.insideLanes[lane].strength[i] > 0.05 {
                             var centerPath = Path()
@@ -109,16 +110,16 @@ struct TrackOutlineView: View {
 
 extension TrackGeometry {
     /// `indices` cut into runs of at most `length`, never across the edge of
-    /// a bridge deck, so each run is wholly up on a deck or wholly on the
-    /// ground. Each run carries the slot after it, so neighbours meet.
-    func levelRuns(_ indices: [Int], length: Int) -> [(raised: Bool, slots: [Int])] {
+    /// a bridge deck, so each run is wholly on one level (`tier`). Each run
+    /// carries the slot after it, so neighbours meet.
+    func levelRuns(_ indices: [Int], length: Int) -> [(level: Int, slots: [Int])] {
         let count = indices.count
         guard count > 1 else { return [] }
-        var runs: [(raised: Bool, slots: [Int])] = []
+        var runs: [(level: Int, slots: [Int])] = []
         var start = 0
         for slot in 1 ... count
-        where slot == count || slot - start == length || isRaised(indices[slot]) != isRaised(indices[slot - 1]) {
-            runs.append((isRaised(indices[start]), (start ... slot).map { $0 % count }))
+        where slot == count || slot - start == length || tier(indices[slot]) != tier(indices[slot - 1]) {
+            runs.append((tier(indices[start]), (start ... slot).map { $0 % count }))
             start = slot
         }
         return runs
@@ -126,13 +127,13 @@ extension TrackGeometry {
 
     /// A rail's painted berms on one level of the track, through `rail`
     /// (that rail's points at `indices`, already on screen).
-    func bermLine(_ side: RailSide, indices: [Int], rail: [CGPoint], raised: Bool) -> Path {
+    func bermLine(_ side: RailSide, indices: [Int], rail: [CGPoint], level: Int) -> Path {
         var path = Path()
         var drawing = false
         for slot in indices.indices {
             let next = (slot + 1) % indices.count
             guard isBermed(side, at: indices[slot]), isBermed(side, at: indices[next]),
-                  isRaised(indices[slot]) == raised else {
+                  tier(indices[slot]) == level else {
                 drawing = false
                 continue
             }

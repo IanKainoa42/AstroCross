@@ -670,13 +670,13 @@ extension RailShapeEditor {
 
     /// Gravity slopes on one level: green deepening toward the low rail,
     /// as far across as the pull is strong, and arrows pointing downhill.
-    private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], raised: Bool) {
+    private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], level: Int) {
         let alpha = tool == .slopes ? 1.0 : 0.6
-        for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+        for (slot, index) in indices.enumerated() where track.tier(index) == level {
             let next = indices[(slot + 1) % indices.count]
             let slope = simd_length(track.slopeVector(at: index)), onward = simd_length(track.slopeVector(at: next))
             let low: RailSide = track.slope(at: index) >= 0 ? .left : .right
-            guard slope > 0.02, onward > 0.02, (track.slope(at: next) >= 0 ? RailSide.left : .right) == low, track.isRaised(next) == raised else { continue }
+            guard slope > 0.02, onward > 0.02, (track.slope(at: next) >= 0 ? RailSide.left : .right) == low, track.tier(next) == level else { continue }
             // The pull is the same across the whole road, so the shade covers
             // it edge to edge; strength shows as how deep the green is.
             let high: RailSide = low == .left ? .right : .left
@@ -695,7 +695,7 @@ extension RailShapeEditor {
         // Arrows every so often down the middle of the road.
         var arrows = Path()
         var last = -Double.infinity
-        for index in indices where track.isRaised(index) == raised {
+        for index in indices where track.tier(index) == level {
             let pull = track.slopeVector(at: index)
             let slope = simd_length(pull)
             let arc = track.samples[index].arcLength
@@ -815,6 +815,27 @@ extension RailShapeEditor {
         }
     }
 
+    /// Each crossing that was stacked or can't be: a ring round it, red
+    /// where two roads still share a level, and each road's tier written
+    /// beside it so the pilot sees which goes over.
+    private func drawCrossings(in context: inout GraphicsContext, view: MapView) {
+        for crossing in track.crossings where crossing.restacked || crossing.problem != nil {
+            let centre = view.screen(crossing.point)
+            let unsafe = crossing.problem != nil
+            let radius: CGFloat = 16
+            let ring = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: radius * 2, height: radius * 2))
+            context.stroke(ring, with: .color(unsafe ? .red : .cyan), style: StrokeStyle(lineWidth: unsafe ? 3 : 1.5, dash: unsafe ? [] : [4, 3]))
+            for pass in crossing.passes {
+                // Just past where the road leaves the overlap.
+                let count = track.samples.count
+                let index = (pass.last + 6) % count
+                let spot = view.screen(track.samples[index].point)
+                let label = Text("\(pass.tier)").font(.system(size: 11, weight: .heavy)).foregroundColor(unsafe ? .red : .white)
+                context.draw(label, at: spot)
+            }
+        }
+    }
+
     func draw(in context: inout GraphicsContext, view: MapView) {
         let count = track.samples.count
         let step = zoom > 3 ? 1 : 2
@@ -825,19 +846,20 @@ extension RailShapeEditor {
         // The ground and everything on it first, then the decks, so a
         // bridge covers the road it crosses -- berms and all.
         let runs = track.levelRuns(indices, length: 8)
-        for raised in [false, true] {
+        for level in 0 ... track.topTier {
+            let raised = level > 0
             // One fill per level: runs filled one by one each half-cleared
             // the seam they share, leaving a hairline of the berm beneath.
             var tarmac = Path()
-            for run in runs where run.raised == raised {
+            for run in runs where run.level == level {
                 tarmac.addLines(run.slots.map { left[$0] } + run.slots.reversed().map { right[$0] })
                 tarmac.closeSubpath()
             }
             // Raised road overlaps stay translucent in the builder so the
             // ground-level route remains visible beneath bridges and crossings.
             context.fill(tarmac, with: .color(.white.opacity(raised ? 0.045 : 0.12)))
-            drawSlopes(in: &context, view: view, indices: indices, raised: raised)
-            for run in runs where run.raised == raised {
+            drawSlopes(in: &context, view: view, indices: indices, level: level)
+            for run in runs where run.level == level {
                 var rails = Path()
                 rails.addLines(run.slots.map { left[$0] })
                 rails.move(to: right[run.slots[0]])
@@ -846,14 +868,14 @@ extension RailShapeEditor {
             }
             // Berms as the rail actually carries them, merges and all.
             for side in RailSide.allCases {
-                let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, raised: raised)
+                let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, level: level)
                 context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             }
             // A hairpin's outside hill in orange, so the U-turn stands out.
             var hairpin = Path()
             // A bank turn's banked way in in gold.
             var bank = Path()
-            for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.isRaised(index) == raised {
+            for (slot, index) in indices.enumerated() where track.inHairpin[index] && track.tier(index) == level {
                 let next = indices[(slot + 1) % indices.count]
                 guard track.inHairpin[next] else { continue }
                 let banked = track.bankTurn[index] != 0
@@ -880,7 +902,7 @@ extension RailShapeEditor {
             let widest = CGFloat(tool == .inside ? 8 : 6) / CGFloat(max(view.perUnit, 1e-6))
             for lane in track.insideLanes.indices {
                 let strength = track.insideLanes[lane].strength
-                for (slot, index) in indices.enumerated() where track.isRaised(index) == raised {
+                for (slot, index) in indices.enumerated() where track.tier(index) == level {
                     let next = indices[(slot + 1) % indices.count]
                     guard strength[index] > 0.02 || strength[next] > 0.02 else { continue }
                     let a = track.insideBermPoint(lane: lane, at: index), b = track.insideBermPoint(lane: lane, at: next)
@@ -900,6 +922,7 @@ extension RailShapeEditor {
         }
 
         drawRideLine(in: &context, view: view, indices: indices)
+        drawCrossings(in: &context, view: view)
 
         // Where each painted inside berm starts and ends.
         if tool == .inside {
