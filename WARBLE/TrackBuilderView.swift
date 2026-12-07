@@ -111,6 +111,16 @@ public struct TrackBuilderView: View {
                     .padding(.vertical, 6)
                     .background(Color.orange.opacity(0.15))
             }
+            if let notice = solvedTrack?.crossingNotice {
+                Text(notice.text)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(notice.unsafe ? Color.red : Color.cyan)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background((notice.unsafe ? Color.red : Color.cyan).opacity(0.15))
+                    .accessibilityIdentifier("crossingNotice")
+            }
 
             GeometryReader { proxy in
                 if mapExpanded {

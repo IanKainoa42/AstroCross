@@ -43,6 +43,17 @@ ended. You never write coordinates.
 - `.bridge` on any piece raises it: `.straight(2.6, wide).bridge`. A run of
   raised pieces ramps up at its start and down at its end and may cross over
   road on the ground — that's how `crossover` and `lasso` work.
+- **Bridge tiers stack themselves.** Where three stretches cross at one spot,
+  or two bridges cross each other, `TrackGeometry.stackTiers` gives every
+  stretch through it its own level: 0 ground, 1 bridge, 2 bridge over a bridge
+  (`tierLimit` = 3). Authored levels win (a `.bridge` stays over the ground);
+  among equals the stretch with the most free road either side climbs, then
+  the later one in the lap. A lifted stretch ramps `rampLength` per tier, so
+  it is no steeper than any other bridge. Ships, rails, blocks and bots only
+  meet on the same tier (`sameLevel`, `tier`). A spot that can't be parted —
+  more than three stretches, or ramps with no room — lands in
+  `unsafeCrossings` and the builder shows a red ring and warning. Two-way
+  crossings that already differ (every built-in) are left exactly as authored.
 
 ## The five rules a blueprint must satisfy
 

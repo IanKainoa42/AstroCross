@@ -1231,7 +1231,7 @@ struct TrackRaceTests {
             let position = race.state.player.position
             let windowed = race.track.placement(of: position, near: previous)
             // Under a bridge the deck is nearer; only its own level counts.
-            let level = race.track.hasBridges ? race.track.isRaised(windowed.sampleIndex) : nil
+            let level = race.track.hasBridges ? race.track.tier(windowed.sampleIndex) : nil
             let full = race.track.nearest(to: position, from: 0, through: race.track.samples.count - 1, level: level)
             var drift = abs(full.sampleIndex - previous)
             drift = min(drift, race.track.samples.count - drift)

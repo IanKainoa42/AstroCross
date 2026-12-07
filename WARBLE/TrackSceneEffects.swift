@@ -497,7 +497,7 @@ extension TrackScene {
             point(track.railPoint(side, index: (placement.sampleIndex + $0 + count) % count, deformation: deformation))
         })
         let glow = CGFloat(min(1, car.speed / max(configuration.terminalSpeed, 1e-6)))
-        let lift = track.isRaised(placement.sampleIndex) ? Self.deckLift : 0
+        let lift = Self.lift(track.tier(placement.sampleIndex))
         let pair: (halo: SKShapeNode, core: SKShapeNode)
         if let free = heatPool.first(where: { $0.halo.parent == nil && $0.core.parent == nil }) {
             pair = free
