@@ -270,7 +270,7 @@ final class SpatialAudioCenter {
         guard ensureRunning() else { return }
         let volume = Float(SoundBank.shared.masterVolume * SoundBank.shared.uiVolume)
         let sampleRate = self.sampleRate
-        nonisolated(unsafe) let player = self.player
+        nonisolated(unsafe) let node = self.player
         nonisolated(unsafe) let engine = self.engine
         let queue = audioQueue
         let starter = self.starter
@@ -287,15 +287,15 @@ final class SpatialAudioCenter {
                 let envelope = Float(sin(.pi * progress)) * 0.22
                 samples[frame] = sin(Float(frame) * Float(2 * Double.pi * frequency / sampleRate)) * envelope
             }
-            player.stop()
-            player.volume = volume
-            player.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-            player.scheduleBuffer(buffer, at: nil, options: .interrupts)
+            node.stop()
+            node.volume = volume
+            node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
+            node.scheduleBuffer(buffer, at: nil, options: .interrupts)
             guard engine.isRunning else {
                 starter.request { try? engine.start() }
                 return
             }
-            player.play()
+            node.play()
         }
     }
 
