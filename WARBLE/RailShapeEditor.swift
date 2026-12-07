@@ -543,9 +543,9 @@ struct RailShapeEditor: View {
     }
 
     private func bermPanel(_ index: Int) -> some View {
-        // Bindings must read the live berm, not a `let` copy snapped when
-        // the panel first built: a stale get returns stock 100% hold / 0%
-        // squish and the slider writes that back over whatever you set.
+        // Bindings read the live berm, not a `let` copy snapped when the
+        // panel first built: a stale get returns stock hold/squish and the
+        // slider writes that back over whatever you set.
         func live() -> TrackBlueprint.BermStretch? {
             blueprint.berms.indices.contains(index) ? blueprint.berms[index] : nil
         }
@@ -554,32 +554,10 @@ struct RailShapeEditor: View {
             change(&blueprint.berms[index])
         }
         let side = live()?.side ?? .left
-        let cap = TrackBlueprint.BermStretch.holdCap
-        let holdCeiling = min(cap, live()?.feltSquish ?? 0)
         return panel("Berm \(index + 1) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
-            slider("Squish", value: Binding(
-                get: { live()?.feltSquish ?? 0 },
-                set: { value in
-                    let squish = (value * 100).rounded() / 100
-                    update {
-                        $0.squish = squish
-                        $0.hold = TrackBlueprint.BermStretch.clampedHold(hold: $0.feltHold, squish: squish)
-                    }
-                }
-            ), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            slider("Hold", value: Binding(
-                get: { live()?.effectiveHold ?? 0 },
-                set: { value in
-                    update {
-                        $0.hold = TrackBlueprint.BermStretch.clampedHold(
-                            hold: (value * 100).rounded() / 100,
-                            squish: $0.feltSquish
-                        )
-                    }
-                }
-            ), in: 0 ... max(holdCeiling, 0.001), format: "%.0f%%", scale: 100)
-            .disabled(holdCeiling <= 0)
-            Text("A berm never holds more than it squishes, and never more than 50%. Set squish first; hold is how much of that cushion still pulls you in. At 0% squish the wall lets go.")
+            slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
+            slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+            Text("Squish adds spring back off the berm; hold scales grab and wall pull.")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Button(role: .destructive) {

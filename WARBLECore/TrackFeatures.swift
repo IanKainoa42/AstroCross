@@ -137,20 +137,10 @@ extension TrackGeometry {
         return values.indices.contains(index) ? values[index] : 0
     }
 
-    /// Unclamped painted hold. A baked 0 is an authored 0, not "missing".
-    public func rawBermHoldScale(_ side: RailSide, at index: Int) -> Double {
-        let values = side == .left ? bermHoldLeft : bermHoldRight
-        guard values.indices.contains(index), berm(side, at: index) > 0 else { return 1 }
-        return values[index]
-    }
-
-    /// Hold that actually pulls a ship onto the berm: never more than
-    /// the berm squishes, and never more than `BermStretch.holdCap`.
     public func bermHoldScale(_ side: RailSide, at index: Int) -> Double {
-        TrackBlueprint.BermStretch.clampedHold(
-            hold: rawBermHoldScale(side, at: index),
-            squish: bermSquish(side, at: index)
-        )
+        let values = side == .left ? bermHoldLeft : bermHoldRight
+        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] > 0 else { return 1 }
+        return values[index]
     }
 
     public func bermSquish(_ side: RailSide, at index: Int) -> Double {
