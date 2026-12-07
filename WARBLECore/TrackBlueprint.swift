@@ -603,9 +603,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// purpose. Cosmetic only; the engine never reads it.
     public var scenery: Scenery?
     /// The ride lines drawn, each opening the rails where it runs past
-    /// them. Custom tracks only: no catalog track has one, so online racing
-    /// never flies them. Saved before several were allowed, a track carried
-    /// one under `rideLine`; it reads back as a list of one.
+    /// them. Meollow is the first built-in with them, so they race online.
+    /// Saved before several were allowed, a track carried one under
+    /// `rideLine`; it reads back as a list of one.
     public var rideLines: [RideLine]
 
     public init(

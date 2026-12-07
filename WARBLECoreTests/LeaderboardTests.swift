@@ -23,6 +23,7 @@ import simd
             "astrocross.bestlap.itzakadoozie",
             "astrocross.bestlap.koru",
             "astrocross.bestlap.kraken",
+            "astrocross.bestlap.meollow",
             "astrocross.bestlap.outerbowl",
             "astrocross.bestlap.sharkbait.v2",
             "astrocross.bestlap.shaveice",

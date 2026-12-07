@@ -211,7 +211,10 @@ struct BridgeTierTests {
 
     // MARK: Compatibility
 
-    @Test("Built-in tracks keep their levels exactly", arguments: TrackCatalog.blueprints.map(\.id))
+    /// Built-ins laid out for the third level on purpose.
+    static let stackedBuiltIns: Set<String> = ["meollow"]
+
+    @Test("Built-in tracks keep their levels exactly", arguments: TrackCatalog.blueprints.map(\.id).filter { !stackedBuiltIns.contains($0) })
     func builtInsUnchanged(id: String) {
         let track = TrackCatalog.track(id: id)
         #expect(track.crossings.allSatisfy { !$0.restacked }, "\(id) restacked")
@@ -223,6 +226,14 @@ struct BridgeTierTests {
         }
         // Every built-in that crosses itself does so over a bridge.
         #expect(track.crossings.isEmpty || track.hasBridges)
+    }
+
+    @Test("Meollow's second deck goes over both roads below it, cleanly")
+    func meollowStacksThree() {
+        let track = TrackCatalog.track(id: "meollow")
+        #expect(track.topTier == 2)
+        #expect(track.unsafeCrossings.isEmpty, "\(track.unsafeCrossings)")
+        #expect(track.crossings.contains { $0.restacked && $0.passes.map(\.tier) == [0, 1, 2] })
     }
 
     @Test("A two-way crossing with one bridge is left exactly as authored")
