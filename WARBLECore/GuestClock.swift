@@ -25,9 +25,24 @@ public struct RoundTripEstimator: Equatable, Sendable {
         return variance.squareRoot()
     }
 
+    /// A single ping may pull the estimate up by no more than this much of
+    /// what it already is, plus a floor, so one stalled packet (800 ms on a
+    /// 50 ms link) is a blip in the lead and the playout and not a ten-second
+    /// swing. A real, lasting rise still gets through, a sample at a time.
+    /// The raw sample still goes to the jitter window, which is the part
+    /// that should see the spike.
+    public static let spikeFactor = 3.0
+    public static let spikeFloorMilliseconds = 80.0
+    /// Samples taken in before the cap applies: the first few set the baseline.
+    public static let spikeGuardSamples = 3
+
     public mutating func record(_ sample: Double) {
         guard sample >= 0 else { return }
-        milliseconds = milliseconds.map { $0 + (sample - $0) * Self.weight } ?? sample
+        var weighed = sample
+        if let current = milliseconds, samples.count >= Self.spikeGuardSamples {
+            weighed = min(sample, current * Self.spikeFactor + Self.spikeFloorMilliseconds)
+        }
+        milliseconds = milliseconds.map { $0 + (weighed - $0) * Self.weight } ?? sample
         samples.append(sample)
         if samples.count > Self.jitterSampleLimit {
             samples.removeFirst(samples.count - Self.jitterSampleLimit)

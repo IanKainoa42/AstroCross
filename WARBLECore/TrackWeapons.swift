@@ -409,6 +409,8 @@ extension TrackEngine {
         let dt = configuration.stepDuration
         let reach = configuration.shipRadius + configuration.boltRadius
         state.bolts = state.bolts.compactMap { bolt in
+            // A guest's bolt is judged against the field its shooter saw.
+            let looked = pilotRewind.indices.contains(bolt.owner) ? pilotRewind[bolt.owner] : 0
             var bolt = bolt
             bolt.ticksLeft -= 1
             guard bolt.ticksLeft > 0 else { return nil }
@@ -420,10 +422,11 @@ extension TrackEngine {
             bolt.sampleIndex = placement.sampleIndex
             for index in state.cars.indices where index != bolt.owner && !state.cars[index].wrecked {
                 let car = state.cars[index]
+                let seen = looked > 0 ? position(of: index, ticksAgo: looked) : car.position
                 // Closest point of this tick's flight to the hull.
                 let flight = bolt.position - from
-                let along = max(0, min(1, simd_dot(car.position - from, flight) / max(1e-12, simd_length_squared(flight))))
-                let gap = from + flight * along - car.position
+                let along = max(0, min(1, simd_dot(seen - from, flight) / max(1e-12, simd_length_squared(flight))))
+                let gap = from + flight * along - seen
                 guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
                 let relative = bolt.velocity - car.velocity
                 state.cars[index].velocity += relative * configuration.boltMass
