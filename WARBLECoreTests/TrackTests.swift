@@ -542,10 +542,7 @@ struct TrackPhysicsTests {
         print("rhythm \(id)#\(piece): \(reported) reported, crossings \(crossings.map { String(format: "%.2f", $0) }), peak lateral \(String(format: "%.2f", peakLateral)), damage \(race.state.player.damage)")
         // Tracks are nine ships wide, so a kicker throws the ship off its rail
         // and out into the road rather than all the way to the far wall.
-        // Bermed pockets (claw) used to get an extra grab kick from stock
-        // 100% hold / 0% squish; that now clamps to no tug, so the throw is
-        // just the rail bump, which is milder.
-        #expect(peakLateral > 0.2, "\(id): the kicker never threw the ship off the rail")
+        #expect(peakLateral > 0.4, "\(id): the kicker never threw the ship off the rail")
         #expect(race.state.player.damage == 0, "\(id): riding a rhythm section should not wreck the hull")
     }
 
