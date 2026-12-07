@@ -114,6 +114,11 @@ final class OnlineMatchCoordinator: NSObject,
 
     func noteHostApplyTick(_ tick: UInt64) { hostApplyTick = tick }
 
+    /// Host: real seconds of one-way lag per car, from each guest's own pongs.
+    func pilotLeads(cars: Int) -> [Double] {
+        peerLatency.leads(seating: seating, excluding: GKLocalPlayer.local.gamePlayerID, cars: cars)
+    }
+
     /// Count samples that missed their apply tick. They still go in the
     /// buffer so the next step can fly them as held. Ticks already stored
     /// from an earlier overlapping window are not counted again.
@@ -161,6 +166,9 @@ final class OnlineMatchCoordinator: NSObject,
     @ObservationIgnored var snapshotInbox = SnapshotInbox()
     var onKeyframeAck: ((UInt64) -> Void)?
     @ObservationIgnored var roundTrip = RoundTripEstimator()
+    /// Each other board's own round trip (`PeerLatency`), for the host's clock.
+    @ObservationIgnored var peerLatency = PeerLatency()
+    @ObservationIgnored var lastPingSentAt: UInt64?
     /// Bytes on the wire this race, both ways, read by `TrackSession`'s
     /// meter. Reset with each race. Counted on every frame and every
     /// packet, so it is not observed: the HUD read it, and each count

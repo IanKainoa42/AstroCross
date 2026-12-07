@@ -10,6 +10,10 @@ public struct TrackEngine: Sendable {
     var triggers: [Trigger] = []
     private var botDrivers: [BotDriver] = []
     var humanSeats = 1
+    /// Host only: real seconds of network lag per human seat, so the shared
+    /// clock reads each guest's road where the guest's screen has them
+    /// (`timeScaleTarget`). Empty is no lag; never part of the snapshot.
+    public var pilotLeads: [Double] = []
     /// Seconds the lights stay on red after the third one, rolled by whoever
     /// builds the host's engine. A guest never steps an engine, so it only
     /// ever sees the green arrive in a snapshot.
