@@ -114,6 +114,16 @@ final class OnlineMatchCoordinator: NSObject,
 
     func noteHostApplyTick(_ tick: UInt64) { hostApplyTick = tick }
 
+    /// Host: the round trip and jitter the shared input delay must cover --
+    /// the slowest seated guest's own -- falling back to the first pong's
+    /// estimate, then the bootstrap, before any guest has answered.
+    var sharedDelayLink: (milliseconds: Double, jitterMilliseconds: Double) {
+        let local = GKLocalPlayer.local.gamePlayerID
+        let guests = Set(seating.keys.filter { $0 != local })
+        if let worst = peerLatency.slowest(among: guests) { return worst }
+        return (roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds, roundTrip.jitterMilliseconds)
+    }
+
     /// Host: real seconds of one-way lag per car, from each guest's own pongs.
     func pilotLeads(cars: Int) -> [Double] {
         peerLatency.leads(seating: seating, excluding: GKLocalPlayer.local.gamePlayerID, cars: cars)

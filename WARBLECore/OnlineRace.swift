@@ -504,6 +504,15 @@ public struct RaceSmoothing: Sendable {
         currentDelay = renderDelay
     }
 
+    /// The steady-link delay for a link that jitters this much: the 50 ms
+    /// floor plus the spread of the last few pings, so a jittery link starts
+    /// with a buffer sized for it instead of finding out a stall at a time
+    /// (the lateness rise is `delayRiseRate`, a fifth of a second a second).
+    public static func baseDelay(jitterMilliseconds: Double) -> TimeInterval {
+        let jitter = jitterMilliseconds.isFinite ? max(0, jitterMilliseconds) : 0
+        return min(0.15, 0.05 + jitter / 1000)
+    }
+
     public var newest: TrackState? { keyframes.last?.state }
 
     /// The delay the field is drawn at, for the HUD.

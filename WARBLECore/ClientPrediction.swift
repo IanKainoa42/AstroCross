@@ -397,8 +397,13 @@ public struct ShipPredictor: Sendable {
             replayCarryover = nil
             let jump = shownBefore.position - car.position
             lastCorrection = simd_length(jump)
-            positionOffset = .zero
-            headingOffset = 0
+            if lastCorrection <= snapDistance * Self.recoveryReach {
+                positionOffset = jump
+                headingOffset = remainder(shownBefore.heading - car.heading, 2 * .pi)
+            } else {
+                positionOffset = .zero
+                headingOffset = 0
+            }
             snapCount += 1
             return 0
         } else {
@@ -439,6 +444,28 @@ public struct ShipPredictor: Sendable {
             applyCorrection(anchorPosition: carryover.anchorPosition, anchorHeading: carryover.anchorHeading)
         }
         return replayed
+    }
+
+    /// A ship this close to the host's copy after a hard snap (stalled clock,
+    /// race-start hitch) is eased onto it like any correction instead of
+    /// popping; farther than `snapDistance` times this is a real jump.
+    static let recoveryReach = 3.0
+
+    /// Correction feel for a link: the easing time stretches and the snap
+    /// distance widens with the round trip, from the base at 100 ms and under
+    /// to twice as gentle at 200 ms and over. A far-away host is wrong by
+    /// more, more often, and every one of those errors drawn at full
+    /// strength reads as shake.
+    public static func correctionTuning(roundTripMilliseconds: Double) -> (decayRate: Double, snapDistance: Double) {
+        let rtt = roundTripMilliseconds.isFinite ? max(0, roundTripMilliseconds) : 0
+        let stretch = min(2, max(1, rtt / 100))
+        return (12 / stretch, 0.3 * stretch)
+    }
+
+    public mutating func tuneCorrection(roundTripMilliseconds: Double) {
+        let tuning = Self.correctionTuning(roundTripMilliseconds: roundTripMilliseconds)
+        decayRate = tuning.decayRate
+        snapDistance = tuning.snapDistance
     }
 
     /// Eases what is left of the last correction, once a frame.

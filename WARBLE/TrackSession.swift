@@ -891,7 +891,14 @@ final class TrackSession {
         adjustSharedDelay(timestamp: timestamp)
         // Each guest's road is read where their screen has them, not where
         // the host's copy lags (`TrackEngine.timeScaleTarget`).
-        if let online, online.isAuthoritative { engine.pilotLeads = online.pilotLeads(cars: engine.state.cars.count) }
+        if let online, online.isAuthoritative {
+            let leads = online.pilotLeads(cars: engine.state.cars.count)
+            engine.pilotLeads = leads
+            // A guest's bolts are judged against the field as they saw it.
+            engine.pilotRewind = leads.map {
+                TrackEngine.rewindTicks(lead: $0, timeScale: engine.state.timeScale, stepDuration: step)
+            }
+        }
         // The grid waits on the paint: lights stay dark until every chunk
         // of track has baked in, or `paintWaitSeconds` has gone by.
         if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {
@@ -1071,10 +1078,10 @@ final class TrackSession {
         guard SharedInputDelay.Policy.load() == .auto else { return }
         guard timestamp - delayAdjustedAt >= SharedInputDelay.adjustInterval else { return }
         delayAdjustedAt = timestamp
-        let rtt = online.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds
+        let link = online.sharedDelayLink
         let target = SharedInputDelay.targetTicks(
-            rttMilliseconds: rtt,
-            jitterMilliseconds: online.roundTrip.jitterMilliseconds
+            rttMilliseconds: link.milliseconds,
+            jitterMilliseconds: link.jitterMilliseconds
         )
         let late = max(online.meter.lateInputsInWindow, online.meter.lastReportedLateInputs)
         let allowDown = !SharedInputDelay.shouldHoldDelay(lateInputs: late)
@@ -1144,6 +1151,8 @@ final class TrackSession {
         phaseClock.end()
         let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
         let cap = (hostState?.tick ?? 0) + lead
+        // Gentler correction on a longer link.
+        predictor?.tuneCorrection(roundTripMilliseconds: online?.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds)
         accumulator += elapsed * clockScale
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
@@ -1229,6 +1238,7 @@ final class TrackSession {
         guard let hostState else { return }
         phaseClock.begin(.smooth)
         smoothing.decay(dt: elapsed)
+        smoothing.renderDelay = RaceSmoothing.baseDelay(jitterMilliseconds: online?.roundTrip.jitterMilliseconds ?? 0)
         // The snapshot already describes a host that was this stale when it
         // was sent -- extrapolating only from arrival time renders the race
         // a constant one-way trip behind "now". The ping is one raw sample a

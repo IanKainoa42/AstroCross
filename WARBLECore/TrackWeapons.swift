@@ -59,7 +59,9 @@ extension TrackEngine {
                 ))
                 events.append(.boltFired(car: index, position: muzzle))
             case let .rope(muzzle, fresh, walls):
-                let cast = castRope(from: index, charge: 1)
+                // A guest's beam sweeps the field its pilot saw, as its bolts do.
+                let cast = Self.castRope(from: index, charge: 1, cars: field(seenBy: index),
+                                         deformation: state.deformation, track: track, configuration: configuration)
                 let caught = Self.beamCatch(cast, walls: walls)
                 if let target = caught {
                     state.ropes.append(Rope(owner: index, target: target, ticksLeft: Self.ropeTicks(configuration, target: target)))
@@ -222,7 +224,8 @@ extension TrackEngine {
     }
 
     func castRope(from index: Int, charge: Double) -> (target: RopeTarget?, end: SIMD2<Double>) {
-        Self.castRope(from: index, charge: charge, state: state, track: track, configuration: configuration)
+        Self.castRope(from: index, charge: charge, cars: field(seenBy: index),
+                      deformation: state.deformation, track: track, configuration: configuration)
     }
 
     /// Where a rope cast dead ahead from `index` right now would land: a
@@ -409,6 +412,8 @@ extension TrackEngine {
         let dt = configuration.stepDuration
         let reach = configuration.shipRadius + configuration.boltRadius
         state.bolts = state.bolts.compactMap { bolt in
+            // A guest's bolt is judged against the field its shooter saw.
+            let looked = rewind(of: bolt.owner)
             var bolt = bolt
             bolt.ticksLeft -= 1
             guard bolt.ticksLeft > 0 else { return nil }
@@ -420,10 +425,11 @@ extension TrackEngine {
             bolt.sampleIndex = placement.sampleIndex
             for index in state.cars.indices where index != bolt.owner && !state.cars[index].wrecked {
                 let car = state.cars[index]
+                let seen = looked > 0 ? position(of: index, ticksAgo: looked) : car.position
                 // Closest point of this tick's flight to the hull.
                 let flight = bolt.position - from
-                let along = max(0, min(1, simd_dot(car.position - from, flight) / max(1e-12, simd_length_squared(flight))))
-                let gap = from + flight * along - car.position
+                let along = max(0, min(1, simd_dot(seen - from, flight) / max(1e-12, simd_length_squared(flight))))
+                let gap = from + flight * along - seen
                 guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
                 let relative = bolt.velocity - car.velocity
                 state.cars[index].velocity += relative * configuration.boltMass

@@ -14,6 +14,15 @@ public struct TrackEngine: Sendable {
     /// clock reads each guest's road where the guest's screen has them
     /// (`timeScaleTarget`). Empty is no lag; never part of the snapshot.
     public var pilotLeads: [Double] = []
+    /// Host only: per car, ticks of the field its shooter was looking at
+    /// behind the host's present -- a guest sees rivals one way's lag and a
+    /// playout delay late -- so its bolts are judged against the cars where
+    /// they were then (`flyBolts`). Zero is the host's own present.
+    public var pilotRewind: [Int] = []
+    /// Positions of every car at the end of each recent tick, newest last,
+    /// kept only while some seat has a rewind.
+    var carTrail: [[SIMD2<Double>]] = []
+    public static let maximumRewindTicks = 30
     /// Seconds the lights stay on red after the third one, rolled by whoever
     /// builds the host's engine. A guest never steps an engine, so it only
     /// ever sees the green arrive in a snapshot.
@@ -231,10 +240,59 @@ public struct TrackEngine: Sendable {
                 botDrivers[car].noteImpact(at: state.elapsed)
             }
         }
+        recordTrail()
         advanceClock()
         state.tick &+= 1
         lastEvents = events
     }
+
+    /// Ticks to look back for a shooter `lead` real seconds of one-way lag
+    /// away, who also draws the field `playoutDelay` late. Zero for no
+    /// measured lag. Game ticks: the clock is `timeScale` game seconds a
+    /// real second. Capped, so a bad link buys a bounded edge, never a veto.
+    public static func rewindTicks(lead: Double, playoutDelay: Double = 0.05, timeScale: Double, stepDuration: Double) -> Int {
+        guard lead.isFinite, lead > 0, stepDuration > 0 else { return 0 }
+        let seconds = min(lead + max(0, playoutDelay), maximumPilotLead) * min(1, max(0.05, timeScale.isFinite ? timeScale : 1))
+        return min(maximumRewindTicks, Int((seconds / stepDuration).rounded()))
+    }
+
+    private mutating func recordTrail() {
+        guard pilotRewind.contains(where: { $0 > 0 }) else {
+            if !carTrail.isEmpty { carTrail.removeAll() }
+            return
+        }
+        carTrail.append(state.cars.map(\.position))
+        if carTrail.count > Self.maximumRewindTicks { carTrail.removeFirst(carTrail.count - Self.maximumRewindTicks) }
+    }
+
+    /// Where `car` was `ticksAgo` ticks before this one's flight, or where it
+    /// is now when the trail does not reach back that far.
+    func position(of car: Int, ticksAgo: Int) -> SIMD2<Double> {
+        guard ticksAgo > 0, carTrail.count >= ticksAgo else { return state.cars[car].position }
+        let row = carTrail[carTrail.count - ticksAgo]
+        return row.indices.contains(car) ? row[car] : state.cars[car].position
+    }
+
+    /// Ticks the shooter in `seat` was looking back; zero for none.
+    func rewind(of seat: Int) -> Int {
+        pilotRewind.indices.contains(seat) ? max(0, pilotRewind[seat]) : 0
+    }
+
+    /// The field as the pilot in `shooter` saw it: every other car where it
+    /// was `rewind(of:)` ticks ago, the shooter's own ship where it is now
+    /// (a guest flies its own ship ahead, so the host's present is what its
+    /// screen had). Only positions move back; the rest is the present, so a
+    /// catch made on the rewound field holds and hauls in the present.
+    func field(seenBy shooter: Int) -> [CarState] {
+        let looked = rewind(of: shooter)
+        guard looked > 0, carTrail.count >= looked else { return state.cars }
+        var cars = state.cars
+        for index in cars.indices where index != shooter {
+            cars[index].position = position(of: index, ticksAgo: looked)
+        }
+        return cars
+    }
+
     /// Every ship is in: over the line or wrecked. Nothing left to race.
     public var isSettled: Bool {
         state.cars.allSatisfy { $0.finishSeconds != nil || $0.wrecked }
