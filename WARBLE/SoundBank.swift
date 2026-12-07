@@ -156,9 +156,7 @@ final class SoundBank {
         nodes.append(contentsOf: [bgVoice, revVoice, rumbleVoice, loopVoice].compactMap { $0 })
         guard let silence else { return }
         for node in nodes where !node.isPlaying {
-            node.volume = 0
-            node.scheduleBuffer(silence, at: nil, options: .loops)
-            SpatialAudioCenter.shared.start(node)
+            SpatialAudioCenter.shared.enqueue(node, buffers: [(silence, .loops)], onlyIfIdle: true, volume: 0)
         }
     }
 
@@ -174,9 +172,8 @@ final class SoundBank {
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         let categoryVol = Float(cue == .chime ? uiVolume : sfxVolume)
-        voice.volume = volume * Float(masterVolume) * categoryVol
-        voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        scheduleCue(voice, buffer: buffer, label: "sfx.schedule")
+        scheduleCue(voice, buffer: buffer, label: "sfx.schedule",
+                    volume: volume * Float(masterVolume) * categoryVol, positionX: positionX)
     }
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
@@ -266,22 +263,20 @@ final class SoundBank {
         let voice = voices[nextVoice % voices.count]
         nextVoice += 1
         // Release throttle sound: clean blow-off / exhaust cut
-        voice.volume = 0.65 * Float(masterVolume * engineVolume)
-        voice.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        scheduleCue(voice, buffer: buffer, label: "sfx.schedule")
+        scheduleCue(voice, buffer: buffer, label: "sfx.schedule",
+                    volume: 0.65 * Float(masterVolume * engineVolume), positionX: positionX)
     }
 
 
     /// Schedule a one-shot and a silent loop behind it, and only `play()`
     /// when the node is idle. `stop()` then `play()` on a live node was
     /// the mid-race AUD hitch (build 139, 20–95 ms once a window).
-    private func scheduleCue(_ voice: AVAudioPlayerNode, buffer: AVAudioPCMBuffer, label: String) {
+    private func scheduleCue(_ voice: AVAudioPlayerNode, buffer: AVAudioPCMBuffer, label: String, volume: Float, positionX: Float) {
+        var buffers: [(buffer: AVAudioPCMBuffer, options: AVAudioPlayerNodeBufferOptions)] = [(buffer, .interrupts)]
+        if let silence { buffers.append((silence, .loops)) }
+        // Queued, off the main thread; the mark times only the asking.
         SlowCall.measure(label) {
-            voice.scheduleBuffer(buffer, at: nil, options: .interrupts)
-            if let silence { voice.scheduleBuffer(silence, at: nil, options: .loops) }
-        }
-        if !voice.isPlaying {
-            SpatialAudioCenter.shared.start(voice)
+            SpatialAudioCenter.shared.enqueue(voice, buffers: buffers, volume: volume, positionX: positionX)
         }
     }
 
@@ -292,10 +287,11 @@ final class SoundBank {
         node.volume = on ? volume : 0
         speed?.rate = rate
         if on, !node.isPlaying, running {
+            // A second ask while the first is still queued finds the node
+            // playing on the queue and does nothing (`onlyIfIdle`).
             SlowCall.measure("thrusters.schedule") {
-                node.scheduleBuffer(buffer, at: nil, options: [.loops, .interrupts])
+                SpatialAudioCenter.shared.enqueue(node, buffers: [(buffer, [.loops, .interrupts])], onlyIfIdle: true)
             }
-            SpatialAudioCenter.shared.start(node)
         }
     }
 
@@ -312,7 +308,7 @@ final class SoundBank {
     }
 
     func stopEverything() {
-        for voice in voices { voice.stop() }
+        SpatialAudioCenter.shared.stop(voices)
         stopThrusters()
     }
 

@@ -290,3 +290,86 @@ public final class BackgroundStarter: @unchecked Sendable {
         return true
     }
 }
+
+
+/// Where every sound start goes: one serial queue, fire and forget. Device
+/// logs (host build 144, guest build 148) showed `player.play`, `tone` and
+/// `sfx` each holding the main thread 17-21 ms, in bursts of about seven at
+/// the green. The main thread now only asks: `submit` returns at once, never
+/// waits on the audio system, and the work runs here in order.
+///
+/// A cue is not worth a pile-up: `submit` drops the call when
+/// `maximumPending` are already waiting (a blocked engine), and says so by
+/// returning false. State changes (`submitAlways`: stops, the engine's
+/// teardown) are never dropped, and run in the order they were asked, so a
+/// stop is never overtaken by the cue asked for before it.
+///
+/// `close()` is the background gate: a cue still waiting when the app resigns
+/// finds it shut and does nothing, because `AVAudioPlayerNode.play()` raises
+/// an NSException under `.ambient` in the background (builds 18 and 126).
+public final class AudioQueue: @unchecked Sendable {
+    public static let maximumPending = 24
+
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var pending = 0
+    private var open = true
+    private var dropped = 0
+
+    public init(label: String) {
+        queue = DispatchQueue(label: label, qos: .userInitiated)
+    }
+
+    public var isOpen: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return open
+    }
+
+    public func setOpen(_ value: Bool) {
+        lock.lock(); open = value; lock.unlock()
+    }
+
+    public var pendingCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return pending
+    }
+
+    public var droppedCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return dropped
+    }
+
+    /// Queues `work`; false if the queue is full and it was dropped.
+    @discardableResult
+    public func submit(_ work: @escaping @Sendable () -> Void) -> Bool {
+        lock.lock()
+        if pending >= Self.maximumPending {
+            dropped += 1
+            lock.unlock()
+            return false
+        }
+        pending += 1
+        lock.unlock()
+        run(work)
+        return true
+    }
+
+    /// Queues `work` whatever is waiting: for stops and teardown.
+    public func submitAlways(_ work: @escaping @Sendable () -> Void) {
+        lock.lock(); pending += 1; lock.unlock()
+        run(work)
+    }
+
+    private func run(_ work: @escaping @Sendable () -> Void) {
+        queue.async { [self] in
+            work()
+            lock.lock(); pending -= 1; lock.unlock()
+        }
+    }
+
+    /// Blocks until everything queued so far has run. For tests and
+    /// shutdown, never for a frame.
+    public func waitUntilIdle() {
+        queue.sync {}
+    }
+}
