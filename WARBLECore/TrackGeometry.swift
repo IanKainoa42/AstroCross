@@ -97,6 +97,11 @@ public struct TrackGeometry: Equatable, Sendable {
     public let insideLanes: [InsideLane]
     /// Where leaving a pocket's berm throws a ship, sample by sample.
     public let toss: [Toss?]
+    /// The curve each jump flies, keyed by the sample of the pocket it lands
+    /// in (`Toss.landing`). See `TossCurve`.
+    public private(set) var tossCurves: [Int: TossCurve] = [:]
+    /// The same curves in lap order, so an engine tick visits them the same way every time.
+    public private(set) var tossCurveList: [TossCurve] = []
     /// The solid blocks on the road.
     public let blocks: [Block]
     /// The pilot-drawn ride lines, one array per line in blueprint order:
@@ -763,6 +768,10 @@ public struct TrackGeometry: Equatable, Sendable {
             laidLength: laid.length
         )
         autoScenery = Scenery.generated(for: self)
+        if !blueprint.rhythms.isEmpty {
+            tossCurves = TrackEngine.layTossCurves(on: self)
+            tossCurveList = tossCurves.sorted { $0.key < $1.key }.map(\.value)
+        }
     }
 
     /// Share of a corner's radius the inside wall may use, bend included.

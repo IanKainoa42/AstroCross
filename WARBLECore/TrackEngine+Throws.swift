@@ -234,7 +234,7 @@ extension TrackEngine {
         to next: TrackGeometry.RhythmPocket,
         aim: TrackBlueprint.ThrowAim
     ) -> TossFlight? {
-        let launchIndex = takeoffIndex(on: track, pocket: pin)
+        let launchIndex = throwRampSamples(on: track, from: pin, to: next)?.exit ?? takeoffIndex(on: track, pocket: pin)
         let sample = track.samples[launchIndex]
         let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
         let toss = TrackGeometry.Toss(
@@ -251,7 +251,15 @@ extension TrackEngine {
         let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
         let entry = track.samples[landingIndex]
         let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
-        let path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
+        // The same curve the race flies, from the aim as it is now (a drag
+        // is ahead of the solved track), on to where the next jump takes over.
+        let flown = Self.launchHeading(toss, tangent: sample.tangent, normal: sample.normal)
+        let path: [SIMD2<Double>]
+        if let onward = track.tossCurves[next.sampleIndex] {
+            path = TossCurve(knots: [(launch, flown), (onward.end, onward.endHeading)], landing: 1, strength: toss.strength).points
+        } else {
+            path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
+        }
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
@@ -274,7 +282,9 @@ extension TrackEngine {
         let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
         let entry = track.samples[landingIndex]
         let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
-        let path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
+        // The curve the race flies, laid with the track.
+        let path = track.tossCurves[next.sampleIndex]?.points
+            ?? curvedThrowPath(launch: launch, heading: heading, landing: landing)
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
@@ -286,8 +296,7 @@ extension TrackEngine {
         to next: TrackGeometry.RhythmPocket
     ) -> TossFlight? {
         guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
-        let lip = takeoffIndex(on: track, pocket: pin)
-        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: lip)
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
     }
 
     /// Map overlay and aim tuning: laid toss + coasting preview, no engine sim.
