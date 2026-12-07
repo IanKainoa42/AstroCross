@@ -22,7 +22,13 @@ extension TrackEngine {
         guard !track.rideOpens(side, at: car.sampleIndex) else { return 0 }
         let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
         let gap = limit - abs(car.railOffset)
-        return 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
+        let grip = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
+        let b = track.berm(side, at: car.sampleIndex)
+        if b > 0 {
+            let holdScale = min(1, max(0, track.bermHoldScale(side, at: car.sampleIndex)))
+            return grip * (1 - b + b * holdScale)
+        }
+        return grip
     }
 
     /// Where a ship sits on a hairpin's outside hill: `down` the way it

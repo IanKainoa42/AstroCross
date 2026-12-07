@@ -42,7 +42,9 @@ extension RailShapeEditor {
             blueprint.berms.append(.init(
                 side: mark.side,
                 from: track.spot(atArcLength: run.from),
-                to: track.spot(atArcLength: run.to)
+                to: track.spot(atArcLength: run.to),
+                hold: 0.25,
+                squish: 0.35
             ))
             bermStart = nil
         case .inside:

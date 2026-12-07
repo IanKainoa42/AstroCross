@@ -139,7 +139,7 @@ extension TrackGeometry {
 
     public func bermHoldScale(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermHoldLeft : bermHoldRight
-        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] > 0 else { return 1 }
+        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] >= 0 else { return 1 }
         return values[index]
     }
 

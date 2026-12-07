@@ -430,8 +430,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var naturalRight: [Double] = []
         var bermLeft = Array(repeating: 0.0, count: count)
         var bermRight = bermLeft
-        var bermHoldLeft = bermLeft
-        var bermHoldRight = bermLeft
+        var bermHoldLeft = Array(repeating: -1.0, count: count)
+        var bermHoldRight = bermHoldLeft
         var bermSquishLeft = bermLeft
         var bermSquishRight = bermLeft
         var bermBank = bermLeft
@@ -472,14 +472,14 @@ public struct TrackGeometry: Equatable, Sendable {
                 if run.side == .left {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
                     if felt.strength > 0.01 {
-                        bermHoldLeft[index] = max(bermHoldLeft[index], felt.strength * run.hold)
-                        bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * run.squish)
+                        bermHoldLeft[index] = max(bermHoldLeft[index], max(0, run.hold))
+                        bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * max(0, run.squish))
                     }
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
                     if felt.strength > 0.01 {
-                        bermHoldRight[index] = max(bermHoldRight[index], felt.strength * run.hold)
-                        bermSquishRight[index] = max(bermSquishRight[index], felt.strength * run.squish)
+                        bermHoldRight[index] = max(bermHoldRight[index], max(0, run.hold))
+                        bermSquishRight[index] = max(bermSquishRight[index], felt.strength * max(0, run.squish))
                     }
                 }
                 if insideRuns == nil {

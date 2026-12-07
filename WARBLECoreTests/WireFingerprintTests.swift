@@ -73,6 +73,7 @@ import simd
         82: "794f91904fb07a06",
         83: "eedd59f0e7aa7d85",
         84: "02e95093b771286e",
+        85: "00dc5cfd2757ac0d",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

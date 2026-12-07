@@ -517,9 +517,11 @@ public struct TrackBuilderView: View {
             let stretch = TrackBlueprint.BermStretch(
                 side: deg > 0 ? .right : .left,
                 from: .init(piece: i, along: 0),
-                to: .init(piece: i, along: 1)
+                to: .init(piece: i, along: 1),
+                hold: 0.25,
+                squish: 0.35
             )
-            if !blueprint.berms.contains(stretch) {
+            if !blueprint.berms.contains(where: { $0.side == stretch.side && $0.from == stretch.from && $0.to == stretch.to }) {
                 blueprint.berms.append(stretch)
             }
         }
@@ -542,6 +544,11 @@ public struct TrackBuilderView: View {
 
     func clearAllBerms() {
         blueprint.berms = []
+        for i in blueprint.pieces.indices {
+            if case .berm = blueprint.pieces[i].warble {
+                blueprint.pieces[i].warble = nil
+            }
+        }
     }
 
     func isTeethSide(_ warble: TrackBlueprint.Warble?, _ side: RailSide) -> Bool {

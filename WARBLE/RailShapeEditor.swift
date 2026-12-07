@@ -555,9 +555,9 @@ struct RailShapeEditor: View {
         }
         let side = live()?.side ?? .left
         return panel("Berm \(index + 1) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
-            slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
+            slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            Text("Squish adds spring back off the berm; hold scales grab and wall pull.")
+            Text("Hold sets how much the berm hugs you (0% = free exit). Squish adds dirt-bank spring back onto the track.")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Button(role: .destructive) {

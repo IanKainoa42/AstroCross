@@ -1122,7 +1122,7 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
                 table.padsEveryTick = true
                 table.inputDelayTicks = 0
             }
-            table.run(ticks: 120 * 4)
+            table.run(ticks: 120 * 8)
             let material = table.corrections.filter { $0 > 0.01 }
             let mean = material.isEmpty ? 0.0 : material.reduce(0, +) / Double(material.count)
             return (material.count, mean, table.lateInputs)

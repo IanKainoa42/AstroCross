@@ -155,16 +155,9 @@ extension TrackEngine {
         cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
-            let holdScale = track.bermHoldScale(side, at: placement.sampleIndex)
-            let squish = track.bermSquish(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
-            var into = simd_dot(car.velocity, outward)
-            if b > 0, squish > 0, into > 0 {
-                let spring = min(into, squish * configuration.bermSpring * holdScale)
-                car.velocity += outward * spring
-                into = max(0, into - spring)
-            }
+            let into = simd_dot(car.velocity, outward)
             if into > 0 {
                 strike(
                     car: &car,
@@ -287,8 +280,11 @@ extension TrackEngine {
             let hold = max(0, configuration.bermHold * b * bermHoldScale + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
             let approach = simd_dot(car.velocity, toward)
             let speed = car.speed
-            if approach < Self.reseatSpeed, speed > 1e-9 {
-                car.velocity += toward * min(Self.reseatSpeed - approach, hold * grip * configuration.stepDuration)
+            // Only reseat while gliding along the rail, scaled to forward speed so a
+            // slow or bumped ship never has its velocity rotated straight into the wall.
+            let reseat = min(Self.reseatSpeed, abs(along) * 0.08)
+            if abs(along) > 0.12, hold > 0, approach < reseat, speed > 1e-9 {
+                car.velocity += toward * min(reseat - approach, hold * grip * configuration.stepDuration)
                 let kept = simd_length(car.velocity)
                 if kept > 1e-9 { car.velocity *= speed / kept }
             }
@@ -530,6 +526,13 @@ extension TrackEngine {
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
         let grab = configuration.bermGrab * holdScale * (1 - squish * 0.75)
         restitution *= 1 - b * grab
+        // Squish is dirt-berm spring back onto the track (-outward), independent
+        // of hold: stuffing into a squishy berm pushes you cleanly back into the
+        // lane instead of gluing you to the rail.
+        if b > 0, squish > 0 {
+            let bermRebound = b * squish * configuration.bermSpring * 0.35
+            restitution = max(restitution, min(0.65, bermRebound))
+        }
         let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into
