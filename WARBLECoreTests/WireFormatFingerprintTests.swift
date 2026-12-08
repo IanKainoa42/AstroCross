@@ -16,15 +16,18 @@ import Testing
         // 79 re-seeded when the wire part became tuning-free (it used to hash the
         // tuning defaults). Wire byte unchanged; simulation pins 40-79 untouched.
         79: "49a1706139068fac",
+        80: "ac284d64baa4ef11",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
         79: "aff931b06674e1e5",
+        80: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
         75: "411b4027f04d60a1",
         79: "c795c3a19f85f54a",
+        80: "621eae14d6960a7f",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
