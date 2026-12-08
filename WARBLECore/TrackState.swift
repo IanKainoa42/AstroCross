@@ -453,11 +453,35 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// hairpins, whose outside is a hill.
     public var bermCushionDepth = 0.072
     public var bermCushionRate = 15.0
-    /// The inside (cyan) berm: a ridge on the corner's inside line, not a
-    /// rail. Drive along it, hold against drifting wide, steer onto it.
+    /// An outside berm is a bowl (Ian 2026-12-07: "like big slabs... a big
+    /// wave with not much friction"). Over the last `bermBowlWidth` of the
+    /// half width before the rail its face rises, and a smooth pull back
+    /// down the face grows with how high up it a ship rides. Climbing trades
+    /// speed for height and dropping back hands it all back: no scrub, no
+    /// stop, no bounce. `bermBowlSlope` 1 lets a ship coming square at the
+    /// face at terminal speed just about reach the lip; each painted berm
+    /// scales it (`BermStretch.slope`) and may set its own width
+    /// (`BermStretch.bowl`). 0 turns the bowl off: the old cushioned rail.
+    public var bermBowlSlope = 1.0
+    public var bermBowlWidth = 0.6
+    /// A ship that still tops the lip is caught dead (no bounce), and this
+    /// share of the speed it drove into the lip goes on along the berm.
+    public var bermBowlLipCarry = 0.6
+    /// The inside (cyan) berm is a rut (Ian 2026-12-07: "ruts that you can
+    /// just pin... you still should be able to pop out"). A ship sinks into
+    /// its groove from any angle and settles onto the line without losing
+    /// any speed: what it had across the rut turns into speed along it.
+    /// `insideBermHold` is the groove's spring rate (1/s, how firmly it is
+    /// held), `insideBermSteer` how fast it lines the nose up with the rut
+    /// (1/s), `insideBermDrive` the share of thrust it adds on the line.
+    /// Pointing the nose out of the groove, or moving out of it fast
+    /// enough, pops the ship out clean.
     public var insideBermDrive = 0.12
-    public var insideBermHold = 8.0
-    public var insideBermSteer = 4.0
+    public var insideBermHold = 7.0
+    public var insideBermSteer = 2.5
+    /// Damping ratio of the rut's settle: under 1 is a soft sink with no
+    /// sway back across.
+    public var insideBermDamping = 0.9
     public var railHold = 1.9
     public var railScrape = 0.2
     public var bermSpeedCap = 0.2
@@ -510,8 +534,27 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var tailSlip = 0.40
     public var noseSlip = 0.05
     public var shipRestitution = 0.6
-    /// Yaw spin (rad/s) applied to each ship from the glancing part of a bump.
-    public var shipContactSpin = 16.0
+    /// Yaw spin (rad/s) a hard, square-on-the-corner knock gives a ship. A
+    /// knock spins a ship by where it lands along the hull: dead on its
+    /// side or square on its nose or tail it pushes, off a corner it turns.
+    public var shipContactSpin = 9.0
+    /// Ships are heavy (Ian 2026-12-07: "you should be able to finesse a
+    /// side bump rather than spin em out from a tap"). Below
+    /// `shipSpinSoft` x terminal speed of closing a touch is a lean: no
+    /// spin, no bounce, and only `shipLeanRate` a second of the push passes
+    /// across, so you can lean on a ship and move it off its line. Spin and
+    /// bounce build smoothly to full at `shipSpinHard` x terminal. A hit on
+    /// a rear corner spins from lower (`shipRearSpinSoft`/`shipRearSpinHard`).
+    /// `shipWeight` scales all of it: heavier, harder to move and to spin.
+    public var shipWeight = 1.0
+    public var shipLeanRate = 9.0
+    public var shipSpinSoft = 0.3
+    public var shipSpinHard = 0.95
+    public var shipRearSpinSoft = 0.15
+    public var shipRearSpinHard = 0.6
+    /// Trading paint: how fast a ship sliding along another drags it along
+    /// (1/s, split between the two).
+    public var shipPaintDrag = 1.5
     /// Mid-air pull toward the next jump pocket before touchdown (world accel).
     public var tossLandingAssist = 2.4
     /// How far ahead a toss landing may be magnetized (arc length units).

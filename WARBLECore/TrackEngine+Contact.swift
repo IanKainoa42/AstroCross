@@ -43,16 +43,47 @@ extension TrackEngine {
                     continue
                 }
                 if closing > 0 {
-                    // Equal masses: each takes half the exchange.
-                    let impulse = closing * (1 + configuration.shipRestitution) / 2
+                    // Heavy ships (Ian 2026-12-07). How hard the touch is,
+                    // against terminal speed and the ships' weight: a lean
+                    // below `shipSpinSoft`, a full knock by `shipSpinHard`.
+                    let weight = max(0.4, configuration.shipWeight)
+                    let terminal = max(0.2, configuration.terminalSpeed) * weight
+                    let hard = TrackGeometry.smoothstep(configuration.shipSpinSoft * terminal, configuration.shipSpinHard * terminal, closing)
+                    // A lean passes the push across a little a tick, so the
+                    // one leaning moves the other gradually; a knock passes
+                    // it all at once and bounces. Equal masses either way:
+                    // each takes half, so momentum is kept.
+                    let leanShare = min(1, configuration.shipLeanRate / weight * configuration.stepDuration)
+                    let share = leanShare + (1 - leanShare) * hard
+                    let impulse = closing * (1 + configuration.shipRestitution * hard) / 2 * share
                     state.cars[a].velocity -= normal * impulse
                     state.cars[b].velocity += normal * impulse
+                    // Trading paint: sliding along each other drags the two
+                    // together a little, without any spin.
                     let tangent = SIMD2(-normal.y, normal.x)
                     let slip = simd_dot(relativeVelocity, tangent)
-                    let spinKick = slip * configuration.shipContactSpin
-                    state.cars[a].spin += spinKick
-                    state.cars[b].spin -= spinKick
-                    
+                    let drag = slip * min(0.5, configuration.shipPaintDrag / weight * configuration.stepDuration) / 2
+                    state.cars[a].velocity -= tangent * drag
+                    state.cars[b].velocity += tangent * drag
+                    // Spin by where the knock lands along each hull: off a
+                    // corner it turns the ship, dead on the side or square on
+                    // nose or tail it only pushes. Only a hard knock spins,
+                    // or a rear-corner one from a little lower.
+                    let rearSoft = configuration.shipRearSpinSoft * terminal
+                    let rearHard = configuration.shipRearSpinHard * terminal
+                    for (car, toward, push) in [(a, normal, -normal * impulse), (b, -normal, normal * impulse)] {
+                        let nose = SIMD2(cos(state.cars[car].heading), sin(state.cars[car].heading))
+                        let lengthwise = simd_dot(toward, nose)
+                        let sideways = nose.x * toward.y - nose.y * toward.x
+                        let lever = 2 * lengthwise * abs(sideways)
+                        let rear = lengthwise < 0 ? TrackGeometry.smoothstep(rearSoft, rearHard, closing) : 0
+                        let spinShare = max(hard, rear)
+                        guard spinShare > 0 else { continue }
+                        let torque = nose.x * push.y - nose.y * push.x
+                        let kick = configuration.shipContactSpin / weight * lever * (torque / terminal) * spinShare
+                        state.cars[car].spin += max(-configuration.shipContactSpin, min(configuration.shipContactSpin, kick))
+                    }
+
                     let hurt = max(0, effectiveCrashSpeed - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
                     let (rearA, rearB) = Self.rammerShares(a: state.cars[a].velocity, b: state.cars[b].velocity, normal: normal,
                                                            penalty: configuration.rammerPenalty)

@@ -64,6 +64,12 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermHoldRight: [Double]
     public let bermSquishLeft: [Double]
     public let bermSquishRight: [Double]
+    /// Builder-tuned bowl steepness (share, -1 = stock) and bowl face width
+    /// (share of the half width, -1 = the race tuning's), per sample.
+    public let bermSlopeLeft: [Double]
+    public let bermSlopeRight: [Double]
+    public let bermBowlLeft: [Double]
+    public let bermBowlRight: [Double]
     /// Cross-road bank strength of each outside berm.
     public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
@@ -439,6 +445,10 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermHoldRight = bermHoldLeft
         var bermSquishLeft = bermLeft
         var bermSquishRight = bermLeft
+        var bermSlopeLeft = bermHoldLeft
+        var bermSlopeRight = bermHoldLeft
+        var bermBowlLeft = bermHoldLeft
+        var bermBowlRight = bermHoldLeft
         var bermBank = bermLeft
         var centerBerm = bermLeft
         var slopeAcross = bermLeft
@@ -479,12 +489,16 @@ public struct TrackGeometry: Equatable, Sendable {
                     if felt.strength > 0.01 {
                         bermHoldLeft[index] = max(bermHoldLeft[index], max(0, run.hold))
                         bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * max(0, run.squish))
+                        bermSlopeLeft[index] = max(bermSlopeLeft[index], run.slope)
+                        bermBowlLeft[index] = max(bermBowlLeft[index], run.bowl)
                     }
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
                     if felt.strength > 0.01 {
                         bermHoldRight[index] = max(bermHoldRight[index], max(0, run.hold))
                         bermSquishRight[index] = max(bermSquishRight[index], felt.strength * max(0, run.squish))
+                        bermSlopeRight[index] = max(bermSlopeRight[index], run.slope)
+                        bermBowlRight[index] = max(bermBowlRight[index], run.bowl)
                     }
                 }
                 if insideRuns == nil {
@@ -705,6 +719,10 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermHoldRight = bermHoldRight
         self.bermSquishLeft = bermSquishLeft
         self.bermSquishRight = bermSquishRight
+        self.bermSlopeLeft = bermSlopeLeft
+        self.bermSlopeRight = bermSlopeRight
+        self.bermBowlLeft = bermBowlLeft
+        self.bermBowlRight = bermBowlRight
         self.bermBank = bermBank
         self.centerBerm = centerBerm
         slope = slopeAcross

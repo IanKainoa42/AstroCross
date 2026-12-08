@@ -54,14 +54,22 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bermGrab: Double
     /// Extra along-rail speed a shallow bank contact carries forward.
     public var bermDrive: Double
-    /// How hard a berm holds a riding ship against itself.
+    /// How much a berm's lip hugs a ship riding right at the top of its bowl.
     public var bermHold: Double
     /// Extra speed the inside (cyan) berm hands a ship riding its line.
     public var insideBermDrive: Double
-    /// How hard the inside berm stops a ship drifting wide off its line.
+    /// How firmly the inside berm's rut holds a ship on its line (spring rate, 1/s).
     public var insideBermHold: Double
-    /// How fast the inside berm swings a ship's travel onto its line.
+    /// How fast the inside berm's rut lines a ship's nose up with it (1/s).
     public var insideBermSteer: Double
+    /// Outside berm bowl: how steep its face climbs (1 = stock; 0 = flat).
+    public var bermBowlSlope: Double
+    /// Outside berm bowl: how far its face reaches in from the rail, as a
+    /// share of the road's half width.
+    public var bermBowlWidth: Double
+    /// How heavy ships are in a bump: heavier leans and pushes, lighter
+    /// bounces and spins (1 = stock).
+    public var shipWeight: Double
     /// How hard a plain rail holds a riding ship: harder than a berm.
     public var railHold: Double
     /// Share of speed per second a plain rail scrapes off a ship riding it.
@@ -111,10 +119,13 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rutDrive: Double = 0.08,
         bermGrab: Double = 0.2,
         bermDrive: Double = 0.22,
-        bermHold: Double = 0.8,
+        bermHold: Double = 0.3,
         insideBermDrive: Double = 0.2,
-        insideBermHold: Double = 13.5,
-        insideBermSteer: Double = 6.5,
+        insideBermHold: Double = 7.0,
+        insideBermSteer: Double = 2.5,
+        bermBowlSlope: Double = 1.0,
+        bermBowlWidth: Double = 0.6,
+        shipWeight: Double = 1.0,
         railHold: Double = 0.2,
         railScrape: Double = 0.5,
         kickerLaunch: Double = 0.55,
@@ -156,6 +167,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.insideBermDrive = insideBermDrive
         self.insideBermHold = insideBermHold
         self.insideBermSteer = insideBermSteer
+        self.bermBowlSlope = bermBowlSlope
+        self.bermBowlWidth = bermBowlWidth
+        self.shipWeight = shipWeight
         self.railHold = railHold
         self.railScrape = railScrape
         self.kickerLaunch = kickerLaunch
@@ -224,6 +238,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.insideBermDrive = insideBermDrive
         configuration.insideBermHold = insideBermHold
         configuration.insideBermSteer = insideBermSteer
+        configuration.bermBowlSlope = bermBowlSlope.isFinite ? min(max(bermBowlSlope, 0), 3) : 1
+        configuration.bermBowlWidth = bermBowlWidth.isFinite ? min(max(bermBowlWidth, 0.2), 1) : 0.6
+        configuration.shipWeight = shipWeight.isFinite ? min(max(shipWeight, 0.4), 3) : 1
         configuration.railHold = railHold
         configuration.railScrape = railScrape
         configuration.kickerLaunch = kickerLaunch
@@ -278,6 +295,9 @@ public final class TrackTuningStore {
     public var insideBermDrive: Double { didSet { defaults.set(insideBermDrive, forKey: Keys.insideBermDrive) } }
     public var insideBermHold: Double { didSet { defaults.set(insideBermHold, forKey: Keys.insideBermHold) } }
     public var insideBermSteer: Double { didSet { defaults.set(insideBermSteer, forKey: Keys.insideBermSteer) } }
+    public var bermBowlSlope: Double { didSet { defaults.set(bermBowlSlope, forKey: Keys.bermBowlSlope) } }
+    public var bermBowlWidth: Double { didSet { defaults.set(bermBowlWidth, forKey: Keys.bermBowlWidth) } }
+    public var shipWeight: Double { didSet { defaults.set(shipWeight, forKey: Keys.shipWeight) } }
     public var railHold: Double { didSet { defaults.set(railHold, forKey: Keys.railHold) } }
     public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
     public var kickerLaunch: Double { didSet { defaults.set(kickerLaunch, forKey: Keys.kickerLaunch) } }
@@ -318,10 +338,13 @@ public final class TrackTuningStore {
         static let rutDrive = "warble.rutDrive2"
         static let bermGrab = "warble.bermGrab4"
         static let bermDrive = "warble.bermDrive4"
-        static let bermHold = "warble.bermHold3"
+        static let bermHold = "warble.bermHold4"
         static let insideBermDrive = "warble.insideBermDrive2"
-        static let insideBermHold = "warble.insideBermHold2"
-        static let insideBermSteer = "warble.insideBermSteer2"
+        static let insideBermHold = "warble.insideBermHold3"
+        static let insideBermSteer = "warble.insideBermSteer3"
+        static let bermBowlSlope = "warble.bermBowlSlope1"
+        static let bermBowlWidth = "warble.bermBowlWidth1"
+        static let shipWeight = "warble.shipWeight1"
         static let railHold = "warble.railHold1"
         static let railScrape = "warble.railScrape2"
         static let kickerLaunch = "warble.kickerLaunch4"
@@ -371,6 +394,9 @@ public final class TrackTuningStore {
         insideBermDrive = read(Keys.insideBermDrive, fallback.insideBermDrive)
         insideBermHold = read(Keys.insideBermHold, fallback.insideBermHold)
         insideBermSteer = read(Keys.insideBermSteer, fallback.insideBermSteer)
+        bermBowlSlope = read(Keys.bermBowlSlope, fallback.bermBowlSlope)
+        bermBowlWidth = read(Keys.bermBowlWidth, fallback.bermBowlWidth)
+        shipWeight = read(Keys.shipWeight, fallback.shipWeight)
         railHold = read(Keys.railHold, fallback.railHold)
         railScrape = read(Keys.railScrape, fallback.railScrape)
         kickerLaunch = read(Keys.kickerLaunch, fallback.kickerLaunch)
@@ -415,6 +441,9 @@ public final class TrackTuningStore {
             insideBermDrive: insideBermDrive,
             insideBermHold: insideBermHold,
             insideBermSteer: insideBermSteer,
+            bermBowlSlope: bermBowlSlope,
+            bermBowlWidth: bermBowlWidth,
+            shipWeight: shipWeight,
             railHold: railHold,
             railScrape: railScrape,
             kickerLaunch: kickerLaunch,
@@ -460,6 +489,9 @@ public final class TrackTuningStore {
         insideBermDrive = fallback.insideBermDrive
         insideBermHold = fallback.insideBermHold
         insideBermSteer = fallback.insideBermSteer
+        bermBowlSlope = fallback.bermBowlSlope
+        bermBowlWidth = fallback.bermBowlWidth
+        shipWeight = fallback.shipWeight
         railHold = fallback.railHold
         railScrape = fallback.railScrape
         kickerLaunch = fallback.kickerLaunch

@@ -555,9 +555,11 @@ struct RailShapeEditor: View {
         }
         let side = live()?.side ?? .left
         return panel("Berm \(index + 1) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
+            slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
+            slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 20).rounded() / 20 } }), in: 0.2 ... 1, format: "%.0f%%", scale: 100)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            Text("Hold sets how much the berm hugs you (0% = free exit). Squish adds dirt-bank spring back onto the track.")
+            Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish only matters with Slope at 0%: dirt-bank spring off the rail.")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Button(role: .destructive) {
