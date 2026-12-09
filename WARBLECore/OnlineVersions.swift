@@ -10,8 +10,8 @@ import Foundation
 /// determinism change (`WireFingerprintTests`). Does not ride the envelope; bumps
 /// no longer split TestFlight tables when only tuning or feel moved.
 public enum OnlineVersions {
-    public static let formatVersion: UInt16 = 79
-    public static let simulationVersion: UInt16 = 86
+    public static let formatVersion: UInt16 = 80
+    public static let simulationVersion: UInt16 = 87
 }
 
 /// Matchmaking and decode policy for two boards joining the same table.

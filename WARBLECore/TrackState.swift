@@ -519,11 +519,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How quickly the nose aligns to the landing line while magnetized.
     public var tossLandingYaw = 7.5
     /// A thrown ship is steered along its jump's `TossCurve`: how fast its
-    /// travel turns onto the curve's tangent (per second) ...
-    public var tossCurveYaw = 14.0
+    /// travel turns onto the curve's tangent (per second) ... A light pull (build 149 had none):
+    /// 14 (sim 86) dragged a ship into the far wall a few ticks after the
+    /// guide let go, ~20-35% slower laps on the jump tracks. 0 turns the
+    /// guidance off (a jump flies as in sim 84). Race Tuning: "Jump guidance".
+    public var tossCurveYaw = 1.5
     /// ... how hard it is drawn back onto the line (1/s of the gap) ...
     public var tossCurvePull = 5.0
-    /// ... and how far off the curve a ship still counts as flying it.
+    /// ... and how far off the curve a ship still counts as flying it
+    /// (Race Tuning: "Jump guidance reach"). 0 turns the guidance off.
     public var tossCurveReach = 0.3
     public var paceTopSpeed = 1.6
     // Past about 1.1 a pace ship is flat out everywhere on the catalogue;

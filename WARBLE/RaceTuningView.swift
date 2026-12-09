@@ -152,6 +152,26 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
                     }
                 }
+                GroupBox("Jumps") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Jump guidance",
+                            value: $tuning.jumpGuidance,
+                            range: TrackTuningSnapshot.jumpGuidanceRange,
+                            step: 0.5,
+                            detail: "How firmly a ship thrown off a lip is steered along the jump's curve. 0 is off, a jump flies straight as in build 149. High values pull ships into the far wall. Online uses the host's value."
+                        )
+                        .accessibilityIdentifier("jump-guidance-slider")
+                        TuningSlider(
+                            title: "Jump guidance reach",
+                            value: $tuning.jumpGuidanceReach,
+                            range: TrackTuningSnapshot.jumpGuidanceReachRange,
+                            step: 0.05,
+                            detail: "How far off the curve a ship still counts as flying it. 0 turns the guidance off."
+                        )
+                        .accessibilityIdentifier("jump-guidance-reach-slider")
+                    }
+                }
                 GroupBox("Slow motion") {
                     VStack(spacing: 14) {
                         TuningSlider(

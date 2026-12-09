@@ -110,13 +110,18 @@ struct TossCurveTests {
         #expect(simd_distance(dragged.path.last!, next.end) < 1e-9)
     }
 
-    @Test("A ship thrown off a lip flies the curve, and lands where it ends up on the far rail")
-    func raceFlightFollowsTheCurve() throws {
+    @Test("With the guidance turned up, a ship thrown off a lip flies the curve and lands on the far rail", arguments: [14.0])
+    func raceFlightFollowsTheCurve(guidance: Double) throws {
+        // Build 150 shipped this strength (14) and it dragged ships into the
+        // far wall; the default is now a light pull (`TrackTuningSnapshot.defaultJumpGuidance`),
+        // so the curve-following itself is pinned with the guidance turned up.
+        var configuration = TrackConfiguration()
+        configuration.tossCurveYaw = guidance
         let track = multiJump(aims: mixedAims)
         let pockets = track.rhythmPockets
         for link in 0 ..< 3 {
             let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
-            let flight = try #require(TrackEngine.tossFlight(on: track, from: pockets[link], to: pockets[link + 1]))
+            let flight = try #require(TrackEngine.tossFlight(on: track, from: pockets[link], to: pockets[link + 1], configuration: configuration))
             // The last jump of this fixture sits where the road bends away from the throw, so it
             // has no far rail to reach; the rest must land.
             if link < 2 { #expect(flight.landing != nil, "link \(link) never reached the far rail") }
@@ -128,6 +133,27 @@ struct TossCurveTests {
                 if near.index > curve.landingIndex / 3 { worst = max(worst, near.distance) }
             }
             #expect(worst < 0.08, "link \(link) strays \(worst) from its curve")
+        }
+    }
+
+    @Test("At the soft default a thrown ship still reaches the far rail, and never strays off the road")
+    func softDefaultStillLands() throws {
+        let track = multiJump(aims: mixedAims)
+        let pockets = track.rhythmPockets
+        let configuration = TrackConfiguration()
+        #expect(configuration.tossCurveYaw == TrackTuningSnapshot.defaultJumpGuidance)
+        for link in 0 ..< 2 {
+            let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
+            let flight = try #require(TrackEngine.tossFlight(on: track, from: pockets[link], to: pockets[link + 1], configuration: configuration))
+            #expect(flight.landing != nil, "link \(link) never reached the far rail")
+            var worst = 0.0
+            for point in flight.path {
+                let near = curve.nearest(to: point)
+                if near.index >= curve.landingIndex - 1 { break }
+                worst = max(worst, near.distance)
+            }
+            // The curve is drawn for the builder; a light pull only leans a throw toward it.
+            #expect(worst < 0.5, "link \(link) strays \(worst) from its curve")
         }
     }
 

@@ -70,7 +70,7 @@ extension TrackEngine {
         let right = track.halfWidth(.right, at: placement) + placement.offset - configuration.shipRadius
         guard left > 0.04, right > 0.04 else { return car }
         // Thrown off a lip with a curve to fly: ride it.
-        if !track.tossCurveList.isEmpty {
+        if !track.tossCurveList.isEmpty, configuration.tossCurveYaw > 0, configuration.tossCurveReach > 0 {
             let reach = configuration.tossCurveReach
             var best: (curve: TossCurve, distance: Double)?
             for curve in track.tossCurveList {
@@ -114,7 +114,8 @@ extension TrackEngine {
     /// (off it, going the wrong way, or past its end).
     static func guideThrow(_ ship: CarState, along curve: TossCurve, configuration: TrackConfiguration) -> CarState? {
         let near = curve.nearest(to: ship.position)
-        guard near.distance < configuration.tossCurveReach, near.index < curve.landingIndex - 1 else { return nil }
+        guard configuration.tossCurveYaw > 0, configuration.tossCurveReach > 0,
+              near.distance < configuration.tossCurveReach, near.index < curve.landingIndex - 1 else { return nil }
         let speed = ship.speed
         guard speed > 1e-6, simd_dot(ship.velocity / speed, near.tangent) > 0.6 else { return nil }
         let dt = configuration.stepDuration
