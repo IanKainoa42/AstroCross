@@ -27,6 +27,12 @@ final class SpatialAudioCenter {
     /// `SlowCall` marks stay on the asking side, so an enqueue that ever
     /// holds the frame is still named in the log.
     let audioQueue = AudioQueue(label: "warble.audio.play")
+    /// Whether the engine is up, as the audio queue and the engine's starter
+    /// last saw it. The frame reads this, never `engine.isRunning`: that
+    /// takes the engine's lock, which the audio queue holds for the ~20 ms
+    /// of every `play()` (build 150 host: 82-128 ms in `thrusters` at the
+    /// green, 29-51 ms in `tone` at the first cue).
+    let engineUp = AudioStateFlag(false)
 
     private init() {
         #if os(iOS)
@@ -53,6 +59,7 @@ final class SpatialAudioCenter {
         player.renderingAlgorithm = .HRTF
         audioQueue.setOpen(isAppActive)
         if isAppActive { try? engine.start() }
+        engineUp.value = engine.isRunning
         #if os(iOS)
         // An interruption (a notification sound, a call) stops the engine and
         // leaves it stopped. Start it again when the interruption ends rather
@@ -116,9 +123,11 @@ final class SpatialAudioCenter {
                 // In line behind any cue still waiting, off the main thread.
                 nonisolated(unsafe) let engine = self.engine
                 let queue = self.audioQueue
+                let up = self.engineUp
                 queue.submitAlways {
                     guard !queue.isOpen else { return }
                     if engine.isRunning { engine.stop() }
+                    up.value = false
                     #if os(iOS)
                     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
                     #endif
@@ -142,7 +151,7 @@ final class SpatialAudioCenter {
     @discardableResult
     func ensureRunning() -> Bool {
         guard isAppActive else { return false }
-        if engine.isRunning { return true }
+        if engineUp.value { return true }
         // Not on the frame: `engine.start()` took the main thread for 5.8 s
         // (build 136 host, 15:32:51, inside the scene push) while the route
         // was busy. The frame skips this cue and the next one finds it up.
@@ -156,15 +165,18 @@ final class SpatialAudioCenter {
     func ensureRunningNow() -> Bool {
         guard isAppActive else { return false }
         if !engine.isRunning { SlowCall.measure("engine.start") { try? engine.start() } }
-        return engine.isRunning
+        engineUp.value = engine.isRunning
+        return engineUp.value
     }
 
     private let starter = BackgroundStarter(label: "warble.audio.engine-start")
 
     private func startEngineInBackground() {
         nonisolated(unsafe) let engine = self.engine
+        let up = engineUp
         starter.request {
             try? engine.start()
+            up.value = engine.isRunning
         }
     }
 
@@ -195,6 +207,7 @@ final class SpatialAudioCenter {
         nonisolated(unsafe) let buffers = buffers
         let queue = audioQueue
         let starter = self.starter
+        let up = engineUp
         return SlowCall.measure("player.play") {
             queue.submit {
                 guard queue.isOpen else { return }
@@ -203,7 +216,8 @@ final class SpatialAudioCenter {
                 if let positionX { node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1) }
                 for item in buffers { node.scheduleBuffer(item.buffer, at: nil, options: item.options) }
                 guard engine.isRunning else {
-                    starter.request { try? engine.start() }
+                    up.value = false
+                    starter.request { try? engine.start(); up.value = engine.isRunning }
                     return
                 }
                 if !node.isPlaying { node.play() }
@@ -239,11 +253,30 @@ final class SpatialAudioCenter {
     private static let openCutoff: Float = 18_000
     private static let closedCutoff: Float = 5_500
 
+    /// The low-pass follows the clock every frame; the frame only posts the
+    /// number it wants, and the audio queue sets the band (an EQ band set on
+    /// the frame takes the graph's lock like any other node call).
+    private var postedCutoff = SpatialAudioCenter.openCutoff
+    private lazy var cutoffCall: CoalescedAudioCall<Float> = {
+        nonisolated(unsafe) let filter = slowFilter
+        return CoalescedAudioCall(queue: audioQueue) { cutoff in
+            guard let band = filter.bands.first, abs(band.frequency - cutoff) > 1 else { return }
+            band.frequency = cutoff
+        }
+    }()
+
     func setSlowMotion(depth: Double) {
-        guard let band = slowFilter.bands.first else { return }
         let d = Float(min(1, max(0, depth)))
         let cutoff = Self.openCutoff * pow(Self.closedCutoff / Self.openCutoff, d)
-        if abs(band.frequency - cutoff) > 1 { band.frequency = cutoff }
+        guard abs(postedCutoff - cutoff) > 1 else { return }
+        postedCutoff = cutoff
+        cutoffCall.post(cutoff)
+    }
+
+    /// A held loop whose every node touch happens on the audio queue.
+    func makeLoopVoice(format: AVAudioFormat) -> LoopVoice {
+        let (node, speed) = makePitchedVoice(format: format)
+        return LoopVoice(node: node, speed: speed, engine: engine, queue: audioQueue, engineUp: engineUp)
     }
 
     func makePitchedVoice(format: AVAudioFormat) -> (AVAudioPlayerNode, AVAudioUnitVarispeed) {
@@ -274,6 +307,7 @@ final class SpatialAudioCenter {
         nonisolated(unsafe) let engine = self.engine
         let queue = audioQueue
         let starter = self.starter
+        let up = self.engineUp
         queue.submit {
             guard queue.isOpen,
                   let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1) else { return }
@@ -292,7 +326,8 @@ final class SpatialAudioCenter {
             node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
             node.scheduleBuffer(buffer, at: nil, options: .interrupts)
             guard engine.isRunning else {
-                starter.request { try? engine.start() }
+                up.value = false
+                starter.request { try? engine.start(); up.value = engine.isRunning }
                 return
             }
             node.play()
@@ -301,6 +336,10 @@ final class SpatialAudioCenter {
 
     private func resumeIfActive() {
         guard isAppActive else { return }
+        // Rare (activation, an interruption's end, a route change): the one
+        // place the engine's own answer is read, because a stop the system
+        // made on its own has not told the cached flag.
+        engineUp.value = engine.isRunning
         #if os(iOS)
         SlowCall.measure("session.setActive") { try? AVAudioSession.sharedInstance().setActive(true) }
         #endif
