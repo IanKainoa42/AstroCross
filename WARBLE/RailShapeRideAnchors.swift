@@ -296,6 +296,79 @@ extension RailShapeEditor {
         FeedbackCenter.shared.controlPressed()
     }
 
+    // MARK: - Scissors
+
+    /// Longest gap a single tap of the scissors snips, along the lap.
+    static let snipGap = 0.14
+
+    /// A tap with the scissors: snips a short gap out of the picked line
+    /// where it was touched.
+    func snipRideLine(at point: CGPoint, _ view: MapView) {
+        guard let active = activeRide, rideLineHit(at: point, view) == active else {
+            notice = "Scissors: tap the picked line to snip it, or drag along it to cut a stretch out"
+            return
+        }
+        let arc = track.placement(of: view.world(point)).progress * track.totalLength
+        cutRideLine(from: arc - Self.snipGap / 2, to: arc + Self.snipGap / 2)
+    }
+
+    /// A drag with the scissors ends: the stretch of the picked line between
+    /// where the drag began and where it ended is cut out.
+    func finishRideCut() {
+        defer { stroke = [] }
+        guard let first = stroke.first, let last = stroke.last else { return }
+        if lapGap(first.arc, last.arc) < 0.03 {
+            cutRideLine(from: first.arc - Self.snipGap / 2, to: first.arc + Self.snipGap / 2)
+        } else {
+            cutRideLine(from: first.arc, to: last.arc)
+        }
+    }
+
+    /// Cuts the stretch between two places on the lap out of the picked ride
+    /// line. The line is sampled off its curve as it runs and what is left
+    /// either side becomes its own line, so a cut in the middle leaves two;
+    /// a cut off an end just shortens it. A jump the line opened in the cut
+    /// stretch closes with it (a line drawn past a rail cuts a jump there;
+    /// no line there, no jump). Nothing here touches a ship: a line is a
+    /// design guide only.
+    func cutRideLine(from a: Double, to b: Double) {
+        makeRideLineEditable()
+        guard let active = activeRide, let line = rideLine, line.curve == true, line.points.count >= 2 else {
+            notice = "Scissors: draw a ride line first"
+            return
+        }
+        let curve = TrackGeometry.curved(laidAnchors(line), handles: rideArms(line))
+        guard let first = curve.first, let last = curve.last else { return }
+        let length = track.totalLength
+        func unwrapped(_ arc: Double) -> Double {
+            var x = arc
+            while x < first.at { x += length }
+            while x - length >= first.at { x -= length }
+            return x
+        }
+        var low = unwrapped(a)
+        var high = unwrapped(b)
+        if high < low { swap(&low, &high) }
+        guard low <= last.at, high >= first.at, high - low > 0.01 else {
+            notice = "Scissors: drag along the picked line to cut a stretch out"
+            return
+        }
+        let before = curve.filter { $0.at < low - 1e-6 }
+        let after = curve.filter { $0.at > high + 1e-6 }
+        func piece(_ points: [(at: Double, across: Double)]) -> TrackBlueprint.RideLine? {
+            guard points.count >= 3, let start = points.first?.at, let end = points.last?.at, end - start >= 0.1 else { return nil }
+            return anchoredRideLine(points.map { (arc: $0.at, across: $0.across) }, pull: line.pull, cut: line.cut)
+        }
+        let pieces = [piece(before), piece(after)].compactMap { $0 }
+        blueprint.rideLines.replaceSubrange(active ... active, with: pieces)
+        rideLineIndex = min(active, max(0, blueprint.rideLines.count - 1))
+        rideFocus = nil
+        FeedbackCenter.shared.controlPressed()
+        notice = pieces.isEmpty
+            ? "Line cut away · Undo puts it back"
+            : pieces.count == 2 ? "Cut out · the line is now two · Undo puts it back" : "Cut out · Undo puts it back"
+    }
+
     /// Thins the line to fewer anchors, refitted to the curve as it runs:
     /// down to two or three a side, then a third fewer per press.
     func simplifyRideLine() {

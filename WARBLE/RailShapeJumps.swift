@@ -18,7 +18,7 @@ extension RailShapeEditor {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
         case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
-        case .ride: "Ride lines: each stroke adds a line · tap a line to pick it · drag points to bend · click a point for its handles · tap the picked line to add · Delete removes a point"
+        case .ride: "Ride lines are a sketch of where a jump goes, never a push on a ship · each stroke adds a line · tap a line to pick it · drag points to bend · Scissors cut a stretch out · Delete removes a point"
         }
     }
 
@@ -320,6 +320,22 @@ extension RailShapeEditor {
                     }
                     .buttonStyle(.bordered)
                     .tint(Self.mint)
+                    Toggle(isOn: Binding(
+                        get: { rideScissors },
+                        set: { on in
+                            rideScissors = on
+                            rideFocus = nil
+                            FeedbackCenter.shared.tap()
+                            notice = on ? "Scissors on · drag along the line to cut that stretch out · tap it to snip a gap" : nil
+                        }
+                    )) {
+                        Label("Scissors", systemImage: "scissors")
+                            .frame(minHeight: 28)
+                    }
+                    .toggleStyle(.button)
+                    .buttonStyle(.bordered)
+                    .tint(Color(red: 1, green: 0.34, blue: 0.36))
+                    .accessibilityHint("Cuts a stretch out of the ride line")
                     Toggle("Cut road", isOn: Binding(
                         get: { line.cut },
                         set: { on in rideLine?.cut = on }

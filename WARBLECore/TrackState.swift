@@ -558,19 +558,6 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Trading paint: how fast a ship sliding along another drags it along
     /// (1/s, split between the two).
     public var shipPaintDrag = 1.5
-    /// Mid-air pull toward the next jump pocket before touchdown (world accel).
-    public var tossLandingAssist = 2.4
-    /// How far ahead a toss landing may be magnetized (arc length units).
-    public var tossLandingAssistReach = 1.1
-    /// How quickly the nose aligns to the landing line while magnetized.
-    public var tossLandingYaw = 7.5
-    /// A thrown ship is steered along its jump's `TossCurve`: how fast its
-    /// travel turns onto the curve's tangent (per second) ...
-    public var tossCurveYaw = 14.0
-    /// ... how hard it is drawn back onto the line (1/s of the gap) ...
-    public var tossCurvePull = 5.0
-    /// ... and how far off the curve a ship still counts as flying it.
-    public var tossCurveReach = 0.3
     public var paceTopSpeed = 1.6
     // Past about 1.1 a pace ship is flat out everywhere on the catalogue;
     // more pace cuts harder to the inside of the bends (`paceCommand`). At

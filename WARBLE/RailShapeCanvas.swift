@@ -75,6 +75,10 @@ extension RailShapeEditor {
         case .jumps:
             if jumpMode == .ride {
                 makeRideLineEditable()
+                if rideScissors {
+                    snipRideLine(at: point, view)
+                    return
+                }
                 if let anchor = nearestRideAnchor(to: point, view) {
                     rideFocus = rideFocus == anchor.index ? nil : anchor.index
                     if rideFocus != nil { notice = "Drag either square on its own · Smooth links them · Delete removes the point" }
@@ -400,6 +404,17 @@ extension RailShapeEditor {
                 // On an anchor: move it. Anywhere else on or off the road
                 // starts a fresh line; off the road the rail opens out to take it.
                 makeRideLineEditable()
+                if rideScissors {
+                    // Scissors take every press: nothing under the finger
+                    // is moved, the drag marks what to cut out.
+                    let placement = track.placement(of: view.world(start))
+                    stroke = [StrokePoint(
+                        arc: placement.progress * track.totalLength,
+                        across: rideAcross(placement),
+                        sampleIndex: placement.sampleIndex
+                    )]
+                    return hold(.rideCut, at: view.world(start), near: placement.sampleIndex)
+                }
                 if let arm = nearestRideArm(to: start, view) {
                     FeedbackCenter.shared.tap()
                     return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
@@ -528,11 +543,11 @@ extension RailShapeEditor {
                 moveRideAnchor(index, arc: arc, across: rideAcross(placement))
             case .rideArm(let index, let forward):
                 moveRideArm(index, forward: forward, arc: arc, across: rideAcross(placement))
-            case .stroke, .rideStroke:
+            case .stroke, .rideStroke, .rideCut:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(
                     arc: arc,
-                    across: drag == .rideStroke
+                    across: drag == .rideStroke || drag == .rideCut
                         ? rideAcross(placement)
                         : track.across(offset: placement.offset, at: placement.sampleIndex),
                     sampleIndex: placement.sampleIndex
@@ -544,6 +559,7 @@ extension RailShapeEditor {
             }
             if drag == .stroke { finishStroke() }
             if drag == .rideStroke { finishRideStroke() }
+            if drag == .rideCut { finishRideCut() }
             drag = nil
             dragStart = nil
             dragFit = nil
@@ -766,6 +782,12 @@ extension RailShapeEditor {
             let sample = track.samples[point.sampleIndex]
             let at = view.screen(sample.point + sample.normal * track.uncutOffset(across: point.across, at: point.sampleIndex))
             if number == 0 { path.move(to: at) } else { path.addLine(to: at) }
+        }
+        if drag == .rideCut {
+            // The part being cut out, in red under a lighter dash.
+            context.stroke(path, with: .color(Color(red: 1, green: 0.28, blue: 0.3).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [3, 5]))
+            return
         }
         context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [6, 4]))
     }

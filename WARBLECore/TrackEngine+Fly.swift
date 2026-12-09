@@ -6,7 +6,6 @@ extension TrackEngine {
         let car = state.cars[index]
         let grip = Self.slip(car, track: track, configuration: configuration, deformation: state.deformation)
         var flown = Self.fly(car, control: control, configuration: configuration, wallGrip: grip)
-        flown = Self.tossLandingAssist(flown, track: track, configuration: configuration)
         state.cars[index] = flown
     }
 
@@ -61,80 +60,10 @@ extension TrackEngine {
 
     static let reseatSpeed = 0.08
 
-    /// Gentle mid-air nudge toward the next pocket's landing line.
-    static func tossLandingAssist(_ ship: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> CarState {
-        var car = ship
-        guard configuration.tossLandingAssist > 0, !car.wrecked, car.speed > 0.12 else { return car }
-        let placement = track.placement(of: car.position, near: car.sampleIndex)
-        let left = track.halfWidth(.left, at: placement) - placement.offset - configuration.shipRadius
-        let right = track.halfWidth(.right, at: placement) + placement.offset - configuration.shipRadius
-        guard left > 0.04, right > 0.04 else { return car }
-        // Thrown off a lip with a curve to fly: ride it.
-        if !track.tossCurveList.isEmpty {
-            let reach = configuration.tossCurveReach
-            var best: (curve: TossCurve, distance: Double)?
-            for curve in track.tossCurveList {
-                guard car.position.x > curve.low.x - reach, car.position.x < curve.high.x + reach,
-                      car.position.y > curve.low.y - reach, car.position.y < curve.high.y + reach else { continue }
-                let distance = curve.nearest(to: car.position).distance
-                if distance < reach, distance < (best?.distance ?? .infinity) { best = (curve, distance) }
-            }
-            if let best, let guided = guideThrow(car, along: best.curve, configuration: configuration) { return guided }
-        }
-        let reach = configuration.tossLandingAssistReach
-        let count = track.samples.count
-        for step in 0 ..< 28 {
-            let idx = (placement.sampleIndex + step) % count
-            // A ride cutout is a boost, not a guided landing.
-            guard let toss = track.toss[idx], !toss.ride, toss.landing != idx else { continue }
-            let target = landingTarget(
-                on: track,
-                pocket: TrackGeometry.RhythmPocket(rhythm: 0, pocket: 0, side: toss.landingSide, sampleIndex: toss.landing),
-                side: toss.landingSide,
-                configuration: configuration
-            )
-            let delta = target.point - car.position
-            let dist = simd_length(delta)
-            guard dist < reach, dist > 1e-6 else { continue }
-            let dt = configuration.stepDuration
-            let pull = configuration.tossLandingAssist * (1 - dist / reach)
-            car.velocity += (delta / dist) * pull * dt
-            var off = atan2(target.tangent.y, target.tangent.x) - car.heading
-            off = atan2(sin(off), cos(off))
-            car.heading += off * min(1, configuration.tossLandingYaw * dt)
-            break
-        }
-        return car
-    }
-
-    /// Steers a thrown ship along its jump's curve: its travel turns onto
-    /// the curve's tangent, bent back toward the line by how far it has
-    /// strayed, at constant speed -- so a throw is a smooth arc from lip to
-    /// lip, not a straight coast. Nil when the ship isn't flying this curve
-    /// (off it, going the wrong way, or past its end).
-    static func guideThrow(_ ship: CarState, along curve: TossCurve, configuration: TrackConfiguration) -> CarState? {
-        let near = curve.nearest(to: ship.position)
-        guard near.distance < configuration.tossCurveReach, near.index < curve.landingIndex - 1 else { return nil }
-        let speed = ship.speed
-        guard speed > 1e-6, simd_dot(ship.velocity / speed, near.tangent) > 0.6 else { return nil }
-        let dt = configuration.stepDuration
-        var car = ship
-        // Look a little ahead so the ship leads into the bend.
-        let ahead = min(curve.landingIndex, near.index + 2)
-        let line = curve.tangents[ahead]
-        let off = near.point - car.position
-        let want = TossCurve.unit(line + off * configuration.tossCurvePull * 0.25, fallback: line)
-        let travel = atan2(car.velocity.y, car.velocity.x)
-        var turn = atan2(want.y, want.x) - travel
-        turn = atan2(sin(turn), cos(turn))
-        // The lip's strength is how firmly it commits the ship to the arc.
-        let thrown = travel + turn * min(1, configuration.tossCurveYaw * max(0.25, curve.strength) * dt)
-        car.velocity = SIMD2(cos(thrown), sin(thrown)) * speed
-        var yaw = thrown - car.heading
-        yaw = atan2(sin(yaw), cos(yaw))
-        car.heading += yaw * min(1, configuration.tossLandingYaw * dt)
-        return car
-    }
+    // A jump's line never steers a ship (Ian 2026-12-09: "I don't want it to
+    // guide you"). The old landing assist, curve following and landing yaw
+    // are gone: a thrown ship flies on plain physics from the velocity the
+    // lip gave it, and the builder's line only previews that flight.
 
     static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration

@@ -5,7 +5,7 @@ import simd
 /// lip, on the heading that lip throws it, to where the next jump takes over
 /// -- its own launch point and heading, so back-to-back jumps meet with the
 /// same tangent and read as one smooth line instead of straight legs and
-/// corners. The builder draws this exact curve; `TrackEngine.guideThrow`
+/// corners. The builder draws this exact curve; nothing in the race (a jump's line is a design guide only)
 /// steers a ship along it in the air. Nothing else decides a flight's shape.
 public struct TossCurve: Equatable, Sendable {
     /// Evenly spaced along the Hermite, first = launch, last = `end`.

@@ -118,6 +118,8 @@ struct RailShapeEditor: View {
     @State var rideFocus: Int?
     /// Which ride line is being edited, when there are several.
     @State var rideLineIndex = 0
+    /// Scissors: a drag along the ride line cuts that stretch out of it.
+    @State var rideScissors = false
     /// Which throw link (0 = first pin → second) is selected for map aiming.
     @State var selectedThrowLink: Int?
     @State var selectedIsland: Int?
@@ -154,6 +156,7 @@ struct RailShapeEditor: View {
         case landmark(Int)
         case stroke
         case rideStroke
+        case rideCut
         case rideAnchor(Int)
         case rideArm(Int, forward: Bool)
     }
