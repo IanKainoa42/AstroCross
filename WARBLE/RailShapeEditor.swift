@@ -102,6 +102,8 @@ struct RailShapeEditor: View {
     @State var dragStart: TrackGeometry.Placement?
     @State var dragHint = 0
     @State var dragFrom = 0.0
+    /// How far down the lap a grabbed pin's marker (its lip) sits past the pocket's own spot, so a drag moves the pocket by the lip.
+    @State var pinLead = 0.0
     /// An inside line being drawn: each point on the lap and across the road.
     @State var stroke: [StrokePoint] = []
     /// The map's fit, held still while a handle is dragged so the map never
@@ -1059,7 +1061,8 @@ struct RailShapeEditor: View {
         )
         // The arrow is the geometric flight from the lip. Searching for a
         // landing, or resolving the blueprint, is what made the aim lag.
-        let lip = TrackEngine.takeoffIndex(on: track, pocket: fromPin)
+        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit
+            ?? TrackEngine.takeoffIndex(on: track, pocket: fromPin)
         let flight = TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: raw)
             ?? throwAimDragLive?.flight
         guard let flight else { return }

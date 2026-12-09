@@ -399,7 +399,11 @@ extension RailShapeEditor {
                 selectedThrowLink = nil
                 selectedPocket = pin.pocket
                 FeedbackCenter.shared.tap()
-                return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
+                // The marker is the lip, which sits down the lap from the
+                // pocket's own spot: grab the lip, and carry that lead.
+                let marker = pinMarker(pin, flights: mappedTossFlights())
+                pinLead = marker.lead
+                return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: marker.index), near: marker.index)
             case .ride:
                 // On an anchor: move it. Anywhere else on or off the road
                 // starts a fresh line; off the road the rail opens out to take it.
@@ -526,7 +530,7 @@ extension RailShapeEditor {
                 if from { blueprint.berms[index].from = spot } else { blueprint.berms[index].to = spot }
             case .pin(let rhythm, let pocket):
                 guard blueprint.rhythms.indices.contains(rhythm), blueprint.rhythms[rhythm].pockets.indices.contains(pocket) else { return }
-                blueprint.rhythms[rhythm].pockets[pocket] = spot
+                blueprint.rhythms[rhythm].pockets[pocket] = track.spot(atArcLength: arc - pinLead)
             case .island(let index):
                 guard blueprint.islands.indices.contains(index) else { return }
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)

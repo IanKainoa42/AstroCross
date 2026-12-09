@@ -122,8 +122,13 @@ extension TrackEngine {
                    pin.side.sign * now.placement.offset > 0,
                    -pin.side.sign * simd_dot(thrown.velocity, now.placement.normal) > 0.05 * thrown.speed,
                    thrown.speed > 1e-6 {
-                    launch = thrown.position
+                    // The arrow's tail is the lip itself, the rail point
+                    // the ship came off, not the hull centre half a hull
+                    // inside it.
+                    let lip = track.railPoint(pin.side, index: now.placement.sampleIndex)
+                    launch = lip
                     heading = thrown.velocity / thrown.speed
+                    path.append(lip)
                     path.append(thrown.position)
                 }
                 if tick > 900 { break }
@@ -272,7 +277,7 @@ extension TrackEngine {
         )
         let configuration = TrackConfiguration()
         let radius = configuration.shipRadius
-        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let launch = track.railPoint(pin.side, index: launchIndex)
         let heading = throwAimDirection(aim, tangent: sample.tangent, normal: sample.normal)
         let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
         let entry = track.samples[landingIndex]
@@ -295,7 +300,7 @@ extension TrackEngine {
         let sample = track.samples[launchIndex]
         let configuration = TrackConfiguration()
         let radius = configuration.shipRadius
-        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let launch = track.railPoint(pin.side, index: launchIndex)
         let throwDir = simd_normalize(
             sample.tangent * cos(toss.pitch) - sample.normal * (pin.side.sign * sin(toss.pitch))
         )

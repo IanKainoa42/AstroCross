@@ -74,12 +74,39 @@ extension RailShapeEditor {
         return (rhythm, link, hit.flight.launch, hit.launchSample)
     }
 
-    /// The pin a rhythm pocket shows on its rail, nearest the point.
+    /// How far down the lap a pin's marker sits past the pocket's own spot:
+    /// the marker is the pocket's lip, the very point its arrow leaves
+    /// from, so it and the arrow can never part. The last pocket of a
+    /// rhythm throws nowhere, so it takes the lead of the throw before it.
+    func pinLead(_ pin: TrackGeometry.RhythmPocket, flights: [MappedThrowFlight]) -> Double {
+        let list = track.rhythmPocketsInLapOrder(pin.rhythm)
+        guard let order = list.firstIndex(where: { $0.pocket == pin.pocket }), list.count > 1 else { return 0 }
+        let link = min(order, list.count - 2)
+        guard let mapped = flights.first(where: { $0.rhythm == pin.rhythm && $0.link == link }),
+              track.samples.indices.contains(mapped.launchSample) else { return 0 }
+        var lead = track.samples[mapped.launchSample].arcLength - track.samples[list[link].sampleIndex].arcLength
+        if lead < 0 { lead += track.totalLength }
+        return lead
+    }
+
+    /// Where a pin's marker sits: on its rail, at the lip.
+    func pinMarker(_ pin: TrackGeometry.RhythmPocket, flights: [MappedThrowFlight]) -> (index: Int, lead: Double) {
+        let lead = pinLead(pin, flights: flights)
+        let arc = (track.samples[pin.sampleIndex].arcLength + lead).truncatingRemainder(dividingBy: track.totalLength)
+        return (track.sampleIndex(atArcLength: arc), lead)
+    }
+
+    func pinMarkerPoint(_ pin: TrackGeometry.RhythmPocket, flights: [MappedThrowFlight]) -> SIMD2<Double> {
+        track.railPoint(pin.side, index: pinMarker(pin, flights: flights).index)
+    }
+
+    /// The pin a rhythm pocket shows on its rail (at its lip), nearest the point.
     func nearestPin(to point: CGPoint, _ view: MapView) -> TrackGeometry.RhythmPocket? {
         let pins = track.rhythmPockets
+        let flights = mappedTossFlights()
         let candidates: [(grab: JumpGrab, distance: Double)] = pins.map { pin in
             (.pin(rhythm: pin.rhythm, pocket: pin.pocket),
-             Double(point.distance(to: view.screen(track.railPoint(pin.side, index: pin.sampleIndex)))))
+             Double(point.distance(to: view.screen(pinMarkerPoint(pin, flights: flights)))))
         }
         guard case .pin(let rhythm, let pocket) = JumpGrabResolver.resolve(mode: .move, candidates: candidates) else { return nil }
         return pins.first { $0.rhythm == rhythm && $0.pocket == pocket }
@@ -114,11 +141,14 @@ extension RailShapeEditor {
         let jumping = tool == .jumps
         let moving = jumping && jumpMode == .move
         let aiming = jumping && jumpMode == .aim
+        // Arrows first, so each lip's marker (and its number) sits on the arrow's tail.
+        drawTosses(in: &context, view: view, jumping: jumping)
         var pinOrder: [Int: Int] = [:]
+        let flights = mappedTossFlights()
         for pin in track.rhythmPockets {
             let order = pinOrder[pin.rhythm, default: 0]
             pinOrder[pin.rhythm] = order + 1
-            let at = view.screen(track.railPoint(pin.side, index: pin.sampleIndex))
+            let at = view.screen(pinMarkerPoint(pin, flights: flights))
             let chosen = jumping && focusedRhythm == pin.rhythm
             let pinChosen = chosen && moving && selectedPocket == pin.pocket
             let grabbed = drag == .pin(rhythm: pin.rhythm, pocket: pin.pocket)
@@ -140,7 +170,6 @@ extension RailShapeEditor {
                 )
             }
         }
-        drawTosses(in: &context, view: view, jumping: jumping)
     }
 
     /// Each toss as the race throws it: flown through the real
