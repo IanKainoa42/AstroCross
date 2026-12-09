@@ -986,11 +986,15 @@ final class TrackSession {
         guard let online else { return }
         if snapshotDue {
             let snapshot = RaceSnapshot(state, inputTicks: acknowledger.applied)
-            switch snapshotStream.next(from: snapshot) {
+            // Nil: a keyframe is not due yet and no delta can be based, so this
+            // snapshot is skipped rather than flooding the link (race 9, build 150).
+            switch snapshotStream.nextWithinBudget(from: snapshot) {
             case .keyframe(let keyframe):
                 online.sendSnapshot(keyframe)
             case .delta(let delta):
                 online.sendSnapshotDelta(delta)
+            case nil:
+                break
             }
         }
         flushEvents(events, to: online)

@@ -177,6 +177,17 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
 /// (`SnapshotInbox`), so any base the host may name is one it still holds.
 public struct SnapshotStream: Sendable {
     public static let keyframeEvery = 8
+    /// The fewest snapshots between two keyframes once one has gone out, on
+    /// every path (`nextWithinBudget`). Build 150's race 9 (SHARKBAIT, host
+    /// OUT 13-20 KB/s against the 16 KB/s link budget, KEY 150 DELTA 0) is
+    /// what an unanswered ack looks like: until the first ack the host sends
+    /// every snapshot as a ~700 B keyframe, a round trip over the ring's
+    /// 16 snapshots (about half a second) evicts the very keyframe being
+    /// acked, and the flood never ends. At 1 keyframe in 4 (7.5 a second,
+    /// ~5 KB/s of eight-car keyframes) the same 16-keyframe ring reaches back
+    /// 64 snapshots, over two seconds: it outlives any round trip the link
+    /// can still carry, so the first ack finds its keyframe and deltas start.
+    public static let minimumKeyframeGap = 4
     /// Keyframes the host will base a delta on, and the guest keeps. Until
     /// the first ack the host sends a keyframe every snapshot, so the ring
     /// must reach back a whole round trip to still hold the one being
@@ -199,7 +210,25 @@ public struct SnapshotStream: Sendable {
 
     public init() {}
 
+    /// The packet for this snapshot with no cap on keyframes: every snapshot
+    /// is a keyframe until a delta can be based. The host uses
+    /// `nextWithinBudget`; this is the unpaced policy the budget tests compare to.
     public mutating func next(from snapshot: RaceSnapshot) -> Packet {
+        decide(snapshot, paced: false) ?? .keyframe(snapshot)
+    }
+
+    /// The packet for this snapshot, or nil to skip it: a keyframe is never
+    /// sent sooner than `minimumKeyframeGap` snapshots after the last one.
+    /// Deltas are never held back. While nothing is acked (the first seconds,
+    /// or a link slower than the ring) that is a keyframe every fourth
+    /// snapshot and silence between, so the host stays inside the link budget
+    /// and the guest still gets 7.5 snapshots a second to draw; the moment an
+    /// ack lands, the stream is deltas again.
+    public mutating func nextWithinBudget(from snapshot: RaceSnapshot) -> Packet? {
+        decide(snapshot, paced: true)
+    }
+
+    private mutating func decide(_ snapshot: RaceSnapshot, paced: Bool) -> Packet? {
         if let last = sent.last, snapshot.race != last.race { reset() }
         if !sent.isEmpty { sinceKeyframe += 1 }
         if sinceKeyframe < Self.keyframeEvery,
@@ -208,6 +237,7 @@ public struct SnapshotStream: Sendable {
            let delta = SnapshotDelta(from: snapshot, base: base) {
             return .delta(delta)
         }
+        if paced, !sent.isEmpty, sinceKeyframe < Self.minimumKeyframeGap { return nil }
         sent.append(snapshot)
         if sent.count > Self.ringSize { sent.removeFirst(sent.count - Self.ringSize) }
         // A base that fell out of the ring is no longer one the guest is

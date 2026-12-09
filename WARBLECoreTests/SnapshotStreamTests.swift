@@ -217,4 +217,87 @@ struct SnapshotStreamTests {
         let ack = try codec.encode(WireEnvelope(sequence: 3, payload: .snapshotAck(tick: key.tick)))
         #expect(try codec.decode(ack).payload == .snapshotAck(tick: key.tick))
     }
+
+    // MARK: Paced keyframes (build 150, race 9: KEY 150 DELTA 0, OUT 13-20 KB/s)
+
+    @Test("With nothing acked the host sends one keyframe in four snapshots, and skips the rest")
+    func unackedKeyframesArePaced() {
+        var stream = SnapshotStream()
+        var sent: [Bool] = []
+        for index in 0 ..< 16 {
+            switch stream.nextWithinBudget(from: snapshot(UInt64(4 * (index + 1)), x: Float(index) / 10)) {
+            case .keyframe?: sent.append(true)
+            case nil: sent.append(false)
+            case .delta?: Issue.record("nothing is acked, so no delta can be based")
+            }
+        }
+        let gap = SnapshotStream.minimumKeyframeGap
+        #expect(sent == (0 ..< 16).map { $0 % gap == 0 }, "keyframe, then \(gap - 1) skipped, and so on")
+        #expect(stream.ringTicks.count == 4)
+    }
+
+    @Test("The ring outlives a slow round trip: an ack two seconds late still finds its keyframe and unlocks deltas")
+    func aLateAckStillUnlocksDeltas() {
+        var stream = SnapshotStream()
+        var firstTick: UInt64?
+        var index = 0
+        // Sixty snapshots (two seconds at 30 Hz) with no ack.
+        while index < 60 {
+            if case .keyframe(let frame)? = stream.nextWithinBudget(from: snapshot(UInt64(4 * (index + 1)), x: Float(index) / 100)) {
+                firstTick = firstTick ?? frame.tick
+            }
+            index += 1
+        }
+        let first = firstTick ?? 0
+        #expect(stream.ringTicks.contains(first), "the first keyframe is still in the ring after 2 s")
+        stream.acknowledged(first)
+        guard case .delta(let delta)? = stream.nextWithinBudget(from: snapshot(UInt64(4 * (index + 1)), x: 0.9)) else {
+            Issue.record("the late ack must unlock deltas"); return
+        }
+        #expect(delta.baseTick == first)
+    }
+
+    @Test("Deltas are never held back, and a new race sends its keyframe at once")
+    func deltasAndNewRacesAreNotPaced() {
+        var stream = SnapshotStream()
+        guard case .keyframe(let first)? = stream.nextWithinBudget(from: snapshot(4)) else {
+            Issue.record("the first snapshot is a keyframe"); return
+        }
+        stream.acknowledged(first.tick)
+        for index in 1 ..< 8 {
+            guard case .delta? = stream.nextWithinBudget(from: snapshot(UInt64(4 + 4 * index), x: Float(index) / 20)) else {
+                Issue.record("snapshot \(index) with an acked base must be a delta"); return
+            }
+        }
+        // The eighth since the keyframe is due one again.
+        guard case .keyframe? = stream.nextWithinBudget(from: snapshot(40, x: 0.5)) else {
+            Issue.record("keyframeEvery still refreshes the base"); return
+        }
+        // A new race starts over: a keyframe immediately, however soon the last went out.
+        guard case .keyframe? = stream.nextWithinBudget(from: snapshot(44, race: 2)) else {
+            Issue.record("a new race's first snapshot is a keyframe"); return
+        }
+    }
+
+    @Test("A delta that cannot be built waits for the keyframe gap instead of sending a keyframe at once")
+    func overflowingDeltaIsPaced() {
+        var stream = SnapshotStream()
+        guard case .keyframe(let first)? = stream.nextWithinBudget(from: snapshot(4)) else { Issue.record("keyframe"); return }
+        stream.acknowledged(first.tick)
+        // A jump no residual can hold (NaN position) forces a keyframe.
+        var broken = snapshot(8)
+        broken.cars[0] = .infinity
+        #expect(SnapshotDelta(from: broken, base: first) == nil, "the fixture really cannot be a delta")
+        var kinds: [String] = []
+        for index in 1 ... 6 {
+            var wild = snapshot(UInt64(4 + 4 * index), x: Float(index) / 10)
+            wild.cars[0] = .infinity
+            switch stream.nextWithinBudget(from: wild) {
+            case .keyframe?: kinds.append("K")
+            case .delta?: kinds.append("D")
+            case nil: kinds.append("-")
+            }
+        }
+        #expect(kinds.filter { $0 == "K" }.count <= 2, "keyframes are at least \(SnapshotStream.minimumKeyframeGap) snapshots apart: \(kinds)")
+    }
 }
