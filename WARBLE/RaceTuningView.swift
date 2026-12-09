@@ -16,6 +16,19 @@ struct RaceTuningView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                Button {
+                    tuning.reset()
+                } label: {
+                    Label("Reset to defaults", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("reset-tuning-top")
+                Text("Berm bowls, ruts and ship weight all have new defaults. If a slider is saved from an older build, reset to feel them as designed.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 GroupBox("Race") {
                     VStack(spacing: 14) {
                         Picker("Track", selection: $tuning.trackID) {
@@ -143,7 +156,7 @@ struct RaceTuningView: View {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Outside berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "Pink berm (banked outer rail): how much of the rebound it soaks up instead of bouncing you.")
                         TuningSlider(title: "Outside berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02, detail: "Pink berm: extra along-rail speed you carry riding it.")
-                        TuningSlider(title: "Outside berm slope", value: $tuning.bermBowlSlope, range: 0 ... 2.5, step: 0.05, detail: "Pink berm bowl: how steep the face climbs. Higher pulls you back down sooner and turns you harder; lower lets you surf higher up the wave. Climbing trades speed for height and the drop hands it back. 0 = old flat rail. Each berm scales this with its own Slope in the builder.")
+                        TuningSlider(title: "Outside berm slope", value: $tuning.bermBowlSlope, range: 0 ... 6, step: 0.1, detail: "Pink berm bowl (default 3): how steep the face climbs. Higher pulls you back down sooner and turns you harder; lower lets you surf higher up the wave. Climbing trades speed for height and the drop hands it back. 0 = old flat rail. Each berm scales this with its own Slope in the builder.")
                         TuningSlider(title: "Outside berm bowl width", value: $tuning.bermBowlWidth, range: 0.2 ... 1, step: 0.05, readout: { "\(Int(($0 * 100).rounded()))%" }, detail: "Pink berm bowl: how far the face reaches in from the rail, as a share of the half road. Wider is a longer, gentler wave.")
                         TuningSlider(title: "Outside berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "Pink berm: how much the lip hugs you if you ride right up at the top of the bowl. 0 = you just slide back down.")
                         TuningSlider(title: "Inside berm drive", value: $tuning.insideBermDrive, range: 0 ... 0.3, step: 0.02, detail: "Cyan rut: extra push along the line while you're in it, so you can pin it.")
@@ -235,7 +248,7 @@ struct RaceTuningView: View {
                         .tint(.cyan)
                         .accessibilityIdentifier("apply-race-tuning")
                 }
-                Button("Reset Defaults", role: .destructive) { tuning.reset() }
+                Button("Reset to defaults", role: .destructive) { tuning.reset() }
                     .buttonStyle(.bordered)
             }
             .padding(20)

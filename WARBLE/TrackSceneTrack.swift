@@ -535,8 +535,9 @@ extension TrackScene {
         chunk.laneDividers.zPosition = 1.1
 
         // Motocross center berm ridges for inside banking
-        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.10)
-        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.14)
+        // A rut reads as sunk into the road: a dark floor with a lit edge.
+        chunk.centerBermMound.fillColor = SKColor(white: 0, alpha: 0.26)
+        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.30)
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
@@ -580,7 +581,26 @@ extension TrackScene {
             node.zPosition = 2.5 + CGFloat(band) * 0.01
         }
 
-        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.16)
+        // The bowl as a wall coming up off the screen: dark at its foot,
+        // lighter and lighter up the face, a bright lip edge on top.
+        chunk.bermFoot.strokeColor = SKColor(white: 0, alpha: 0.32)
+        chunk.bermFoot.lineWidth = stroke(0.05, atLeast: 4)
+        chunk.bermFoot.lineCap = .round
+        chunk.bermDrop.strokeColor = SKColor(white: 0, alpha: 0.5)
+        chunk.bermDrop.lineWidth = stroke(0.07, atLeast: 5)
+        chunk.bermDrop.lineCap = .round
+        for node in chunk.bermRamp {
+            node.fillColor = FeatureInk.lifted(Self.bermBankColor, by: 0.3).withAlphaComponent(0.10)
+        }
+        chunk.bermContours.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.35).withAlphaComponent(0.24)
+        chunk.bermContours.lineWidth = stroke(0.006, atLeast: 0.7)
+        chunk.bermContours.lineCap = .round
+        chunk.bermEdge.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.5).withAlphaComponent(0.8)
+        chunk.bermEdge.lineWidth = stroke(0.011 * Self.weight(.berm), atLeast: 1.2)
+        chunk.bermEdge.lineCap = .round
+        chunk.bermEdge.lineJoin = .round
+
+        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.22)
         chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.12)
         chunk.bermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.bermMound.lineJoin = .round
@@ -591,7 +611,7 @@ extension TrackScene {
         chunk.bermCrest.lineJoin = .round
         chunk.bermCrest.zPosition = 4.1
 
-        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.4)
+        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.9)
         chunk.bermLip.lineWidth = stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm))
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
@@ -875,6 +895,11 @@ extension TrackScene {
         let bankLipPath = CGMutablePath()
         let bankMoundPath = CGMutablePath()
         let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
+        let bermFootPath = CGMutablePath()
+        let bermDropPath = CGMutablePath()
+        let bermEdgePath = CGMutablePath()
+        let bermContourPath = CGMutablePath()
+        let bermRamp = (0 ..< 4).map { _ in CGMutablePath() }
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
@@ -896,8 +921,12 @@ extension TrackScene {
                 let centre = point(track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank * Self.ledDotDepth))
                 bermCrestPath.addEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
             }
+            // The face reaches in as far as the bowl does (`bowlFace`), so
+            // what is drawn as the wall is what a ship climbs.
             func bank(_ i: Int) -> Double {
-                track.halfWidth(side, index: wrap(i)) * 0.72 * track.berm(side, at: wrap(i))
+                let index = wrap(i)
+                let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+                return track.halfWidth(side, index: index) * share * track.berm(side, at: index)
             }
             func insideFace(_ i: Int, _ share: Double) -> CGPoint {
                 point(track.railPoint(side, index: wrap(i), deformation: deformation)
@@ -933,6 +962,17 @@ extension TrackScene {
                 bermMoundPath.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
                 bermMoundPath.closeSubpath()
                 bermCrestPath.addLines(between: stretch.map { insideFace($0, 0.6) })
+                bermFootPath.addLines(between: stretch.map { insideFace($0, 1) })
+                bermDropPath.addLines(between: stretch.map { insideFace($0, -0.12) })
+                bermEdgePath.addLines(between: stretch.map { insideFace($0, 0.07) })
+                for share in [0.33, 0.66] {
+                    bermContourPath.addLines(between: stretch.map { insideFace($0, share) })
+                }
+                for (band, path) in bermRamp.enumerated() {
+                    let share = Double(4 - band) / 4
+                    path.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { insideFace($0, share) })
+                    path.closeSubpath()
+                }
                 for (band, path) in bermBands.enumerated() {
                     let share = Double(3 - band) / 3
                     let outer = stretch.map { rail(side, $0) }
@@ -943,6 +983,11 @@ extension TrackScene {
             }
         }
         chunk.bermLip.path = bermLipPath
+        chunk.bermFoot.path = bermFootPath
+        chunk.bermDrop.path = bermDropPath
+        chunk.bermEdge.path = bermEdgePath
+        chunk.bermContours.path = bermContourPath
+        for (node, path) in zip(chunk.bermRamp, bermRamp) { node.path = path }
         chunk.bermCrest.path = bermCrestPath
         chunk.bermMound.path = bermMoundPath
         chunk.hairpinLip.path = hairpinLipPath

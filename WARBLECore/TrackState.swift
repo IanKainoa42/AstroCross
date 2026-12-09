@@ -440,7 +440,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var kickerDrive = 0.08
     public var bermGrab = 1.0
     public var bermDrive = 0.12
-    public var bermHold = 1.5
+    public var bermHold = 0.1
     /// Outward shove when a berm is stuffed into, scaled by squish.
     public var bermSpring = 1.35
     /// A berm is a cushion, not a wall (wire v79, Ian 2026-12-03: "more
@@ -462,8 +462,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// face at terminal speed just about reach the lip; each painted berm
     /// scales it (`BermStretch.slope`) and may set its own width
     /// (`BermStretch.bowl`). 0 turns the bowl off: the old cushioned rail.
-    public var bermBowlSlope = 1.0
-    public var bermBowlWidth = 0.6
+    public var bermBowlSlope = 3.0
+    public var bermBowlWidth = 0.7
+    /// Fastest (rad/s, at the lip) the bowl carries a ship's nose round
+    /// with the travel it bends; a pilot's steer is faster.
+    public var bermBowlNoseCarry = 3.0
     /// A ship that still tops the lip is caught dead (no bounce), and this
     /// share of the speed it drove into the lip goes on along the berm.
     public var bermBowlLipCarry = 0.6

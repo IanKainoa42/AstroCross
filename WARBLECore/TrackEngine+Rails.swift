@@ -418,15 +418,53 @@ extension TrackEngine {
         car.heading += error * min(1, configuration.railAlignRate * (1 - min(1, berm)) * configuration.stepDuration)
     }
 
+    /// Where an outside berm's bowl lies across the road at a sample: its
+    /// steepness, where its foot is (distance from the centreline) and how
+    /// deep the face is from foot to lip. Nil where there is no bowl:
+    /// no berm, hairpins (their hill), bank turns, rhythm pockets, or a
+    /// slope of nothing.
+    static func bowlFace(
+        side: RailSide,
+        index: Int,
+        width: Double,
+        limit: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> (slope: Double, foot: Double, depth: Double, berm: Double)? {
+        let b = track.berm(side, at: index)
+        guard b > 0, configuration.bermBowlSlope > 0,
+              !track.inHairpin[index], track.hairpinHill[index] == 0, track.bankTurn[index] == 0,
+              track.toss(at: index) == nil else { return nil }
+        let slope = configuration.bermBowlSlope * track.bermSlopeScale(side, at: index)
+        guard slope > 0 else { return nil }
+        let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+        let depth = max(configuration.shipRadius, min(limit, share * width))
+        return (slope, limit - depth, depth, min(1, b))
+    }
+
+    /// How far up its bowl a ship rides, 0 at the foot to 1 at the lip, for
+    /// the renderer to lift the hull with.
+    public static func bowlHeight(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        let index = min(max(0, car.sampleIndex), track.samples.count - 1)
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        let width = side == .left ? track.leftWidth[index] : track.rightWidth[index]
+        let limit = width - configuration.shipRadius
+        guard let face = bowlFace(side: side, index: index, width: width, limit: limit, track: track, configuration: configuration) else { return 0 }
+        return min(1, max(0, (side.sign * car.railOffset - face.foot) / face.depth))
+    }
+
     /// An outside berm's bowl: a smooth face rising over the last
     /// `bermBowlWidth` of the half width before the rail, steeper the
     /// higher up it (a parabola: the pull down the face grows straight with
     /// height). Nothing scrubs: the pull only ever points back down the
     /// face, so a ship climbing it slows the way a skater climbing a bowl
-    /// does and gets every bit back on the drop. Sized off terminal speed,
-    /// so stock slope lets a ship driving square at the face at terminal
-    /// just about reach the lip. Off in hairpins (their hill), bank turns,
-    /// and rhythm pockets, whose lips throw. True when it is on here.
+    /// does and gets every bit back on the drop. Sized off terminal speed:
+    /// a ship driving square at the face at terminal speed needs
+    /// sqrt(2 x slope) x terminal to top it. The face also turns the ship's
+    /// nose with the way it bends the travel (a banked turn), so holding
+    /// the burn doesn't just swing the travel back at the wall: the nose
+    /// is carried round, and a steer away from the berm takes over at once.
+    /// True when it is on here.
     static func bowl(
         _ car: inout CarState,
         side: RailSide,
@@ -436,24 +474,24 @@ extension TrackEngine {
         track: TrackGeometry,
         configuration: TrackConfiguration
     ) -> Bool {
-        let index = placement.sampleIndex
-        let b = track.berm(side, at: index)
-        guard b > 0, !car.wrecked, configuration.bermBowlSlope > 0,
-              !track.inHairpin[index], track.hairpinHill[index] == 0, track.bankTurn[index] == 0,
-              track.toss(at: index) == nil else { return false }
-        let slope = configuration.bermBowlSlope * track.bermSlopeScale(side, at: index)
-        guard slope > 0 else { return false }
-        let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
-        let depth = max(configuration.shipRadius, min(limit, share * width))
-        let foot = limit - depth
-        let height = min(1, max(0, (side.sign * placement.offset - foot) / depth))
+        guard !car.wrecked,
+              let face = bowlFace(side: side, index: placement.sampleIndex, width: width, limit: limit, track: track, configuration: configuration)
+        else { return false }
+        let height = min(1, max(0, (side.sign * placement.offset - face.foot) / face.depth))
         guard height > 0 else { return true }
         let terminal = max(0.2, configuration.terminalSpeed)
-        // Work from foot to lip is slope x terminal^2: a square approach
-        // needs sqrt(2 x slope) x terminal to top it.
-        let pull = 2 * slope * min(1, b) * terminal * terminal / depth * height
+        // Work from foot to lip is slope x terminal^2.
+        let pull = 2 * face.slope * face.berm * terminal * terminal / face.depth * height
         let down = placement.normal * -side.sign
+        let before = car.velocity
         car.velocity += down * (pull * configuration.stepDuration)
+        let speed = simd_length(before)
+        if speed > 0.05 {
+            let turned = atan2(car.velocity.y, car.velocity.x) - atan2(before.y, before.x)
+            let swing = atan2(sin(turned), cos(turned))
+            let most = configuration.bermBowlNoseCarry * height * configuration.stepDuration
+            car.heading += max(-most, min(most, swing * 0.85))
+        }
         return true
     }
 
