@@ -1115,7 +1115,10 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
             tuning.raceSpeed = 1.0
             // And without the berm cushion (wire v79): it keeps this oval
             // pilot off the berm rails, so D-off has nothing to correct.
-            var table = Table(tuning: tuning, delay: transit) { $0.bermCushionDepth = 0 }
+            // And without the inside berm's rut damping (sim v88): it damps
+            // this oval pilot's side-to-side swings, so D-off has nothing to
+            // correct either.
+            var table = Table(tuning: tuning, delay: transit) { $0.bermCushionDepth = 0; $0.insideBermDamping = 0 }
             if delayOn { table.enableSharedDelay(delayTicks) }
             else {
                 table.applyExactDelay = true
