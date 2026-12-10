@@ -833,6 +833,7 @@ extension TrackScene {
         let count = track.samples.count
         let start = spans[index].lowerBound
         let end = spans[index].upperBound
+        let tapers = Self.bermEndTapers(on: track)
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
         func rail(_ side: RailSide, _ i: Int) -> CGPoint {
             point(track.railPoint(side, index: wrap(i), deformation: deformation))
@@ -905,8 +906,8 @@ extension TrackScene {
             // plain berm, as it rides.
             func banked(_ i: Int) -> Bool { track.bankTurn[wrap(i)] != 0 }
             func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] && track.hairpinHill[wrap(i)] != 0 }
-            for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) {
-                let path = banked(i) ? bankLipPath : hairpin(i) ? hairpinLipPath : bermLipPath
+            for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) && (banked(i) || hairpin(i)) {
+                let path = banked(i) ? bankLipPath : hairpinLipPath
                 path.move(to: rail(side, i))
                 path.addLine(to: rail(side, i + 1))
             }
@@ -929,6 +930,17 @@ extension TrackScene {
             func insideFace(_ i: Int, _ share: Double) -> CGPoint {
                 point(track.railPoint(side, index: wrap(i), deformation: deformation)
                     + inward(i) * (bank(i) * share))
+            }
+            // The wall's own share at each sample: 1 in the middle, easing
+            // to 0 at the berm's ends, so it grows out of the track edge.
+            func form(_ i: Int) -> Double { tapers[side]?[wrap(i)] ?? 1 }
+            func formedFoot(_ i: Int) -> CGPoint { insideFace(i, form(i)) }
+            /// One point outward past the rail, in scene points: the scale
+            /// for the drop shadow beyond the lip.
+            func outwardStep(_ side: RailSide, _ i: Int) -> CGPoint {
+                let railPoint = track.railPoint(side, index: wrap(i), deformation: deformation)
+                let out = track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i)
+                return CGPoint(x: point(out).x - point(railPoint).x, y: point(out).y - point(railPoint).y)
             }
             // A curved quarter-pipe face rises from the low line to the lip.
             // The layered bands are the visible cross-section of the riding
@@ -957,19 +969,20 @@ extension TrackScene {
                 // The face itself is the smooth wash (`bermWall`); only the
                 // shadows at its foot and beyond its lip and the lit edge
                 // near the lip are stroked.
-                bermFootPath.addLines(between: stretch.map { insideFace($0, 1) })
-                bermDropPath.addLines(between: stretch.map { insideFace($0, -0.12) })
-                bermEdgePath.addLines(between: stretch.map { insideFace($0, 0.07) })
+                // Foot shadow, outer drop shadow and the lit edge are part
+                // of the wash now, so they taper with the wall at its ends.
                 // One quad a sample, each owned by the chunk its first
                 // sample is in, so neighbouring chunks' washes meet without
                 // overlapping or leaving a gap.
                 for (i, j) in zip(stretch, stretch.dropFirst()) where i >= start && i < end {
                     wallQuads.append(BermFaceQuad(
                         railA: rail(side, i), railB: rail(side, j),
-                        footA: insideFace(i, 1), footB: insideFace(j, 1),
+                        footA: formedFoot(i), footB: formedFoot(j),
                         bermA: track.berm(side, at: wrap(i)), bermB: track.berm(side, at: wrap(j)),
                         endA: !track.isBermed(side, at: wrap(i - 1)),
-                        endB: !track.isBermed(side, at: wrap(j + 1))
+                        endB: !track.isBermed(side, at: wrap(j + 1)),
+                        formA: form(i), formB: form(j),
+                        outwardA: outwardStep(side, i), outwardB: outwardStep(side, j)
                     ))
                 }
             }
@@ -1586,6 +1599,12 @@ extension TrackScene {
         /// The berm itself ends here (not a chunk seam): fade the cut.
         var endA: Bool
         var endB: Bool
+        /// How formed the wall is at each end, 0 at a berm's end to 1.
+        var formA: Double = 1
+        var formB: Double = 1
+        /// One track unit outward past the rail, in scene points.
+        var outwardA: CGPoint = .zero
+        var outwardB: CGPoint = .zero
     }
 
     /// The smooth shading of every outside berm face in a chunk, painted
@@ -1596,14 +1615,24 @@ extension TrackScene {
         /// Premultiplied RGBA, 0...1: the face at its foot and at its lip.
         var foot: SIMD4<Float>
         var lip: SIMD4<Float>
-        /// Points: how long a cut at a berm's own end takes to fade.
-        var endFade: CGFloat
+        /// Track units: how far the drop shadow reaches beyond the lip.
+        var dropReach: CGFloat
+        /// Points: the foot shadow's width on the face, and the bright
+        /// lip line's width.
+        var footShadow: CGFloat
+        var lipWidth: CGFloat
+        /// Premultiplied bright lip colour.
+        var brightLip: SIMD4<Float>
 
         var bounds: CGRect {
             var rect = CGRect.null
             for quad in quads {
                 for p in [quad.railA, quad.railB, quad.footA, quad.footB] {
                     rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
+                }
+                for (rail, out) in [(quad.railA, quad.outwardA), (quad.railB, quad.outwardB)] {
+                    let far = CGPoint(x: rail.x + out.x * dropReach * 1.2, y: rail.y + out.y * dropReach * 1.2)
+                    rect = rect.union(CGRect(x: far.x, y: far.y, width: 0, height: 0))
                 }
             }
             return rect
@@ -1629,7 +1658,10 @@ extension TrackScene {
             quads: quads,
             foot: rgba(foot),
             lip: rgba(Self.blend(lip, .white, 0.12)),
-            endFade: 0.12 * pointsPerUnit
+            dropReach: 0.09,
+            footShadow: stroke(0.05, atLeast: 4),
+            lipWidth: stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm)),
+            brightLip: rgba(Self.bermLipColor)
         )
     }
 
@@ -1647,51 +1679,100 @@ extension TrackScene {
         let bytesPerRow = context.bytesPerRow
         let width = context.width, height = context.height
         let quads = wall.quads
-        // Pixel bounds of each quad, grown by a pixel for the fringe.
+        let dropReach = Double(wall.dropReach)
+        // Pixel bounds of each quad, grown to take in the drop shadow
+        // beyond the lip and a pixel of fringe.
         let boxes: [CGRect] = quads.map { q in
             var r = CGRect.null
             for p in [q.railA, q.railB, q.footA, q.footB] { r = r.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
-            return r.insetBy(dx: -2 / scale, dy: -2 / scale)
+            let out = CGFloat(dropReach) * max(hypot(q.outwardA.x, q.outwardA.y), hypot(q.outwardB.x, q.outwardB.y))
+            let grow = out + 3 / scale
+            return r.insetBy(dx: -grow, dy: -grow)
         }
-        let fade = max(Double(wall.endFade), 1e-6)
+        func blend(_ offset: Int, _ colour: SIMD4<Float>) {
+            let keep = 1 - colour.w
+            for c in 0 ..< 3 {
+                let dst = Float(pixels[offset + c]) / 255
+                pixels[offset + c] = UInt8(min(255, max(0, (colour[c] + dst * keep) * 255 + 0.5)))
+            }
+            let dstA = Float(pixels[offset + 3]) / 255
+            pixels[offset + 3] = UInt8(min(255, max(0, (colour.w + dstA * keep) * 255 + 0.5)))
+        }
         for row in 0 ..< height {
             let y = frame.maxY - (CGFloat(row) + 0.5) / scale
             for column in 0 ..< width {
                 let x = frame.minX + (CGFloat(column) + 0.5) / scale
                 let p = CGPoint(x: x, y: y)
                 for (index, quad) in quads.enumerated() where boxes[index].contains(p) {
-                    guard let hit = faceCoordinates(of: p, in: quad, margin: 2 / Double(scale) / max(quadLength(quad), 1e-6)) else { continue }
+                    guard let hit = faceCoordinates(of: p, in: quad, margin: 0.6) else { continue }
                     let s = hit.s, u = hit.u
                     // Along the track: half-open, so the join between two
                     // quads belongs to exactly one of them.
                     let afterA = s >= 0 || quad.endA
                     let beforeB = s < 1 || quad.endB
                     guard afterA, beforeB else { continue }
-                    // Distances in pixels across the face, positive inside.
+                    let sc = min(1, max(0, s))
+                    let form = quad.formA + (quad.formB - quad.formA) * sc
+                    guard form > 0.002 else { continue }
+                    let berm = min(1, max(0, quad.bermA + (quad.bermB - quad.bermA) * sc))
                     let faceWidth = hit.faceWidth
-                    let along = hit.alongLength
-                    let fromFoot = u * faceWidth * Double(scale)
-                    let fromLip = (1 - u) * faceWidth * Double(scale)
-                    var coverage = clamp01(min(fromFoot, fromLip) + 0.5)
-                    if quad.endA { coverage *= clamp01(s * along / fade + 0.5) }
-                    if quad.endB { coverage *= clamp01((1 - s) * along / fade + 0.5) }
-                    guard coverage > 0.002 else { continue }
-                    let berm = min(1, max(0, quad.bermA + (quad.bermB - quad.bermA) * s))
-                    // Curved rise: a parabola in u, the bowl's own profile.
-                    let uc = min(1, max(0, u))
-                    let t = Float(uc * uc * 0.7 + uc * 0.3)
-                    let strength = Float(coverage * berm)
-                    var colour: SIMD4<Float> = wall.foot + (wall.lip - wall.foot) * t
-                    colour *= strength
+                    let outward = SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y)) + (SIMD2(Double(quad.outwardB.x), Double(quad.outwardB.y)) - SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y))) * sc
+                    let unit = simd_length(outward)
+                    let facePixels = faceWidth * Double(scale)
                     let offset = row * bytesPerRow + column * 4
-                    // Source over, premultiplied.
-                    let keep = 1 - colour.w
-                    for c in 0 ..< 3 {
-                        let dst = Float(pixels[offset + c]) / 255
-                        pixels[offset + c] = UInt8(min(255, max(0, (colour[c] + dst * keep) * 255 + 0.5)))
+
+                    if u < 0 {
+                        // Foot shadow spilling onto the road at the foot.
+                        let roadBand = Double(wall.footShadow) * Double(scale) * 0.5 * form
+                        let d = -u * facePixels
+                        guard roadBand > 0.3, d < roadBand + 1 else { continue }
+                        let k = clamp01(1 - d / roadBand)
+                        let a = Float(0.22 * k * k * form)
+                        if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                    } else if u <= 1 {
+                        // The face: dark at its foot, brightening up to the
+                        // lip on a curved rise. Where the wall is still
+                        // forming, the shading is pulled back toward the
+                        // foot's shade, so a sliver reads low.
+                        let fromFoot = u * facePixels
+                        let fromLip = (1 - u) * facePixels
+                        let coverage = clamp01(min(fromFoot, fromLip) + 0.5)
+                        guard coverage > 0.002 else { continue }
+                        let uc = min(1, max(0, u))
+                        var t = uc * uc * 0.7 + uc * 0.3
+                        t *= form
+                        var colour: SIMD4<Float> = wall.foot + (wall.lip - wall.foot) * Float(t)
+                        colour *= Float(coverage * berm * form)
+                        blend(offset, colour)
+                        // Foot shadow: a soft dark band along the foot,
+                        // on the face's side of it.
+                        let footBand = Double(wall.footShadow) * Double(scale) * form
+                        if footBand > 0.3 {
+                            let k = clamp01(1 - fromFoot / footBand)
+                            let a = Float(0.32 * k * k * form * coverage)
+                            if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                        }
+                        // Bright lip: a thin bright line just inside the
+                        // rail, thinning and fading as the wall forms.
+                        let lipBand = Double(wall.lipWidth) * Double(scale) * (0.25 + 0.75 * form)
+                        let lipK = clamp01(1 - fromLip / max(lipBand, 0.5) + 0.5 / max(lipBand, 0.5))
+                        let lipA = Float(0.9 * lipK * form)
+                        if lipA > 0.002 {
+                            var lipColour = wall.brightLip
+                            lipColour *= lipA
+                            blend(offset, lipColour)
+                        }
+                    } else {
+                        // Drop shadow beyond the lip, in track units out.
+                        guard unit > 1e-6 else { continue }
+                        let outUnits = (u - 1) * faceWidth / unit
+                        let reach = dropReach * (0.3 + 0.7 * form)
+                        guard outUnits < reach + 1 / Double(scale) / unit else { continue }
+                        let k = clamp01(1 - outUnits / reach)
+                        let edge = clamp01((reach - outUnits) * unit * Double(scale) + 0.5)
+                        let a = Float(0.5 * k * form * edge)
+                        if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
                     }
-                    let dstA = Float(pixels[offset + 3]) / 255
-                    pixels[offset + 3] = UInt8(min(255, max(0, (colour.w + dstA * keep) * 255 + 0.5)))
                     break
                 }
             }
@@ -1743,5 +1824,62 @@ extension TrackScene {
             return (s, u, faceWidth, alongLength)
         }
         return nil
+    }
+}
+
+extension TrackScene {
+    /// How much of its full wall an outside berm shows at each sample:
+    /// 1 through its middle, easing smoothly down to 0 at its two ends
+    /// over about a fifth of its length (kept between 0.5 and 3 units),
+    /// so the wall grows out of the track edge and sinks back into it
+    /// instead of starting and stopping on a square cut. Visual only.
+    static func bermEndTapers(on track: TrackGeometry) -> [RailSide: [Double]] {
+        let count = track.samples.count
+        var result: [RailSide: [Double]] = [:]
+        guard count > 1 else { return result }
+        for side in RailSide.allCases {
+            var taper = Array(repeating: 1.0, count: count)
+            let bermed = (0 ..< count).map { track.isBermed(side, at: $0) }
+            if bermed.allSatisfy({ $0 }) || !bermed.contains(true) {
+                result[side] = taper
+                continue
+            }
+            // Start each run just after a gap, so a run across the lap's
+            // start line is one run.
+            guard let gap = (0 ..< count).first(where: { !bermed[$0] }) else { continue }
+            var i = 0
+            while i < count {
+                let index = (gap + 1 + i) % count
+                guard bermed[index] else { i += 1; continue }
+                var run: [Int] = []
+                while i < count, bermed[(gap + 1 + i) % count] {
+                    run.append((gap + 1 + i) % count)
+                    i += 1
+                }
+                // Arc length along the run, from its first sample.
+                var along = [0.0]
+                for k in 1 ..< run.count {
+                    along.append(along[k - 1] + track.segmentLength[run[k - 1]])
+                }
+                let total = along[along.count - 1] + track.segmentLength[run[run.count - 1]]
+                let reach = min(3.0, max(0.5, 0.2 * total), total / 2)
+                for (k, sample) in run.enumerated() {
+                    let fromStart = along[k]
+                    let fromEnd = total - along[k]
+                    let a = Self.easeTaper(fromStart / reach)
+                    let b = Self.easeTaper(fromEnd / reach)
+                    taper[sample] = min(a, b)
+                }
+            }
+            result[side] = taper
+        }
+        return result
+    }
+
+    /// Smootherstep: flat at both ends, so the taper leaves the track edge
+    /// and reaches full height without a crease.
+    static func easeTaper(_ x: Double) -> Double {
+        let t = min(1, max(0, x))
+        return t * t * t * (t * (t * 6 - 15) + 10)
     }
 }

@@ -370,9 +370,11 @@ extension RailShapeEditor {
         let samples = track.samples.indices.filter { track.tier($0) >= 0 && covers(stretch, track.samples[$0].arcLength) }
         guard samples.count >= 2 else { return }
         func rail(_ i: Int) -> CGPoint { view.screen(track.railPoint(side, index: i % count)) }
+        let tapers = TrackScene.bermEndTapers(on: track)[side] ?? []
         func foot(_ i: Int) -> CGPoint {
             let inward = -track.samples[i % count].normal * side.sign
-            let reach = track.halfWidth(side, index: i % count) * share
+            let form = tapers.indices.contains(i % count) ? tapers[i % count] : 1
+            let reach = track.halfWidth(side, index: i % count) * share * form
             return view.screen(track.railPoint(side, index: i % count) + inward * reach)
         }
         // Split into runs of consecutive samples (a berm can wrap the lap).
