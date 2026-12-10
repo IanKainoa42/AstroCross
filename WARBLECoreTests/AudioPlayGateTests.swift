@@ -6,7 +6,8 @@ import Testing
 /// Every no-argument `.play()` on a player node must go through
 /// `SpatialAudioCenter.enqueue` (or the tone's queue block beside it): they run
 /// on the audio queue, which refuses when the app is inactive and the engine
-/// has been stopped.
+/// has been stopped. `LoopVoice.apply` is the one other place: it runs on the
+/// audio queue behind `guard queue.isOpen` (the same gate), checked below.
 @Suite("Audio play gate")
 struct AudioPlayGateTests {
     @Test func everyPlayerNodePlayGoesThroughTheAppActiveGate() throws {
@@ -27,7 +28,14 @@ struct AudioPlayGateTests {
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
             let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
-            let allowedFile = file.lastPathComponent == "SpatialAudioCenter.swift"
+            let name = file.lastPathComponent
+            var allowedFile = name == "SpatialAudioCenter.swift"
+            if name == "LoopVoice.swift" {
+                // Allowed only while `apply` still opens with the queue gate.
+                let gated = source.contains("private func apply(_ want: Want) {\n        guard queue.isOpen else { return }")
+                #expect(gated, "LoopVoice.apply must start with `guard queue.isOpen else { return }`")
+                allowedFile = gated
+            }
             for (index, raw) in lines.enumerated() {
                 let line = String(raw)
                 let stripped = Self.strippingComment(line)

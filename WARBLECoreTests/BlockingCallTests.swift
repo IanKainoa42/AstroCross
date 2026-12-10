@@ -127,6 +127,87 @@ struct BlockingCallTests {
         queue.waitUntilIdle()
         #expect(played.entries.count == 1)
     }
+
+    // MARK: A held loop is driven every frame (build 150 host, `HITCH 82-128 MS
+    // IN thrusters` at the green, `tone` 29-51 ms at the first cue: the frame's
+    // own node and engine reads waited behind the queue's `play()` calls)
+
+    @Test("A frame's worth of engine updates while the audio queue is busy return at once and collapse into one call")
+    func loopUpdatesCoalesce() {
+        let queue = AudioQueue(label: "test.audio.loop")
+        let gate = DispatchSemaphore(value: 0)
+        let applied = LockedValues()
+        queue.submit { gate.wait() }
+        let call = CoalescedAudioCall<Double>(queue: queue) { applied.append($0) }
+        let began = ProcessInfo.processInfo.systemUptime
+        for frame in 0 ..< 600 { call.post(Double(frame)) }
+        let took = ProcessInfo.processInfo.systemUptime - began
+        #expect(took < 0.05, "600 posts took the caller \(took) s while the queue was inside a 20 ms+ call")
+        #expect(queue.pendingCount == 2, "the blocked call and ONE drain, not 600 drains")
+        gate.signal()
+        queue.waitUntilIdle()
+        #expect(applied.values == [599], "the audio queue hears only the newest values")
+        #expect(!call.isPending)
+        // And it goes on working afterwards.
+        call.post(1000)
+        queue.waitUntilIdle()
+        #expect(applied.values == [599, 1000])
+    }
+
+    @Test("A drain the full queue dropped does not wedge the loop: the next frame asks again")
+    func droppedDrainIsRetried() {
+        let queue = AudioQueue(label: "test.audio.loop.full")
+        let gate = DispatchSemaphore(value: 0)
+        let applied = LockedValues()
+        queue.submit { gate.wait() }
+        for _ in 0 ..< AudioQueue.maximumPending { queue.submit {} }
+        let call = CoalescedAudioCall<Double>(queue: queue) { applied.append($0) }
+        #expect(!call.post(1), "the queue was full: nothing is on the way")
+        gate.signal()
+        queue.waitUntilIdle()
+        #expect(applied.values.isEmpty)
+        #expect(call.post(2))
+        queue.waitUntilIdle()
+        #expect(applied.values == [2])
+    }
+
+    @Test("The frame reads whether the engine is up without waiting on the audio queue")
+    func engineStateIsReadableWhileTheQueueIsInsidePlay() {
+        let queue = AudioQueue(label: "test.audio.state")
+        let up = AudioStateFlag(false)
+        let gate = DispatchSemaphore(value: 0)
+        // The queue "inside play()": it holds whatever the engine holds.
+        queue.submit { up.value = true; gate.wait() }
+        Thread.sleep(forTimeInterval: 0.03)
+        let began = ProcessInfo.processInfo.systemUptime
+        var reads = 0
+        for _ in 0 ..< 1000 where up.value { reads += 1 }
+        let took = ProcessInfo.processInfo.systemUptime - began
+        #expect(reads == 1000)
+        #expect(took < 0.02, "1000 reads took \(took) s behind a blocked audio queue")
+        gate.signal()
+        queue.waitUntilIdle()
+    }
+
+    @Test("Engine updates reach the audio queue off the main thread and in frame order")
+    func loopUpdatesRunOffMain() {
+        let queue = AudioQueue(label: "test.audio.loop.thread")
+        let seen = LockedLog()
+        let call = CoalescedAudioCall<Int>(queue: queue) { seen.append(($0, Thread.isMainThread)) }
+        for frame in 0 ..< 5 {
+            call.post(frame)
+            queue.waitUntilIdle()
+        }
+        #expect(seen.entries.map(\.0) == [0, 1, 2, 3, 4])
+        #expect(!seen.entries.contains { $0.1 })
+    }
+}
+
+private final class LockedValues: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double] = []
+    func append(_ value: Double) { lock.lock(); stored.append(value); lock.unlock() }
+    var values: [Double] { lock.lock(); defer { lock.unlock() }; return stored }
 }
 
 private final class LockedLog: @unchecked Sendable {

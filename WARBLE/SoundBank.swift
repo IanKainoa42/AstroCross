@@ -65,10 +65,8 @@ final class SoundBank {
     private var voices: [AVAudioPlayerNode] = []
     private var nextVoice = 0
     /// Dedicated loops for propulsion layers.
-    private var bgVoice: AVAudioPlayerNode?
-    private var bgSpeed: AVAudioUnitVarispeed?
-    private var revVoice: AVAudioPlayerNode?
-    private var revSpeed: AVAudioUnitVarispeed?
+    private var bgLoop: LoopVoice?
+    private var revLoop: LoopVoice?
     private var revSpool: Float = 0
     private var bgSpool: Float = 0
     private var revSustainTime: Float = 0
@@ -76,11 +74,9 @@ final class SoundBank {
     private var revTake: Cue = .thrustersRevAlt
     private var revJitter: Float = 1
     /// A faked turbine note that climbs with the ship's speed.
-    private var rumbleVoice: AVAudioPlayerNode?
-    private var rumbleSpeed: AVAudioUnitVarispeed?
+    private var rumbleLoop: LoopVoice?
     private var rumbleBuffer: AVAudioPCMBuffer?
-    private var loopVoice: AVAudioPlayerNode?
-    private var loopSpeed: AVAudioUnitVarispeed?
+    private var engineBedLoop: LoopVoice?
     /// Smoothed fraction of terminal speed.
     private var speedShare: Float = 0
     /// RPM bed: gas pulls it up before speed catches; coasting lets it fall.
@@ -108,24 +104,16 @@ final class SoundBank {
         }
 
         // Dedicated background torch layer loop (clean mono ambient bed)
-        let (bVoice, bSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
-        bgVoice = bVoice
-        bgSpeed = bSpeed
+        bgLoop = SpatialAudioCenter.shared.makeLoopVoice(format: format)
 
         // Dedicated rev burst layer with pitch/speed modulation
-        let (rVoice, rSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
-        revVoice = rVoice
-        revSpeed = rSpeed
+        revLoop = SpatialAudioCenter.shared.makeLoopVoice(format: format)
 
-        let (wVoice, wSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
-        rumbleVoice = wVoice
-        rumbleSpeed = wSpeed
+        rumbleLoop = SpatialAudioCenter.shared.makeLoopVoice(format: format)
         // Rendered from Vital: E1, 6 Hz filter wobble, noise, loops in 4 s.
         rumbleBuffer = Self.load("engineGrowl", into: format, looping: true)
 
-        let (lVoice, lSpeed) = SpatialAudioCenter.shared.makePitchedVoice(format: format)
-        loopVoice = lVoice
-        loopSpeed = lSpeed
+        engineBedLoop = SpatialAudioCenter.shared.makeLoopVoice(format: format)
 
         silence = Self.silentBuffer(format: format)
         keepAlive()
@@ -152,12 +140,22 @@ final class SoundBank {
     func keepAlive() {
         guard loaded else { return }
         _ = SpatialAudioCenter.shared.ensureRunningNow()
-        var nodes = voices
-        nodes.append(contentsOf: [bgVoice, revVoice, rumbleVoice, loopVoice].compactMap { $0 })
         guard let silence else { return }
-        for node in nodes where !node.isPlaying {
+        for node in voices {
             SpatialAudioCenter.shared.enqueue(node, buffers: [(silence, .loops)], onlyIfIdle: true, volume: 0)
         }
+        primeLoops()
+    }
+
+    /// Start the four engine loops on their own recorded buffers at volume 0,
+    /// in the lobby, so the green only has to turn them up. Run on the audio
+    /// queue like every other touch of them, and again when a session comes
+    /// back (a node the engine stopped has lost its buffers).
+    private func primeLoops() {
+        bgLoop?.drive(buffer: buffers[.thrustersBackgroundLayer], volume: 0, rate: 1, positionX: 0)
+        revLoop?.drive(buffer: buffers[revTake] ?? buffers[.thrustersRevAlt], volume: 0, rate: 1, positionX: 0)
+        rumbleLoop?.drive(buffer: rumbleBuffer, volume: 0, rate: 1, positionX: 0)
+        engineBedLoop?.drive(buffer: buffers[.engineLoop], volume: 0, rate: 1, positionX: 0)
     }
 
     /// Fire and forget. `positionX` is the arena x, -1 to 1.
@@ -190,7 +188,9 @@ final class SoundBank {
         // A node told to play on a stopped engine is an Objective-C
         // exception: the spool still moves, but nothing starts until the
         // engine is back.
-        let running = SpatialAudioCenter.shared.ensureRunning()
+        // Asks for the engine and moves on; the loops below only post what
+        // they want and the audio queue does the node work.
+        SpatialAudioCenter.shared.ensureRunning()
         let step = Float(max(0, min(dt, 0.1)))
         // Past terminal (a kicker, a slope) still climbs, up to 1.4x.
         let targetSpeed = Float(max(0, min(speed / 1.4, 1)))
@@ -212,10 +212,10 @@ final class SoundBank {
         let engineOn = rpmShare > 0.02 || bgSpool > 0.001
         let presence = max(rpmShare, bgSpool * 0.22)
 
-        if let bg = bgVoice, let buffer = buffers[.thrustersBackgroundLayer] {
+        if let bg = bgLoop, let buffer = buffers[.thrustersBackgroundLayer] {
             let on = bgSpool > 0.001
             let volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
-            driveLoop(bg, buffer: buffer, on: on, volume: volume, rate: speedRate, positionX: positionX, running: running, speed: bgSpeed)
+            driveLoop(bg, buffer: buffer, on: on, volume: volume, rate: speedRate, positionX: positionX)
         }
 
         // 2. Rev burst layer (punchy initial attack over the top, naturally tapering over long burns)
@@ -232,27 +232,27 @@ final class SoundBank {
             revTake = Self.revTakes.randomElement() ?? .thrustersRevAlt
             revJitter = Float.random(in: 0.94 ... 1.06)
         }
-        if let rev = revVoice, let buffer = buffers[revTake] ?? buffers[.thrustersRevAlt] {
+        if let rev = revLoop, let buffer = buffers[revTake] ?? buffers[.thrustersRevAlt] {
             let on = revSpool > 0.001
             let sustainDecay = max(0.40, 1.0 - (revSustainTime / 4.0) * 0.60)
             let revVol = 0.72 * pow(revSpool, 0.5) * sustainDecay * Float(masterVolume * engineVolume)
             let rate = (0.96 + 0.18 * revSpool) * revJitter * speedRate
-            driveLoop(rev, buffer: buffer, on: on, volume: revVol, rate: rate, positionX: positionX, running: running, speed: revSpeed)
+            driveLoop(rev, buffer: buffer, on: on, volume: revVol, rate: rate, positionX: positionX)
         }
 
         // 3. Growl: the RPM note, heavy at a crawl and climbing with rpmShare.
-        if let rumble = rumbleVoice, let buffer = rumbleBuffer {
+        if let rumble = rumbleLoop, let buffer = rumbleBuffer {
             let rumbleRate = 1 + Self.rumblePitchClimb * rpmShare
             let resonance = [Float(1.5), 2.0].map { exp(-pow((rumbleRate - $0) / 0.08, 2)) }.max() ?? 0
             let volume = 0.6 * presence * (0.4 + 0.6 * rpmShare) * (1 + 0.55 * resonance) * Float(masterVolume * engineVolume)
-            driveLoop(rumble, buffer: buffer, on: engineOn, volume: volume, rate: rumbleRate * clockRate, positionX: positionX, running: running, speed: rumbleSpeed)
+            driveLoop(rumble, buffer: buffer, on: engineOn, volume: volume, rate: rumbleRate * clockRate, positionX: positionX)
         }
 
         // 4. Two-stroke bed: slow idle to flat-out under the growl.
-        if let loop = loopVoice, let buffer = buffers[.engineLoop] {
+        if let loop = engineBedLoop, let buffer = buffers[.engineLoop] {
             let volume = Self.loopPeakVolume * pow(presence, 0.82) * Float(masterVolume * engineVolume) * 0.5
             let rate = (Self.loopBaseRate + Self.loopRateClimb * rpmShare) * clockRate
-            driveLoop(loop, buffer: buffer, on: engineOn, volume: volume, rate: rate, positionX: positionX, running: running, speed: loopSpeed)
+            driveLoop(loop, buffer: buffer, on: engineOn, volume: volume, rate: rate, positionX: positionX)
         }
     }
 
@@ -281,25 +281,18 @@ final class SoundBank {
     }
 
     /// Run a looping bed: mute it when it should be quiet, never `stop()`
-    /// it on the frame.
-    private func driveLoop(_ node: AVAudioPlayerNode, buffer: AVAudioPCMBuffer, on: Bool, volume: Float, rate: Float, positionX: Float, running: Bool, speed: AVAudioUnitVarispeed?) {
-        node.position = AVAudio3DPoint(x: positionX, y: 0, z: -1)
-        node.volume = on ? volume : 0
-        speed?.rate = rate
-        if on, !node.isPlaying, running {
-            // A second ask while the first is still queued finds the node
-            // playing on the queue and does nothing (`onlyIfIdle`).
-            SlowCall.measure("thrusters.schedule") {
-                SpatialAudioCenter.shared.enqueue(node, buffers: [(buffer, [.loops, .interrupts])], onlyIfIdle: true)
-            }
-        }
+    /// it on the frame. The frame only posts; the node's volume, place, rate
+    /// and buffers are all set on the audio queue (`LoopVoice`), so nothing
+    /// here waits on the audio graph's lock.
+    private func driveLoop(_ voice: LoopVoice, buffer: AVAudioPCMBuffer, on: Bool, volume: Float, rate: Float, positionX: Float) {
+        voice.drive(buffer: buffer, volume: on ? volume : 0, rate: rate, positionX: positionX)
     }
 
     func stopThrusters() {
-        bgVoice?.volume = 0
-        revVoice?.volume = 0
-        rumbleVoice?.volume = 0
-        loopVoice?.volume = 0
+        bgLoop?.mute()
+        revLoop?.mute()
+        rumbleLoop?.mute()
+        engineBedLoop?.mute()
         speedShare = 0
         rpmShare = 0
         bgSpool = 0
