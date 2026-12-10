@@ -125,6 +125,9 @@ extension TrackEngine {
         var wear: RutWear?
         /// Took the flag this tick: the host seats it in the finish order.
         var finished = false
+        /// The field after this ship's contacts, when `stepShip` was asked
+        /// to predict them; empty otherwise.
+        var field: [CarState] = []
     }
 
     /// One ship's tick against the rails, then its laps: a pure function of

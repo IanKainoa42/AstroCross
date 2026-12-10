@@ -203,7 +203,13 @@ public struct ShipPredictor: Sendable {
     /// Every ship as the host last told it, by car on this board, for a
     /// cast to catch and a rope to haul towards.
     private var field: [CarState] = []
-    private var fieldTick: UInt64 = 0
+    /// The field as this guest flies it on from the snapshot: each rival
+    /// carried along its velocity, and pushed when this ship leans on it,
+    /// so a contact is predicted, and paid once, as the host will. Reset to
+    /// the snapshot's field at every reconciliation and flown again with
+    /// the replay. `rivalsTick` is the tick it stands at.
+    private var rivals: [CarState] = []
+    private var rivalsTick: UInt64 = 0
     /// The race length as the host last told it: weapons stay cold until
     /// someone starts lap two of a longer race (`TrackEngine.firstLapCold`).
     private var lapsToWin = 1
@@ -330,7 +336,10 @@ public struct ShipPredictor: Sendable {
         armsLog.removeAll { $0.tick < appliedAck }
         if let field {
             self.field = field.cars
-            fieldTick = acknowledgedTick
+            // The rivals stand where the snapshot has them, at the tick the
+            // replay starts from (the host's apply tick under a shared delay).
+            rivals = field.cars
+            rivalsTick = inputDelayTicks > 0 ? appliedAck : acknowledgedTick
             lapsToWin = field.lapsToWin
             // From the wire: a non-finite clock would trap the tick maths.
             elapsed = field.elapsed.isFinite ? min(max(field.elapsed, 0), 86_400) : elapsed
@@ -451,6 +460,13 @@ public struct ShipPredictor: Sendable {
     /// popping; farther than `snapDistance` times this is a real jump.
     static let recoveryReach = 3.0
 
+    /// A rival's lean or knock the guest could not see coming (it steered
+    /// differently from its dead-reckoned path) puts the ship up to about
+    /// half a ship off. Those are eased like any correction; snapping them
+    /// is the guest's "playback skips". Past this, a ship-length off, is a
+    /// real jump and still snaps.
+    static let knockReach = 2.0
+
     /// Correction feel for a link: the easing time stretches and the snap
     /// distance widens with the round trip, from the base at 100 ms and under
     /// to twice as gentle at 200 ms and over. A far-away host is wrong by
@@ -507,7 +523,8 @@ public struct ShipPredictor: Sendable {
         arms = TrackEngine.ShipArms()
         armsLog.removeAll()
         field = []
-        fieldTick = 0
+        rivals = []
+        rivalsTick = 0
         ownBends.removeAll()
         ownWear.removeAll()
         positionOffset = .zero
@@ -580,7 +597,7 @@ public struct ShipPredictor: Sendable {
     private mutating func applyCorrection(anchorPosition: SIMD2<Double>, anchorHeading: Double) {
         let jump = anchorPosition - car.position
         lastCorrection = simd_length(jump)
-        if lastCorrection <= snapDistance {
+        if lastCorrection <= snapDistance * Self.knockReach {
             positionOffset = jump
             headingOffset = remainder(anchorHeading - car.heading, 2 * .pi)
         } else {
@@ -612,9 +629,11 @@ public struct ShipPredictor: Sendable {
             phase: phase,
             arms: &arms,
             weaponsCold: cold,
-            field: fieldAhead(at: input.tick)
+            field: rivalsAhead(at: input.tick),
+            contacts: true
         )
         car = settled.car
+        if !settled.field.isEmpty { rivals = settled.field }
         armsLog.append((input.tick, arms, elapsed))
         if armsLog.count > history.capacity { armsLog.removeFirst(armsLog.count - history.capacity) }
         if input.tick > railsTick, let bend = settled.bend {
@@ -631,17 +650,20 @@ public struct ShipPredictor: Sendable {
         return settled.events
     }
 
-    /// The other ships carried on along their velocity from the tick the
-    /// host sent them to `tick`: a cast aims at where a rival is now, not
-    /// where it was a round trip ago.
-    private func fieldAhead(at tick: UInt64) -> [CarState] {
-        guard tick > fieldTick, field.count > 1 else { return field }
-        let ahead = Double(tick - fieldTick) * configuration.stepDuration
-        var cars = field
-        for index in cars.indices.dropFirst() where !cars[index].wrecked {
-            cars[index].position += cars[index].velocity * ahead
+    /// The rivals carried on to `tick` along their velocity, from where
+    /// they last stood here (pushed or not): a cast aims at where a rival is
+    /// now, a rope hauls toward it, and a lean meets it there. Car zero is
+    /// this ship's slot and is never moved.
+    private mutating func rivalsAhead(at tick: UInt64) -> [CarState] {
+        guard rivals.count > 1 else { return rivals }
+        if tick > rivalsTick {
+            let ahead = Double(tick - rivalsTick) * configuration.stepDuration
+            for index in rivals.indices.dropFirst() where !rivals[index].wrecked {
+                rivals[index].position += rivals[index].velocity * ahead
+            }
+            rivalsTick = tick
         }
-        return cars
+        return rivals
     }
 
     private mutating func press(_ bend: TrackEngine.RailBend) {

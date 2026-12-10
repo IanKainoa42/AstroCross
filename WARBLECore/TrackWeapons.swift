@@ -518,7 +518,8 @@ public extension TrackEngine {
         phase: RacePhase,
         arms: inout ShipArms,
         weaponsCold: Bool,
-        field: [CarState]
+        field: [CarState],
+        contacts: Bool = false
     ) -> SettledShip {
         // On the grid nothing moves; the host's step does not integrate either.
         guard phase != .countdown else { return SettledShip(car: ship) }
@@ -582,7 +583,12 @@ public extension TrackEngine {
                 arms.rope = nil
             }
         }
-        guard !ship.wrecked else { return SettledShip(car: flown, events: events) }
+        // Ship contact comes after the hauls and before the rails, as in
+        // the host's step: with `contacts`, this ship leans on and is pushed
+        // by the field it was given, and the field it pushed comes back.
+        var pushed = field
+        if contacts { predictShipContacts(&flown, field: &pushed, track: track, configuration: configuration) }
+        guard !ship.wrecked else { return SettledShip(car: flown, events: events, field: contacts ? pushed : []) }
         var settled = settle(
             flown,
             index: 0,
@@ -604,6 +610,7 @@ public extension TrackEngine {
             arms.rope = nil
         }
         settled.events = events + settled.events
+        if contacts { settled.field = pushed }
         return settled
     }
 }
