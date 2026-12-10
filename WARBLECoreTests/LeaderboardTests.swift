@@ -30,6 +30,7 @@ import simd
             "astrocross.bestlap.soggygram",
             "astrocross.bestlap.treblecliffs.v2",
             "astrocross.bestlap.warble.v2",
+            "astrocross.bestlap.warpular",
             "astrocross.bestlap.wetzel.v2",
             "astrocross.bestlap.whoopyard",
             "astrocross.bestlap.wigglywoo",
