@@ -81,6 +81,13 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// Sprint straights: the clock runs full speed while every pilot is on
     /// a long straight; slow motion everywhere else.
     public var sprintStraights: Bool
+    /// How firmly a thrown ship is steered along its jump's curve
+    /// (`TrackConfiguration.tossCurveYaw`, per second); 0 is off. The host's
+    /// value rides seating and GO so every board flies the same jump.
+    public var jumpGuidance: Double
+    /// How far off the curve a ship still counts as flying it
+    /// (`TrackConfiguration.tossCurveReach`); 0 is off.
+    public var jumpGuidanceReach: Double
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -122,7 +129,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         counterTurnBoostDuration: Double = 0.9,
         onlineFrameRate: Int = OnlineFrameRate.defaultValue,
         raceSpeed: Double = TrackTuningSnapshot.defaultRaceSpeed,
-        sprintStraights: Bool = true
+        sprintStraights: Bool = true,
+        jumpGuidance: Double = TrackTuningSnapshot.defaultJumpGuidance,
+        jumpGuidanceReach: Double = TrackTuningSnapshot.defaultJumpGuidanceReach
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -164,6 +173,25 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.onlineFrameRate = OnlineFrameRate.clamped(onlineFrameRate)
         self.raceSpeed = Self.clampedRaceSpeed(raceSpeed)
         self.sprintStraights = sprintStraights
+        self.jumpGuidance = Self.clampedJumpGuidance(jumpGuidance)
+        self.jumpGuidanceReach = Self.clampedJumpGuidanceReach(jumpGuidanceReach)
+    }
+
+    /// A light pull along a jump's curve. 14 (build 150) dragged ships into
+    /// the far wall; 1.5 keeps race times within about 5% of build 149.
+    public static let defaultJumpGuidance = 1.5
+    public static let jumpGuidanceRange: ClosedRange<Double> = 0 ... 14
+    public static let defaultJumpGuidanceReach = 0.3
+    public static let jumpGuidanceReachRange: ClosedRange<Double> = 0 ... 0.6
+
+    public static func clampedJumpGuidance(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultJumpGuidance }
+        return min(max(value, jumpGuidanceRange.lowerBound), jumpGuidanceRange.upperBound)
+    }
+
+    public static func clampedJumpGuidanceReach(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultJumpGuidanceReach }
+        return min(max(value, jumpGuidanceReachRange.lowerBound), jumpGuidanceReachRange.upperBound)
     }
 
     public static let defaultRaceSpeed = 0.7
@@ -236,6 +264,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         // is the ground truth"). `sprintStraights` stays in the snapshot so
         // the wire and saved settings keep their shape, but nothing reads it.
         configuration.sprintStraights = true
+        // Rides the host's tuning online, like the race speed.
+        configuration.tossCurveYaw = Self.clampedJumpGuidance(jumpGuidance)
+        configuration.tossCurveReach = Self.clampedJumpGuidanceReach(jumpGuidanceReach)
         return configuration
     }
 }
@@ -286,6 +317,8 @@ public final class TrackTuningStore {
     public var onlineFrameRate: Int { didSet { defaults.set(onlineFrameRate, forKey: Keys.onlineFrameRate) } }
     public var raceSpeed: Double { didSet { defaults.set(raceSpeed, forKey: Keys.raceSpeed) } }
     public var sprintStraights: Bool { didSet { defaults.set(sprintStraights, forKey: Keys.sprintStraights) } }
+    public var jumpGuidance: Double { didSet { defaults.set(jumpGuidance, forKey: Keys.jumpGuidance) } }
+    public var jumpGuidanceReach: Double { didSet { defaults.set(jumpGuidanceReach, forKey: Keys.jumpGuidanceReach) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -330,6 +363,8 @@ public final class TrackTuningStore {
         static let onlineFrameRate = "warble.onlineFrameRate1"
         static let raceSpeed = "warble.raceSpeed1"
         static let sprintStraights = "warble.sprintStraights1"
+        static let jumpGuidance = "warble.jumpGuidance1"
+        static let jumpGuidanceReach = "warble.jumpGuidanceReach1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -379,6 +414,8 @@ public final class TrackTuningStore {
         onlineFrameRate = OnlineFrameRate.clamped(defaults.object(forKey: Keys.onlineFrameRate) as? Int ?? fallback.onlineFrameRate)
         raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(read(Keys.raceSpeed, fallback.raceSpeed))
         sprintStraights = defaults.object(forKey: Keys.sprintStraights) as? Bool ?? fallback.sprintStraights
+        jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(read(Keys.jumpGuidance, fallback.jumpGuidance))
+        jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(read(Keys.jumpGuidanceReach, fallback.jumpGuidanceReach))
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -422,7 +459,9 @@ public final class TrackTuningStore {
             counterTurnBoostDuration: counterTurnBoostDuration,
             onlineFrameRate: onlineFrameRate,
             raceSpeed: raceSpeed,
-            sprintStraights: sprintStraights
+            sprintStraights: sprintStraights,
+            jumpGuidance: jumpGuidance,
+            jumpGuidanceReach: jumpGuidanceReach
         )
     }
 
@@ -468,5 +507,7 @@ public final class TrackTuningStore {
         onlineFrameRate = fallback.onlineFrameRate
         raceSpeed = fallback.raceSpeed
         sprintStraights = fallback.sprintStraights
+        jumpGuidance = fallback.jumpGuidance
+        jumpGuidanceReach = fallback.jumpGuidanceReach
     }
 }

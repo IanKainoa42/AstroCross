@@ -153,6 +153,9 @@ public enum OnlineSeating {
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
         race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
         race.sprintStraights = tuning.sprintStraights
+        // The host's jump guidance: a guest steers its own prediction with it.
+        race.jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(tuning.jumpGuidance)
+        race.jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(tuning.jumpGuidanceReach)
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race

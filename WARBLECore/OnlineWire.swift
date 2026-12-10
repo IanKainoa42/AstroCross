@@ -219,6 +219,10 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// `bermCushionRate`), the berm hold is doubled, and the race clock
     /// spreads mild bends apart from tight ones (`sprintContrast`). An older
     /// peer would strike harder and run a different clock.
+    /// 80: the race tuning carries the host's jump guidance
+    /// (`jumpGuidance`, `jumpGuidanceReach`), so every board steers a thrown
+    /// ship along its jump with the same pull. An older peer cannot decode
+    /// the extra keys.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
