@@ -511,6 +511,9 @@ final class TrackScene: SKScene {
             var dirty = true
             /// A bake is on the queue; the next look waits for it.
             var baking = false
+            /// The smooth shading of the outside berm faces in this chunk
+            /// (`TrackSceneBermWall`), painted under the nodes' strokes.
+            var bermWall: BermWallWash?
             init(z: CGFloat, _ nodes: [SKShapeNode]) {
                 self.nodes = nodes
                 sprite.zPosition = z

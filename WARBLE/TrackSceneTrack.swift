@@ -894,12 +894,10 @@ extension TrackScene {
         let hairpinMoundPath = CGMutablePath()
         let bankLipPath = CGMutablePath()
         let bankMoundPath = CGMutablePath()
-        let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
         let bermFootPath = CGMutablePath()
         let bermDropPath = CGMutablePath()
         let bermEdgePath = CGMutablePath()
-        let bermContourPath = CGMutablePath()
-        let bermRamp = (0 ..< 4).map { _ in CGMutablePath() }
+        var wallQuads: [BermFaceQuad] = []
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
@@ -956,29 +954,23 @@ extension TrackScene {
                 bankMoundPath.closeSubpath()
             }
             for stretch in Self.runs(of: run.filter { !hairpin($0) && !banked($0) }) {
-                var first = stretch[0], last = stretch[stretch.count - 1]
-                while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
-                while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
-                bermMoundPath.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
-                bermMoundPath.closeSubpath()
-                bermCrestPath.addLines(between: stretch.map { insideFace($0, 0.6) })
+                // The face itself is the smooth wash (`bermWall`); only the
+                // shadows at its foot and beyond its lip and the lit edge
+                // near the lip are stroked.
                 bermFootPath.addLines(between: stretch.map { insideFace($0, 1) })
                 bermDropPath.addLines(between: stretch.map { insideFace($0, -0.12) })
                 bermEdgePath.addLines(between: stretch.map { insideFace($0, 0.07) })
-                for share in [0.33, 0.66] {
-                    bermContourPath.addLines(between: stretch.map { insideFace($0, share) })
-                }
-                for (band, path) in bermRamp.enumerated() {
-                    let share = Double(4 - band) / 4
-                    path.addLines(between: stretch.map { rail(side, $0) } + stretch.reversed().map { insideFace($0, share) })
-                    path.closeSubpath()
-                }
-                for (band, path) in bermBands.enumerated() {
-                    let share = Double(3 - band) / 3
-                    let outer = stretch.map { rail(side, $0) }
-                    let inner = stretch.reversed().map { insideFace($0, share) }
-                    path.addLines(between: outer + inner)
-                    path.closeSubpath()
+                // One quad a sample, each owned by the chunk its first
+                // sample is in, so neighbouring chunks' washes meet without
+                // overlapping or leaving a gap.
+                for (i, j) in zip(stretch, stretch.dropFirst()) where i >= start && i < end {
+                    wallQuads.append(BermFaceQuad(
+                        railA: rail(side, i), railB: rail(side, j),
+                        footA: insideFace(i, 1), footB: insideFace(j, 1),
+                        bermA: track.berm(side, at: wrap(i)), bermB: track.berm(side, at: wrap(j)),
+                        endA: !track.isBermed(side, at: wrap(i - 1)),
+                        endB: !track.isBermed(side, at: wrap(j + 1))
+                    ))
                 }
             }
         }
@@ -986,15 +978,13 @@ extension TrackScene {
         chunk.bermFoot.path = bermFootPath
         chunk.bermDrop.path = bermDropPath
         chunk.bermEdge.path = bermEdgePath
-        chunk.bermContours.path = bermContourPath
-        for (node, path) in zip(chunk.bermRamp, bermRamp) { node.path = path }
         chunk.bermCrest.path = bermCrestPath
         chunk.bermMound.path = bermMoundPath
         chunk.hairpinLip.path = hairpinLipPath
         chunk.hairpinMound.path = hairpinMoundPath
         chunk.bankLip.path = bankLipPath
         chunk.bankMound.path = bankMoundPath
-        for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
+        chunk.rails.bermWall = wallQuads.isEmpty ? nil : bermWallWash(wallQuads)
 
         // Gravity slopes: the pull is the same across the whole road, so the
         // glow always covers it edge to edge. Strength shows as intensity:
@@ -1141,6 +1131,8 @@ extension TrackScene {
         painting.dirty = false
         let sprite = painting.sprite
         var frame = CGRect.null
+        let wall = painting.bermWall
+        if let wall { frame = frame.union(wall.bounds) }
         let brushes: [Brush] = painting.nodes.compactMap { node in
             guard let path = node.path, !path.isEmpty else { return nil }
             let fill = node.fillColor.cgColor
@@ -1164,7 +1156,7 @@ extension TrackScene {
         painting.baking = true
         let generation = bakeGeneration
         Task.detached(priority: .userInitiated) { [weak painting, weak sprite, weak self] in
-            let image = Self.paint(brushes, in: frame, scale: scale)
+            let image = Self.paint(brushes, in: frame, scale: scale, wall: wall)
             await MainActor.run {
                 guard let self, self.bakeGeneration == generation else { return }
                 painting?.baking = false
@@ -1179,7 +1171,7 @@ extension TrackScene {
     /// Strokes and fills `brushes` in order into a bitmap covering `frame`,
     /// `scale` pixels to the point. Core Graphics and SpriteKit both put y
     /// up, so the image lands on the sprite the way it was drawn.
-    nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat) -> CGImage? {
+    nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat, wall: BermWallWash? = nil) -> CGImage? {
         let width = Int((frame.width * scale).rounded(.up))
         let height = Int((frame.height * scale).rounded(.up))
         guard width > 0, height > 0,
@@ -1193,6 +1185,7 @@ extension TrackScene {
         context.translateBy(x: -frame.minX, y: -frame.minY)
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
+        if let wall { paintBermWall(wall, into: context, frame: frame, scale: scale) }
         for brush in brushes {
             if let fill = brush.fill {
                 context.setFillColor(fill)
@@ -1577,5 +1570,178 @@ extension TrackScene {
         // line runs across it; and up on the deck if the line is on one.
         line.zPosition = 6.5 + Self.lift(track.tier(0))
         trackLayer.addChild(line)
+    }
+}
+extension TrackScene {
+    /// One quad of an outside berm's face, between two samples: the rail
+    /// (the lip, `u` = 1) and the foot of the face (`u` = 0) at each end,
+    /// and how strongly the berm stands there (`berm`, 0...1).
+    struct BermFaceQuad: Sendable {
+        var railA: CGPoint
+        var railB: CGPoint
+        var footA: CGPoint
+        var footB: CGPoint
+        var bermA: Double
+        var bermB: Double
+        /// The berm itself ends here (not a chunk seam): fade the cut.
+        var endA: Bool
+        var endB: Bool
+    }
+
+    /// The smooth shading of every outside berm face in a chunk, painted
+    /// pixel by pixel into the rails painting so there are no band edges
+    /// across the face and no seams where one chunk meets the next.
+    struct BermWallWash: @unchecked Sendable {
+        var quads: [BermFaceQuad]
+        /// Premultiplied RGBA, 0...1: the face at its foot and at its lip.
+        var foot: SIMD4<Float>
+        var lip: SIMD4<Float>
+        /// Points: how long a cut at a berm's own end takes to fade.
+        var endFade: CGFloat
+
+        var bounds: CGRect {
+            var rect = CGRect.null
+            for quad in quads {
+                for p in [quad.railA, quad.railB, quad.footA, quad.footB] {
+                    rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
+                }
+            }
+            return rect
+        }
+    }
+}
+
+extension TrackScene {
+    /// The colours of the wall's face: dark at its foot, where it meets
+    /// the road and its shadow lies, brightening up to the lip. Opaque, so
+    /// two chunks' washes can never double up along a seam.
+    func bermWallWash(_ quads: [BermFaceQuad]) -> BermWallWash {
+        func rgba(_ colour: SKColor) -> SIMD4<Float> {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return SIMD4(Float(r * a), Float(g * a), Float(b * a), Float(a))
+        }
+        let road = Self.tarmac
+        let berm = Self.bermBankColor
+        let foot = Self.blend(road, berm, 0.55)
+        let lip = FeatureInk.lifted(berm, by: 0.42)
+        return BermWallWash(
+            quads: quads,
+            foot: rgba(foot),
+            lip: rgba(Self.blend(lip, .white, 0.12)),
+            endFade: 0.12 * pointsPerUnit
+        )
+    }
+
+    /// Paints the wall faces pixel by pixel. Each pixel finds the quad it
+    /// is in and how far up the face it sits (`u`), and takes a curved
+    /// share of the way from the foot's shade to the lip's: slow to rise
+    /// off the foot, steepening toward the lip, the way a quarter-pipe
+    /// does. The foot and lip edges get coverage antialiasing from the
+    /// distance to them in pixels; joins between quads along the track are
+    /// split exactly between them, so no seam shows, and a berm's own ends
+    /// fade out over a short stretch.
+    nonisolated static func paintBermWall(_ wall: BermWallWash, into context: CGContext, frame: CGRect, scale: CGFloat) {
+        guard let data = context.data, !wall.quads.isEmpty else { return }
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let bytesPerRow = context.bytesPerRow
+        let width = context.width, height = context.height
+        let quads = wall.quads
+        // Pixel bounds of each quad, grown by a pixel for the fringe.
+        let boxes: [CGRect] = quads.map { q in
+            var r = CGRect.null
+            for p in [q.railA, q.railB, q.footA, q.footB] { r = r.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
+            return r.insetBy(dx: -2 / scale, dy: -2 / scale)
+        }
+        let fade = max(Double(wall.endFade), 1e-6)
+        for row in 0 ..< height {
+            let y = frame.maxY - (CGFloat(row) + 0.5) / scale
+            for column in 0 ..< width {
+                let x = frame.minX + (CGFloat(column) + 0.5) / scale
+                let p = CGPoint(x: x, y: y)
+                for (index, quad) in quads.enumerated() where boxes[index].contains(p) {
+                    guard let hit = faceCoordinates(of: p, in: quad, margin: 2 / Double(scale) / max(quadLength(quad), 1e-6)) else { continue }
+                    let s = hit.s, u = hit.u
+                    // Along the track: half-open, so the join between two
+                    // quads belongs to exactly one of them.
+                    let afterA = s >= 0 || quad.endA
+                    let beforeB = s < 1 || quad.endB
+                    guard afterA, beforeB else { continue }
+                    // Distances in pixels across the face, positive inside.
+                    let faceWidth = hit.faceWidth
+                    let along = hit.alongLength
+                    let fromFoot = u * faceWidth * Double(scale)
+                    let fromLip = (1 - u) * faceWidth * Double(scale)
+                    var coverage = clamp01(min(fromFoot, fromLip) + 0.5)
+                    if quad.endA { coverage *= clamp01(s * along / fade + 0.5) }
+                    if quad.endB { coverage *= clamp01((1 - s) * along / fade + 0.5) }
+                    guard coverage > 0.002 else { continue }
+                    let berm = min(1, max(0, quad.bermA + (quad.bermB - quad.bermA) * s))
+                    // Curved rise: a parabola in u, the bowl's own profile.
+                    let uc = min(1, max(0, u))
+                    let t = Float(uc * uc * 0.7 + uc * 0.3)
+                    let strength = Float(coverage * berm)
+                    var colour: SIMD4<Float> = wall.foot + (wall.lip - wall.foot) * t
+                    colour *= strength
+                    let offset = row * bytesPerRow + column * 4
+                    // Source over, premultiplied.
+                    let keep = 1 - colour.w
+                    for c in 0 ..< 3 {
+                        let dst = Float(pixels[offset + c]) / 255
+                        pixels[offset + c] = UInt8(min(255, max(0, (colour[c] + dst * keep) * 255 + 0.5)))
+                    }
+                    let dstA = Float(pixels[offset + 3]) / 255
+                    pixels[offset + 3] = UInt8(min(255, max(0, (colour.w + dstA * keep) * 255 + 0.5)))
+                    break
+                }
+            }
+        }
+    }
+
+    nonisolated static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
+
+    nonisolated static func quadLength(_ q: BermFaceQuad) -> Double {
+        let a = SIMD2(Double(q.footB.x - q.footA.x), Double(q.footB.y - q.footA.y))
+        return simd_length(a)
+    }
+
+    /// `s` along and `u` across the face for `p`, with the face's width and
+    /// the length along the track at that `u`, in points. Nil outside the
+    /// quad grown by `margin` (in s and u).
+    nonisolated static func faceCoordinates(of p: CGPoint, in q: BermFaceQuad, margin: Double) -> (s: Double, u: Double, faceWidth: Double, alongLength: Double)? {
+        func v(_ a: CGPoint) -> SIMD2<Double> { SIMD2(Double(a.x), Double(a.y)) }
+        let fa = v(q.footA), fb = v(q.footB), ra = v(q.railA), rb = v(q.railB)
+        let b = fb - fa, c = ra - fa, d = rb - ra - fb + fa
+        let e = v(p) - fa
+        func cross(_ m: SIMD2<Double>, _ n: SIMD2<Double>) -> Double { m.x * n.y - m.y * n.x }
+        let k2 = cross(b, d)
+        let k1 = cross(b, c) - cross(e, d)
+        let k0 = -cross(e, c)
+        var roots: [Double] = []
+        if abs(k2) < 1e-9 {
+            if abs(k1) > 1e-12 { roots.append(-k0 / k1) }
+        } else {
+            let disc = k1 * k1 - 4 * k2 * k0
+            guard disc >= 0 else { return nil }
+            let r = disc.squareRoot()
+            roots.append((-k1 + r) / (2 * k2))
+            roots.append((-k1 - r) / (2 * k2))
+        }
+        for s in roots where s >= -margin && s <= 1 + margin {
+            let denom = c + s * d
+            let u: Double
+            if abs(denom.x) > abs(denom.y), abs(denom.x) > 1e-12 {
+                u = (e.x - s * b.x) / denom.x
+            } else if abs(denom.y) > 1e-12 {
+                u = (e.y - s * b.y) / denom.y
+            } else {
+                continue
+            }
+            guard u >= -margin, u <= 1 + margin else { continue }
+            let faceWidth = simd_length(denom)
+            let alongLength = simd_length(b + u * d)
+            return (s, u, faceWidth, alongLength)
+        }
+        return nil
     }
 }
