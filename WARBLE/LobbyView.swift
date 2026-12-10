@@ -50,6 +50,8 @@ struct LobbyView: View {
                     // the first time the engine, bots and replay ran.
                     Task.detached(priority: .utility) { SimPrewarm.run() }
                     await TrackScenePrewarm.scenery(size: geo.size, scale: TrackScenePrewarm.displayScale)
+                    // After the sky and stars, so the lobby's own frames come first.
+                    TrackScenePrewarm.pipelines()
                 }
             }
         }
