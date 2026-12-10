@@ -24,6 +24,7 @@ extension RailShapeEditor {
         case .berms:
             if bermStart == nil, let berm = bermUnder(point, view) {
                 selectedBerm = selectedBerm == berm ? nil : berm
+                if selectedBerm != nil { FeedbackCenter.shared.tap() }
                 return
             }
             guard let mark = nearestRail(to: point, view) else {
@@ -356,6 +357,40 @@ extension RailShapeEditor {
                 selectedSlope = nil
                 FeedbackCenter.shared.controlPressed()
             }
+        }
+    }
+
+    /// A painted berm's band, rail to the foot of its bowl, filled and
+    /// outlined in the berm violet.
+    func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat) {
+        let stretch = blueprint.berms[number]
+        let side = stretch.side
+        let share = min(1, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+        let count = track.samples.count
+        let samples = track.samples.indices.filter { track.tier($0) >= 0 && covers(stretch, track.samples[$0].arcLength) }
+        guard samples.count >= 2 else { return }
+        func rail(_ i: Int) -> CGPoint { view.screen(track.railPoint(side, index: i % count)) }
+        func foot(_ i: Int) -> CGPoint {
+            let inward = -track.samples[i % count].normal * side.sign
+            let reach = track.halfWidth(side, index: i % count) * share
+            return view.screen(track.railPoint(side, index: i % count) + inward * reach)
+        }
+        // Split into runs of consecutive samples (a berm can wrap the lap).
+        var runs: [[Int]] = []
+        for i in samples {
+            if let last = runs.last?.last, i == last + 1 { runs[runs.count - 1].append(i) } else { runs.append([i]) }
+        }
+        if runs.count > 1, runs[0][0] == 0, runs[runs.count - 1].last == count - 1 {
+            let tail = runs.removeLast()
+            runs[0] = tail + runs[0].map { $0 + count }
+        }
+        for run in runs where run.count >= 1 {
+            let span = run + [run[run.count - 1] + 1]
+            var band = Path()
+            band.addLines(span.map(rail) + span.reversed().map(foot))
+            band.closeSubpath()
+            context.fill(band, with: .color(Self.violet.opacity(fill)))
+            context.stroke(band, with: .color(Self.violet.opacity(stroke)), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
         }
     }
 
@@ -1035,6 +1070,17 @@ extension RailShapeEditor {
         // Rhythm pins and their throws, up or down by the Jumps mode.
         drawJumps(in: &context, view: view)
 
+        // The berm under the pointer, and the picked one, as a lit band
+        // over the whole face, so what a tap would pick is plain to see.
+        if tool == .berms {
+            if let hover = hoveredBerm, hover != selectedBerm, blueprint.berms.indices.contains(hover) {
+                drawBermBand(hover, in: &context, view: view, fill: 0.16, stroke: 0.55, lineWidth: 1.5)
+            }
+            if let chosen = selectedBerm, blueprint.berms.indices.contains(chosen) {
+                drawBermBand(chosen, in: &context, view: view, fill: 0.34, stroke: 1, lineWidth: 2.5)
+            }
+        }
+
         // Where each painted stretch starts and ends.
         if tool == .berms {
             for stretch in blueprint.berms {
@@ -1153,6 +1199,8 @@ struct MapGestureSurface: UIViewRepresentable {
     let onPan: (UIGestureRecognizer.State, CGPoint, CGSize) -> Void
     let onPinch: (UIGestureRecognizer.State, CGFloat, CGPoint) -> Void
     let onScroll: (UIGestureRecognizer.State, CGSize) -> Void
+    /// Where the pointer is, or nil once it leaves (Catalyst, iPad pointer).
+    var onHover: ((CGPoint?) -> Void)? = nil
 
     func makeUIView(context: Context) -> MapGestureView {
         let view = MapGestureView()
@@ -1170,6 +1218,7 @@ struct MapGestureSurface: UIViewRepresentable {
         view.onPan = onPan
         view.onPinch = onPinch
         view.onScroll = onScroll
+        view.onHover = onHover
     }
 }
 
@@ -1179,6 +1228,7 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     var onPan: ((UIGestureRecognizer.State, CGPoint, CGSize) -> Void)?
     var onPinch: ((UIGestureRecognizer.State, CGFloat, CGPoint) -> Void)?
     var onScroll: ((UIGestureRecognizer.State, CGSize) -> Void)?
+    var onHover: ((CGPoint?) -> Void)?
 
     private var panOrigin: CGPoint = .zero
 
@@ -1200,7 +1250,8 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
-        for recognizer in [tap, hold, pan, scroll, pinch] as [UIGestureRecognizer] {
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered))
+        for recognizer in [tap, hold, pan, scroll, pinch, hover] as [UIGestureRecognizer] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -1211,6 +1262,13 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
         onTap?(recognizer.location(in: self))
+    }
+
+    @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed: onHover?(recognizer.location(in: self))
+        default: onHover?(nil)
+        }
     }
 
     @objc private func held(_ recognizer: UILongPressGestureRecognizer) {
