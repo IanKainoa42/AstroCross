@@ -401,8 +401,9 @@ final class TrackScene: SKScene {
     /// Key 2: the default zoomed in from 80% to 50% (Ian, 2026-10-30: "way higher").
     /// Key 3: a phone zooms in further, to 20% (Ian, 2026-12-03, at 35% on his
     /// iPhone: "the zoom in on the iPhone is way too little").
+    /// Key 3 default, 2026-12-10: 37% on a phone, the value Ian settled on.
     static let coverageKey = "ianMazeCoverage3"
-    static var coverageDefault: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 0.2 : 0.5 }
+    static var coverageDefault: CGFloat { CGFloat(PreferenceDefaults.mapCoverage(isPhone: UIDevice.current.userInterfaceIdiom == .phone)) }
     static let coverageRange: ClosedRange<CGFloat> = 0.12 ... 0.95
 
     var ianMazeCoverage: CGFloat {
@@ -414,7 +415,7 @@ final class TrackScene: SKScene {
     }
 
     var cameraFollowSpeed: CGFloat {
-        cameraPreference("cameraFollowSpeed", default: 6, in: 1 ... 12)
+        cameraPreference("cameraFollowSpeed", default: CGFloat(PreferenceDefaults.cameraFollowSpeed), in: 1 ... 12)
     }
 
     func cameraPreference(_ key: String, default defaultValue: CGFloat, in range: ClosedRange<CGFloat>) -> CGFloat {

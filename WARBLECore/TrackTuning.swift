@@ -74,7 +74,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var counterTurnBoostDuration: Double
     /// Online only: the render rate every board draws at, 30, 60 or 120.
     /// The host's pick rides seating and GO; solo ignores it.
-    public var onlineFrameRate: Int = OnlineFrameRate.defaultValue
+    public var onlineFrameRate: Int = OnlineFrameRate.defaultPick
     /// The race clock against real time, 0.5–1.0: the whole field flies
     /// slow motion. Physics per tick is untouched; fewer ticks go by a second.
     public var raceSpeed: Double
@@ -116,18 +116,18 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rutWearRate: Double = 0.003,
         rutGrip: Double = 0.2,
         rutDrive: Double = 0.08,
-        bermGrab: Double = 0.2,
+        bermGrab: Double = 0.6,
         bermDrive: Double = 0.22,
-        bermHold: Double = 0.8,
-        insideBermDrive: Double = 0.2,
+        bermHold: Double = 0.4,
+        insideBermDrive: Double = 0.22,
         insideBermHold: Double = 13.5,
-        insideBermSteer: Double = 6.5,
-        railHold: Double = 0.2,
-        railScrape: Double = 0.5,
+        insideBermSteer: Double = 7.0,
+        railHold: Double = 0.1,
+        railScrape: Double = 0.25,
         kickerLaunch: Double = 0.55,
         kickerDrive: Double = 0.14,
         counterTurnBoostDuration: Double = 0.9,
-        onlineFrameRate: Int = OnlineFrameRate.defaultValue,
+        onlineFrameRate: Int = OnlineFrameRate.defaultPick,
         raceSpeed: Double = TrackTuningSnapshot.defaultRaceSpeed,
         sprintStraights: Bool = true,
         jumpGuidance: Double = TrackTuningSnapshot.defaultJumpGuidance,

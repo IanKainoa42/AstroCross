@@ -41,22 +41,22 @@ final class SoundBank {
     }
 
     var masterVolume: Double {
-        get { UserDefaults.standard.object(forKey: "masterVolume2") as? Double ?? 0.6 }
+        get { UserDefaults.standard.object(forKey: "masterVolume2") as? Double ?? PreferenceDefaults.masterVolume }
         set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "masterVolume2") }
     }
 
     var engineVolume: Double {
-        get { UserDefaults.standard.object(forKey: "engineVolume2") as? Double ?? 0.35 }
+        get { UserDefaults.standard.object(forKey: "engineVolume2") as? Double ?? PreferenceDefaults.engineVolume }
         set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "engineVolume2") }
     }
 
     var sfxVolume: Double {
-        get { UserDefaults.standard.object(forKey: "sfxVolume2") as? Double ?? 0.55 }
+        get { UserDefaults.standard.object(forKey: "sfxVolume2") as? Double ?? PreferenceDefaults.sfxVolume }
         set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "sfxVolume2") }
     }
 
     var uiVolume: Double {
-        get { UserDefaults.standard.object(forKey: "uiVolume") as? Double ?? 0.90 }
+        get { UserDefaults.standard.object(forKey: "uiVolume") as? Double ?? PreferenceDefaults.uiVolume }
         set { UserDefaults.standard.set(max(0, min(1, newValue)), forKey: "uiVolume") }
     }
 

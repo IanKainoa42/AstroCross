@@ -7,12 +7,12 @@ struct PlayerSettingsView: View {
 
     // Audio & Sound
     @AppStorage("soundEnabled") private var soundEnabled = true
-    @AppStorage("masterVolume2") private var masterVolume = 0.6
-    @AppStorage("engineVolume2") private var engineVolume = 0.15
-    @AppStorage("sfxVolume2") private var sfxVolume = 0.55
-    @AppStorage("uiVolume") private var uiVolume = 0.90
+    @AppStorage("masterVolume2") private var masterVolume = PreferenceDefaults.masterVolume
+    @AppStorage("engineVolume2") private var engineVolume = PreferenceDefaults.engineVolume
+    @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
+    @AppStorage("uiVolume") private var uiVolume = PreferenceDefaults.uiVolume
     @AppStorage("haptics") private var haptics = true
-    @AppStorage("glanceHaptics") private var glanceHaptics = 1.0
+    @AppStorage("glanceHaptics") private var glanceHaptics = PreferenceDefaults.glanceHaptics
 
     // Pilot & Customization
     @AppStorage("pilotCallsign") private var pilotCallsign = ""
@@ -23,7 +23,7 @@ struct PlayerSettingsView: View {
     @AppStorage("screenShake") private var screenShake = true
     @AppStorage(TrackScene.coverageKey) private var ianMazeCoverage = Double(TrackScene.coverageDefault)
     @AppStorage("cameraFollowAmount") private var cameraFollowAmount = 1.0
-    @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = 6.0
+    @AppStorage("cameraFollowSpeed") private var cameraFollowSpeed = PreferenceDefaults.cameraFollowSpeed
 
     // Controls & Handling
     /// A new key from `steeringSensitivity`: that one ran to 2x for the old
@@ -327,19 +327,19 @@ struct PlayerSettingsView: View {
                 // Reset Defaults
                 Button("Reset All Preferences to Default", role: .destructive) {
                     soundEnabled = true
-                    masterVolume = 0.6
-                    engineVolume = 0.15
-                    sfxVolume = 0.55
-                    uiVolume = 0.90
+                    masterVolume = PreferenceDefaults.masterVolume
+                    engineVolume = PreferenceDefaults.engineVolume
+                    sfxVolume = PreferenceDefaults.sfxVolume
+                    uiVolume = PreferenceDefaults.uiVolume
                     haptics = true
-                    glanceHaptics = 1.0
+                    glanceHaptics = PreferenceDefaults.glanceHaptics
                     pilotCallsign = ""
                     playerShipColor = 0
                     speedUnit = "KM/H"
                     screenShake = true
                     ianMazeCoverage = Double(TrackScene.coverageDefault)
                     cameraFollowAmount = 1
-                    cameraFollowSpeed = 6
+                    cameraFollowSpeed = PreferenceDefaults.cameraFollowSpeed
                     steeringStrength = 1.0
                     autoThrust = false
                     invertSteering = false
