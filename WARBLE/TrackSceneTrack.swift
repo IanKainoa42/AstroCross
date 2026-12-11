@@ -535,8 +535,9 @@ extension TrackScene {
         chunk.laneDividers.zPosition = 1.1
 
         // Motocross center berm ridges for inside banking
-        chunk.centerBermMound.fillColor = Self.centerBermGlow.withAlphaComponent(0.10)
-        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.14)
+        // A rut reads as sunk into the road: a dark floor with a lit edge.
+        chunk.centerBermMound.fillColor = SKColor(white: 0, alpha: 0.26)
+        chunk.centerBermMound.strokeColor = Self.centerBermGlow.withAlphaComponent(0.30)
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
@@ -580,7 +581,26 @@ extension TrackScene {
             node.zPosition = 2.5 + CGFloat(band) * 0.01
         }
 
-        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.16)
+        // The bowl as a wall coming up off the screen: dark at its foot,
+        // lighter and lighter up the face, a bright lip edge on top.
+        chunk.bermFoot.strokeColor = SKColor(white: 0, alpha: 0.32)
+        chunk.bermFoot.lineWidth = stroke(0.05, atLeast: 4)
+        chunk.bermFoot.lineCap = .round
+        chunk.bermDrop.strokeColor = SKColor(white: 0, alpha: 0.5)
+        chunk.bermDrop.lineWidth = stroke(0.07, atLeast: 5)
+        chunk.bermDrop.lineCap = .round
+        for node in chunk.bermRamp {
+            node.fillColor = FeatureInk.lifted(Self.bermBankColor, by: 0.3).withAlphaComponent(0.10)
+        }
+        chunk.bermContours.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.35).withAlphaComponent(0.24)
+        chunk.bermContours.lineWidth = stroke(0.006, atLeast: 0.7)
+        chunk.bermContours.lineCap = .round
+        chunk.bermEdge.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.5).withAlphaComponent(0.8)
+        chunk.bermEdge.lineWidth = stroke(0.011 * Self.weight(.berm), atLeast: 1.2)
+        chunk.bermEdge.lineCap = .round
+        chunk.bermEdge.lineJoin = .round
+
+        chunk.bermMound.fillColor = Self.bermBankColor.withAlphaComponent(0.22)
         chunk.bermMound.strokeColor = Self.bermBankColor.withAlphaComponent(0.12)
         chunk.bermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.bermMound.lineJoin = .round
@@ -591,7 +611,7 @@ extension TrackScene {
         chunk.bermCrest.lineJoin = .round
         chunk.bermCrest.zPosition = 4.1
 
-        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.4)
+        chunk.bermLip.strokeColor = Self.bermLipColor.withAlphaComponent(0.9)
         chunk.bermLip.lineWidth = stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm))
         chunk.bermLip.lineCap = .round
         chunk.bermLip.zPosition = 4.2
@@ -813,6 +833,7 @@ extension TrackScene {
         let count = track.samples.count
         let start = spans[index].lowerBound
         let end = spans[index].upperBound
+        let tapers = Self.bermEndTapers(on: track)
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
         func rail(_ side: RailSide, _ i: Int) -> CGPoint {
             point(track.railPoint(side, index: wrap(i), deformation: deformation))
@@ -874,7 +895,10 @@ extension TrackScene {
         let hairpinMoundPath = CGMutablePath()
         let bankLipPath = CGMutablePath()
         let bankMoundPath = CGMutablePath()
-        let bermBands = (0 ..< 3).map { _ in CGMutablePath() }
+        let bermFootPath = CGMutablePath()
+        let bermDropPath = CGMutablePath()
+        let bermEdgePath = CGMutablePath()
+        var wallQuads: [BermFaceQuad] = []
         for side in RailSide.allCases {
             // Only where it is painted: the hold eases on past the ends.
             let run = (start ... end).filter { track.isBermed(side, at: wrap($0)) }
@@ -882,8 +906,8 @@ extension TrackScene {
             // plain berm, as it rides.
             func banked(_ i: Int) -> Bool { track.bankTurn[wrap(i)] != 0 }
             func hairpin(_ i: Int) -> Bool { track.inHairpin[wrap(i)] && track.hairpinHill[wrap(i)] != 0 }
-            for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) {
-                let path = banked(i) ? bankLipPath : hairpin(i) ? hairpinLipPath : bermLipPath
+            for i in run where i < end && track.isBermed(side, at: wrap(i + 1)) && (banked(i) || hairpin(i)) {
+                let path = banked(i) ? bankLipPath : hairpinLipPath
                 path.move(to: rail(side, i))
                 path.addLine(to: rail(side, i + 1))
             }
@@ -896,12 +920,27 @@ extension TrackScene {
                 let centre = point(track.railPoint(side, index: wrap(i), deformation: deformation) + inward(i) * (bank * Self.ledDotDepth))
                 bermCrestPath.addEllipse(in: CGRect(x: centre.x - r, y: centre.y - r, width: 2 * r, height: 2 * r))
             }
+            // The face reaches in as far as the bowl does (`bowlFace`), so
+            // what is drawn as the wall is what a ship climbs.
             func bank(_ i: Int) -> Double {
-                track.halfWidth(side, index: wrap(i)) * 0.72 * track.berm(side, at: wrap(i))
+                let index = wrap(i)
+                let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+                return track.halfWidth(side, index: index) * share * track.berm(side, at: index)
             }
             func insideFace(_ i: Int, _ share: Double) -> CGPoint {
                 point(track.railPoint(side, index: wrap(i), deformation: deformation)
                     + inward(i) * (bank(i) * share))
+            }
+            // The wall's own share at each sample: 1 in the middle, easing
+            // to 0 at the berm's ends, so it grows out of the track edge.
+            func form(_ i: Int) -> Double { tapers[side]?[wrap(i)] ?? 1 }
+            func formedFoot(_ i: Int) -> CGPoint { insideFace(i, form(i)) }
+            /// One point outward past the rail, in scene points: the scale
+            /// for the drop shadow beyond the lip.
+            func outwardStep(_ side: RailSide, _ i: Int) -> CGPoint {
+                let railPoint = track.railPoint(side, index: wrap(i), deformation: deformation)
+                let out = track.railPoint(side, index: wrap(i), deformation: deformation) - inward(i)
+                return CGPoint(x: point(out).x - point(railPoint).x, y: point(out).y - point(railPoint).y)
             }
             // A curved quarter-pipe face rises from the low line to the lip.
             // The layered bands are the visible cross-section of the riding
@@ -927,29 +966,38 @@ extension TrackScene {
                 bankMoundPath.closeSubpath()
             }
             for stretch in Self.runs(of: run.filter { !hairpin($0) && !banked($0) }) {
-                var first = stretch[0], last = stretch[stretch.count - 1]
-                while first > stretch[0] - count, track.isBermed(side, at: wrap(first - 1)) { first -= 1 }
-                while last < stretch[stretch.count - 1] + count, track.isBermed(side, at: wrap(last + 1)) { last += 1 }
-                bermMoundPath.addLines(between: stretch.map { insideFace($0, 1) } + stretch.reversed().map { rail(side, $0) })
-                bermMoundPath.closeSubpath()
-                bermCrestPath.addLines(between: stretch.map { insideFace($0, 0.6) })
-                for (band, path) in bermBands.enumerated() {
-                    let share = Double(3 - band) / 3
-                    let outer = stretch.map { rail(side, $0) }
-                    let inner = stretch.reversed().map { insideFace($0, share) }
-                    path.addLines(between: outer + inner)
-                    path.closeSubpath()
+                // The face itself is the smooth wash (`bermWall`); only the
+                // shadows at its foot and beyond its lip and the lit edge
+                // near the lip are stroked.
+                // Foot shadow, outer drop shadow and the lit edge are part
+                // of the wash now, so they taper with the wall at its ends.
+                // One quad a sample, each owned by the chunk its first
+                // sample is in, so neighbouring chunks' washes meet without
+                // overlapping or leaving a gap.
+                for (i, j) in zip(stretch, stretch.dropFirst()) where i >= start && i < end {
+                    wallQuads.append(BermFaceQuad(
+                        railA: rail(side, i), railB: rail(side, j),
+                        footA: formedFoot(i), footB: formedFoot(j),
+                        bermA: track.berm(side, at: wrap(i)), bermB: track.berm(side, at: wrap(j)),
+                        endA: !track.isBermed(side, at: wrap(i - 1)),
+                        endB: !track.isBermed(side, at: wrap(j + 1)),
+                        formA: form(i), formB: form(j),
+                        outwardA: outwardStep(side, i), outwardB: outwardStep(side, j)
+                    ))
                 }
             }
         }
         chunk.bermLip.path = bermLipPath
+        chunk.bermFoot.path = bermFootPath
+        chunk.bermDrop.path = bermDropPath
+        chunk.bermEdge.path = bermEdgePath
         chunk.bermCrest.path = bermCrestPath
         chunk.bermMound.path = bermMoundPath
         chunk.hairpinLip.path = hairpinLipPath
         chunk.hairpinMound.path = hairpinMoundPath
         chunk.bankLip.path = bankLipPath
         chunk.bankMound.path = bankMoundPath
-        for (node, path) in zip(chunk.bermBands, bermBands) { node.path = path }
+        chunk.rails.bermWall = wallQuads.isEmpty ? nil : bermWallWash(wallQuads)
 
         // Gravity slopes: the pull is the same across the whole road, so the
         // glow always covers it edge to edge. Strength shows as intensity:
@@ -1096,6 +1144,8 @@ extension TrackScene {
         painting.dirty = false
         let sprite = painting.sprite
         var frame = CGRect.null
+        let wall = painting.bermWall
+        if let wall { frame = frame.union(wall.bounds) }
         let brushes: [Brush] = painting.nodes.compactMap { node in
             guard let path = node.path, !path.isEmpty else { return nil }
             let fill = node.fillColor.cgColor
@@ -1119,7 +1169,7 @@ extension TrackScene {
         painting.baking = true
         let generation = bakeGeneration
         Task.detached(priority: .userInitiated) { [weak painting, weak sprite, weak self] in
-            let image = Self.paint(brushes, in: frame, scale: scale)
+            let image = Self.paint(brushes, in: frame, scale: scale, wall: wall)
             await MainActor.run {
                 guard let self, self.bakeGeneration == generation else { return }
                 painting?.baking = false
@@ -1134,7 +1184,7 @@ extension TrackScene {
     /// Strokes and fills `brushes` in order into a bitmap covering `frame`,
     /// `scale` pixels to the point. Core Graphics and SpriteKit both put y
     /// up, so the image lands on the sprite the way it was drawn.
-    nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat) -> CGImage? {
+    nonisolated static func paint(_ brushes: [Brush], in frame: CGRect, scale: CGFloat, wall: BermWallWash? = nil) -> CGImage? {
         let width = Int((frame.width * scale).rounded(.up))
         let height = Int((frame.height * scale).rounded(.up))
         guard width > 0, height > 0,
@@ -1148,6 +1198,7 @@ extension TrackScene {
         context.translateBy(x: -frame.minX, y: -frame.minY)
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
+        if let wall { paintBermWall(wall, into: context, frame: frame, scale: scale) }
         for brush in brushes {
             if let fill = brush.fill {
                 context.setFillColor(fill)
@@ -1532,5 +1583,303 @@ extension TrackScene {
         // line runs across it; and up on the deck if the line is on one.
         line.zPosition = 6.5 + Self.lift(track.tier(0))
         trackLayer.addChild(line)
+    }
+}
+extension TrackScene {
+    /// One quad of an outside berm's face, between two samples: the rail
+    /// (the lip, `u` = 1) and the foot of the face (`u` = 0) at each end,
+    /// and how strongly the berm stands there (`berm`, 0...1).
+    struct BermFaceQuad: Sendable {
+        var railA: CGPoint
+        var railB: CGPoint
+        var footA: CGPoint
+        var footB: CGPoint
+        var bermA: Double
+        var bermB: Double
+        /// The berm itself ends here (not a chunk seam): fade the cut.
+        var endA: Bool
+        var endB: Bool
+        /// How formed the wall is at each end, 0 at a berm's end to 1.
+        var formA: Double = 1
+        var formB: Double = 1
+        /// One track unit outward past the rail, in scene points.
+        var outwardA: CGPoint = .zero
+        var outwardB: CGPoint = .zero
+    }
+
+    /// The smooth shading of every outside berm face in a chunk, painted
+    /// pixel by pixel into the rails painting so there are no band edges
+    /// across the face and no seams where one chunk meets the next.
+    struct BermWallWash: @unchecked Sendable {
+        var quads: [BermFaceQuad]
+        /// Premultiplied RGBA, 0...1: the face at its foot and at its lip.
+        var foot: SIMD4<Float>
+        var lip: SIMD4<Float>
+        /// Track units: how far the drop shadow reaches beyond the lip.
+        var dropReach: CGFloat
+        /// Points: the foot shadow's width on the face, and the bright
+        /// lip line's width.
+        var footShadow: CGFloat
+        var lipWidth: CGFloat
+        /// Premultiplied bright lip colour.
+        var brightLip: SIMD4<Float>
+
+        var bounds: CGRect {
+            var rect = CGRect.null
+            for quad in quads {
+                for p in [quad.railA, quad.railB, quad.footA, quad.footB] {
+                    rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
+                }
+                for (rail, out) in [(quad.railA, quad.outwardA), (quad.railB, quad.outwardB)] {
+                    let far = CGPoint(x: rail.x + out.x * dropReach * 1.2, y: rail.y + out.y * dropReach * 1.2)
+                    rect = rect.union(CGRect(x: far.x, y: far.y, width: 0, height: 0))
+                }
+            }
+            return rect
+        }
+    }
+}
+
+extension TrackScene {
+    /// The colours of the wall's face: dark at its foot, where it meets
+    /// the road and its shadow lies, brightening up to the lip. Opaque, so
+    /// two chunks' washes can never double up along a seam.
+    func bermWallWash(_ quads: [BermFaceQuad]) -> BermWallWash {
+        func rgba(_ colour: SKColor) -> SIMD4<Float> {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return SIMD4(Float(r * a), Float(g * a), Float(b * a), Float(a))
+        }
+        let road = Self.tarmac
+        let berm = Self.bermBankColor
+        let foot = Self.blend(road, berm, 0.55)
+        let lip = FeatureInk.lifted(berm, by: 0.42)
+        return BermWallWash(
+            quads: quads,
+            foot: rgba(foot),
+            lip: rgba(Self.blend(lip, .white, 0.12)),
+            dropReach: 0.09,
+            footShadow: stroke(0.05, atLeast: 4),
+            lipWidth: stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm)),
+            brightLip: rgba(Self.bermLipColor)
+        )
+    }
+
+    /// Paints the wall faces pixel by pixel. Each pixel finds the quad it
+    /// is in and how far up the face it sits (`u`), and takes a curved
+    /// share of the way from the foot's shade to the lip's: slow to rise
+    /// off the foot, steepening toward the lip, the way a quarter-pipe
+    /// does. The foot and lip edges get coverage antialiasing from the
+    /// distance to them in pixels; joins between quads along the track are
+    /// split exactly between them, so no seam shows, and a berm's own ends
+    /// fade out over a short stretch.
+    nonisolated static func paintBermWall(_ wall: BermWallWash, into context: CGContext, frame: CGRect, scale: CGFloat) {
+        guard let data = context.data, !wall.quads.isEmpty else { return }
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        let bytesPerRow = context.bytesPerRow
+        let width = context.width, height = context.height
+        let quads = wall.quads
+        let dropReach = Double(wall.dropReach)
+        // Pixel bounds of each quad, grown to take in the drop shadow
+        // beyond the lip and a pixel of fringe.
+        let boxes: [CGRect] = quads.map { q in
+            var r = CGRect.null
+            for p in [q.railA, q.railB, q.footA, q.footB] { r = r.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
+            let out = CGFloat(dropReach) * max(hypot(q.outwardA.x, q.outwardA.y), hypot(q.outwardB.x, q.outwardB.y))
+            let grow = out + 3 / scale
+            return r.insetBy(dx: -grow, dy: -grow)
+        }
+        func blend(_ offset: Int, _ colour: SIMD4<Float>) {
+            let keep = 1 - colour.w
+            for c in 0 ..< 3 {
+                let dst = Float(pixels[offset + c]) / 255
+                pixels[offset + c] = UInt8(min(255, max(0, (colour[c] + dst * keep) * 255 + 0.5)))
+            }
+            let dstA = Float(pixels[offset + 3]) / 255
+            pixels[offset + 3] = UInt8(min(255, max(0, (colour.w + dstA * keep) * 255 + 0.5)))
+        }
+        for row in 0 ..< height {
+            let y = frame.maxY - (CGFloat(row) + 0.5) / scale
+            for column in 0 ..< width {
+                let x = frame.minX + (CGFloat(column) + 0.5) / scale
+                let p = CGPoint(x: x, y: y)
+                for (index, quad) in quads.enumerated() where boxes[index].contains(p) {
+                    guard let hit = faceCoordinates(of: p, in: quad, margin: 0.6) else { continue }
+                    let s = hit.s, u = hit.u
+                    // Along the track: half-open, so the join between two
+                    // quads belongs to exactly one of them.
+                    let afterA = s >= 0 || quad.endA
+                    let beforeB = s < 1 || quad.endB
+                    guard afterA, beforeB else { continue }
+                    let sc = min(1, max(0, s))
+                    let form = quad.formA + (quad.formB - quad.formA) * sc
+                    guard form > 0.002 else { continue }
+                    let berm = min(1, max(0, quad.bermA + (quad.bermB - quad.bermA) * sc))
+                    let faceWidth = hit.faceWidth
+                    let outward = SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y)) + (SIMD2(Double(quad.outwardB.x), Double(quad.outwardB.y)) - SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y))) * sc
+                    let unit = simd_length(outward)
+                    let facePixels = faceWidth * Double(scale)
+                    let offset = row * bytesPerRow + column * 4
+
+                    if u < 0 {
+                        // Foot shadow spilling onto the road at the foot.
+                        let roadBand = Double(wall.footShadow) * Double(scale) * 0.5 * form
+                        let d = -u * facePixels
+                        guard roadBand > 0.3, d < roadBand + 1 else { continue }
+                        let k = clamp01(1 - d / roadBand)
+                        let a = Float(0.22 * k * k * form)
+                        if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                    } else if u <= 1 {
+                        // The face: dark at its foot, brightening up to the
+                        // lip on a curved rise. Where the wall is still
+                        // forming, the shading is pulled back toward the
+                        // foot's shade, so a sliver reads low.
+                        let fromFoot = u * facePixels
+                        let fromLip = (1 - u) * facePixels
+                        let coverage = clamp01(min(fromFoot, fromLip) + 0.5)
+                        guard coverage > 0.002 else { continue }
+                        let uc = min(1, max(0, u))
+                        var t = uc * uc * 0.7 + uc * 0.3
+                        t *= form
+                        var colour: SIMD4<Float> = wall.foot + (wall.lip - wall.foot) * Float(t)
+                        colour *= Float(coverage * berm * form)
+                        blend(offset, colour)
+                        // Foot shadow: a soft dark band along the foot,
+                        // on the face's side of it.
+                        let footBand = Double(wall.footShadow) * Double(scale) * form
+                        if footBand > 0.3 {
+                            let k = clamp01(1 - fromFoot / footBand)
+                            let a = Float(0.32 * k * k * form * coverage)
+                            if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                        }
+                        // Bright lip: a thin bright line just inside the
+                        // rail, thinning and fading as the wall forms.
+                        let lipBand = Double(wall.lipWidth) * Double(scale) * (0.25 + 0.75 * form)
+                        let lipK = clamp01(1 - fromLip / max(lipBand, 0.5) + 0.5 / max(lipBand, 0.5))
+                        let lipA = Float(0.9 * lipK * form)
+                        if lipA > 0.002 {
+                            var lipColour = wall.brightLip
+                            lipColour *= lipA
+                            blend(offset, lipColour)
+                        }
+                    } else {
+                        // Drop shadow beyond the lip, in track units out.
+                        guard unit > 1e-6 else { continue }
+                        let outUnits = (u - 1) * faceWidth / unit
+                        let reach = dropReach * (0.3 + 0.7 * form)
+                        guard outUnits < reach + 1 / Double(scale) / unit else { continue }
+                        let k = clamp01(1 - outUnits / reach)
+                        let edge = clamp01((reach - outUnits) * unit * Double(scale) + 0.5)
+                        let a = Float(0.5 * k * form * edge)
+                        if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    nonisolated static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
+
+    nonisolated static func quadLength(_ q: BermFaceQuad) -> Double {
+        let a = SIMD2(Double(q.footB.x - q.footA.x), Double(q.footB.y - q.footA.y))
+        return simd_length(a)
+    }
+
+    /// `s` along and `u` across the face for `p`, with the face's width and
+    /// the length along the track at that `u`, in points. Nil outside the
+    /// quad grown by `margin` (in s and u).
+    nonisolated static func faceCoordinates(of p: CGPoint, in q: BermFaceQuad, margin: Double) -> (s: Double, u: Double, faceWidth: Double, alongLength: Double)? {
+        func v(_ a: CGPoint) -> SIMD2<Double> { SIMD2(Double(a.x), Double(a.y)) }
+        let fa = v(q.footA), fb = v(q.footB), ra = v(q.railA), rb = v(q.railB)
+        let b = fb - fa, c = ra - fa, d = rb - ra - fb + fa
+        let e = v(p) - fa
+        func cross(_ m: SIMD2<Double>, _ n: SIMD2<Double>) -> Double { m.x * n.y - m.y * n.x }
+        let k2 = cross(b, d)
+        let k1 = cross(b, c) - cross(e, d)
+        let k0 = -cross(e, c)
+        var roots: [Double] = []
+        if abs(k2) < 1e-9 {
+            if abs(k1) > 1e-12 { roots.append(-k0 / k1) }
+        } else {
+            let disc = k1 * k1 - 4 * k2 * k0
+            guard disc >= 0 else { return nil }
+            let r = disc.squareRoot()
+            roots.append((-k1 + r) / (2 * k2))
+            roots.append((-k1 - r) / (2 * k2))
+        }
+        for s in roots where s >= -margin && s <= 1 + margin {
+            let denom = c + s * d
+            let u: Double
+            if abs(denom.x) > abs(denom.y), abs(denom.x) > 1e-12 {
+                u = (e.x - s * b.x) / denom.x
+            } else if abs(denom.y) > 1e-12 {
+                u = (e.y - s * b.y) / denom.y
+            } else {
+                continue
+            }
+            guard u >= -margin, u <= 1 + margin else { continue }
+            let faceWidth = simd_length(denom)
+            let alongLength = simd_length(b + u * d)
+            return (s, u, faceWidth, alongLength)
+        }
+        return nil
+    }
+}
+
+extension TrackScene {
+    /// How much of its full wall an outside berm shows at each sample:
+    /// 1 through its middle, easing smoothly down to 0 at its two ends
+    /// over about a fifth of its length (kept between 0.5 and 3 units),
+    /// so the wall grows out of the track edge and sinks back into it
+    /// instead of starting and stopping on a square cut. Visual only.
+    static func bermEndTapers(on track: TrackGeometry) -> [RailSide: [Double]] {
+        let count = track.samples.count
+        var result: [RailSide: [Double]] = [:]
+        guard count > 1 else { return result }
+        for side in RailSide.allCases {
+            var taper = Array(repeating: 1.0, count: count)
+            let bermed = (0 ..< count).map { track.isBermed(side, at: $0) }
+            if bermed.allSatisfy({ $0 }) || !bermed.contains(true) {
+                result[side] = taper
+                continue
+            }
+            // Start each run just after a gap, so a run across the lap's
+            // start line is one run.
+            guard let gap = (0 ..< count).first(where: { !bermed[$0] }) else { continue }
+            var i = 0
+            while i < count {
+                let index = (gap + 1 + i) % count
+                guard bermed[index] else { i += 1; continue }
+                var run: [Int] = []
+                while i < count, bermed[(gap + 1 + i) % count] {
+                    run.append((gap + 1 + i) % count)
+                    i += 1
+                }
+                // Arc length along the run, from its first sample.
+                var along = [0.0]
+                for k in 1 ..< run.count {
+                    along.append(along[k - 1] + track.segmentLength[run[k - 1]])
+                }
+                let total = along[along.count - 1] + track.segmentLength[run[run.count - 1]]
+                let reach = min(3.0, max(0.5, 0.2 * total), total / 2)
+                for (k, sample) in run.enumerated() {
+                    let fromStart = along[k]
+                    let fromEnd = total - along[k]
+                    let a = Self.easeTaper(fromStart / reach)
+                    let b = Self.easeTaper(fromEnd / reach)
+                    taper[sample] = min(a, b)
+                }
+            }
+            result[side] = taper
+        }
+        return result
+    }
+
+    /// Smootherstep: flat at both ends, so the taper leaves the track edge
+    /// and reaches full height without a crease.
+    static func easeTaper(_ x: Double) -> Double {
+        let t = min(1, max(0, x))
+        return t * t * t * (t * (t * 6 - 15) + 10)
     }
 }

@@ -143,6 +143,20 @@ extension TrackGeometry {
         return values[index]
     }
 
+    /// A painted berm's bowl steepness share at a sample (1 = stock).
+    public func bermSlopeScale(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermSlopeLeft : bermSlopeRight
+        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] >= 0 else { return 1 }
+        return values[index]
+    }
+
+    /// A painted berm's bowl width share at a sample, nil for the tuning's.
+    public func bermBowlWidth(_ side: RailSide, at index: Int) -> Double? {
+        let values = side == .left ? bermBowlLeft : bermBowlRight
+        guard values.indices.contains(index), berm(side, at: index) > 0, values[index] > 0 else { return nil }
+        return values[index]
+    }
+
     public func bermSquish(_ side: RailSide, at index: Int) -> Double {
         let values = side == .left ? bermSquishLeft : bermSquishRight
         guard values.indices.contains(index), berm(side, at: index) > 0 else { return 0 }
@@ -368,6 +382,10 @@ extension TrackGeometry {
         var depth: Double
         var hold = 1.0
         var squish = 0.0
+        /// Bowl steepness share (1 = stock).
+        var slope = 1.0
+        /// Bowl face width share of the half width; below zero, the tuning's.
+        var bowl = -1.0
         /// All the way round.
         var ring = false
     }
@@ -386,13 +404,13 @@ extension TrackGeometry {
                 if start >= length { start -= length }
                 if end >= length { end -= length }
                 if end <= start { end += length }
-                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish)
+                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1)
             }
             // Runs already in laid units, from wherever on the lap they start.
             spans += extra.filter { $0.side == side }.map { run in
                 var start = run.start.truncatingRemainder(dividingBy: length)
                 if start < 0 { start += length }
-                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth, hold: run.hold, squish: run.squish)
+                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth, hold: run.hold, squish: run.squish, slope: run.slope, bowl: run.bowl)
             }
             spans.sort { $0.start < $1.start }
             var merged: [BermRun] = []
@@ -402,6 +420,8 @@ extension TrackGeometry {
                     last.depth = max(last.depth, span.depth)
                     last.hold = max(last.hold, span.hold)
                     last.squish = max(last.squish, span.squish)
+                    last.slope = max(last.slope, span.slope)
+                    last.bowl = max(last.bowl, span.bowl)
                     merged[merged.count - 1] = last
                 } else {
                     merged.append(span)
@@ -413,6 +433,8 @@ extension TrackGeometry {
                 merged[merged.count - 1].depth = max(last.depth, first.depth)
                 merged[merged.count - 1].hold = max(last.hold, first.hold)
                 merged[merged.count - 1].squish = max(last.squish, first.squish)
+                merged[merged.count - 1].slope = max(last.slope, first.slope)
+                merged[merged.count - 1].bowl = max(last.bowl, first.bowl)
                 merged.removeFirst()
             }
             for index in merged.indices where merged[index].end - merged[index].start >= length - bermJoin {

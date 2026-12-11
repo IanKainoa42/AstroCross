@@ -523,6 +523,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var hold: Double?
         /// How springy the berm is when you stuff into it (0 = rigid rail).
         public var squish: Double?
+        /// How steep the berm's bowl is, as a share of the race tuning's
+        /// `bermBowlSlope` (1 = stock, 0 = flat, no climb). Nil on a berm
+        /// saved before bowls: stock.
+        public var slope: Double?
+        /// How far the bowl's face reaches in from the rail, as a share of
+        /// the road's half width. Nil: the race tuning's `bermBowlWidth`.
+        public var bowl: Double?
 
         public init(
             side: RailSide,
@@ -532,7 +539,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             angle: Double? = nil,
             fixed: Bool? = nil,
             hold: Double? = nil,
-            squish: Double? = nil
+            squish: Double? = nil,
+            slope: Double? = nil,
+            bowl: Double? = nil
         ) {
             self.side = side
             self.from = from
@@ -542,11 +551,15 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             self.fixed = fixed
             self.hold = hold
             self.squish = squish
+            self.slope = slope
+            self.bowl = bowl
         }
 
         /// Hold and squish for physics, with stock defaults.
         public var feltHold: Double { hold ?? 1 }
         public var feltSquish: Double { squish ?? 0 }
+        /// Bowl steepness for physics, 1 = the race tuning's stock slope.
+        public var feltSlope: Double { slope ?? 1 }
 
         /// The way a slope pulls, in degrees (see `angle`).
         public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }
@@ -783,7 +796,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                 // The piece after the removed one now sits at `index`.
                 if fromGone { from = Spot(piece: index % count, along: 0) }
                 if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
-                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)]
+                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)]
             }
         )
     }
@@ -798,7 +811,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
         remapMarks(
             spot: { shift($0) },
-            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle, fixed: $0.fixed, hold: $0.hold, squish: $0.squish)] }
+            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle, fixed: $0.fixed, hold: $0.hold, squish: $0.squish, slope: $0.slope, bowl: $0.bowl)] }
         )
     }
 
@@ -826,13 +839,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                       newIndex.indices.contains(stretch.from.piece),
                       newIndex.indices.contains(stretch.to.piece)
                 else {
-                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)]
+                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)]
                 }
                 let shares = Self.shares(of: stretch, count: count).map {
                     Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
                 }
                 return Self.joined(shares, count: count).map {
-                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish)
+                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)
                 }
             }
         )

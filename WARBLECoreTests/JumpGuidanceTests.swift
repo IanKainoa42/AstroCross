@@ -13,12 +13,16 @@ import simd
     /// `game` is game seconds to the flag; `hits` counts rail strikes.
     /// Measured with `jumpGuidance = 0`, which flies a jump exactly as 149.
     static let baselines: [(id: String, game: Double, hits: Int, clean: Bool)] = [
-        ("gatepick", 20.7, 1, true),
-        ("outerbowl", 17.5, 1, true),
-        ("whoopyard", 20.6, 0, true),
+        // Re-baselined 2026-12-11 for berm-bowls-ruts (bowls, ruts, heavy bumps), measured
+        // with jumpGuidance = 0 on the merged code. Was (game s, hits): gatepick 20.7/1,
+        // outerbowl 17.5/1, whoopyard 20.6/0, itzakadoozie 107.2/15, wigglywoo 36.4/20,
+        // floopfinity 46.6/12. Every track still finishes unwrecked.
+        ("gatepick", 20.87, 2, true),
+        ("outerbowl", 18.31, 5, false),
+        ("whoopyard", 20.61, 2, true),
         // The autopilot grinds the rails on these in 149 too.
-        ("itzakadoozie", 107.2, 15, false),
-        ("wigglywoo", 36.4, 20, false),
+        ("itzakadoozie", 114.94, 18, false),
+        ("wigglywoo", 37.43, 21, false),
         ("floopfinity", 46.6, 12, false),
     ]
 

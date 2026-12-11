@@ -457,6 +457,16 @@ final class TrackScene: SKScene {
         let bermMound = SKShapeNode()
         /// The ridge along the top of a berm's mound.
         let bermCrest = SKShapeNode()
+        /// An outside berm drawn as a wall that rises off the screen: a
+        /// shadow cast on the road at its foot, one dropped beyond its
+        /// lip, a face that brightens as it climbs (four nested bands), faint
+        /// contour lines across it, and a bright edge where the lip
+        /// catches the light.
+        let bermFoot = SKShapeNode()
+        let bermDrop = SKShapeNode()
+        let bermRamp = (0 ..< 4).map { _ in SKShapeNode() }
+        let bermContours = SKShapeNode()
+        let bermEdge = SKShapeNode()
         /// A hairpin's outside berm, in its own colour so the U-turn reads
         /// before the pilot is in it.
         let hairpinLip = SKShapeNode()
@@ -479,6 +489,7 @@ final class TrackScene: SKScene {
         var all: [SKShapeNode] {
             [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
                 + slopeBands + bermBands
+                + [bermFoot, bermDrop, bermContours, bermEdge] + bermRamp
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
         }
 
@@ -501,6 +512,9 @@ final class TrackScene: SKScene {
             var dirty = true
             /// A bake is on the queue; the next look waits for it.
             var baking = false
+            /// The smooth shading of the outside berm faces in this chunk
+            /// (`TrackSceneBermWall`), painted under the nodes' strokes.
+            var bermWall: BermWallWash?
             init(z: CGFloat, _ nodes: [SKShapeNode]) {
                 self.nodes = nodes
                 sprite.zPosition = z
@@ -520,7 +534,7 @@ final class TrackScene: SKScene {
         init() {
             ground = Painting(z: 0, [tarmac] + slopeBands)
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite, hairpinMarks, bankMarks])
-            rails = Painting(z: 3, [bermMound, hairpinMound, bankMound, halo, core, bermCrest, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
+            rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
         }
     }
 
@@ -905,7 +919,10 @@ final class TrackScene: SKScene {
                     node.zPosition += shift
                 }
             }
-            let grow = 1 + 0.2 * CGFloat(track.height[sample])
+            // Riding up a berm's bowl lifts the hull toward the viewer, up
+            // to a fifth bigger at the lip.
+            let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
+            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb
             ship.body.setScale(ship.bodyScale * grow)
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)

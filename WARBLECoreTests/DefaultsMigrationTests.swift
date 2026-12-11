@@ -14,12 +14,16 @@ import Testing
 
     @Test func theNewDefaultsAreIansPhone() {
         let d = TrackTuningSnapshot.defaults
-        #expect(d.bermGrab == 0.6)
-        #expect(d.bermHold == 0.4)
-        #expect(d.insideBermDrive == 0.22)
-        #expect(d.insideBermSteer == 7.0)
-        #expect(d.railHold == 0.1)
-        #expect(d.railScrape == 0.25)
+        // The berm/rail Race Tuning values are berm-bowls-ruts' (builds 151-153),
+        // not the iPhone's old-physics ones: those keys were re-versioned for the
+        // bowl physics and the iPhone numbers were tuned against the old berm.
+        #expect(d.bermGrab == 0.2)
+        #expect(d.bermHold == 0.1)
+        #expect(d.insideBermDrive == 0.2)
+        #expect(d.insideBermHold == 7.0)
+        #expect(d.insideBermSteer == 2.5)
+        #expect(d.railHold == 0.2)
+        #expect(d.railScrape == 0.5)
         #expect(d.onlineFrameRate == 120)
         #expect(PreferenceDefaults.engineVolume == 0.1)
         #expect(PreferenceDefaults.sfxVolume == 0.3)
@@ -43,8 +47,8 @@ import Testing
 
         #expect(Set(cleared) == ["warble.bermGrab4", "warble.bermHold3", "warble.onlineFrameRate1", "engineVolume2", "ianMazeCoverage3"])
         let store = TrackTuningStore(defaults: defaults)
-        #expect(store.bermGrab == 0.6)
-        #expect(store.bermHold == 0.4)
+        #expect(store.bermGrab == 0.2)
+        #expect(store.bermHold == 0.1)
         #expect(store.onlineFrameRate == 120)
         #expect(defaults.object(forKey: "engineVolume2") == nil)
         #expect(defaults.double(forKey: "engineVolume2.other") == 0.15)
@@ -79,7 +83,7 @@ import Testing
     @Test func aFreshInstallGetsTheNewDefaultsWithNoWrites() {
         let defaults = fresh()
         let store = TrackTuningStore(defaults: defaults)
-        #expect(store.railScrape == 0.25)
-        #expect(store.insideBermSteer == 7.0)
+        #expect(store.railScrape == 0.5)
+        #expect(store.insideBermSteer == 2.5)
     }
 }

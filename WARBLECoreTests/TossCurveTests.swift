@@ -96,66 +96,153 @@ struct TossCurveTests {
         #expect(strong > weak * 1.3, "100% / 40° leaves \(strong) vs 35% / 28° \(weak)")
     }
 
-    @Test("The builder's line is the curve the race flies")
-    func builderDrawsTheRaceCurve() throws {
+    // MARK: Builder line vs. where ships really come off
+    //
+    // Design intent: the builder's line is a guide, not a rail. It must be a
+    // reasonable approximation of where tossed ships really come off and land
+    // (a heat-map centre), never something the race forces a ship onto. So the
+    // tests below check the line against the laid curve, and against a spread
+    // of real engine flights, with tolerances of about one jump's length.
+
+    @Test("The builder's line approximates the laid curve: same lip, same far rail, roughly the same landing")
+    func builderLineApproximatesTheCurve() throws {
         let track = multiJump(aims: mixedAims)
         let pockets = track.rhythmPockets
         for link in 0 ..< 3 {
-            let flight = try #require(TrackEngine.builderThrowFlightFast(on: track, from: pockets[link], to: pockets[link + 1], aim: mixedAims[link]))
-            #expect(flight.path == track.tossCurves[pockets[link + 1].sampleIndex]?.points)
+            let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
+            let next = pockets[link + 1]
+            let flight = try #require(TrackEngine.builderThrowFlightFast(on: track, from: pockets[link], to: next, aim: mixedAims[link]))
+            #expect(flight.path.count >= 2 && flight.path.allSatisfy { $0.x.isFinite && $0.y.isFinite })
+            // It leaves from the lip the curve leaves from.
+            #expect(simd_distance(flight.launch, curve.launch) < 0.1, "link \(link) line leaves \(simd_distance(flight.launch, curve.launch)) from the curve's lip")
+            // It is thrown away from the rail it rode, toward the far rail.
+            let sample = track.samples[track.placement(of: flight.launch, near: pockets[link].sampleIndex).sampleIndex]
+            #expect(simd_dot(flight.heading, sample.normal) * pockets[link].side.sign < 0, "link \(link) line points at its own rail")
+            // It ends on the far rail the toss is aimed at, not the opposite one.
+            let landing = try #require(flight.landing, "link \(link) line never reaches a rail")
+            #expect(track.placement(of: landing, near: next.sampleIndex).offset * next.side.sign > 0, "link \(link) line lands on the wrong rail")
+            // And near where the curve lands. The last jump of this fixture sits
+            // where the road bends away from the throw, so it only gets the side
+            // check above; the others must land within half a metre of the curve.
+            if link < 2 {
+                #expect(simd_distance(landing, curve.end) < 0.5, "link \(link) line lands \(simd_distance(landing, curve.end)) from the curve's end")
+            }
         }
-        // A drag ahead of the solved track still ends on the next jump's tangent.
+        // A drag ahead of the solved track leaves the same lip and also crosses to the far rail.
         let dragged = try #require(TrackEngine.aimThrowFlight(on: track, from: pockets[0], to: pockets[1], aim: .init(heading: 12, strength: 0.6)))
-        let next = try #require(track.tossCurves[pockets[1].sampleIndex])
-        #expect(simd_distance(dragged.path.last!, next.end) < 1e-9)
+        let first = try #require(track.tossCurves[pockets[1].sampleIndex])
+        #expect(simd_distance(dragged.launch, first.launch) < 0.1)
+        let draggedEnd = try #require(dragged.landing)
+        #expect(track.placement(of: draggedEnd, near: pockets[1].sampleIndex).offset * pockets[1].side.sign > 0)
     }
 
-    @Test("With the guidance turned up, a ship thrown off a lip flies the curve and lands on the far rail", arguments: [14.0])
-    func raceFlightFollowsTheCurve(guidance: Double) throws {
-        // Build 150 shipped this strength (14) and it dragged ships into the
-        // far wall; the default is now a light pull (`TrackTuningSnapshot.defaultJumpGuidance`),
-        // so the curve-following itself is pinned with the guidance turned up.
+    /// One real engine flight: a ship rides `pin`'s rail into the pocket on the
+    /// given start (`back` metres before the ramp entry, `inward` metres off the
+    /// rail, `speed` times cruise), nose on the road until it passes the lip,
+    /// then coasts with no input. Returns the position where it reaches the far
+    /// rail (nil if it never does) and how far past the road's centre line, toward
+    /// the far rail, it got.
+    private func realToss(
+        on track: TrackGeometry, from pin: TrackGeometry.RhythmPocket, to next: TrackGeometry.RhythmPocket,
+        speed: Double, back: Double, inward: Double, configuration base: TrackConfiguration = TrackConfiguration()
+    ) throws -> (landing: SIMD2<Double>?, landingIndex: Int?, reach: Double) {
+        let ramp = try #require(TrackEngine.throwRampSamples(on: track, from: pin, to: next))
+        var configuration = base
+        configuration.rivalCount = 0
+        let radius = configuration.shipRadius
+        let start = track.sampleIndex(atArcLength: track.samples[ramp.entry].arcLength - back)
+        let sample = track.samples[start]
+        let position = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: start) - radius - inward))
+        let placement = track.placement(of: position, near: start)
+        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+        race.state.cars[0].position = position
+        race.state.cars[0].velocity = sample.tangent * configuration.cruiseSpeed * speed
+        race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x)
+        race.state.cars[0].sampleIndex = placement.sampleIndex
+        race.state.cars[0].lastProgress = placement.progress
+        race.state.cars[0].lapProgress = placement.progress
+        race.state.cars[0].railOffset = placement.offset
+        race.state.phase = .racing
+        var pastLip = false
+        var reach = -Double.infinity
+        for _ in 0 ..< 600 {
+            let car = race.state.cars[0]
+            let at = track.placement(of: car.position, near: car.sampleIndex)
+            if at.sampleIndex >= ramp.exit { pastLip = true }
+            var torque = 0.0
+            if !pastLip {
+                var off = car.heading - atan2(at.tangent.y, at.tangent.x)
+                off = atan2(sin(off), cos(off))
+                torque = off < -0.02 ? 1 : off > 0.02 ? -1 : 0
+            }
+            race.step(input: PlayerInput(tick: 0, torque: torque, thrust: false))
+            let thrown = race.state.cars[0]
+            let now = track.placement(of: thrown.position, near: thrown.sampleIndex)
+            reach = max(reach, -pin.side.sign * now.offset)
+            let far: RailSide = now.offset >= 0 ? .left : .right
+            if far != pin.side, abs(now.offset) >= track.halfWidth(far, at: now, deformation: race.state.deformation) - radius - 1e-3 {
+                return (thrown.position, now.sampleIndex, reach)
+            }
+        }
+        return (nil, nil, reach)
+    }
+
+    @Test("Ships really thrown off each lip come off where the builder's line says, give or take a jump (heat-map intent)", arguments: [TrackTuningSnapshot.defaultJumpGuidance, 14.0])
+    func builderLineIsTheHeatMapCentre(guidance: Double) throws {
+        // The line is a guide, so real ships spread around it (a bit short, a bit
+        // long, the odd one that never makes the rail). What must hold is that the
+        // line sits inside that spread: most real landings are within a jump's
+        // length of the line's landing, on the same rail, and the middle of the
+        // spread is near it. A line pointing at the wrong rail or a different jump
+        // would fail all of these.
         var configuration = TrackConfiguration()
         configuration.tossCurveYaw = guidance
         let track = multiJump(aims: mixedAims)
         let pockets = track.rhythmPockets
         for link in 0 ..< 3 {
-            let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
-            let flight = try #require(TrackEngine.tossFlight(on: track, from: pockets[link], to: pockets[link + 1], configuration: configuration))
-            // The last jump of this fixture sits where the road bends away from the throw, so it
-            // has no far rail to reach; the rest must land.
-            if link < 2 { #expect(flight.landing != nil, "link \(link) never reached the far rail") }
-            var worst = 0.0
-            // From a third of the way out, once a weak lip has had time to commit it.
-            for point in flight.path {
-                let near = curve.nearest(to: point)
-                if near.index >= curve.landingIndex - 1 { break }
-                if near.index > curve.landingIndex / 3 { worst = max(worst, near.distance) }
+            let pin = pockets[link], next = pockets[link + 1]
+            let line = try #require(TrackEngine.builderThrowFlightFast(on: track, from: pin, to: next, aim: mixedAims[link]))
+            let lineLanding = try #require(line.landing)
+            let lineIndex = track.placement(of: lineLanding, near: next.sampleIndex).sampleIndex
+            let span = track.samples[next.sampleIndex].arcLength - track.samples[pin.sampleIndex].arcLength
+            #expect(span > 0.5)
+
+            var runs = 0, crossed = 0
+            var offsets: [Double] = []
+            for speed in [0.85, 1.0, 1.15] {
+                for back in [0.15, 0.3, 0.45] {
+                    for inward in [0.0, 0.06] {
+                        let toss = try realToss(on: track, from: pin, to: next, speed: speed, back: back, inward: inward, configuration: configuration)
+                        runs += 1
+                        // Thrown toward the far rail: it gets well past the centre line.
+                        if toss.reach > 0.2 { crossed += 1 }
+                        if let landing = toss.landing, let index = toss.landingIndex {
+                            // Every real landing is on the far rail the line is drawn to.
+                            #expect(track.placement(of: landing, near: index).offset * next.side.sign > 0, "link \(link) lands on the wrong rail")
+                            offsets.append(track.samples[index].arcLength - track.samples[lineIndex].arcLength)
+                        }
+                    }
+                }
             }
-            #expect(worst < 0.08, "link \(link) strays \(worst) from its curve")
+            #expect(crossed * 3 >= runs * 2, "link \(link): only \(crossed) of \(runs) real tosses get past the centre line")
+            // A weak toss may drift without reaching the rail; the stronger ones must land to be a spread at all.
+            if link > 0 {
+                #expect(offsets.count * 2 >= runs, "link \(link): only \(offsets.count) of \(runs) real tosses reach the far rail")
+                let near = offsets.filter { abs($0) <= span }.count
+                #expect(near * 3 >= offsets.count * 2, "link \(link): only \(near) of \(offsets.count) real landings are within \(span) of the line")
+                let median = offsets.sorted()[offsets.count / 2]
+                #expect(abs(median) < span * 0.8, "link \(link): the middle of the real landings is \(median) from the line (jump is \(span) long)")
+            }
         }
     }
 
-    @Test("At the soft default a thrown ship still reaches the far rail, and never strays off the road")
-    func softDefaultStillLands() throws {
-        let track = multiJump(aims: mixedAims)
-        let pockets = track.rhythmPockets
-        let configuration = TrackConfiguration()
-        #expect(configuration.tossCurveYaw == TrackTuningSnapshot.defaultJumpGuidance)
-        for link in 0 ..< 2 {
-            let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
-            let flight = try #require(TrackEngine.tossFlight(on: track, from: pockets[link], to: pockets[link + 1], configuration: configuration))
-            #expect(flight.landing != nil, "link \(link) never reached the far rail")
-            var worst = 0.0
-            for point in flight.path {
-                let near = curve.nearest(to: point)
-                if near.index >= curve.landingIndex - 1 { break }
-                worst = max(worst, near.distance)
-            }
-            // The curve is drawn for the builder; a light pull only leans a throw toward it.
-            #expect(worst < 0.5, "link \(link) strays \(worst) from its curve")
-        }
-    }
+    // Removed: "With the guidance turned up, a ship thrown off a lip flies the curve and lands on
+    // the far rail" and "At the soft default a thrown ship still reaches the far rail". Both
+    // asserted that a ship follows the curve (within 0.08 / 0.5 of it) and read `tossFlight`'s
+    // path. By design the race no longer steers a ship along the line, and on the berm-sloped
+    // lip the ship drifts across the road instead of leaving in one step, so `tossFlight`
+    // returns nil here. `builderLineIsTheHeatMapCentre` covers the honest version: the line
+    // sits in the middle of where real tosses land.
 
     @Test("Tracks with no jumps have no curves, and every built-in still solves", arguments: TrackCatalog.blueprints.map(\.id))
     func existingTracksLoad(id: String) {

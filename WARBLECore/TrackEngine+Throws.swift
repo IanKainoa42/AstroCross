@@ -5,23 +5,17 @@ extension TrackEngine {
     /// Speed a full toss adds as it throws a ship off the lip (10%),
     /// scaled by the toss's strength.
     public static let tossBoost = 0.1
-    /// A ride-line cutout never turns a ship (Ian 2026-12-06: "it shouldn't
-    /// just feel like a conveyor belt"). Leaving one adds speed along its
-    /// aim -- toward the next cutout -- `rideKick` of the ship's speed at
-    /// full strength, scaled by how square the ship already flies that way
-    /// (cosine squared, nothing past 90 degrees). Hit it wrong and you keep
-    /// your wrong line, barely boosted.
+    /// Once, a cutout's lip shoved a ship along its aim. No longer: a
+    /// ride line only shows where a jump would go (`rideThrow` adds
+    /// nothing). The number is kept for old call sites and tests.
     public static let rideKick = 0.3
 
-    /// The speed a cutout's lip adds to a ship travelling `velocity`: along
-    /// the lip's aim, as hard as the ship is lined up with it. Shared with
-    /// the builder's flown arrow.
+    /// A cutout's lip adds nothing: the ship leaves with the velocity it
+    /// came with and flies on plain physics (Ian 2026-12-09: no line may
+    /// guide or assist). Kept so the engine and the builder's flown arrow
+    /// share one call.
     public static func rideThrow(_ toss: TrackGeometry.Toss, velocity: SIMD2<Double>, tangent: SIMD2<Double>, normal: SIMD2<Double>) -> SIMD2<Double> {
-        let speed = simd_length(velocity)
-        guard speed > 1e-6 else { return velocity }
-        let aim = tangent * cos(toss.pitch) - normal * (toss.side.sign * sin(toss.pitch))
-        let lined = max(0, simd_dot(velocity / speed, aim))
-        return velocity + aim * speed * rideKick * toss.strength * lined * lined
+        velocity
     }
 
     /// Unit throw direction for a builder aim on the road frame (same as slope
@@ -128,8 +122,13 @@ extension TrackEngine {
                    pin.side.sign * now.placement.offset > 0,
                    -pin.side.sign * simd_dot(thrown.velocity, now.placement.normal) > 0.05 * thrown.speed,
                    thrown.speed > 1e-6 {
-                    launch = thrown.position
+                    // The arrow's tail is the lip itself, the rail point
+                    // the ship came off, not the hull centre half a hull
+                    // inside it.
+                    let lip = track.railPoint(pin.side, index: now.placement.sampleIndex)
+                    launch = lip
                     heading = thrown.velocity / thrown.speed
+                    path.append(lip)
                     path.append(thrown.position)
                 }
                 if tick > 900 { break }
@@ -227,7 +226,39 @@ extension TrackEngine {
         return (entry, exit, toss)
     }
 
-    /// Flies one throw aim on the solved lip toward the next pin, without physics.
+    /// Where a ship thrown off `launch` along `heading` really goes: a
+    /// straight run, because a ship off the gas coasts with no drag and
+    /// nothing steers it. Marches on until it meets the rail across the
+    /// road from `from`, or runs out of road. The builder's guideline for
+    /// a jump is this, so it only shows what plain physics does.
+    static func coastPath(
+        on track: TrackGeometry,
+        launch: SIMD2<Double>,
+        heading: SIMD2<Double>,
+        from side: RailSide,
+        hint: Int
+    ) -> (path: [SIMD2<Double>], landing: SIMD2<Double>?) {
+        let radius = TrackConfiguration().shipRadius
+        let direction = simd_length(heading) > 1e-9 ? simd_normalize(heading) : SIMD2(1, 0)
+        let step = 0.02
+        var path = [launch]
+        var at = launch
+        var near = hint
+        for _ in 0 ..< 250 {
+            at += direction * step
+            let placement = track.placement(of: at, near: near)
+            near = placement.sampleIndex
+            path.append(at)
+            let far: RailSide = placement.offset >= 0 ? .left : .right
+            if far != side, abs(placement.offset) >= track.halfWidth(far, at: placement) - radius - 1e-3 {
+                return (path, at)
+            }
+        }
+        return (path, nil)
+    }
+
+    /// Previews one throw aim on the solved lip toward the next pin: the
+    /// straight coast plain physics gives it, no engine run.
     public static func aimThrowFlight(
         on track: TrackGeometry,
         from pin: TrackGeometry.RhythmPocket,
@@ -246,20 +277,16 @@ extension TrackEngine {
         )
         let configuration = TrackConfiguration()
         let radius = configuration.shipRadius
-        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let launch = track.railPoint(pin.side, index: launchIndex)
         let heading = throwAimDirection(aim, tangent: sample.tangent, normal: sample.normal)
         let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
         let entry = track.samples[landingIndex]
-        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
-        // The same curve the race flies, from the aim as it is now (a drag
-        // is ahead of the solved track), on to where the next jump takes over.
-        let flown = Self.launchHeading(toss, tangent: sample.tangent, normal: sample.normal)
-        let path: [SIMD2<Double>]
-        if let onward = track.tossCurves[next.sampleIndex] {
-            path = TossCurve(knots: [(launch, flown), (onward.end, onward.endHeading)], landing: 1, strength: toss.strength).points
-        } else {
-            path = curvedThrowPath(launch: launch, heading: heading, landing: landing)
-        }
+        let target = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
+        // Plain physics from the aim as it is now (a drag is ahead of the
+        // solved track): the ship coasts straight off the lip.
+        let coast = coastPath(on: track, launch: launch, heading: heading, from: pin.side, hint: launchIndex)
+        let path = coast.path
+        let landing = coast.landing ?? target
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 
@@ -273,7 +300,7 @@ extension TrackEngine {
         let sample = track.samples[launchIndex]
         let configuration = TrackConfiguration()
         let radius = configuration.shipRadius
-        let launch = sample.point + sample.normal * (pin.side.sign * (track.halfWidth(pin.side, index: launchIndex) - radius))
+        let launch = track.railPoint(pin.side, index: launchIndex)
         let throwDir = simd_normalize(
             sample.tangent * cos(toss.pitch) - sample.normal * (pin.side.sign * sin(toss.pitch))
         )
@@ -281,10 +308,12 @@ extension TrackEngine {
         let heading = throwDir
         let landingIndex = halfwayDownLanding(on: track, pin: next.sampleIndex, side: next.side)
         let entry = track.samples[landingIndex]
-        let landing = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
-        // The curve the race flies, laid with the track.
-        let path = track.tossCurves[next.sampleIndex]?.points
-            ?? curvedThrowPath(launch: launch, heading: heading, landing: landing)
+        let target = entry.point + entry.normal * (next.side.sign * (track.halfWidth(next.side, index: landingIndex) - radius))
+        // Plain physics: a straight coast off the lip. The curve laid with
+        // the track places the pockets; it never steers a ship.
+        let coast = coastPath(on: track, launch: launch, heading: heading, from: pin.side, hint: launchIndex)
+        let path = coast.path
+        let landing = coast.landing ?? target
         return TossFlight(toss: toss, launch: launch, heading: heading, path: path, landing: landing)
     }
 

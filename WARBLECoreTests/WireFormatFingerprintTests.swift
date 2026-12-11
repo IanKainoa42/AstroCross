@@ -18,17 +18,22 @@ import Testing
         79: "49a1706139068fac",
         // 80: the race tuning carries the host's jump guidance.
         80: "847ca14a5c2de4c9",
+        // berm-bowls-ruts' own 80 (before the merge): "ac284d64baa4ef11". Main's 80 stays above (keys can't repeat).
+        81: "b4eabb6fe8801bdb",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
         79: "aff931b06674e1e5",
         80: "aff931b06674e1e5",
+        81: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
         75: "411b4027f04d60a1",
         79: "c795c3a19f85f54a",
         80: "8d126967d886ad44",
+        // berm-bowls-ruts' own 80 (before the merge): "621eae14d6960a7f". Main's 80 stays above (keys can't repeat).
+        81: "e67b34016091f079",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

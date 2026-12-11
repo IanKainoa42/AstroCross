@@ -16,6 +16,19 @@ struct RaceTuningView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                Button {
+                    tuning.reset()
+                } label: {
+                    Label("Reset to defaults", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .accessibilityIdentifier("reset-tuning-top")
+                Text("Berm bowls, ruts and ship weight all have new defaults. If a slider is saved from an older build, reset to feel them as designed.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 GroupBox("Race") {
                     VStack(spacing: 14) {
                         Picker("Track", selection: $tuning.trackID) {
@@ -65,6 +78,7 @@ struct RaceTuningView: View {
                         // collides as `TrackConfiguration.shipRadius` whatever this says.
                         TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 5.0, step: 0.05, detail: "How big hulls look on screen. Cosmetic only: every ship still collides the same size.")
                         TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05, detail: "How hard your path follows your nose round a turn. 0 is pure ice; higher is grippier.")
+                        TuningSlider(title: "Ship weight", value: $tuning.shipWeight, range: 0.4 ... 3, step: 0.05, detail: "How heavy ships are in a bump. Light touches are a lean: you push the other ship off its line without anyone spinning or bouncing. Only hard hits, or a knock on a rear corner, spin a ship. Heavier takes a harder hit to spin and moves slower when leaned on.")
                     }
                 }
                 GroupBox("Sound & Two-Stroke Audio") {
@@ -142,10 +156,12 @@ struct RaceTuningView: View {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Outside berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "Pink berm (banked outer rail): how much of the rebound it soaks up instead of bouncing you.")
                         TuningSlider(title: "Outside berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02, detail: "Pink berm: extra along-rail speed you carry riding it.")
-                        TuningSlider(title: "Outside berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "Pink berm: how hard it pulls a riding ship against the rail.")
-                        TuningSlider(title: "Inside berm drive", value: $tuning.insideBermDrive, range: 0 ... 0.3, step: 0.02, detail: "Cyan berm (ridge on the corner's inside line, no rail): extra speed riding its line.")
-                        TuningSlider(title: "Inside berm hold", value: $tuning.insideBermHold, range: 0 ... 16, step: 0.5, detail: "Cyan berm: how hard it stops you drifting wide off the line.")
-                        TuningSlider(title: "Inside berm steer", value: $tuning.insideBermSteer, range: 0 ... 8, step: 0.25, detail: "Cyan berm: how fast it swings your travel onto the line.")
+                        TuningSlider(title: "Outside berm slope", value: $tuning.bermBowlSlope, range: 0 ... 6, step: 0.1, detail: "Pink berm bowl (default 3): how steep the face climbs. Higher pulls you back down sooner and turns you harder; lower lets you surf higher up the wave. Climbing trades speed for height and the drop hands it back. 0 = old flat rail. Each berm scales this with its own Slope in the builder.")
+                        TuningSlider(title: "Outside berm bowl width", value: $tuning.bermBowlWidth, range: 0.2 ... 1, step: 0.05, readout: { "\(Int(($0 * 100).rounded()))%" }, detail: "Pink berm bowl: how far the face reaches in from the rail, as a share of the half road. Wider is a longer, gentler wave.")
+                        TuningSlider(title: "Outside berm hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "Pink berm: how much the lip hugs you if you ride right up at the top of the bowl. 0 = you just slide back down.")
+                        TuningSlider(title: "Inside berm drive", value: $tuning.insideBermDrive, range: 0 ... 0.3, step: 0.02, detail: "Cyan rut: extra push along the line while you're in it, so you can pin it.")
+                        TuningSlider(title: "Inside berm hold", value: $tuning.insideBermHold, range: 0 ... 16, step: 0.5, detail: "Cyan rut: how firmly it holds you on the line. It never costs speed: whatever you had across the rut turns into speed along it. Point your nose out, or move out fast, to pop out.")
+                        TuningSlider(title: "Inside berm steer", value: $tuning.insideBermSteer, range: 0 ... 8, step: 0.25, detail: "Cyan rut: how fast it lines your nose up with the rut once you're in.")
                         TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1, detail: "How hard a plain rail pulls a riding ship against it.")
                         TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
                         TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
@@ -252,7 +268,7 @@ struct RaceTuningView: View {
                         .tint(.cyan)
                         .accessibilityIdentifier("apply-race-tuning")
                 }
-                Button("Reset Defaults", role: .destructive) { tuning.reset() }
+                Button("Reset to defaults", role: .destructive) { tuning.reset() }
                     .buttonStyle(.bordered)
             }
             .padding(20)

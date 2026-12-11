@@ -24,6 +24,7 @@ extension RailShapeEditor {
         case .berms:
             if bermStart == nil, let berm = bermUnder(point, view) {
                 selectedBerm = selectedBerm == berm ? nil : berm
+                if selectedBerm != nil { FeedbackCenter.shared.tap() }
                 return
             }
             guard let mark = nearestRail(to: point, view) else {
@@ -75,6 +76,10 @@ extension RailShapeEditor {
         case .jumps:
             if jumpMode == .ride {
                 makeRideLineEditable()
+                if rideScissors {
+                    snipRideLine(at: point, view)
+                    return
+                }
                 if let anchor = nearestRideAnchor(to: point, view) {
                     rideFocus = rideFocus == anchor.index ? nil : anchor.index
                     if rideFocus != nil { notice = "Drag either square on its own · Smooth links them · Delete removes the point" }
@@ -355,6 +360,42 @@ extension RailShapeEditor {
         }
     }
 
+    /// A painted berm's band, rail to the foot of its bowl, filled and
+    /// outlined in the berm violet.
+    func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat) {
+        let stretch = blueprint.berms[number]
+        let side = stretch.side
+        let share = min(1, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+        let count = track.samples.count
+        let samples = track.samples.indices.filter { track.tier($0) >= 0 && covers(stretch, track.samples[$0].arcLength) }
+        guard samples.count >= 2 else { return }
+        func rail(_ i: Int) -> CGPoint { view.screen(track.railPoint(side, index: i % count)) }
+        let tapers = TrackScene.bermEndTapers(on: track)[side] ?? []
+        func foot(_ i: Int) -> CGPoint {
+            let inward = -track.samples[i % count].normal * side.sign
+            let form = tapers.indices.contains(i % count) ? tapers[i % count] : 1
+            let reach = track.halfWidth(side, index: i % count) * share * form
+            return view.screen(track.railPoint(side, index: i % count) + inward * reach)
+        }
+        // Split into runs of consecutive samples (a berm can wrap the lap).
+        var runs: [[Int]] = []
+        for i in samples {
+            if let last = runs.last?.last, i == last + 1 { runs[runs.count - 1].append(i) } else { runs.append([i]) }
+        }
+        if runs.count > 1, runs[0][0] == 0, runs[runs.count - 1].last == count - 1 {
+            let tail = runs.removeLast()
+            runs[0] = tail + runs[0].map { $0 + count }
+        }
+        for run in runs where run.count >= 1 {
+            let span = run + [run[run.count - 1] + 1]
+            var band = Path()
+            band.addLines(span.map(rail) + span.reversed().map(foot))
+            band.closeSubpath()
+            context.fill(band, with: .color(Self.violet.opacity(fill)))
+            context.stroke(band, with: .color(Self.violet.opacity(stroke)), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
+        }
+    }
+
     func covers(_ stretch: TrackBlueprint.BermStretch, _ arc: Double) -> Bool {
         guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to) else { return false }
         if to <= from { to += track.totalLength }
@@ -395,11 +436,26 @@ extension RailShapeEditor {
                 selectedThrowLink = nil
                 selectedPocket = pin.pocket
                 FeedbackCenter.shared.tap()
-                return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: pin.sampleIndex), near: pin.sampleIndex)
+                // The marker is the lip, which sits down the lap from the
+                // pocket's own spot: grab the lip, and carry that lead.
+                let marker = pinMarker(pin, flights: mappedTossFlights())
+                pinLead = marker.lead
+                return hold(.pin(rhythm: pin.rhythm, pocket: pin.pocket), at: track.railPoint(pin.side, index: marker.index), near: marker.index)
             case .ride:
                 // On an anchor: move it. Anywhere else on or off the road
                 // starts a fresh line; off the road the rail opens out to take it.
                 makeRideLineEditable()
+                if rideScissors {
+                    // Scissors take every press: nothing under the finger
+                    // is moved, the drag marks what to cut out.
+                    let placement = track.placement(of: view.world(start))
+                    stroke = [StrokePoint(
+                        arc: placement.progress * track.totalLength,
+                        across: rideAcross(placement),
+                        sampleIndex: placement.sampleIndex
+                    )]
+                    return hold(.rideCut, at: view.world(start), near: placement.sampleIndex)
+                }
                 if let arm = nearestRideArm(to: start, view) {
                     FeedbackCenter.shared.tap()
                     return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
@@ -511,7 +567,7 @@ extension RailShapeEditor {
                 if from { blueprint.berms[index].from = spot } else { blueprint.berms[index].to = spot }
             case .pin(let rhythm, let pocket):
                 guard blueprint.rhythms.indices.contains(rhythm), blueprint.rhythms[rhythm].pockets.indices.contains(pocket) else { return }
-                blueprint.rhythms[rhythm].pockets[pocket] = spot
+                blueprint.rhythms[rhythm].pockets[pocket] = track.spot(atArcLength: arc - pinLead)
             case .island(let index):
                 guard blueprint.islands.indices.contains(index) else { return }
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)
@@ -528,11 +584,11 @@ extension RailShapeEditor {
                 moveRideAnchor(index, arc: arc, across: rideAcross(placement))
             case .rideArm(let index, let forward):
                 moveRideArm(index, forward: forward, arc: arc, across: rideAcross(placement))
-            case .stroke, .rideStroke:
+            case .stroke, .rideStroke, .rideCut:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(
                     arc: arc,
-                    across: drag == .rideStroke
+                    across: drag == .rideStroke || drag == .rideCut
                         ? rideAcross(placement)
                         : track.across(offset: placement.offset, at: placement.sampleIndex),
                     sampleIndex: placement.sampleIndex
@@ -544,6 +600,7 @@ extension RailShapeEditor {
             }
             if drag == .stroke { finishStroke() }
             if drag == .rideStroke { finishRideStroke() }
+            if drag == .rideCut { finishRideCut() }
             drag = nil
             dragStart = nil
             dragFit = nil
@@ -766,6 +823,12 @@ extension RailShapeEditor {
             let sample = track.samples[point.sampleIndex]
             let at = view.screen(sample.point + sample.normal * track.uncutOffset(across: point.across, at: point.sampleIndex))
             if number == 0 { path.move(to: at) } else { path.addLine(to: at) }
+        }
+        if drag == .rideCut {
+            // The part being cut out, in red under a lighter dash.
+            context.stroke(path, with: .color(Color(red: 1, green: 0.28, blue: 0.3).opacity(0.9)), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round, dash: [3, 5]))
+            return
         }
         context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round, dash: [6, 4]))
     }
@@ -1009,6 +1072,17 @@ extension RailShapeEditor {
         // Rhythm pins and their throws, up or down by the Jumps mode.
         drawJumps(in: &context, view: view)
 
+        // The berm under the pointer, and the picked one, as a lit band
+        // over the whole face, so what a tap would pick is plain to see.
+        if tool == .berms {
+            if let hover = hoveredBerm, hover != selectedBerm, blueprint.berms.indices.contains(hover) {
+                drawBermBand(hover, in: &context, view: view, fill: 0.16, stroke: 0.55, lineWidth: 1.5)
+            }
+            if let chosen = selectedBerm, blueprint.berms.indices.contains(chosen) {
+                drawBermBand(chosen, in: &context, view: view, fill: 0.34, stroke: 1, lineWidth: 2.5)
+            }
+        }
+
         // Where each painted stretch starts and ends.
         if tool == .berms {
             for stretch in blueprint.berms {
@@ -1127,6 +1201,8 @@ struct MapGestureSurface: UIViewRepresentable {
     let onPan: (UIGestureRecognizer.State, CGPoint, CGSize) -> Void
     let onPinch: (UIGestureRecognizer.State, CGFloat, CGPoint) -> Void
     let onScroll: (UIGestureRecognizer.State, CGSize) -> Void
+    /// Where the pointer is, or nil once it leaves (Catalyst, iPad pointer).
+    var onHover: ((CGPoint?) -> Void)? = nil
 
     func makeUIView(context: Context) -> MapGestureView {
         let view = MapGestureView()
@@ -1144,6 +1220,7 @@ struct MapGestureSurface: UIViewRepresentable {
         view.onPan = onPan
         view.onPinch = onPinch
         view.onScroll = onScroll
+        view.onHover = onHover
     }
 }
 
@@ -1153,6 +1230,7 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     var onPan: ((UIGestureRecognizer.State, CGPoint, CGSize) -> Void)?
     var onPinch: ((UIGestureRecognizer.State, CGFloat, CGPoint) -> Void)?
     var onScroll: ((UIGestureRecognizer.State, CGSize) -> Void)?
+    var onHover: ((CGPoint?) -> Void)?
 
     private var panOrigin: CGPoint = .zero
 
@@ -1174,7 +1252,8 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
-        for recognizer in [tap, hold, pan, scroll, pinch] as [UIGestureRecognizer] {
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered))
+        for recognizer in [tap, hold, pan, scroll, pinch, hover] as [UIGestureRecognizer] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
@@ -1185,6 +1264,13 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
         onTap?(recognizer.location(in: self))
+    }
+
+    @objc private func hovered(_ recognizer: UIHoverGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed: onHover?(recognizer.location(in: self))
+        default: onHover?(nil)
+        }
     }
 
     @objc private func held(_ recognizer: UILongPressGestureRecognizer) {

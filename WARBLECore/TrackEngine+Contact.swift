@@ -43,16 +43,12 @@ extension TrackEngine {
                     continue
                 }
                 if closing > 0 {
-                    // Equal masses: each takes half the exchange.
-                    let impulse = closing * (1 + configuration.shipRestitution) / 2
-                    state.cars[a].velocity -= normal * impulse
-                    state.cars[b].velocity += normal * impulse
-                    let tangent = SIMD2(-normal.y, normal.x)
-                    let slip = simd_dot(relativeVelocity, tangent)
-                    let spinKick = slip * configuration.shipContactSpin
-                    state.cars[a].spin += spinKick
-                    state.cars[b].spin -= spinKick
-                    
+                    var first = state.cars[a], second = state.cars[b]
+                    Self.shipContactPush(&first, &second, normal: normal, relativeVelocity: relativeVelocity,
+                                         closing: closing, configuration: configuration)
+                    state.cars[a] = first
+                    state.cars[b] = second
+
                     let hurt = max(0, effectiveCrashSpeed - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
                     let (rearA, rearB) = Self.rammerShares(a: state.cars[a].velocity, b: state.cars[b].velocity, normal: normal,
                                                            penalty: configuration.rammerPenalty)
@@ -69,6 +65,86 @@ extension TrackEngine {
                 }
                 state.touchingPairs |= bit
             }
+        }
+    }
+
+    /// Two ships touching and closing: the push, the paint drag and the
+    /// spin each takes. The host's contact and a predicting guest's (its own
+    /// ship against the field as it last heard it) share this, so a guest
+    /// leaning on a rival moves the way the host will move it.
+    static func shipContactPush(
+        _ a: inout CarState,
+        _ b: inout CarState,
+        normal: SIMD2<Double>,
+        relativeVelocity: SIMD2<Double>,
+        closing: Double,
+        configuration: TrackConfiguration
+    ) {
+        // Heavy ships (Ian 2026-12-07). How hard the touch is,
+        // against terminal speed and the ships' weight: a lean
+        // below `shipSpinSoft`, a full knock by `shipSpinHard`.
+        let weight = max(0.4, configuration.shipWeight)
+        let terminal = max(0.2, configuration.terminalSpeed) * weight
+        let hard = TrackGeometry.smoothstep(configuration.shipSpinSoft * terminal, configuration.shipSpinHard * terminal, closing)
+        // A lean passes the push across a little a tick, so the
+        // one leaning moves the other gradually; a knock passes
+        // it all at once and bounces. Equal masses either way:
+        // each takes half, so momentum is kept.
+        let leanShare = min(1, configuration.shipLeanRate / weight * configuration.stepDuration)
+        let share = leanShare + (1 - leanShare) * hard
+        let impulse = closing * (1 + configuration.shipRestitution * hard) / 2 * share
+        a.velocity -= normal * impulse
+        b.velocity += normal * impulse
+        // Trading paint: sliding along each other drags the two
+        // together a little, without any spin.
+        let tangent = SIMD2(-normal.y, normal.x)
+        let slip = simd_dot(relativeVelocity, tangent)
+        let drag = slip * min(0.5, configuration.shipPaintDrag / weight * configuration.stepDuration) / 2
+        a.velocity -= tangent * drag
+        b.velocity += tangent * drag
+        // Spin by where the knock lands along each hull: off a
+        // corner it turns the ship, dead on the side or square on
+        // nose or tail it only pushes. Only a hard knock spins,
+        // or a rear-corner one from a little lower.
+        let rearSoft = configuration.shipRearSpinSoft * terminal
+        let rearHard = configuration.shipRearSpinHard * terminal
+        func spun(_ car: inout CarState, toward: SIMD2<Double>, push: SIMD2<Double>) {
+            let nose = SIMD2(cos(car.heading), sin(car.heading))
+            let lengthwise = simd_dot(toward, nose)
+            let sideways = nose.x * toward.y - nose.y * toward.x
+            let lever = 2 * lengthwise * abs(sideways)
+            let rear = lengthwise < 0 ? TrackGeometry.smoothstep(rearSoft, rearHard, closing) : 0
+            let spinShare = max(hard, rear)
+            guard spinShare > 0 else { return }
+            let torque = nose.x * push.y - nose.y * push.x
+            let kick = configuration.shipContactSpin / weight * lever * (torque / terminal) * spinShare
+            car.spin += max(-configuration.shipContactSpin, min(configuration.shipContactSpin, kick))
+        }
+        spun(&a, toward: normal, push: -normal * impulse)
+        spun(&b, toward: -normal, push: normal * impulse)
+    }
+
+    /// A guest's own ship (car zero) against the field as it predicts it:
+    /// pushed apart and leaned on exactly as the host's contact would, the
+    /// rival moved too so a lean is not paid twice. Crash Out, damage and
+    /// the touch's events stay the host's to call.
+    static func predictShipContacts(_ car: inout CarState, field: inout [CarState], track: TrackGeometry, configuration: TrackConfiguration) {
+        guard !car.wrecked, field.count > 1 else { return }
+        let reach = configuration.shipRadius * 2
+        for other in field.indices.dropFirst() {
+            let delta = field[other].position - car.position
+            let distance = simd_length(delta)
+            guard distance < reach, !field[other].wrecked,
+                  track.sameLevel(car.sampleIndex, field[other].sampleIndex) else { continue }
+            let normal = distance > 1e-9 ? delta / distance : SIMD2(cos(car.heading), sin(car.heading))
+            let overlap = reach - distance
+            car.position -= normal * (overlap / 2)
+            field[other].position += normal * (overlap / 2)
+            let relativeVelocity = car.velocity - field[other].velocity
+            let closing = simd_dot(relativeVelocity, normal)
+            guard closing > 0 else { continue }
+            shipContactPush(&car, &field[other], normal: normal, relativeVelocity: relativeVelocity,
+                            closing: closing, configuration: configuration)
         }
     }
 
