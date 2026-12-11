@@ -9,9 +9,9 @@ struct RaceTuningView: View {
     var restart: (() -> Void)?
 
     @AppStorage("soundEnabled") private var soundEnabled = true
-    @AppStorage("masterVolume2") private var masterVolume = 0.6
-    @AppStorage("engineVolume2") private var engineVolume = 0.15
-    @AppStorage("sfxVolume2") private var sfxVolume = 0.55
+    @AppStorage("masterVolume2") private var masterVolume = PreferenceDefaults.masterVolume
+    @AppStorage("engineVolume2") private var engineVolume = PreferenceDefaults.engineVolume
+    @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
 
     var body: some View {
         ScrollView {

@@ -17,7 +17,8 @@ struct OnlineFrameRateTests {
         #expect(OnlineFrameRate.clamped(0) == 60)
         #expect(OnlineFrameRate.clamped(-5) == 60)
         #expect(TrackTuningSnapshot(onlineFrameRate: 7).onlineFrameRate == 30)
-        #expect(TrackTuningSnapshot.defaults.onlineFrameRate == 60)
+        #expect(OnlineFrameRate.defaultPick == 120)
+        #expect(TrackTuningSnapshot.defaults.onlineFrameRate == 120)
     }
 
     @Test func lowPowerOnlyLowersAOneTwentyPick() {

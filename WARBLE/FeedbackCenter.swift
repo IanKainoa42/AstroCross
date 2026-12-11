@@ -1,4 +1,5 @@
 import UIKit
+import WARBLECore
 
 @MainActor
 final class FeedbackCenter {
@@ -80,7 +81,7 @@ final class FeedbackCenter {
             SoundBank.shared.play(.railScrape, positionX: Float(positionX), volume: Float(0.1 + 0.3 * severity))
             // The settings' Glance Haptics slider; 0 leaves glances silent
             // in the hand.
-            let strength = UserDefaults.standard.object(forKey: "glanceHaptics") as? Double ?? 1
+            let strength = UserDefaults.standard.object(forKey: "glanceHaptics") as? Double ?? PreferenceDefaults.glanceHaptics
             guard hapticsEnabled, strength > 0 else { return }
             scuff.impactOccurred(intensity: min(1, (0.2 + 0.3 * severity) * strength))
             scuff.prepare()

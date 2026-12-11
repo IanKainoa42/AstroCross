@@ -9,7 +9,11 @@ import Foundation
 public enum OnlineFrameRate {
     /// Display rates a race may ask for.
     public static let choices = [30, 60, 120]
+    /// What an unreadable value falls back to, and what a board draws at
+    /// before a race says otherwise.
     public static let defaultValue = 60
+    /// What Race Tuning starts a host on (Ian, 2026-12-10, from his iPhone).
+    public static let defaultPick = 120
     /// Highest rate Low Power Mode allows. Only a 120 pick is ever lowered.
     public static let lowPowerCeiling = 60
 
