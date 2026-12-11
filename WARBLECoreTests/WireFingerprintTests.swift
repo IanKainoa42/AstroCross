@@ -78,6 +78,12 @@ import simd
         87: "3ae0e881d14dd9c7",
         88: "0c8f3e8a9829c585",
         90: "753b94dc5e9e9a58",
+        // 89: build 153 on berm-bowls-ruts (berm bowls, ruts, heavy bumps). Its own 87 and 88
+        // pins ("02f4cded5ef64375", "c1c302693863cffb") were a different history from main's
+        // 87/88 above; keys can't repeat, so main's lines stay and 89 is carried as-is.
+        89: "091b92e38a08b655",
+        // 91: berm-bowls-ruts merged onto main (jump guidance + iPhone defaults + berm bowls).
+        91: "462b6296c9c7137d",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

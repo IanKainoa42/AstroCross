@@ -125,6 +125,9 @@ extension TrackEngine {
         var wear: RutWear?
         /// Took the flag this tick: the host seats it in the finish order.
         var finished = false
+        /// The field after this ship's contacts, when `stepShip` was asked
+        /// to predict them; empty otherwise.
+        var field: [CarState] = []
     }
 
     /// One ship's tick against the rails, then its laps: a pure function of
@@ -152,7 +155,13 @@ extension TrackEngine {
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
         let limit = width - configuration.shipRadius
-        cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
+        let bowled = bowl(&car, side: side, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
+        // The bowl hands back on the way down what it took on the way up:
+        // the berm's cap must not take that back.
+        bermCap = max(bermCap, car.speed)
+        if !bowled {
+            cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
+        }
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
@@ -167,6 +176,7 @@ extension TrackEngine {
                     width: width,
                     outward: outward,
                     into: into,
+                    bowled: bowled,
                     track: track,
                     configuration: configuration,
                     events: &events
@@ -315,7 +325,9 @@ extension TrackEngine {
         // A hairpin's outside half is a hill instead: one way only, down
         // toward the inside, steeper the higher a ship climbs.
         let hill = Self.hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track)
-        let bankStrength = hill.height > 0 ? 0 : -wallSide.sign * bank * heightOnFace * 1.8
+        // A bowl (`bowl`) already pulls a ship down its face; the old bank
+        // pull only stands in where the bowl is off.
+        let bankStrength = hill.height > 0 || bowled ? 0 : -wallSide.sign * bank * heightOnFace * 1.8
         let bankPull = placement.normal * bankStrength
         let hillPull = placement.normal * (hill.down * hill.height * configuration.hairpinHillPull)
         // A bank turn's bank shoves the hull down toward the exit and spins
@@ -360,50 +372,9 @@ extension TrackEngine {
             }
         }
 
-        // Center Berm Ridge: provides banking grip and drive along the inside line of corners
-        // A painted one on a straight holds the middle of the road instead
-        // of a corner's inside line.
-        // A drawn line runs wherever it was drawn across the road: the
-        // window is measured from the line, and it holds along the line.
-        // Two running side by side: the one nearest the ship holds it.
-        let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex)
-        let cb = lane?.strength ?? 0
-        let lineOffset = lane?.offset ?? 0
-        let drawn = lineOffset != 0
-        let lineU = drawn ? max(-1.0, min(1.0, (placement.offset - lineOffset) / halfWidth)) : normU
-        if cb > 0.05, !car.railContact, abs(lineU) < 0.35 {
-            let curv = track.curvature[placement.sampleIndex]
-            let bent = !drawn && abs(curv) > 0.08
-            let isInsideLine = bent
-                ? (curv > 0 && normU <= 0.08) || (curv < 0 && normU >= -0.08)
-                : abs(lineU) <= 0.08
-            do {
-                if isInsideLine {
-                    let outwardVelocity = bent ? simd_dot(car.velocity, placement.normal) * (curv > 0 ? 1.0 : -1.0) : 0
-                    if outwardVelocity > 0 {
-                        car.velocity -= placement.normal * (outwardVelocity * (curv > 0 ? 1.0 : -1.0) * min(1.0, cb * configuration.insideBermHold * dt))
-                    }
-                    let travel = atan2(car.velocity.y, car.velocity.x)
-                    let lineDirection = drawn ? track.insideBermDirection(lane: lane?.lane ?? 0, at: placement.sampleIndex) : placement.tangent
-                    let trackDir = atan2(lineDirection.y, lineDirection.x)
-                    var error = trackDir - travel
-                    error = atan2(sin(error), cos(error))
-                    if abs(error) < .pi / 2 {
-                        let correction = error * min(1.0, cb * configuration.insideBermSteer * dt)
-                        let newTravel = travel + correction
-                        let spd = simd_length(car.velocity)
-                        car.velocity = SIMD2(cos(newTravel), sin(newTravel)) * spd
-                    }
-                    let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
-                    if car.speed < cap {
-                        let boost = configuration.insideBermDrive * cb * configuration.thrustAcceleration * dt * 0.85
-                        let newSpeed = min(cap, car.speed + boost)
-                        if car.speed > 1e-6 {
-                            car.velocity *= newSpeed / car.speed
-                        }
-                    }
-                }
-            }
+        // The inside (cyan) berm is a rut down its line: see `rut`.
+        if !car.railContact, let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
+            rut(&car, lane: lane, placement: placement, halfWidth: halfWidth, track: track, configuration: configuration)
         }
 
         // Laps off the distance actually flown, wrapped short, so drifting
@@ -448,6 +419,160 @@ extension TrackEngine {
         error = atan2(sin(error), cos(error))
         guard abs(error) < .pi / 2 else { return }
         car.heading += error * min(1, configuration.railAlignRate * (1 - min(1, berm)) * configuration.stepDuration)
+    }
+
+    /// Where an outside berm's bowl lies across the road at a sample: its
+    /// steepness, where its foot is (distance from the centreline) and how
+    /// deep the face is from foot to lip. Nil where there is no bowl:
+    /// no berm, hairpins (their hill), bank turns, rhythm pockets, or a
+    /// slope of nothing.
+    static func bowlFace(
+        side: RailSide,
+        index: Int,
+        width: Double,
+        limit: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> (slope: Double, foot: Double, depth: Double, berm: Double)? {
+        let b = track.berm(side, at: index)
+        guard b > 0, configuration.bermBowlSlope > 0,
+              !track.inHairpin[index], track.hairpinHill[index] == 0, track.bankTurn[index] == 0,
+              track.toss(at: index) == nil else { return nil }
+        let slope = configuration.bermBowlSlope * track.bermSlopeScale(side, at: index)
+        guard slope > 0 else { return nil }
+        let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+        let depth = max(configuration.shipRadius, min(limit, share * width))
+        return (slope, limit - depth, depth, min(1, b))
+    }
+
+    /// How far up its bowl a ship rides, 0 at the foot to 1 at the lip, for
+    /// the renderer to lift the hull with.
+    public static func bowlHeight(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        let index = min(max(0, car.sampleIndex), track.samples.count - 1)
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        let width = side == .left ? track.leftWidth[index] : track.rightWidth[index]
+        let limit = width - configuration.shipRadius
+        guard let face = bowlFace(side: side, index: index, width: width, limit: limit, track: track, configuration: configuration) else { return 0 }
+        return min(1, max(0, (side.sign * car.railOffset - face.foot) / face.depth))
+    }
+
+    /// An outside berm's bowl: a smooth face rising over the last
+    /// `bermBowlWidth` of the half width before the rail, steeper the
+    /// higher up it (a parabola: the pull down the face grows straight with
+    /// height). Nothing scrubs: the pull only ever points back down the
+    /// face, so a ship climbing it slows the way a skater climbing a bowl
+    /// does and gets every bit back on the drop. Sized off terminal speed:
+    /// a ship driving square at the face at terminal speed needs
+    /// sqrt(2 x slope) x terminal to top it. The face also turns the ship's
+    /// nose with the way it bends the travel (a banked turn), so holding
+    /// the burn doesn't just swing the travel back at the wall: the nose
+    /// is carried round, and a steer away from the berm takes over at once.
+    /// True when it is on here.
+    static func bowl(
+        _ car: inout CarState,
+        side: RailSide,
+        placement: TrackGeometry.Placement,
+        width: Double,
+        limit: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) -> Bool {
+        guard !car.wrecked,
+              let face = bowlFace(side: side, index: placement.sampleIndex, width: width, limit: limit, track: track, configuration: configuration)
+        else { return false }
+        let height = min(1, max(0, (side.sign * placement.offset - face.foot) / face.depth))
+        guard height > 0 else { return true }
+        let terminal = max(0.2, configuration.terminalSpeed)
+        // Work from foot to lip is slope x terminal^2.
+        let pull = 2 * face.slope * face.berm * terminal * terminal / face.depth * height
+        let down = placement.normal * -side.sign
+        let before = car.velocity
+        car.velocity += down * (pull * configuration.stepDuration)
+        let speed = simd_length(before)
+        if speed > 0.05 {
+            let turned = atan2(car.velocity.y, car.velocity.x) - atan2(before.y, before.x)
+            let swing = atan2(sin(turned), cos(turned))
+            let most = configuration.bermBowlNoseCarry * height * configuration.stepDuration
+            car.heading += max(-most, min(most, swing * 0.85))
+        }
+        return true
+    }
+
+    /// The inside (cyan) berm's rut. A groove `0.35` of the half width to
+    /// either side of the line, deepest at the line and easing to nothing at
+    /// its edges, so a ship sinks in from any angle -- crossing in from the
+    /// side too -- instead of meeting a step. Inside it a damped spring
+    /// settles the ship onto the line, and whatever it had across the rut
+    /// turns into speed along it: the rut never takes speed, so you can pin
+    /// it all the way through. The nose is drawn along the rut, and the rut
+    /// adds a little drive on the line. Pointing the nose out of the groove,
+    /// or moving out of it fast, lets go cleanly: that is popping out.
+    static func rut(
+        _ car: inout CarState,
+        lane: (lane: Int, strength: Double, offset: Double),
+        placement: TrackGeometry.Placement,
+        halfWidth: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) {
+        let cb = min(1, lane.strength)
+        guard cb > 0.05, !car.wrecked else { return }
+        let dt = configuration.stepDuration
+        let reach = 0.35 * halfWidth
+        let across = placement.offset - lane.offset
+        guard abs(across) < reach else { return }
+        let speed = car.speed
+        guard speed > 1e-6 else { return }
+        var line = track.insideBermDirection(lane: lane.lane, at: placement.sampleIndex)
+        // Ridden either way: the rut runs the way the ship does.
+        if simd_dot(car.velocity, line) < 0 { line = -line }
+        let lateral = SIMD2(-line.y, line.x)
+        // Signed distance off the line along `lateral`.
+        let x = across * (simd_dot(lateral, placement.normal) >= 0 ? 1 : -1)
+        let s = abs(x) / reach
+        let depth = cb * (1 - TrackGeometry.smoothstep(0.55, 1.0, s))
+        guard depth > 1e-3 else { return }
+
+        let vAlong = simd_dot(car.velocity, line)
+        let vLat = simd_dot(car.velocity, lateral)
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let noseLat = simd_dot(nose, lateral)
+        let noseAngle = atan2(abs(noseLat), simd_dot(nose, line))
+        // Steering out: the nose turned away from the line (or either way
+        // while sitting on it). Steering in is never a release.
+        let away = noseLat * x >= 0 || s < 0.15
+        let steerOut = away ? TrackGeometry.smoothstep(0.32, 0.7, noseAngle) : 0
+        let terminal = max(0.2, configuration.terminalSpeed)
+        let leaving = vLat * x > 0 ? TrackGeometry.smoothstep(0.3 * terminal, 0.55 * terminal, abs(vLat)) : 0
+        let hold = depth * (1 - steerOut) * (1 - leaving)
+        guard hold > 1e-3 else { return }
+
+        // Damped spring toward the line, then the speed set back to what it
+        // was: the across part it took goes into the along part.
+        let rate = max(0, configuration.insideBermHold)
+        let pull = -rate * rate * x - 2 * configuration.insideBermDamping * rate * vLat
+        let newLat0 = vLat + pull * hold * dt
+        // Never more across than the ship has.
+        let newLat = max(-0.95 * speed, min(0.95 * speed, newLat0))
+        let newAlong = max(abs(vAlong), (speed * speed - newLat * newLat).squareRoot())
+        car.velocity = line * newAlong + lateral * newLat
+        let kept = car.speed
+        if kept > 1e-9 { car.velocity *= speed / kept }
+
+        // The nose follows the rut, gently: only while it is roughly lined up.
+        if noseAngle < 0.9 {
+            var error = atan2(line.y, line.x) - car.heading
+            error = atan2(sin(error), cos(error))
+            car.heading += error * min(1, configuration.insideBermSteer * hold * dt)
+        }
+
+        // Pin it: a little drive along the line, up to the berm's cap.
+        let cap = configuration.terminalSpeed * (1 + configuration.bermSpeedCap)
+        if car.speed < cap {
+            let boost = configuration.insideBermDrive * hold * configuration.thrustAcceleration * dt * 0.85
+            let newSpeed = min(cap, car.speed + boost)
+            car.velocity *= newSpeed / car.speed
+        }
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
@@ -505,6 +630,7 @@ extension TrackEngine {
         width: Double,
         outward: SIMD2<Double>,
         into: Double,
+        bowled: Bool = false,
         track: TrackGeometry,
         configuration: TrackConfiguration,
         events: inout [TrackEvent]
@@ -529,13 +655,23 @@ extension TrackEngine {
         // Squish is dirt-berm spring back onto the track (-outward), independent
         // of hold: stuffing into a squishy berm pushes you cleanly back into the
         // lane instead of gluing you to the rail.
-        if b > 0, squish > 0 {
+        if b > 0, squish > 0, !bowled {
             let bermRebound = b * squish * configuration.bermSpring * 0.35
             restitution = max(restitution, min(0.65, bermRebound))
         }
-        let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
+        // Topping a bowl's lip is no wall: nothing bounces back off it, and
+        // the speed that carried the ship up goes on along the berm.
+        if bowled { restitution *= 1 - min(1, b) }
+        var kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
             + (track.inHairpin[placement.sampleIndex] ? 0 : b * configuration.bermDrive * (1 - headOn))
         let normalPart = outward * into
+        if bowled {
+            let alongSpeed = simd_length(car.velocity - normalPart)
+            if alongSpeed > 1e-6 {
+                let carried = (alongSpeed * alongSpeed + into * into * configuration.bermBowlLipCarry * min(1, b)).squareRoot()
+                kept = max(kept, carried / alongSpeed)
+            }
+        }
         let before = car.velocity
         car.velocity = (car.velocity - normalPart) * kept - normalPart * restitution
         // A bounce that turns the travel round leaves the nose where it was:

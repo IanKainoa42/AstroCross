@@ -102,12 +102,16 @@ struct RailShapeEditor: View {
     @State var dragStart: TrackGeometry.Placement?
     @State var dragHint = 0
     @State var dragFrom = 0.0
+    /// How far down the lap a grabbed pin's marker (its lip) sits past the pocket's own spot, so a drag moves the pocket by the lip.
+    @State var pinLead = 0.0
     /// An inside line being drawn: each point on the lap and across the road.
     @State var stroke: [StrokePoint] = []
     /// The map's fit, held still while a handle is dragged so the map never
     /// rescales under the finger as the rail moves out.
     @State var dragFit: MapFit?
     @State var bermStart: BermMark?
+    /// The berm under the pointer (Catalyst / iPad pointer), lit softly.
+    @State var hoveredBerm: Int?
     @State var selectedBerm: Int?
     /// The first tap of an inside berm being painted, in arc length.
     @State var insideStart: Double?
@@ -118,6 +122,8 @@ struct RailShapeEditor: View {
     @State var rideFocus: Int?
     /// Which ride line is being edited, when there are several.
     @State var rideLineIndex = 0
+    /// Scissors: a drag along the ride line cuts that stretch out of it.
+    @State var rideScissors = false
     /// Which throw link (0 = first pin → second) is selected for map aiming.
     @State var selectedThrowLink: Int?
     @State var selectedIsland: Int?
@@ -154,6 +160,7 @@ struct RailShapeEditor: View {
         case landmark(Int)
         case stroke
         case rideStroke
+        case rideCut
         case rideAnchor(Int)
         case rideArm(Int, forward: Bool)
     }
@@ -209,7 +216,8 @@ struct RailShapeEditor: View {
                     onHold: { point in if let view { held(point, view) } },
                     onPan: { phase, start, move in if let view { panned(phase, start, move, view) } },
                     onPinch: { phase, scale, anchor in if let view { pinched(phase, scale, anchor, view) } },
-                    onScroll: { phase, move in scrolled(phase, move) }
+                    onScroll: { phase, move in scrolled(phase, move) },
+                    onHover: { point in hoverChanged(point, view) }
                 )
                 zoomControls
                     .padding(.trailing, 10)
@@ -253,6 +261,10 @@ struct RailShapeEditor: View {
             .onAppear { mapSize = proxy.size }
             .onChange(of: proxy.size) { _, size in mapSize = size }
             .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 6) {
+                if tool == .berms, !blueprint.berms.isEmpty {
+                    bermCycler
+                }
                 // The hint gives way to an open panel; a notice always shows.
                 if notice != nil || !panelOpen || proxy.size.width > 560 {
                     Text(notice ?? (tool == .jumps ? jumpHint : tool.hint))
@@ -267,6 +279,7 @@ struct RailShapeEditor: View {
                         .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.6)))
                         .padding(10)
                         .allowsHitTesting(false)
+                }
                 }
             }
         }
@@ -554,10 +567,14 @@ struct RailShapeEditor: View {
             change(&blueprint.berms[index])
         }
         let side = live()?.side ?? .left
-        return panel("Berm \(index + 1) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
+        let order = bermsInLapOrder
+        let number = (order.firstIndex(of: index) ?? index) + 1
+        return panel("Berm \(number) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
+            slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
+            slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 20).rounded() / 20 } }), in: 0.2 ... 1, format: "%.0f%%", scale: 100)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            Text("Hold sets how much the berm hugs you (0% = free exit). Squish adds dirt-bank spring back onto the track.")
+            Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish only matters with Slope at 0%: dirt-bank spring off the rail.")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Button(role: .destructive) {
@@ -777,6 +794,44 @@ struct RailShapeEditor: View {
         }
     }
 
+    /// ‹ Berm 2 of 5 ›: step through the painted berms in lap order, for
+    /// when they are small, overlap, or are off screen.
+    private var bermCycler: some View {
+        let count = blueprint.berms.count
+        let order = bermsInLapOrder
+        let position = selectedBerm.flatMap { order.firstIndex(of: $0) }.map { $0 + 1 }
+        let side = selectedBerm.flatMap { blueprint.berms.indices.contains($0) ? blueprint.berms[$0].side : nil }
+        return HStack(spacing: 4) {
+            cyclerButton("chevron.left", label: "Previous berm") { cycleBerm(-1) }
+            Text(position.map { "Berm \($0) of \(count)" } ?? "\(count) berm\(count == 1 ? "" : "s")")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(minWidth: 78)
+            if let side {
+                Text(side == .left ? "L" : "R")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Self.violet)
+            }
+            cyclerButton("chevron.right", label: "Next berm") { cycleBerm(1) }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color.black.opacity(0.7)))
+        .overlay(Capsule().stroke(Self.violet.opacity(0.45), lineWidth: 1))
+    }
+
+    private func cyclerButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
     private var zoomControls: some View {
         VStack(spacing: 6) {
             zoomButton("plus", label: "Zoom In") { zoomBy(1.5) }
@@ -918,9 +973,65 @@ struct RailShapeEditor: View {
         return ahead <= length / 2 ? (start, end) : (end, start)
     }
 
+    /// How far past the berm's band, on screen, a tap or the pointer still
+    /// counts as on it.
+    static let bermHitPad: CGFloat = 14
+
+    /// The painted berm under a point: anywhere on its band (from the rail
+    /// in to the foot of its bowl) or within `bermHitPad` of it, on that
+    /// berm's own side of the road. Where two overlap, the nearer band wins.
     func bermUnder(_ point: CGPoint, _ view: MapView) -> Int? {
-        guard let arc = nearestRail(to: point, view)?.arc else { return nil }
-        return blueprint.berms.indices.last { covers(blueprint.berms[$0], arc) }
+        let world = view.world(point)
+        let placement = track.placement(of: world)
+        let index = placement.sampleIndex
+        let arc = placement.progress * track.totalLength
+        let pad = Double(Self.bermHitPad) / max(view.perUnit, 1e-6)
+        var best: (berm: Int, distance: Double)?
+        for (number, stretch) in blueprint.berms.enumerated() where covers(stretch, arc) {
+            let side = stretch.side
+            let half = track.halfWidth(side, index: index)
+            let share = min(1, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+            // Across the road, signed toward this berm's side.
+            let across = placement.offset * side.sign
+            let outer = half + pad
+            let inner = half * (1 - share) - pad
+            guard across <= outer, across >= inner else { continue }
+            let distance = across > half ? across - half : (across < half * (1 - share) ? half * (1 - share) - across : 0)
+            if distance < (best?.distance ?? .infinity) { best = (number, distance) }
+        }
+        return best?.berm
+    }
+
+    func hoverChanged(_ point: CGPoint?, _ view: MapView?) {
+        guard tool == .berms, let view, let point else {
+            if hoveredBerm != nil { hoveredBerm = nil }
+            return
+        }
+        let hit = bermStart == nil ? bermUnder(point, view) : nil
+        if hit != hoveredBerm { hoveredBerm = hit }
+    }
+
+    /// The painted berms' indices, in the order they come round the lap.
+    var bermsInLapOrder: [Int] {
+        blueprint.berms.indices.sorted {
+            (track.arcLength(of: blueprint.berms[$0].from) ?? 0) < (track.arcLength(of: blueprint.berms[$1].from) ?? 0)
+        }
+    }
+
+    /// Picks the next (+1) or previous (-1) berm round the lap.
+    func cycleBerm(_ step: Int) {
+        let count = blueprint.berms.count
+        guard count > 0 else { return }
+        let order = bermsInLapOrder
+        let next: Int
+        if let current = selectedBerm, let at = order.firstIndex(of: current) {
+            next = order[(at + step + count) % count]
+        } else {
+            next = step >= 0 ? order[0] : order[count - 1]
+        }
+        selectedBerm = next
+        bermStart = nil
+        FeedbackCenter.shared.tap()
     }
 
     func nearestRail(to point: CGPoint, _ view: MapView) -> BermMark? {
@@ -1054,7 +1165,8 @@ struct RailShapeEditor: View {
         )
         // The arrow is the geometric flight from the lip. Searching for a
         // landing, or resolving the blueprint, is what made the aim lag.
-        let lip = TrackEngine.takeoffIndex(on: track, pocket: fromPin)
+        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit
+            ?? TrackEngine.takeoffIndex(on: track, pocket: fromPin)
         let flight = TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: raw)
             ?? throwAimDragLive?.flight
         guard let flight else { return }
