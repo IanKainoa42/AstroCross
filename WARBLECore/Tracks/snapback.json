@@ -1,0 +1,155 @@
+{
+  "berms": [
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 1
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 1
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 3
+      },
+      "side": 0,
+      "to": {
+        "along": 1,
+        "piece": 3
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 5
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 5
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 7
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 7
+      }
+    }
+  ],
+  "blurb": "A flat-out drag that ends in a full 180 snap, then a blind kink and a long carousel home.",
+  "id": "snapback",
+  "islands": [
+    {
+      "across": 0,
+      "at": {
+        "along": 0.5,
+        "piece": 4
+      },
+      "length": 0.8,
+      "width": 0.16
+    }
+  ],
+  "name": "Snapback",
+  "pads": [
+    {
+      "across": 0,
+      "angle": 0,
+      "at": {
+        "along": 0.4,
+        "piece": 0
+      },
+      "depth": 1.6,
+      "length": 1.0,
+      "width": 0.8
+    }
+  ],
+  "pieces": [
+    {
+      "halfWidth": 0.5,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.4,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 180,
+          "radius": 0.65
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 1.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": -90,
+          "radius": 1.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "flex": {}
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 180,
+          "radius": 1.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 2.5
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 1.0
+        }
+      }
+    }
+  ],
+  "rhythms": [],
+  "slopes": []
+}
