@@ -99,41 +99,12 @@
       }
     },
     {
-      "halfWidth": 0.42,
+      "halfWidth": 0.45,
       "raised": false,
       "shape": {
         "arc": {
           "degrees": 90,
-          "radius": 0.8
-        }
-      }
-    },
-    {
-      "halfWidth": 0.45,
-      "raised": false,
-      "shape": {
-        "straight": {
-          "_0": 0.8
-        }
-      }
-    },
-    {
-      "halfWidth": 0.4,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": -45,
-          "radius": 0.7
-        }
-      }
-    },
-    {
-      "halfWidth": 0.42,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 135,
-          "radius": 0.8
+          "radius": 1.4
         }
       }
     },
@@ -151,8 +122,37 @@
       "raised": false,
       "shape": {
         "arc": {
+          "degrees": -45,
+          "radius": 1.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 135,
+          "radius": 1.4
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 2.4
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
           "degrees": 90,
-          "radius": 0.8
+          "radius": 1.4
         }
       }
     },
@@ -164,22 +164,22 @@
       }
     },
     {
-      "halfWidth": 0.4,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": -45,
-          "radius": 0.7
-        }
-      }
-    },
-    {
       "halfWidth": 0.42,
       "raised": false,
       "shape": {
         "arc": {
+          "degrees": -45,
+          "radius": 1.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
           "degrees": 135,
-          "radius": 0.8
+          "radius": 1.4
         }
       }
     }
