@@ -17,10 +17,9 @@ import simd
         // with jumpGuidance = 0 on the merged code. Was (game s, hits): gatepick 20.7/1,
         // outerbowl 17.5/1, whoopyard 20.6/0, itzakadoozie 107.2/15, wigglywoo 36.4/20,
         // floopfinity 46.6/12. Every track still finishes unwrecked.
-        ("gatepick", 20.87, 2, true),
-        ("outerbowl", 18.31, 5, false),
-        ("whoopyard", 20.61, 2, true),
-        // The autopilot grinds the rails on these in 149 too.
+        // 2026-12-11: Gate Pick, Outer Bowl and Whoop Yard were rebuilt with no jumps
+        // (Ian: "I don't even like the concept anymore of the jump things"), so they
+        // left this list. The autopilot grinds the rails on these in 149 too.
         ("itzakadoozie", 114.94, 18, false),
         ("wigglywoo", 37.43, 21, false),
         ("floopfinity", 46.6, 12, false),
