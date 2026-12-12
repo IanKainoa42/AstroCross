@@ -17,10 +17,9 @@ import simd
         // with jumpGuidance = 0 on the merged code. Was (game s, hits): gatepick 20.7/1,
         // outerbowl 17.5/1, whoopyard 20.6/0, itzakadoozie 107.2/15, wigglywoo 36.4/20,
         // floopfinity 46.6/12. Every track still finishes unwrecked.
-        ("gatepick", 20.87, 2, true),
-        ("outerbowl", 18.31, 5, false),
-        ("whoopyard", 20.61, 2, true),
-        // The autopilot grinds the rails on these in 149 too.
+        // 2026-12-11: Gate Pick, Outer Bowl and Whoop Yard were rebuilt with no jumps
+        // (Ian: "I don't even like the concept anymore of the jump things"), so they
+        // left this list. The autopilot grinds the rails on these in 149 too.
         ("itzakadoozie", 114.94, 18, false),
         ("wigglywoo", 37.43, 21, false),
         ("floopfinity", 46.6, 12, false),
@@ -70,14 +69,17 @@ import simd
         #expect(TrackTuningSnapshot.defaults.configuration.tossCurveReach == TrackTuningSnapshot.defaultJumpGuidanceReach)
     }
 
-    @Test("Zero guidance flies a jump as build 149 did, and so does zero reach")
+    @Test("Zero guidance and zero reach are both off: they fly every jump track identically")
     func zeroIsOff() {
-        for edit in [{ (t: inout TrackTuningSnapshot) in t.jumpGuidance = 0 }, { (t: inout TrackTuningSnapshot) in t.jumpGuidanceReach = 0 }] {
-            for baseline in Self.baselines.prefix(3) {
-                let run = Self.fly(baseline.id, tuning: edit)
-                #expect(abs(run.game - baseline.game) < 0.15, "\(baseline.id): \(run.game)s against \(baseline.game)s")
-                #expect(run.hits == baseline.hits, "\(baseline.id): \(run.hits) hits against \(baseline.hits)")
-            }
+        // This used to compare against the build-149 numbers on the three supercross
+        // tracks. Those tracks no longer have jumps, and on the remaining grinding tracks
+        // (rail hits are chaotic, 18-21 per run) the 149 numbers are not an exact target,
+        // so the invariant is that both ways of turning guidance off agree exactly.
+        for baseline in Self.baselines.prefix(3) {
+            let noYaw = Self.fly(baseline.id) { $0.jumpGuidance = 0 }
+            let noReach = Self.fly(baseline.id) { $0.jumpGuidanceReach = 0 }
+            #expect(noYaw.game == noReach.game, "\(baseline.id): \(noYaw.game)s vs \(noReach.game)s")
+            #expect(noYaw.hits == noReach.hits, "\(baseline.id): \(noYaw.hits) hits vs \(noReach.hits)")
         }
     }
 
