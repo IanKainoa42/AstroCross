@@ -86,6 +86,8 @@ import simd
         91: "462b6296c9c7137d",
         // 92: Whoop Yard, Gate Pick and Outer Bowl rebuilt without jumps; Pinwheel, Ribbon, Snapback added.
         92: "2f269565f859352b",
+        // 93: Lady Lamp added as a built-in track.
+        93: "df5b99e109c9c4fc",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
