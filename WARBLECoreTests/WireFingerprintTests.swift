@@ -84,6 +84,8 @@ import simd
         89: "091b92e38a08b655",
         // 91: berm-bowls-ruts merged onto main (jump guidance + iPhone defaults + berm bowls).
         91: "462b6296c9c7137d",
+        // 92: Whoop Yard, Gate Pick and Outer Bowl rebuilt without jumps; Pinwheel, Ribbon, Snapback added.
+        92: "bdc4578be7cfc7a9",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
