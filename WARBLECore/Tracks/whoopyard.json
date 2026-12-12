@@ -1,42 +1,15 @@
 {
-  "id": "whoopyard",
-  "name": "Whoop Yard",
-  "blurb": "The right wall is the ground. Skim the rapid whoops, or jump the triple, the quad, and the table.",
   "berms": [
     {
       "depth": 0.08,
       "from": {
         "along": 0,
-        "piece": 0
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 0
-      }
-    },
-    {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
         "piece": 1
       },
       "side": 1,
       "to": {
         "along": 1,
         "piece": 1
-      }
-    },
-    {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 2
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 2
       }
     },
     {
@@ -45,7 +18,7 @@
         "along": 0,
         "piece": 3
       },
-      "side": 1,
+      "side": 0,
       "to": {
         "along": 1,
         "piece": 3
@@ -69,7 +42,7 @@
         "along": 0,
         "piece": 5
       },
-      "side": 1,
+      "side": 0,
       "to": {
         "along": 1,
         "piece": 5
@@ -91,350 +64,168 @@
       "depth": 0.08,
       "from": {
         "along": 0,
-        "piece": 7
+        "piece": 9
       },
       "side": 1,
       "to": {
         "along": 1,
-        "piece": 7
+        "piece": 9
+      }
+    },
+    {
+      "depth": 0.08,
+      "from": {
+        "along": 0,
+        "piece": 11
+      },
+      "side": 1,
+      "to": {
+        "along": 1,
+        "piece": 11
       }
     }
   ],
-  "slopes": [
+  "blurb": "Slingshot pad into a blind triple chicane, then pick a side of the rock before the hairpin drop.",
+  "id": "whoopyard",
+  "islands": [
     {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 0
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 0
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 1
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 1
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 2
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 2
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 3
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 3
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 4
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 4
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 5
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 5
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
-        "piece": 6
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 6
-      }
-    },
-    {
-      "angle": -90,
-      "depth": 1.75,
-      "from": {
-        "along": 0,
+      "across": 0,
+      "at": {
+        "along": 0.55,
         "piece": 7
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 7
-      }
+      "length": 0.9,
+      "width": 0.16
+    }
+  ],
+  "name": "Whoop Yard",
+  "pads": [
+    {
+      "across": 0,
+      "angle": 0,
+      "at": {
+        "along": 0.45,
+        "piece": 0
+      },
+      "depth": 1.6,
+      "length": 0.9,
+      "width": 0.8
     }
   ],
   "pieces": [
     {
-      "halfWidth": 0.62,
-      "raised": false,
-      "shape": {
-        "straight": {
-          "_0": 9.0
-        }
-      }
-    },
-    {
-      "halfWidth": 0.55,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 90,
-          "radius": 2.5
-        }
-      }
-    },
-    {
-      "halfWidth": 0.58,
+      "halfWidth": 0.5,
       "raised": false,
       "shape": {
         "flex": {}
       }
     },
     {
-      "halfWidth": 0.55,
+      "halfWidth": 0.45,
       "raised": false,
       "shape": {
         "arc": {
           "degrees": 90,
-          "radius": 2.5
+          "radius": 1.1
         }
       }
     },
     {
-      "halfWidth": 0.7,
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 0.6
+        }
+      }
+    },
+    {
+      "halfWidth": 0.42,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": -70,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "halfWidth": 0.42,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 140,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "halfWidth": 0.42,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": -70,
+          "radius": 0.9
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 1.2
+        }
+      }
+    },
+    {
+      "halfWidth": 0.55,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 2.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.45,
+      "raised": false,
+      "shape": {
+        "straight": {
+          "_0": 1.0
+        }
+      }
+    },
+    {
+      "halfWidth": 0.4,
+      "raised": false,
+      "shape": {
+        "arc": {
+          "degrees": 90,
+          "radius": 0.8
+        }
+      }
+    },
+    {
+      "halfWidth": 0.4,
       "raised": false,
       "shape": {
         "flex": {}
       }
     },
     {
-      "halfWidth": 0.55,
+      "endHalfWidth": 0.45,
+      "halfWidth": 0.4,
       "raised": false,
       "shape": {
         "arc": {
           "degrees": 90,
-          "radius": 2.5
-        }
-      }
-    },
-    {
-      "halfWidth": 0.62,
-      "raised": false,
-      "shape": {
-        "straight": {
-          "_0": 3.6
-        }
-      }
-    },
-    {
-      "halfWidth": 0.55,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 90,
-          "radius": 2.5
+          "radius": 0.8
         }
       }
     }
   ],
-  "rhythms": [
-    {
-      "bermed": true,
-      "depth": 0.18,
-      "pockets": [
-        {
-          "along": 0.06,
-          "piece": 0
-        },
-        {
-          "along": 0.14,
-          "piece": 0
-        },
-        {
-          "along": 0.22,
-          "piece": 0
-        },
-        {
-          "along": 0.3,
-          "piece": 0
-        },
-        {
-          "along": 0.38,
-          "piece": 0
-        },
-        {
-          "along": 0.46,
-          "piece": 0
-        },
-        {
-          "along": 0.54,
-          "piece": 0
-        },
-        {
-          "along": 0.62,
-          "piece": 0
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.38,
-      "width": 0.75
-    },
-    {
-      "bermed": true,
-      "depth": 0.36,
-      "pockets": [
-        {
-          "along": 0.74,
-          "piece": 0
-        },
-        {
-          "along": 0.86,
-          "piece": 0
-        },
-        {
-          "along": 0.98,
-          "piece": 0
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.72,
-      "width": 1.35
-    },
-    {
-      "bermed": true,
-      "depth": 0.28,
-      "pockets": [
-        {
-          "along": 0.32,
-          "piece": 1
-        },
-        {
-          "along": 0.72,
-          "piece": 1
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.55,
-      "width": 1.25
-    },
-    {
-      "bermed": true,
-      "depth": 0.42,
-      "pockets": [
-        {
-          "along": 0.28,
-          "piece": 2
-        },
-        {
-          "along": 0.74,
-          "piece": 2
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.78,
-      "width": 1.6
-    },
-    {
-      "bermed": true,
-      "depth": 0.3,
-      "pockets": [
-        {
-          "along": 0.08,
-          "piece": 4
-        },
-        {
-          "along": 0.18,
-          "piece": 4
-        },
-        {
-          "along": 0.28,
-          "piece": 4
-        },
-        {
-          "along": 0.38,
-          "piece": 4
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.58,
-      "width": 1.2
-    },
-    {
-      "bermed": true,
-      "depth": 0.48,
-      "pockets": [
-        {
-          "along": 0.52,
-          "piece": 4
-        },
-        {
-          "along": 0.9,
-          "piece": 4
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.86,
-      "width": 2.05
-    },
-    {
-      "bermed": true,
-      "depth": 0.44,
-      "pockets": [
-        {
-          "along": 0.22,
-          "piece": 6
-        },
-        {
-          "along": 0.78,
-          "piece": 6
-        }
-      ],
-      "startSide": 1,
-      "toss": 0.8,
-      "width": 1.8
-    }
-  ]
+  "rhythms": [],
+  "slopes": []
 }
