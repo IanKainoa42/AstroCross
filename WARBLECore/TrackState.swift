@@ -492,7 +492,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Share of the face, from the lip down, that is soft.
     public var bermSquishZone = 0.45
     /// How fast (1/s, full squish at the lip) loading soaks speed toward the rail.
-    public var bermSquishSoak = 9.0
+    public var bermSquishSoak = 14.0
     /// The release: extra push back down the face, as a share of the lip's pull.
     public var bermSquishKick = 0.6
     /// The inside (cyan) berm is a rut (Ian 2026-12-07: "ruts that you can

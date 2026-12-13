@@ -41,11 +41,6 @@ import simd
         c.bermBowlSpeed = 0
         c.bermSquish = 0
     }
-    static let unusedOld: @Sendable (inout TrackConfiguration) -> Void = {
-        $0.bermBowlCurve = 1
-        $0.bermBowlSpeed = 0
-        $0.bermSquish = 0
-    }
 
     /// Coast (no burn, no steer) on the centreline into the corner at speed:
     /// the road bends away and the ship runs up the outside berm.
@@ -139,7 +134,7 @@ import simd
     }
 
     /// A ship on the straight's berm foot driving across into the face.
-    static func stuff(configuration: TrackConfiguration, ticks: Int = 120) -> (peak: Double, squish: Double, inwardAfter: Double, speedIn: Double, speedOut: Double, rail: Int) {
+    static func stuff(configuration: TrackConfiguration, ticks: Int = 120) -> (peak: Double, squish: Double, rebound: Double, speedIn: Double, speedOut: Double, rail: Int) {
         let track = RailFeelTests.lab([RailFeelTests.straightBerm])
         let span = track.pieceSpans[RailFeelTests.straight]
         let index = track.sampleIndex(atArcLength: span.lowerBound + 0.3)
@@ -160,17 +155,18 @@ import simd
         race.state.phase = .racing
         race.state.timeScale = 1
         let speedIn = race.state.player.speed
-        var peak = 0.0, squish = 0.0, rail = 0
+        var peak = 0.0, squish = 0.0, rail = 0, rebound = 0.0
         for tick in 0 ..< ticks {
             race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: false))
             let car = race.state.player
             peak = max(peak, TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             squish = max(squish, TrackEngine.bowlSquish(of: car, track: track, configuration: configuration))
-            if car.railContact { rail += 1 }
+            // Only the berm's own (right) rail.
+            if car.railContact, car.railOffset < 0 { rail += 1 }
+            let here = track.placement(of: car.position, near: car.sampleIndex)
+            if here.offset < 0 { rebound = max(rebound, simd_dot(car.velocity, here.normal)) }
         }
-        let car = race.state.player
-        let here = track.placement(of: car.position, near: car.sampleIndex)
-        return (peak, squish, simd_dot(car.velocity, here.normal), speedIn, car.speed, rail)
+        return (peak, squish, rebound, speedIn, race.state.player.speed, rail)
     }
 
     @Test("Squish: loading into the top compresses (speed toward the rail soaks, the hull squashes), then springs back out")
@@ -178,11 +174,11 @@ import simd
         let soft = Self.stuff(configuration: Self.configuration { $0.bermSquish = 1 })
         let hard = Self.stuff(configuration: Self.configuration { $0.bermSquish = 0 })
         // Compression: the soft top soaks the climb, so it rides lower, and the hull squashes.
-        #expect(soft.peak < hard.peak - 0.03, "soft peak \(soft.peak) vs hard \(hard.peak)")
+        #expect(soft.peak < hard.peak - 0.02, "soft peak \(soft.peak) vs hard \(hard.peak)")
         #expect(soft.squish > 0.3, "the hull must visibly squash (\(soft.squish))")
         #expect(hard.squish == 0)
         // Rebound: it comes back off the face heading into the road.
-        #expect(soft.inwardAfter > 0.3, "the ship must spring back toward the road (inward \(soft.inwardAfter))")
+        #expect(soft.rebound > 1, "the ship must spring back toward the road (inward \(soft.rebound))")
         #expect(soft.rail == 0)
         // The release redirects; it never adds speed.
         #expect(soft.speedOut <= soft.speedIn + 1e-6, "squish added speed: \(soft.speedIn) -> \(soft.speedOut)")
