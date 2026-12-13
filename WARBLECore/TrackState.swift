@@ -470,6 +470,31 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A ship that still tops the lip is caught dead (no bounce), and this
     /// share of the speed it drove into the lip goes on along the berm.
     public var bermBowlLipCarry = 0.6
+    /// How the bowl's face steepens toward the rail (Ian 2026-12-12: "it
+    /// should be more exponential"). The push back down the face grows as
+    /// height^curve: 1 is the old even parabola, 3 is gentle low on the face
+    /// and a wall of push near the lip. The work of the whole climb stays
+    /// `bermBowlSlope`, so a higher curve moves the same work up toward the
+    /// rail: the low line is easier, the lip is much harder.
+    public var bermBowlCurve = 3.0
+    /// The speed a bowl is built for. Ships race at 4-5 (a full burn runs far
+    /// past terminal speed) but the bowl used to be sized off terminal speed
+    /// (0.5), so the autopilot topped the lip on every track. The climb's work
+    /// is slope x this^2, so a ship coming square at the face needs about
+    /// sqrt(2 x slope) x this to top it, before squish soaks any of it.
+    public var bermBowlSpeed = 1.2
+    /// Squish (Ian 2026-12-12: "there's no squish to it"). The top of every
+    /// bowl is soft: loading into it soaks the speed heading for the rail
+    /// (the hull visibly sinks in), and coming back off it springs the ship
+    /// back down the face. 0 is a hard face. Flat berms (Slope 0) keep their
+    /// own per-berm squish: a spring off the rail.
+    public var bermSquish = 0.8
+    /// Share of the face, from the lip down, that is soft.
+    public var bermSquishZone = 0.45
+    /// How fast (1/s, full squish at the lip) loading soaks speed toward the rail.
+    public var bermSquishSoak = 14.0
+    /// The release: extra push back down the face, as a share of the lip's pull.
+    public var bermSquishKick = 0.6
     /// The inside (cyan) berm is a rut (Ian 2026-12-07: "ruts that you can
     /// just pin... you still should be able to pop out"). A ship sinks into
     /// its groove from any angle and settles onto the line without losing

@@ -456,10 +456,51 @@ extension TrackEngine {
         return min(1, max(0, (side.sign * car.railOffset - face.foot) / face.depth))
     }
 
+    /// The face's exponent: 1 is an even parabola, higher bunches the push
+    /// up near the rail.
+    static func curve(_ configuration: TrackConfiguration) -> Double {
+        configuration.bermBowlCurve.isFinite ? min(max(configuration.bermBowlCurve, 1), 8) : 3
+    }
+
+    /// The push down the face at the lip. The work from foot to lip is
+    /// slope x bowlSpeed^2 whatever the curve: a ship driving square at
+    /// the face needs sqrt(2 x slope) x bowlSpeed to top it.
+    static func lipPull(_ face: (slope: Double, foot: Double, depth: Double, berm: Double), configuration: TrackConfiguration) -> Double {
+        let speed = bowlSpeed(configuration)
+        return (curve(configuration) + 1) * face.slope * face.berm * speed * speed / face.depth
+    }
+
+    /// The speed the bowl is sized for: the tuning's berm speed, never under terminal.
+    static func bowlSpeed(_ configuration: TrackConfiguration) -> Double {
+        let design = configuration.bermBowlSpeed.isFinite ? configuration.bermBowlSpeed : 1.2
+        return max(0.2, configuration.terminalSpeed, design)
+    }
+
+    /// How deep in the soft top of the face a ship is, 0...squish.
+    static func squishDepth(height: Double, berm: Double, configuration: TrackConfiguration) -> Double {
+        let squish = max(0, min(1, configuration.bermSquish.isFinite ? configuration.bermSquish : 0)) * berm
+        let zone = min(1, max(0.05, configuration.bermSquishZone))
+        guard squish > 0 else { return 0 }
+        return squish * TrackGeometry.smoothstep(1 - zone, 1, height)
+    }
+
+    /// How squashed a ship is in the soft top of its bowl, 0...1, for the
+    /// renderer: deeper in the soft zone and driving harder into it, more.
+    public static func bowlSquish(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        let height = bowlHeight(of: car, track: track, configuration: configuration)
+        guard height > 0 else { return 0 }
+        let index = min(max(0, car.sampleIndex), track.samples.count - 1)
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        let soft = squishDepth(height: height, berm: min(1, track.berm(side, at: index)), configuration: configuration)
+        let outward = track.samples[index].normal * side.sign
+        let loading = max(0, simd_dot(car.velocity, outward)) / bowlSpeed(configuration)
+        return min(1, soft * (0.6 + 0.4 * min(1, loading * 2)))
+    }
+
     /// An outside berm's bowl: a smooth face rising over the last
-    /// `bermBowlWidth` of the half width before the rail, steeper the
-    /// higher up it (a parabola: the pull down the face grows straight with
-    /// height). Nothing scrubs: the pull only ever points back down the
+    /// `bermBowlWidth` of the half width before the rail, gentle low down
+    /// and steep near the rail (the pull down the face grows as
+    /// height^`bermBowlCurve`; the top of it is soft, see `bermSquish`). Nothing scrubs: the pull only ever points back down the
     /// face, so a ship climbing it slows the way a skater climbing a bowl
     /// does and gets every bit back on the drop. Sized off terminal speed:
     /// a ship driving square at the face at terminal speed needs
@@ -482,12 +523,27 @@ extension TrackEngine {
         else { return false }
         let height = min(1, max(0, (side.sign * placement.offset - face.foot) / face.depth))
         guard height > 0 else { return true }
-        let terminal = max(0.2, configuration.terminalSpeed)
-        // Work from foot to lip is slope x terminal^2.
-        let pull = 2 * face.slope * face.berm * terminal * terminal / face.depth * height
+        let lip = lipPull(face, configuration: configuration)
+        let pull = lip * pow(height, curve(configuration))
         let down = placement.normal * -side.sign
         let before = car.velocity
         car.velocity += down * (pull * configuration.stepDuration)
+        // Squish: the top of the face is soft. Loading into it soaks the
+        // speed heading for the rail; coming back off it, it springs the
+        // ship back down the face.
+        let soft = squishDepth(height: height, berm: face.berm, configuration: configuration)
+        if soft > 0 {
+            let toward = simd_dot(car.velocity, -down)
+            if toward > 0 {
+                car.velocity += down * (toward * min(1, configuration.bermSquishSoak * soft * configuration.stepDuration))
+            } else {
+                // The release turns the travel back down the face; it never adds speed.
+                let was = simd_length(car.velocity)
+                car.velocity += down * (configuration.bermSquishKick * soft * lip * configuration.stepDuration)
+                let now = simd_length(car.velocity)
+                if now > was, now > 1e-9 { car.velocity *= was / now }
+            }
+        }
         let speed = simd_length(before)
         if speed > 0.05 {
             let turned = atan2(car.velocity.y, car.velocity.x) - atan2(before.y, before.x)

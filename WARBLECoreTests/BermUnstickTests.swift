@@ -39,8 +39,11 @@ struct BermUnstickTests {
                 var worst = 0.0
                 for tick in 0 ..< 240 {
                     race.step(input: PlayerInput(tick: 0, torque: 0, thrust: true))
-                    // The first moments are the ship arriving at the wall.
-                    if tick > 30 { worst = max(worst, Self.intoWall(race)) }
+                    // The first moments are the ship arriving at the wall. Only a
+                    // ship at the rail can be pinned: since the bowls got steep
+                    // (sim 93) a ship burning nose-in is thrown off the face and
+                    // climbs back at speed, which is a ride, not a trap.
+                    if tick > 30, race.state.player.railContact { worst = max(worst, Self.intoWall(race)) }
                 }
                 #expect(worst < 0.15, "hold \(hold) squish \(squish) at \(degrees)°: \(worst) still pushing into the wall")
             }

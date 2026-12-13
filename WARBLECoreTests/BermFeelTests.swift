@@ -70,7 +70,11 @@ struct BermFeelTests {
             from: .init(piece: ShapingTests.straight, along: 0.1),
             to: .init(piece: ShapingTests.straight, along: 0.9),
             hold: 0.25,
-            squish: 0.8
+            squish: 0.8,
+            // A flat berm: per-berm squish is the spring off a berm with no
+            // bowl. Since bowls are stock (sim 91) a stock berm is a bowl and
+            // tops out with no bounce; bowl squish is BermCurveTests'.
+            slope: 0
         )])
         let track = TrackGeometry(blueprint: blueprint)
         var config = TrackTuningSnapshot.defaults.configuration
