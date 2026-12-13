@@ -267,6 +267,11 @@ public struct GuestStepPacer: Sendable {
         public var steps: Int
         /// The ceiling stopped a step this frame.
         public var capped: Bool
+
+        public init(steps: Int, capped: Bool) {
+            self.steps = steps
+            self.capped = capped
+        }
     }
 
     /// One display frame: how many 120 Hz steps to fly from `tick`.
