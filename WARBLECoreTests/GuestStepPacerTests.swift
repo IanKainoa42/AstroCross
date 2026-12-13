@@ -264,8 +264,8 @@ struct GuestStepPacerTests {
         pacer.noteSnapshot(tick: 0, arrivedAt: 0)
         let hitch = pacer.frame(tick: 0, elapsed: 0.12, clockScale: 1, now: 0.12, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
         #expect(hitch.steps == 6)
-        // 120 ms in, trimmed up to 5%, 6 steps flown, one step kept.
-        #expect(hitch.dropped > 0.05 && hitch.dropped < 0.07)
+        // 120 ms in, sped up 5% because the clock starts behind the lead, 6 steps flown, one step kept: about 72 ms.
+        #expect(hitch.dropped > 0.06 && hitch.dropped < 0.08)
         let calm = pacer.frame(tick: 6, elapsed: 1.0 / 60, clockScale: 1, now: 0.137, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
         #expect(calm.dropped == 0)
     }
