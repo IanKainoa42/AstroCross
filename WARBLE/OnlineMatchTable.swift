@@ -35,6 +35,8 @@ extension OnlineMatchCoordinator {
     func resetTable() {
         hostID = nil
         hostTuning = .defaults
+        displayCeilings = [:]
+        belowRateNoted = false
         racedTracks = []
         readyPeers = []
         seating = [:]
@@ -201,7 +203,7 @@ extension OnlineMatchCoordinator {
         }
         seating = OnlineSeating.plan(hostID: localID, peerIDs: peerIDs)
         hostID = localID
-        hostTuning = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count)
+        hostTuning = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count, matchRate: agreedFrameRate)
         sayIfSolo(preferredTuning.trackID, racing: nil)
         isAuthoritative = true
         startConfiguredMatch()
@@ -354,6 +356,40 @@ extension OnlineMatchCoordinator {
     /// never end the table.
     private func sayHello() {
         sendQuietly(.hello, mode: .reliable)
+        sendQuietly(.display(maxFrameRate: DisplayCapability.ceiling), mode: .reliable)
+    }
+
+    /// The match rate for the pilots seated now: the lowest ceiling among this
+    /// board and every other seated pilot (a board not heard from counts as
+    /// 60, never a guess at 120). 120 when every board can, 60 when one can't.
+    var agreedFrameRate: Int {
+        let localID = GKLocalPlayer.local.gamePlayerID
+        let peers = seating.keys.filter { $0 != localID && !droppedCars.contains(seating[$0] ?? -1) }
+        let peerCeilings = peers.map { displayCeilings[$0] ?? OnlineFrameRate.defaultValue }
+        return OnlineFrameRate.agreed(ceilings: [DisplayCapability.ceiling] + peerCeilings)
+    }
+
+    /// One log line at GO: the agreed rate and every board's ceiling, so a
+    /// guest stuck below it (or a board that dragged everyone down) is named.
+    private func noteAgreedFrameRate() {
+        let localID = GKLocalPlayer.local.gamePlayerID
+        let boards = seating.keys.filter { $0 != localID && !droppedCars.contains(seating[$0] ?? -1) }.sorted()
+            .map { "\(nameOf($0)) \(displayCeilings[$0].map(String.init) ?? "?")" }
+        note("FPS: MATCH RATE \(hostTuning.onlineFrameRate) · HOST \(DisplayCapability.ceiling)"
+            + (boards.isEmpty ? "" : " · " + boards.joined(separator: " · ")))
+    }
+
+    /// A race window that ran far under the agreed rate: said once, with the
+    /// display's own maximum, because the "asked" line only says what was
+    /// requested.
+    func noteIfBelowAgreedRate(_ report: LinkMeter.Report) {
+        guard !belowRateNoted, report.seconds > 0, stage == .racing else { return }
+        let fps = Double(report.frames) / report.seconds
+        let agreed = hostTuning.onlineFrameRate
+        guard fps < Double(agreed) * 0.8 else { return }
+        belowRateNoted = true
+        note("FPS: DRAWING \(Int(fps.rounded())) AGAINST \(agreed) AGREED · THIS DEVICE MAX \(DisplayCapability.maximumFramesPerSecond)"
+            + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · LOW POWER" : ""))
     }
 
     /// A pilot on another build can't race this table. They are never
@@ -613,7 +649,8 @@ extension OnlineMatchCoordinator {
         }
         var setup = preferredTuning
         setup.trackID = lobby.winner(raced: racedTracks, roll: Int.random(in: 0 ..< 1_000_000))
-        hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count)
+        hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count, matchRate: agreedFrameRate)
+        noteAgreedFrameRate()
         racedTracks.append(hostTuning.trackID)
         if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
         // Sized for the slowest guest at the table, not whoever answered first.
@@ -642,6 +679,7 @@ extension OnlineMatchCoordinator {
 
     private func beginRace(_ number: Int) {
         race = number
+        belowRateNoted = false
         inputBuffers = [:]
         snapshotGate.reset()
         eventGate.reset()
@@ -1030,6 +1068,9 @@ extension OnlineMatchCoordinator {
         case .hello:
             // The envelope decoding is the whole message: same build.
             break
+        case let .display(maxFrameRate):
+            guard lifecycle.acceptsNetworkMessages else { return }
+            displayCeilings[playerID] = OnlineFrameRate.floorChoice(maxFrameRate)
         case .ready:
             guard lifecycle.acceptsNetworkMessages else { return }
             let firstHearing = readyPeers.insert(playerID).inserted

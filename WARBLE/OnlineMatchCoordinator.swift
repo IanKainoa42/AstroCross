@@ -79,6 +79,11 @@ final class OnlineMatchCoordinator: NSObject,
     }
     /// The race every board flies, from the host's seating message.
     var hostTuning = TrackTuningSnapshot.defaults
+    /// Each board's fastest display rate, said with its handshake
+    /// (`.display`); the host's agreed match rate is the lowest of them.
+    @ObservationIgnored var displayCeilings: [String: Int] = [:]
+    /// Said once a race: this board drew well under the agreed rate.
+    @ObservationIgnored var belowRateNoted = false
     /// Tracks this table has raced, oldest first, for the no-vote shuffle.
     var racedTracks: [String] = []
     /// Recent opponents first, then Game Center friends.
@@ -439,6 +444,7 @@ final class OnlineMatchCoordinator: NSObject,
     func meterFrame(at now: TimeInterval, work: TimeInterval, phases: FramePhaseSample? = nil) {
         if let report = meter.frame(at: now, work: work, phases: phases) {
             note(report.line(role: isAuthoritative ? "HOST" : "GUEST"))
+            noteIfBelowAgreedRate(report)
         }
     }
 

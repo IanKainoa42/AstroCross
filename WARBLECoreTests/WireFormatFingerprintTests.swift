@@ -22,6 +22,8 @@ import Testing
         81: "b4eabb6fe8801bdb",
         // 82: the race tuning carries the host's berm curve, berm speed and berm squish.
         82: "fa50a5e10021975f",
+        // 83: `.display(maxFrameRate:)`, every board's display ceiling, said with the handshake.
+        83: "246e872a7fd1a046",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -29,6 +31,7 @@ import Testing
         80: "aff931b06674e1e5",
         81: "aff931b06674e1e5",
         82: "aff931b06674e1e5",
+        83: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -38,6 +41,7 @@ import Testing
         // berm-bowls-ruts' own 80 (before the merge): "621eae14d6960a7f". Main's 80 stays above (keys can't repeat).
         81: "e67b34016091f079",
         82: "70d5292a1287232e",
+        83: "aac33e8ec516b3d1",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

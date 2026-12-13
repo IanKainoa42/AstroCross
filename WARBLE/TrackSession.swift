@@ -587,8 +587,8 @@ final class TrackSession {
         driver.start()
     }
 
-    /// Online, the host's render rate for every board (seating/GO carry
-    /// it in the tuning). Solo keeps its own ProMotion behaviour.
+    /// Online, the agreed match rate for every board (seating/GO carry it in
+    /// the tuning). Solo keeps its own ProMotion behaviour.
     var onlineFrameRate: Int? {
         isOnline ? OnlineFrameRate.clamped(tuning.onlineFrameRate) : nil
     }
@@ -597,11 +597,14 @@ final class TrackSession {
         guard applied != renderRate || !renderRateNoted else { return }
         renderRate = applied
         renderRateNoted = true
-        if lowPowered {
-            online?.note("FPS: LOW POWER CAPS \(OnlineFrameRate.clamped(chosen)) TO \(applied)")
-        } else {
-            online?.note("FPS: \(applied) (HOST'S PICK)")
-        }
+        // What was asked of the display, never what it delivered: the 5-second
+        // link line carries the achieved rate, and `meterFrame` warns when it
+        // falls short of the agreed one.
+        let agreed = OnlineFrameRate.clamped(chosen)
+        online?.note(
+            "FPS: AGREED \(agreed) · ASKED \(applied)\(lowPowered ? " (LOW POWER)" : "")"
+                + " · THIS DEVICE MAX \(DisplayCapability.maximumFramesPerSecond)"
+        )
     }
 
     func stop() {

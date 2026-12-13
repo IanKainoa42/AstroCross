@@ -4,6 +4,28 @@ import SwiftUI
 import UIKit
 import WARBLECore
 
+/// What this board's display can hold, for the online handshake. The agreed
+/// match rate is the lowest of every board's ceiling (`OnlineFrameRate.agreed`).
+enum DisplayCapability {
+    /// `UIScreen.maximumFramesPerSecond` of the screen the game is on (60 on a
+    /// non-ProMotion iPad however high a race asks; 120 on ProMotion).
+    static var maximumFramesPerSecond: Int {
+        let screen = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .first?.screen
+        return screen?.maximumFramesPerSecond ?? 60
+    }
+
+    /// The fastest match rate this board can hold right now: its panel's
+    /// maximum, and 60 in Low Power Mode.
+    static var ceiling: Int {
+        OnlineFrameRate.deviceCeiling(
+            maximumFramesPerSecond: maximumFramesPerSecond,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+        )
+    }
+}
+
 /// A display link that hands its timestamp back on the main actor.
 @MainActor
 final class FrameDriver: NSObject {
@@ -11,8 +33,8 @@ final class FrameDriver: NSObject {
     private var displayLink: CADisplayLink?
     /// Full ProMotion in the race; cap at 60 on the pause card to save power.
     var racing = true { didSet { applyPreferredRate() } }
-    /// Online: the host's pick (30/60/120), held as a fixed rate on every
-    /// board, iPad included. `nil` is solo's ProMotion behaviour.
+    /// Online: the match rate every board agreed (30/60/120), held as a fixed
+    /// rate on every board, iPad included. `nil` is solo's ProMotion behaviour.
     var onlineRate: Int? { didSet { applyPreferredRate() } }
     /// The rate this board settled on, and whether Low Power Mode lowered
     /// it, each time it is applied.
