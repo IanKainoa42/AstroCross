@@ -37,6 +37,11 @@ public struct SlowMoLook: Equatable, Sendable {
         public var tintAlpha: Double
         /// Opacity added to the edge vignette on top of its own.
         public var vignetteAlpha: Double
+
+        public init(tintAlpha: Double, vignetteAlpha: Double) {
+            self.tintAlpha = tintAlpha
+            self.vignetteAlpha = vignetteAlpha
+        }
     }
 
     public static let intensityRange: ClosedRange<Double> = 0 ... 2
