@@ -201,3 +201,32 @@ struct GuestStepPacerTests {
         #expect(abs(total - 12) <= 2)
     }
 }
+
+@Suite("Link log: frame gaps and own-ship steps")
+struct LinkMeterPacingFieldsTests {
+    @Test("Frame gaps land in the nearest display bucket")
+    func gapBuckets() {
+        #expect(FrameGapBuckets.count([0.0083, 0.0167, 0.0168, 0.025, 0.0333, 0.05, 0.2]) == [1, 2, 1, 1, 2])
+    }
+
+    @Test("The 5 s line carries GAPS, STEPS with CEIL and BACKLOG, and RIVALS")
+    func lineFields() {
+        var meter = LinkMeter()
+        var now = 0.0
+        var report: LinkMeter.Report?
+        meter.frame(at: now, work: 0.001)
+        for index in 0 ..< 330 {
+            meter.ownShipSteps(index == 0 ? 0 : 2, capped: index == 0, backlogSeconds: 0.004)
+            meter.rivalDelay(seconds: 0.062)
+            now += index == 100 ? 1.0 / 30 : 1.0 / 60
+            if let closed = meter.frame(at: now, work: 0.001) { report = closed; break }
+        }
+        let line = report?.line(role: "GUEST") ?? ""
+        print(line)
+        #expect(line.contains("GAPS 9:0 17:"))
+        #expect(line.contains("33:1"))
+        #expect(line.contains("STEPS 0:1 1:0 2:"))
+        #expect(line.contains("CEIL 1 BACKLOG 4 MS"))
+        #expect(line.contains("RIVALS 62 MS BEHIND"))
+    }
+}

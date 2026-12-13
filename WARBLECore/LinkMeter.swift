@@ -48,6 +48,16 @@ public struct LinkMeter: Sendable {
         public var snapshotsSent: SnapshotSendStats
         /// What a guest did with the snapshots that reached it.
         public var snapshotsReceived: SnapshotReceiveStats
+        /// Frame gaps, bucketed `FrameGapBuckets.labels` (9 17 25 33 50+ ms).
+        public var frameGaps: [Int] = []
+        /// Guest: own-ship steps per frame, 0 1 2 3 4+ (`GuestStepPacer`).
+        public var ownShipSteps: [Int] = []
+        /// Guest: frames where the pacer's ceiling stopped a step.
+        public var ceilingFrames = 0
+        /// Guest: most unflown time carried into a frame, in milliseconds.
+        public var backlogMillisecondsMax = 0.0
+        /// Guest: the delay rivals are drawn at, largest this window.
+        public var rivalDelayMillisecondsMax = 0.0
 
         /// `HOST 60 FPS · 2 SLOW 41 MS · WORK 9 MS · IN 4.1 KB/S OUT 0.3 KB/S · SNAP 29/S GAP 71 MS · FIX 0.02 MAX 0.11 SNAPS 0 · REPLAY 8 CARRY 2`
         public func line(role: String) -> String {
@@ -113,6 +123,19 @@ public struct LinkMeter: Sendable {
             if maxReplayStepsPerFrame > 0 || carryoverFrames > 0 {
                 parts.append("REPLAY \(maxReplayStepsPerFrame) CARRY \(carryoverFrames)")
             }
+            if frameGaps.contains(where: { $0 > 0 }) {
+                parts.append("GAPS " + zip(FrameGapBuckets.labels, frameGaps).map { "\($0):\($1)" }.joined(separator: " "))
+            }
+            if ownShipSteps.contains(where: { $0 > 0 }) {
+                let labels = ["0", "1", "2", "3", "4+"]
+                parts.append(
+                    "STEPS " + zip(labels, ownShipSteps).map { "\($0):\($1)" }.joined(separator: " ")
+                        + " CEIL \(ceilingFrames) BACKLOG \(Int(backlogMillisecondsMax.rounded())) MS"
+                )
+            }
+            if rivalDelayMillisecondsMax > 0 {
+                parts.append("RIVALS \(Int(rivalDelayMillisecondsMax.rounded())) MS BEHIND")
+            }
             parts.append(
                 "SHARED \(inputDelayTicks)T \(SharedInputDelay.milliseconds(forTicks: inputDelayTicks))MS LATE \(lateInputs)"
             )
@@ -167,6 +190,10 @@ public struct LinkMeter: Sendable {
     private var lateInputs = 0
     private var snapshotsSent = SnapshotSendStats()
     private var snapshotsReceived = SnapshotReceiveStats()
+    private var ownSteps = [Int](repeating: 0, count: 5)
+    private var ceilingFrames = 0
+    private var backlogMax = 0.0
+    private var rivalDelayMax = 0.0
     /// Late samples in the still-open window, plus the last closed report.
     public var lateInputsInWindow: Int { lateInputs }
     public var lastReportedLateInputs: Int { latest?.lateInputs ?? 0 }
@@ -232,7 +259,12 @@ public struct LinkMeter: Sendable {
             inputDelayTicks: inputDelayTicks,
             lateInputs: lateInputs,
             snapshotsSent: snapshotsSent,
-            snapshotsReceived: snapshotsReceived
+            snapshotsReceived: snapshotsReceived,
+            frameGaps: FrameGapBuckets.count(intervals),
+            ownShipSteps: ownSteps,
+            ceilingFrames: ceilingFrames,
+            backlogMillisecondsMax: backlogMax * 1000,
+            rivalDelayMillisecondsMax: rivalDelayMax * 1000
         )
         latest = report
         self.windowStart = now
@@ -262,6 +294,10 @@ public struct LinkMeter: Sendable {
         lateInputs = 0
         snapshotsSent = SnapshotSendStats()
         snapshotsReceived = SnapshotReceiveStats()
+        ownSteps = [Int](repeating: 0, count: 5)
+        ceilingFrames = 0
+        backlogMax = 0
+        rivalDelayMax = 0
         return report
     }
 
@@ -345,6 +381,38 @@ public struct LinkMeter: Sendable {
     public mutating func replayed(steps: Int, inCarryover: Bool) {
         maxReplaySteps = max(maxReplaySteps, steps)
         if inCarryover { carryoverFrames += 1 }
+    }
+
+    /// Guest: one frame of the own ship's steps, whether the ceiling stopped
+    /// one, and the unflown time carried on (real seconds).
+    public mutating func ownShipSteps(_ steps: Int, capped: Bool, backlogSeconds: Double) {
+        ownSteps[min(max(0, steps), 4)] += 1
+        if capped { ceilingFrames += 1 }
+        if backlogSeconds.isFinite { backlogMax = max(backlogMax, backlogSeconds) }
+    }
+
+    /// Guest: the delay the rivals are drawn at this frame.
+    public mutating func rivalDelay(seconds: Double) {
+        if seconds.isFinite { rivalDelayMax = max(rivalDelayMax, seconds) }
+    }
+}
+
+/// Frame gaps by the display intervals they are nearest: 120 Hz (8.3 ms),
+/// 60 Hz (16.7), a 40 Hz stutter (25), one dropped 60 Hz frame (33), and
+/// worse. Uneven gaps read as lag even at a steady average.
+public enum FrameGapBuckets {
+    public static let labels = ["9", "17", "25", "33", "50+"]
+    /// Upper bounds in seconds, midway between the bucket centres.
+    static let bounds = [0.0125, 0.0208, 0.0292, 0.0417]
+
+    public static func bucket(_ interval: Double) -> Int {
+        bounds.firstIndex { interval <= $0 } ?? bounds.count
+    }
+
+    public static func count(_ intervals: [Double]) -> [Int] {
+        var counts = [Int](repeating: 0, count: labels.count)
+        for interval in intervals { counts[bucket(interval)] += 1 }
+        return counts
     }
 }
 

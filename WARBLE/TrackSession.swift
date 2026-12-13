@@ -110,6 +110,8 @@ final class TrackSession {
     @ObservationIgnored private var frameDriver: FrameDriver?
     @ObservationIgnored private var previousTimestamp: CFTimeInterval?
     @ObservationIgnored private var accumulator = 0.0
+    /// Guest only: when the own ship flies (`GuestStepPacer`, build 155).
+    @ObservationIgnored private var pacer = GuestStepPacer()
     #if DEBUG
     private(set) var debugFPS = 0
     @ObservationIgnored private var debugFrameTimes: [CFTimeInterval] = []
@@ -668,6 +670,7 @@ final class TrackSession {
         syncViewState()
         scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
         accumulator = 0
+        pacer.reset()
         paintWait = 0
         tick = 0
         settleBudget = Self.settleMaxTicks
@@ -1149,11 +1152,24 @@ final class TrackSession {
             }
         }
         phaseClock.end()
-        let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
-        let cap = (hostState?.tick ?? 0) + lead
         // Gentler correction on a longer link.
         predictor?.tuneCorrection(roundTripMilliseconds: online?.roundTrip.milliseconds ?? RoundTripEstimator.bootstrapMilliseconds)
-        accumulator += elapsed * clockScale
+        // The ceiling runs on in real time from the newest snapshot's
+        // arrival (same clock: CACurrentMediaTime), so the ship no longer
+        // waits on each packet to move.
+        var pace = GuestStepPacer.Frame(steps: 0, capped: false)
+        if ownShipFlying {
+            pace = pacer.frame(
+                tick: tick,
+                elapsed: elapsed,
+                clockScale: clockScale,
+                now: CACurrentMediaTime(),
+                roundTripTicks: roundTripTicks,
+                maximumSteps: maximumGuestStepsPerFrame,
+                stepDuration: step
+            )
+            online?.meterOwnShipSteps(pace.steps, capped: pace.capped, backlogSeconds: pacer.accumulator / clockScale)
+        }
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
         var stepsThisFrame = 0
@@ -1162,8 +1178,7 @@ final class TrackSession {
         phaseClock.begin(.sim)
         if ownShipFlying {
             heldPads = pads
-            while accumulator >= step, tick < cap, stepsThisFrame < maximumGuestStepsPerFrame {
-                accumulator -= step
+            while stepsThisFrame < pace.steps {
                 tick &+= 1
                 stepsThisFrame += 1
                 if state.phase != .countdown, heldPads.thrust, !guestGasWasOn, guestLaunchReaction == nil {
@@ -1239,6 +1254,7 @@ final class TrackSession {
         phaseClock.begin(.smooth)
         smoothing.decay(dt: elapsed)
         smoothing.renderDelay = RaceSmoothing.baseDelay(jitterMilliseconds: online?.roundTrip.jitterMilliseconds ?? 0)
+        online?.meterRivalDelay(seconds: smoothing.delay)
         // The snapshot already describes a host that was this stale when it
         // was sent -- extrapolating only from arrival time renders the race
         // a constant one-way trip behind "now". The ping is one raw sample a
@@ -1309,6 +1325,7 @@ final class TrackSession {
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
+        pacer.noteSnapshot(tick: corrected.tick, arrivedAt: arrived)
         let ack = snapshot.inputTick(forCar: seat) ?? 0
         hostState = corrected
         presentDerivedEffects(from: corrected)
@@ -1353,16 +1370,13 @@ final class TrackSession {
             // ticks past ack is always more than slack behind desired, so
             // target jumped to cap and the step/send loop never ran.
             let predicted = max(tick, predictor.tick)
-            let aligned = GuestClock.target(
+            // No longer one tick under the cap: the pacer's ceiling runs on
+            // from here, and that tick was flown again after every snapshot.
+            let live = GuestStepPacer.aligned(
                 predicted: predicted,
                 authoritative: corrected.tick,
                 roundTripTicks: roundTripTicks
             )
-            let lead = GuestClock.lead(roundTripTicks: roundTripTicks)
-            let cap = corrected.tick + lead
-            // Leave at least one tick of room under cap so this frame can
-            // still step and send after a jump.
-            let live = (aligned >= cap && cap > 0) ? cap - 1 : aligned
             if !predictor.isReplaying {
                 self.predictor?.alignClock(to: live)
             }
@@ -1585,9 +1599,20 @@ final class TrackSession {
     private func pushSceneSnapshot(_ state: TrackState) {
         probe("pushSceneSnapshot") {
             phaseClock.measure(.scene) {
-                scene.snapshot = isGuest ? state : Self.advanceForDisplay(state, lead: accumulator)
+                // Guest: the own ship is drawn the unflown part of a step
+                // ahead, like the host's ships; drawing only, never fed back.
+                scene.snapshot = isGuest
+                    ? Self.advanceOwnShipForDisplay(state, lead: ownShipFlying ? pacer.accumulator : 0)
+                    : Self.advanceForDisplay(state, lead: accumulator)
             }
         }
+    }
+
+    private static func advanceOwnShipForDisplay(_ state: TrackState, lead: Double) -> TrackState {
+        guard lead > 0, let car = state.cars.first, !car.wrecked, car.finishSeconds == nil else { return state }
+        var shown = state
+        shown.cars[0].position += car.velocity * lead
+        return shown
     }
 
     private static func advanceForDisplay(_ state: TrackState, lead: Double) -> TrackState {
