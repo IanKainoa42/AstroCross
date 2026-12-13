@@ -574,7 +574,7 @@ struct RailShapeEditor: View {
             slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 20).rounded() / 20 } }), in: 0.2 ... 1, format: "%.0f%%", scale: 100)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish only matters with Slope at 0%: dirt-bank spring off the rail.")
+            Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish here only matters with Slope at 0% (a flat berm): a spring off the rail. Bowl squish and steepness are set for every berm in Race Tuning.")
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.white.opacity(0.55))
             Button(role: .destructive) {

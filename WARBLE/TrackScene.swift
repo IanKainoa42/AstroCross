@@ -924,6 +924,13 @@ final class TrackScene: SKScene {
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb
             ship.body.setScale(ship.bodyScale * grow)
+            // Loading into a berm's soft top squashes the hull: flatter and
+            // wider while it sinks in, back to shape as it springs out.
+            let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration))
+            if squash > 0.01 {
+                ship.body.xScale = ship.bodyScale * grow * (1 - 0.22 * squash)
+                ship.body.yScale = ship.bodyScale * grow * (1 + 0.16 * squash)
+            }
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
             if car.railContact, snapshot.tick >= ship.heatTick &+ Self.heatEveryTicks, cameraNode.contains(ship.body) {
