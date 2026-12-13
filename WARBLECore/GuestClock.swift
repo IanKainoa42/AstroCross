@@ -218,15 +218,34 @@ public struct GuestStepPacer: Sendable {
         arrivedAt = 0
     }
 
+    public enum SnapshotNote: Equatable, Sendable {
+        /// The newest tick so far: the ceiling now runs on from it.
+        case accepted
+        /// An older tick, landed late: ignored, and the guest clock is not aligned to it.
+        case stale
+        /// Far older than the newest (or the first): a new race.
+        case restart
+    }
+
     /// The newest snapshot this frame, and when it landed (local clock).
-    public mutating func noteSnapshot(tick: UInt64, arrivedAt: TimeInterval) {
-        if let current = authoritativeTick, tick <= current, current - tick < Self.restartTicks { return }
+    /// The frame drains pending snapshots in arrival order, and the last to
+    /// arrive need not carry the newest tick, so an older one is stale.
+    @discardableResult
+    public mutating func noteSnapshot(tick: UInt64, arrivedAt: TimeInterval) -> SnapshotNote {
+        var note = SnapshotNote.accepted
+        if let current = authoritativeTick, tick <= current {
+            if current - tick < Self.restartTicks { return .stale }
+            note = .restart
+        } else if authoritativeTick == nil {
+            note = .restart
+        }
         // The first snapshot of a race starts the clock half a step in, so
         // a display frame that lands a little early or late still flies the
         // same number of steps instead of dithering about a step boundary.
         if authoritativeTick == nil || tick < authoritativeTick! { accumulator = 0.5 * Self.nominalStep }
         authoritativeTick = tick
         self.arrivedAt = arrivedAt
+        return note
     }
 
     /// The 120 Hz step, for the half-step phase.
@@ -254,23 +273,28 @@ public struct GuestStepPacer: Sendable {
         return authoritativeTick + lead + Self.slack + UInt64(runOn)
     }
 
-    /// The clock a guest takes when a snapshot lands: `GuestClock.target`
-    /// (jump forward when far behind, creep back when far ahead), held under
-    /// the arrival ceiling. No longer one tick under it: that tick was flown
-    /// again after every snapshot.
+    /// The clock a guest takes when a snapshot lands, forward only: it
+    /// jumps to the desired lead when it is more than `slack` behind, and
+    /// otherwise stays where it is. It never steps back: a clock that has
+    /// run ahead (a late snapshot) is brought back by the pacer's rate trim
+    /// and ceiling, without moving the tick label.
     public static func aligned(predicted: UInt64, authoritative: UInt64, roundTripTicks: UInt64) -> UInt64 {
-        let target = GuestClock.target(predicted: predicted, authoritative: authoritative, roundTripTicks: roundTripTicks)
-        return min(target, authoritative + GuestClock.lead(roundTripTicks: roundTripTicks) + slack)
+        let desired = authoritative + GuestClock.lead(roundTripTicks: roundTripTicks)
+        if predicted + slack < desired { return desired }
+        return predicted
     }
 
     public struct Frame: Equatable, Sendable {
         public var steps: Int
         /// The ceiling stopped a step this frame.
         public var capped: Bool
+        /// Game seconds of leftover time the clamp threw away this frame.
+        public var dropped: Double
 
-        public init(steps: Int, capped: Bool) {
+        public init(steps: Int, capped: Bool, dropped: Double = 0) {
             self.steps = steps
             self.capped = capped
+            self.dropped = dropped
         }
     }
 
@@ -306,7 +330,9 @@ public struct GuestStepPacer: Sendable {
             at += 1
             steps += 1
         }
-        accumulator = min(accumulator, stepDuration * Self.maximumBacklogSteps)
-        return Frame(steps: steps, capped: capped)
+        let limit = stepDuration * Self.maximumBacklogSteps
+        let dropped = max(0, accumulator - limit)
+        accumulator = min(accumulator, limit)
+        return Frame(steps: steps, capped: capped, dropped: dropped)
     }
 }

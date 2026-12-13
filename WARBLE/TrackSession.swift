@@ -1143,10 +1143,16 @@ final class TrackSession {
         var replayStepsThisFrame = 0
         phaseClock.begin(.receive)
         let waiting = online?.drainPendingSnapshots() ?? []
-        if let newest = waiting.last {
-            // Older packets that landed in the same frame still go to the
-            // interpolation buffer; only the newest is reconciled against.
-            for earlier in waiting.dropLast() { absorb(earlier.snapshot, arrivedAt: earlier.arrivedAt) }
+        // Pending snapshots are in arrival order, and the last to arrive
+        // need not carry the newest tick. Reconcile against the newest tick;
+        // the rest only feed the interpolation buffer.
+        let newestIndex = waiting.indices.max { a, b in
+            let ta = waiting[a].snapshot.tick, tb = waiting[b].snapshot.tick
+            return ta == tb ? a < b : ta < tb
+        }
+        if let newestIndex {
+            let newest = waiting[newestIndex]
+            for index in waiting.indices where index != newestIndex { absorb(waiting[index].snapshot, arrivedAt: waiting[index].arrivedAt) }
             probe("guestFrame.receive") {
                 replayStepsThisFrame += receive(newest.snapshot, arrivedAt: newest.arrivedAt, replayBudget: &replayBudget)
             }
@@ -1168,7 +1174,7 @@ final class TrackSession {
                 maximumSteps: maximumGuestStepsPerFrame,
                 stepDuration: step
             )
-            online?.meterOwnShipSteps(pace.steps, capped: pace.capped, backlogSeconds: pacer.accumulator / clockScale)
+            online?.meterOwnShipSteps(pace.steps, capped: pace.capped, backlogSeconds: pacer.accumulator / clockScale, droppedSeconds: pace.dropped / clockScale, atStepLimit: pace.steps >= maximumGuestStepsPerFrame)
         }
         let phase = hostState?.phase ?? .countdown
         var predicted: [TrackEvent] = []
@@ -1325,7 +1331,11 @@ final class TrackSession {
         let corrected = snapshot.state(deformation: rails, rutMap: ruts).localized(for: seat)
         smoothing.insert(corrected, arrivedAt: arrived)
         online?.meterSnapshot(at: arrived)
-        pacer.noteSnapshot(tick: corrected.tick, arrivedAt: arrived)
+        let note = pacer.noteSnapshot(tick: corrected.tick, arrivedAt: arrived)
+        // A snapshot older than the newest landed late (pending snapshots
+        // drain in arrival order): reconcile the ship against it, but do
+        // not align the clock to a tick the pacer has already passed.
+        let staleSnapshot = note == .stale
         let ack = snapshot.inputTick(forCar: seat) ?? 0
         hostState = corrected
         presentDerivedEffects(from: corrected)
@@ -1336,9 +1346,11 @@ final class TrackSession {
             return 0
         }
         let snapsBefore = predictor?.snapCount ?? 0
-        guard ownShipFlying else {
-            lastReconciledHostTick = corrected.tick
-            lastReconciledAck = ack
+        guard ownShipFlying, !staleSnapshot else {
+            if !staleSnapshot {
+                lastReconciledHostTick = corrected.tick
+                lastReconciledAck = ack
+            }
             return 0
         }
         // Rewind our ship to the host's word and fly the pads it has not

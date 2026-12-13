@@ -171,13 +171,134 @@ struct GuestStepPacerTests {
         #expect(pacer.authoritativeTick == 4)
     }
 
-    @Test("A landed snapshot no longer pulls the guest one tick under the ceiling")
-    func noRewindOnReceive() {
-        // In step with the lead: the clock is left where it is.
+    @Test("A landed snapshot never moves the guest clock back")
+    func alignedIsForwardOnly() {
+        // In step with the lead, or within slack behind: left where it is.
         #expect(GuestStepPacer.aligned(predicted: 124, authoritative: 100, roundTripTicks: 20) == 124)
-        // Far behind: jump to the lead. Far ahead: held under the arrival ceiling.
+        #expect(GuestStepPacer.aligned(predicted: 118, authoritative: 100, roundTripTicks: 20) == 118)
+        // Far behind: jump to the lead.
         #expect(GuestStepPacer.aligned(predicted: 50, authoritative: 100, roundTripTicks: 20) == 124)
-        #expect(GuestStepPacer.aligned(predicted: 200, authoritative: 100, roundTripTicks: 20) == 130)
+        // Ahead, even far ahead: stays. The trim and ceiling bring it back.
+        #expect(GuestStepPacer.aligned(predicted: 127, authoritative: 100, roundTripTicks: 20) == 127)
+        #expect(GuestStepPacer.aligned(predicted: 200, authoritative: 100, roundTripTicks: 20) == 200)
+    }
+
+    /// Ticks the clock was moved back by landed snapshots, summed, and the
+    /// worst |tick - desired| over the run, with the new forward-only rule or
+    /// the rule this PR first shipped (creep back, capped at auth+lead+slack).
+    static func rewindRun(jitter: Double, oldRule: Bool, seconds: Double = 30, seed: UInt64 = 11) -> (rewound: UInt64, count: Int, worstError: Double) {
+        var rng = SplitMix64(seed: seed)
+        let step = Self.step, frameRate = 60.0, oneWay = 0.04
+        var arrivals: [(at: Double, tick: UInt64)] = []
+        var hostTick: UInt64 = 0
+        while Double(hostTick) * step < seconds + 1 {
+            hostTick += 4
+            arrivals.append((Double(hostTick) * step + oneWay + jitter * rng.uniform(), hostTick))
+        }
+        arrivals.sort { $0.at < $1.at }
+        let rtt = UInt64((2 * oneWay * 120).rounded(.up))
+        let lead = GuestClock.lead(roundTripTicks: rtt)
+        var pacer = GuestStepPacer()
+        var tick: UInt64 = 0
+        var newestSeen: UInt64 = 0
+        var next = 0
+        var rewound: UInt64 = 0
+        var count = 0
+        var worst = 0.0
+        for frame in 0 ..< Int(seconds * frameRate) {
+            let now = Double(frame) / frameRate
+            var newest: (at: Double, tick: UInt64)?
+            while next < arrivals.count, arrivals[next].at <= now {
+                if newest == nil || arrivals[next].tick > newest!.tick { newest = arrivals[next] }
+                next += 1
+            }
+            if let newest, newest.tick > newestSeen {
+                newestSeen = newest.tick
+                pacer.noteSnapshot(tick: newest.tick, arrivedAt: newest.at)
+                let live: UInt64
+                if oldRule {
+                    let target = GuestClock.target(predicted: tick, authoritative: newest.tick, roundTripTicks: rtt)
+                    live = min(target, newest.tick + lead + GuestStepPacer.slack)
+                } else {
+                    live = GuestStepPacer.aligned(predicted: tick, authoritative: newest.tick, roundTripTicks: rtt)
+                }
+                if live < tick { rewound += tick - live; count += 1 }
+                tick = live
+            }
+            guard newestSeen > 0 else { continue }
+            let result = pacer.frame(tick: tick, elapsed: 1 / frameRate, clockScale: 1, now: now, roundTripTicks: rtt, maximumSteps: 6, stepDuration: step)
+            tick += UInt64(result.steps)
+            if now > 2, let desired = pacer.desired(now: now, roundTripTicks: rtt, ticksPerSecond: 120) {
+                worst = max(worst, abs(Double(tick) - desired))
+            }
+        }
+        return (rewound, count, worst)
+    }
+
+    @Test("No rewound ticks under jitter, up to 100 ms", arguments: [0.0, 0.03, 0.06, 0.1])
+    func noRewindsUnderJitter(jitter: Double) {
+        let old = Self.rewindRun(jitter: jitter, oldRule: true)
+        let new = Self.rewindRun(jitter: jitter, oldRule: false)
+        print("REWIND jitter \(Int(jitter * 1000))ms: old rule \(old.rewound) ticks in \(old.count) rewinds, worst error \(String(format: "%.1f", old.worstError)); new \(new.rewound) ticks in \(new.count), worst error \(String(format: "%.1f", new.worstError))")
+        #expect(new.rewound == 0)
+        #expect(new.worstError <= Double(GuestStepPacer.slack) + 3)
+    }
+
+    @Test("Stale and restart snapshots are told apart")
+    func staleAndRestartNotes() {
+        var pacer = GuestStepPacer()
+        #expect(pacer.noteSnapshot(tick: 100, arrivedAt: 1) == .restart)
+        #expect(pacer.noteSnapshot(tick: 104, arrivedAt: 1.03) == .accepted)
+        #expect(pacer.noteSnapshot(tick: 102, arrivedAt: 1.05) == .stale)
+        #expect(pacer.noteSnapshot(tick: 104, arrivedAt: 1.06) == .stale)
+        #expect(pacer.authoritativeTick == 104)
+        #expect(pacer.arrivedAt == 1.03)
+        #expect(pacer.noteSnapshot(tick: 3000, arrivedAt: 30) == .accepted)
+        #expect(pacer.noteSnapshot(tick: 4, arrivedAt: 31) == .restart)
+        #expect(pacer.authoritativeTick == 4)
+    }
+
+    @Test("A hitch throws leftover time away, and the pacer reports it")
+    func droppedTimeIsReported() {
+        var pacer = GuestStepPacer()
+        pacer.noteSnapshot(tick: 0, arrivedAt: 0)
+        let hitch = pacer.frame(tick: 0, elapsed: 0.12, clockScale: 1, now: 0.12, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
+        #expect(hitch.steps == 6)
+        // 120 ms in, trimmed up to 5%, 6 steps flown, one step kept.
+        #expect(hitch.dropped > 0.05 && hitch.dropped < 0.07)
+        let calm = pacer.frame(tick: 6, elapsed: 1.0 / 60, clockScale: 1, now: 0.137, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
+        #expect(calm.dropped == 0)
+    }
+
+    @Test("Slow-mo entry: the shrinking lead caps about two frames, and nothing rewinds")
+    func slowMotionEntry() {
+        var pacer = GuestStepPacer()
+        let frameRate = 60.0
+        var arrivals: [(at: Double, tick: UInt64)] = (1 ... 240).map { i -> (at: Double, tick: UInt64) in (Double(i * 4) / 120 + 0.04, UInt64(i * 4)) }
+        var tick: UInt64 = 0
+        var next = 0
+        var capped = 0
+        var rewound: UInt64 = 0
+        for frame in 0 ..< Int(8 * frameRate) {
+            let now = Double(frame) / frameRate
+            let scale = (now >= 4 && now < 5) ? 0.4 : 1.0
+            let rtt = UInt64((0.08 * 120 * scale).rounded(.up))
+            var newest: (Double, UInt64)?
+            while next < arrivals.count, arrivals[next].0 <= now { newest = arrivals[next]; next += 1 }
+            if let newest, newest.1 > (pacer.authoritativeTick ?? 0) || pacer.authoritativeTick == nil {
+                pacer.noteSnapshot(tick: newest.1, arrivedAt: newest.0)
+                let live = GuestStepPacer.aligned(predicted: tick, authoritative: newest.1, roundTripTicks: rtt)
+                if live < tick { rewound += tick - live }
+                tick = live
+            }
+            guard pacer.authoritativeTick != nil else { continue }
+            let result = pacer.frame(tick: tick, elapsed: 1 / frameRate, clockScale: scale, now: now, roundTripTicks: rtt, maximumSteps: 6, stepDuration: Self.step)
+            if result.capped { capped += 1 }
+            tick += UInt64(result.steps)
+        }
+        print("SLOWMO ENTRY: capped frames \(capped), rewound \(rewound)")
+        #expect(rewound == 0)
+        #expect(capped <= 4)
     }
 
     @Test("Leftover time is clamped to one step, and slow motion flies fewer steps")
@@ -226,7 +347,7 @@ struct LinkMeterPacingFieldsTests {
         #expect(line.contains("GAPS 9:0 17:"))
         #expect(line.contains("33:1"))
         #expect(line.contains("STEPS 0:1 1:0 2:"))
-        #expect(line.contains("CEIL 1 BACKLOG 4 MS"))
-        #expect(line.contains("RIVALS 62 MS BEHIND"))
+        #expect(line.contains("CEIL 1 BACKLOG 4 MS DROPPED 0 MS MAXED 0"))
+        #expect(line.contains("RIVAL DELAY 62 MS BEHIND HOST"))
     }
 }

@@ -56,6 +56,10 @@ public struct LinkMeter: Sendable {
         public var ceilingFrames = 0
         /// Guest: most unflown time carried into a frame, in milliseconds.
         public var backlogMillisecondsMax = 0.0
+        /// Guest: leftover time the pacer's clamp threw away this window
+        /// (what a hitch costs), and frames that flew the most steps allowed.
+        public var droppedMilliseconds = 0.0
+        public var stepLimitFrames = 0
         /// Guest: the delay rivals are drawn at, largest this window.
         public var rivalDelayMillisecondsMax = 0.0
 
@@ -130,11 +134,11 @@ public struct LinkMeter: Sendable {
                 let labels = ["0", "1", "2", "3", "4+"]
                 parts.append(
                     "STEPS " + zip(labels, ownShipSteps).map { "\($0):\($1)" }.joined(separator: " ")
-                        + " CEIL \(ceilingFrames) BACKLOG \(Int(backlogMillisecondsMax.rounded())) MS"
+                        + " CEIL \(ceilingFrames) BACKLOG \(Int(backlogMillisecondsMax.rounded())) MS DROPPED \(Int(droppedMilliseconds.rounded())) MS MAXED \(stepLimitFrames)"
                 )
             }
             if rivalDelayMillisecondsMax > 0 {
-                parts.append("RIVALS \(Int(rivalDelayMillisecondsMax.rounded())) MS BEHIND")
+                parts.append("RIVAL DELAY \(Int(rivalDelayMillisecondsMax.rounded())) MS BEHIND HOST")
             }
             parts.append(
                 "SHARED \(inputDelayTicks)T \(SharedInputDelay.milliseconds(forTicks: inputDelayTicks))MS LATE \(lateInputs)"
@@ -194,6 +198,8 @@ public struct LinkMeter: Sendable {
     private var ceilingFrames = 0
     private var backlogMax = 0.0
     private var rivalDelayMax = 0.0
+    private var dropped = 0.0
+    private var stepLimitFrames = 0
     /// Late samples in the still-open window, plus the last closed report.
     public var lateInputsInWindow: Int { lateInputs }
     public var lastReportedLateInputs: Int { latest?.lateInputs ?? 0 }
@@ -264,6 +270,8 @@ public struct LinkMeter: Sendable {
             ownShipSteps: ownSteps,
             ceilingFrames: ceilingFrames,
             backlogMillisecondsMax: backlogMax * 1000,
+            droppedMilliseconds: dropped * 1000,
+            stepLimitFrames: stepLimitFrames,
             rivalDelayMillisecondsMax: rivalDelayMax * 1000
         )
         latest = report
@@ -298,6 +306,8 @@ public struct LinkMeter: Sendable {
         ceilingFrames = 0
         backlogMax = 0
         rivalDelayMax = 0
+        dropped = 0
+        stepLimitFrames = 0
         return report
     }
 
@@ -385,7 +395,9 @@ public struct LinkMeter: Sendable {
 
     /// Guest: one frame of the own ship's steps, whether the ceiling stopped
     /// one, and the unflown time carried on (real seconds).
-    public mutating func ownShipSteps(_ steps: Int, capped: Bool, backlogSeconds: Double) {
+    public mutating func ownShipSteps(_ steps: Int, capped: Bool, backlogSeconds: Double, droppedSeconds: Double = 0, atStepLimit: Bool = false) {
+        if atStepLimit { stepLimitFrames += 1 }
+        if droppedSeconds.isFinite { dropped += max(0, droppedSeconds) }
         ownSteps[min(max(0, steps), 4)] += 1
         if capped { ceilingFrames += 1 }
         if backlogSeconds.isFinite { backlogMax = max(backlogMax, backlogSeconds) }
@@ -401,7 +413,8 @@ public struct LinkMeter: Sendable {
 /// 60 Hz (16.7), a 40 Hz stutter (25), one dropped 60 Hz frame (33), and
 /// worse. Uneven gaps read as lag even at a steady average.
 public enum FrameGapBuckets {
-    public static let labels = ["9", "17", "25", "33", "50+"]
+    /// The last bucket starts at 41.7 ms: anything past 42.
+    public static let labels = ["9", "17", "25", "33", "42+"]
     /// Upper bounds in seconds, midway between the bucket centres.
     static let bounds = [0.0125, 0.0208, 0.0292, 0.0417]
 
