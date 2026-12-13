@@ -23,7 +23,7 @@ public struct SlowMoLook: Equatable, Sendable {
         /// 0...1 sRGB.
         public var rgb: (red: Double, green: Double, blue: Double) {
             switch self {
-            case .ice: (0.30, 0.52, 0.95)
+            case .ice: (0.40, 0.60, 0.95)
             case .violet: (0.52, 0.30, 0.90)
             case .amber: (0.95, 0.62, 0.22)
             case .mono: (0.50, 0.52, 0.58)
@@ -51,8 +51,8 @@ public struct SlowMoLook: Equatable, Sendable {
     public static let hueKey = "warble.slowLookHue1"
 
     /// Wash opacity at the deepest slow motion at intensity 1.
-    static let fullTint = 0.30
-    static let fullVignette = 0.18
+    static let fullTint = 0.42
+    static let fullVignette = 0.28
     /// How quickly the grade follows its target, per second. The clock it
     /// reads is already eased; this only softens a slider moved mid-race and
     /// a clock that changes direction.
