@@ -138,7 +138,7 @@ struct GuestStepPacerTests {
 
     @Test("A snapshot outage stops the guest a short way past the host: the ceiling holds")
     func outageHoldsTheCeiling() {
-        let run = Self.simulate(frameRate: 60, outage: 5 ..< 7, measureFrom: 5, seconds: 7)
+        let run = Self.simulate(frameRate: 60, seconds: 7, outage: 5 ..< 7, measureFrom: 5)
         print(Self.describe("outage", run))
         #expect(run.worstOverCeiling <= 0)
         // About 1.75 s of the 2 s outage is past the run-on, every frame of it capped.
@@ -161,12 +161,13 @@ struct GuestStepPacerTests {
         pacer.noteSnapshot(tick: 100, arrivedAt: 10)
         let base = UInt64(100 + 24) + GuestStepPacer.slack
         #expect(pacer.ceiling(now: 10, roundTripTicks: 20, ticksPerSecond: 120) == base)
-        #expect(pacer.ceiling(now: 10.1, roundTripTicks: 20, ticksPerSecond: 120) == base + 12)
+        #expect(pacer.ceiling(now: 10.125, roundTripTicks: 20, ticksPerSecond: 120) == base + 15)
         #expect(pacer.ceiling(now: 30, roundTripTicks: 20, ticksPerSecond: 120) == base + 30)
         // An older snapshot does not move it back; a new race (far older tick) does.
         pacer.noteSnapshot(tick: 96, arrivedAt: 11)
         #expect(pacer.authoritativeTick == 100)
-        pacer.noteSnapshot(tick: 4, arrivedAt: 12)
+        pacer.noteSnapshot(tick: 1000, arrivedAt: 12)
+        pacer.noteSnapshot(tick: 4, arrivedAt: 13)
         #expect(pacer.authoritativeTick == 4)
     }
 
@@ -190,11 +191,13 @@ struct GuestStepPacerTests {
         slow.noteSnapshot(tick: 0, arrivedAt: 0)
         var tick: UInt64 = GuestClock.lead(roundTripTicks: 0)
         var total = 0
-        for frame in 1 ... 60 {
-            let result = slow.frame(tick: tick, elapsed: 1.0 / 60, clockScale: 0.5, now: Double(frame) / 60 * 0.001, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
+        // A fifth of a second at half speed is 12 ticks.
+        for frame in 1 ... 12 {
+            let result = slow.frame(tick: tick, elapsed: 1.0 / 60, clockScale: 0.5, now: Double(frame) / 60, roundTripTicks: 0, maximumSteps: 6, stepDuration: Self.step)
             tick += UInt64(result.steps)
             total += result.steps
+            #expect(!result.capped)
         }
-        #expect(abs(total - 60) <= 4)
+        #expect(abs(total - 12) <= 2)
     }
 }

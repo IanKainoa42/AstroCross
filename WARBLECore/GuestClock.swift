@@ -199,6 +199,9 @@ public struct GuestStepPacer: Sendable {
     /// Rate trim per tick of error from the desired tick, and its bound.
     public static let trimPerTick = 0.01
     public static let maximumTrim = 0.05
+    /// Error, in ticks, the trim leaves alone: inside it the rate is exact,
+    /// so a 60 Hz frame flies exactly two steps and does not dither 1-3.
+    public static let trimDeadband = 2.0
     /// A snapshot this many ticks older than the newest is a new race.
     public static let restartTicks: UInt64 = 240
 
@@ -218,9 +221,16 @@ public struct GuestStepPacer: Sendable {
     /// The newest snapshot this frame, and when it landed (local clock).
     public mutating func noteSnapshot(tick: UInt64, arrivedAt: TimeInterval) {
         if let current = authoritativeTick, tick <= current, current - tick < Self.restartTicks { return }
+        // The first snapshot of a race starts the clock half a step in, so
+        // a display frame that lands a little early or late still flies the
+        // same number of steps instead of dithering about a step boundary.
+        if authoritativeTick == nil || tick < authoritativeTick! { accumulator = 0.5 * Self.nominalStep }
         authoritativeTick = tick
         self.arrivedAt = arrivedAt
     }
+
+    /// The 120 Hz step, for the half-step phase.
+    static let nominalStep = 1.0 / 120
 
     /// Game ticks since the newest snapshot landed, held to `maximumRunOn`.
     public func runOnTicks(now: TimeInterval, ticksPerSecond: Double) -> Double {
@@ -274,7 +284,8 @@ public struct GuestStepPacer: Sendable {
         var trim = 0.0
         if let desired = desired(now: now, roundTripTicks: roundTripTicks, ticksPerSecond: ticksPerSecond) {
             let error = Double(tick) - desired
-            trim = min(max(-error * Self.trimPerTick, -Self.maximumTrim), Self.maximumTrim)
+            let outside = abs(error) > Self.trimDeadband ? error - Self.trimDeadband * (error > 0 ? 1 : -1) : 0
+            trim = min(max(-outside * Self.trimPerTick, -Self.maximumTrim), Self.maximumTrim)
         }
         accumulator += max(0, elapsed) * clockScale * (1 + trim)
         let ceiling = ceiling(now: now, roundTripTicks: roundTripTicks, ticksPerSecond: ticksPerSecond)
