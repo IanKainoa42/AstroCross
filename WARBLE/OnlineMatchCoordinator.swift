@@ -451,6 +451,10 @@ final class OnlineMatchCoordinator: NSObject,
     }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
     func meterReplayed(steps: Int, inCarryover: Bool) { meter.replayed(steps: steps, inCarryover: inCarryover) }
+    func meterOwnShipSteps(_ steps: Int, capped: Bool, backlogSeconds: Double, droppedSeconds: Double, atStepLimit: Bool) {
+        meter.ownShipSteps(steps, capped: capped, backlogSeconds: backlogSeconds, droppedSeconds: droppedSeconds, atStepLimit: atStepLimit)
+    }
+    func meterRivalDelay(seconds: Double) { meter.rivalDelay(seconds: seconds) }
 
     /// Every snapshot that arrived since the last frame, oldest first. The
     /// last is the one to reconcile against; the rest feed the interpolation
