@@ -20,9 +20,13 @@ import simd
         // 2026-12-11: Gate Pick, Outer Bowl and Whoop Yard were rebuilt with no jumps
         // (Ian: "I don't even like the concept anymore of the jump things"), so they
         // left this list. The autopilot grinds the rails on these in 149 too.
-        ("itzakadoozie", 114.94, 18, false),
-        ("wigglywoo", 37.43, 21, false),
-        ("floopfinity", 46.6, 12, false),
+        // 2026-12-12 (sim 93, berm curve + squish): the bowls now turn the autopilot
+        // back before the rail instead of letting it top the lip and grind, so these
+        // laps got faster. Was (game s, hits): itzakadoozie 114.94/18, wigglywoo
+        // 37.43/21, floopfinity 46.6/12.
+        ("itzakadoozie", 111.05, 12, false),
+        ("wigglywoo", 33.47, 9, false),
+        ("floopfinity", 44.3, 15, false),
     ]
 
     struct Run { var game: Double; var hits: Int; var wrecked: Bool; var finished: Bool }

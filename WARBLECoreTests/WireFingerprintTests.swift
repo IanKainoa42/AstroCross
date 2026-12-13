@@ -86,6 +86,8 @@ import simd
         91: "462b6296c9c7137d",
         // 92: Whoop Yard, Gate Pick and Outer Bowl rebuilt without jumps; Pinwheel, Ribbon, Snapback added.
         92: "2f269565f859352b",
+        // 93: berm bowls steepen toward the rail (height^curve), are sized for race speed, and have a soft (squish) top.
+        93: "c6edc2bc4b1aeb26",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

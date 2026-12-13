@@ -488,7 +488,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// (the hull visibly sinks in), and coming back off it springs the ship
     /// back down the face. 0 is a hard face. Flat berms (Slope 0) keep their
     /// own per-berm squish: a spring off the rail.
-    public var bermSquish = 0.5
+    public var bermSquish = 0.8
     /// Share of the face, from the lip down, that is soft.
     public var bermSquishZone = 0.45
     /// How fast (1/s, full squish at the lip) loading soaks speed toward the rail.

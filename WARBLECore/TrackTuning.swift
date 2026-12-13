@@ -241,7 +241,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let bermBowlCurveRange: ClosedRange<Double> = 1 ... 6
     public static let defaultBermBowlSpeed = 1.2
     public static let bermBowlSpeedRange: ClosedRange<Double> = 0.5 ... 4
-    public static let defaultBermSquish = 0.5
+    public static let defaultBermSquish = 0.8
     public static let bermSquishRange: ClosedRange<Double> = 0 ... 1
 
     public static func clamped(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
