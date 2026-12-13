@@ -91,7 +91,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// Duration of the automatic burst after a 180°+ counter-turn.
     public var counterTurnBoostDuration: Double
     /// Online only: the render rate every board draws at, 30, 60 or 120.
-    /// The host's pick rides seating and GO; solo ignores it.
+    /// Nobody picks it: the host writes the agreed match rate
+    /// (`OnlineFrameRate.agreed`) here for seating and GO; solo ignores it.
+    /// The saved Race Tuning copy (`warble.onlineFrameRate1`) is a leftover
+    /// of the retired picker and is read by nothing online.
     public var onlineFrameRate: Int = OnlineFrameRate.defaultPick
     /// The race clock against real time, 0.5–1.0: the whole field flies
     /// slow motion. Physics per tick is untouched; fewer ticks go by a second.

@@ -244,13 +244,6 @@ struct LobbyView: View {
                 step: 0.1
             )
                 .accessibilityIdentifier("lobby-race-speed")
-            Picker("FPS", selection: $tuning.onlineFrameRate) {
-                ForEach(OnlineFrameRate.choices, id: \.self) { rate in
-                    Text("\(rate) FPS").tag(rate)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("lobby-frame-rate")
             Text(tuning.crashOutMode
                  ? "Slam a wall or a ship too hard and you blow up. Furthest along wins."
                  : formatOpen ? "Bots fill the empty seats." : "Races lock until the Grand Prix ends.")

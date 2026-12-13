@@ -88,6 +88,8 @@ import simd
         92: "2f269565f859352b",
         // 93: berm bowls steepen toward the rail (height^curve), are sized for race speed, and have a soft (squish) top.
         93: "c6edc2bc4b1aeb26",
+        // 94: the wire fixtures cover `.display(maxFrameRate:)` (wire 83). Physics, tracks and flight are unchanged.
+        94: "21ccd0304a81da3e",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
@@ -253,6 +255,7 @@ import simd
             .go(race: 2, tuning: tuning, series: series, inputDelayTicks: 8),
             .inputDelay(ticks: 8),
             .profile(seat: 2, hull: .manta),
+            .display(maxFrameRate: 120),
         ]
     }
 
@@ -309,7 +312,7 @@ import simd
 
     // MARK: Case coverage -- no `default:`, so a new case will not compile here
 
-    static let payloadCases = 17
+    static let payloadCases = 18
     static func payloadCase(_ payload: WirePayload) -> Int {
         switch payload {
         case .input: 0
@@ -329,6 +332,7 @@ import simd
         case .snapshotDelta: 15
         case .snapshotAck: 16
         case .inputDelay: 17
+        case .display: 18
         }
     }
 

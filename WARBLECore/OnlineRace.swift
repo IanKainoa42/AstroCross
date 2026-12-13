@@ -140,14 +140,26 @@ public enum OnlineSeating {
     /// is room for every seated pilot. A host sitting on a custom track
     /// races the first built-in instead: customs stay solo, since no guest
     /// has one to draw.
-    public static func raceTuning(_ tuning: TrackTuningSnapshot, pilots: Int) -> TrackTuningSnapshot {
+    ///
+    /// `matchRate` is the agreed frame rate (`OnlineFrameRate.agreed`), never
+    /// the host's own preference: the host has none online.
+    ///
+    /// Same rules for everyone (Ian, 2026-12-13): the guest predicts from this
+    /// snapshot, never from its own sliders. The host's values ride for the
+    /// fields copied here; every other sim-affecting slider is its default on
+    /// every board, host included. `OnlineSameRulesTests` audits the split.
+    public static func raceTuning(
+        _ tuning: TrackTuningSnapshot,
+        pilots: Int,
+        matchRate: Int = OnlineFrameRate.defaultPick
+    ) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
         race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
         race.laps = tuning.laps
         race.races = tuning.races
         race.shipScale = tuning.shipScale
         race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
-        race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
+        race.onlineFrameRate = OnlineFrameRate.clamped(matchRate)
         race.crashOutMode = tuning.crashOutMode
         race.crashOutWallSpeed = tuning.crashOutWallSpeed
         race.crashOutShipSpeed = tuning.crashOutShipSpeed
@@ -156,6 +168,11 @@ public enum OnlineSeating {
         // The host's jump guidance: a guest steers its own prediction with it.
         race.jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(tuning.jumpGuidance)
         race.jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(tuning.jumpGuidanceReach)
+        // The host's berm bowl (curve, speed, squish): the guest's prediction
+        // rides the same face.
+        race.bermBowlCurve = TrackTuningSnapshot.clamped(tuning.bermBowlCurve, to: TrackTuningSnapshot.bermBowlCurveRange, fallback: TrackTuningSnapshot.defaultBermBowlCurve)
+        race.bermBowlSpeed = TrackTuningSnapshot.clamped(tuning.bermBowlSpeed, to: TrackTuningSnapshot.bermBowlSpeedRange, fallback: TrackTuningSnapshot.defaultBermBowlSpeed)
+        race.bermSquish = TrackTuningSnapshot.clamped(tuning.bermSquish, to: TrackTuningSnapshot.bermSquishRange, fallback: TrackTuningSnapshot.defaultBermSquish)
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race

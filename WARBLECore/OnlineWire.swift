@@ -55,6 +55,11 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// own with the handshake, and again if the hangar changes it at the
     /// table, so every phone draws the ship its pilot chose or bought.
     case profile(seat: Int, hull: Hull)
+    /// Every board to everyone, reliable, with the handshake: the fastest
+    /// frame rate (30/60/120) this board's display can hold. The host agrees
+    /// the lowest of them (`OnlineFrameRate.agreed`) and every board draws at
+    /// that one rate. Nobody picks it. Wire 83.
+    case display(maxFrameRate: Int)
 }
 
 public struct WireEnvelope: Codable, Equatable, Sendable {
@@ -223,6 +228,12 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// (`jumpGuidance`, `jumpGuidanceReach`), so every board steers a thrown
     /// ship along its jump with the same pull. An older peer cannot decode
     /// the extra keys.
+    /// 81-82: see `OnlineVersions`; 82's race tuning carries the host's berm
+    /// curve, berm speed and berm squish.
+    /// 83: `.display(maxFrameRate:)`, every board's fastest display rate,
+    /// said with the handshake. The host agrees the lowest as the match
+    /// rate; the picker in Race Tuning is gone. An older peer cannot decode
+    /// the new case, and would still draw at a host's pick.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }

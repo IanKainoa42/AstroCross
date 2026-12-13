@@ -1,11 +1,14 @@
 import Foundation
 
-/// The render frame rate an online race draws at. The host picks it in Race
-/// Tuning and it rides `TrackTuningSnapshot.onlineFrameRate` in seating and
-/// GO, so every board in the race draws at the same rate (Ian, 2026-11-27:
-/// "no matter what, the frames per second for everybody should be the
-/// same"). The physics tick stays 120 Hz whatever this is: a slower display
-/// just runs more fixed steps per frame.
+/// The render frame rate an online race draws at. Nobody picks it: every board
+/// says the fastest rate its own display can hold (`.display`, sent with the
+/// handshake), the host agrees the lowest of them (120 unless some board can't
+/// do 120, then 60), and that one rate rides
+/// `TrackTuningSnapshot.onlineFrameRate` in seating and GO, so every board in
+/// the race draws at the same rate (Ian, 2026-11-27: "no matter what, the
+/// frames per second for everybody should be the same"; 2026-12-13: "just make
+/// all online the same rules"). The physics tick stays 120 Hz whatever this
+/// is: a slower display just runs more fixed steps per frame.
 public enum OnlineFrameRate {
     /// Display rates a race may ask for.
     public static let choices = [30, 60, 120]
@@ -21,6 +24,26 @@ public enum OnlineFrameRate {
     public static func clamped(_ value: Int) -> Int {
         guard value > 0 else { return defaultValue }
         return choices.min { abs($0 - value) < abs($1 - value) } ?? defaultValue
+    }
+
+    /// The fastest rate a board may hold: the largest allowed rate that its
+    /// display (`UIScreen.maximumFramesPerSecond`) can show, and 60 at most in
+    /// Low Power Mode. An unreadable display (0) counts as 60.
+    public static func deviceCeiling(maximumFramesPerSecond: Int, lowPowerMode: Bool) -> Int {
+        let ceiling = floorChoice(maximumFramesPerSecond > 0 ? maximumFramesPerSecond : defaultValue)
+        return lowPowerMode ? min(ceiling, lowPowerCeiling) : ceiling
+    }
+
+    /// The match rate: the highest rate every board can hold, never above
+    /// `defaultPick`. No boards heard yet means `defaultPick`.
+    public static func agreed(ceilings: [Int]) -> Int {
+        ceilings.map(floorChoice).min().map { min($0, defaultPick) } ?? defaultPick
+    }
+
+    /// Largest allowed rate not above `value` (the lowest allowed rate for
+    /// anything smaller or unreadable). 90 is 60, not 120.
+    public static func floorChoice(_ value: Int) -> Int {
+        choices.last { $0 <= value } ?? choices[0]
     }
 
     /// What this board draws at. Low Power Mode may only pull a 120 pick
