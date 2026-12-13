@@ -29,42 +29,45 @@ struct OnlineFrameRateTests {
         #expect(OnlineFrameRate.effective(chosen: 30, lowPowerMode: false) == 30)
     }
 
-    @Test func theHostsPickIsTheRaceTuning() {
+    /// Nobody picks the rate any more (wire 83): the race flies the agreed
+    /// match rate, 120 unless told otherwise, whatever the host's saved
+    /// `onlineFrameRate` says.
+    @Test func theAgreedMatchRateIsTheRaceTuning() {
         for pick in [30, 60, 120] {
             var host = TrackTuningSnapshot.defaults
             host.onlineFrameRate = pick
-            #expect(OnlineSeating.raceTuning(host, pilots: 2).onlineFrameRate == pick)
+            #expect(OnlineSeating.raceTuning(host, pilots: 2).onlineFrameRate == 120)
+            for agreed in [30, 60, 120] {
+                #expect(OnlineSeating.raceTuning(host, pilots: 2, matchRate: agreed).onlineFrameRate == agreed)
+            }
         }
         var odd = TrackTuningSnapshot.defaults
         odd.onlineFrameRate = 100
         #expect(OnlineSeating.raceTuning(odd, pilots: 3).onlineFrameRate == 120)
+        #expect(OnlineSeating.raceTuning(odd, pilots: 3, matchRate: 100).onlineFrameRate == 120)
     }
 
-    /// Host to guest: the rate rides GO and seating, so the guest's board
-    /// reads the host's pick, not its own.
-    @Test func goAndSeatingCarryTheHostsRateToTheGuest() throws {
+    /// Host to guest: the agreed rate rides GO and seating, so the guest's
+    /// board draws at the match rate, not its own and not the host's old pick.
+    @Test func goAndSeatingCarryTheAgreedRateToTheGuest() throws {
         let codec = WireCodec()
         var host = TrackTuningSnapshot.defaults
-        host.onlineFrameRate = 30
-        let race = OnlineSeating.raceTuning(host, pilots: 2)
+        host.onlineFrameRate = 120
+        let race = OnlineSeating.raceTuning(host, pilots: 2, matchRate: 60)
         let series = GrandPrix(rounds: 1, cars: 8)
         let go = try codec.decode(codec.encode(WireEnvelope(sequence: 9, payload: .go(race: 2, tuning: race, series: series, inputDelayTicks: 0))))
         guard case let .go(_, tuning, _, delay) = go.payload else {
             Issue.record("go did not decode")
             return
         }
-        #expect(tuning.onlineFrameRate == 30)
+        #expect(tuning.onlineFrameRate == 60)
         #expect(delay == 0)
         let seating = try codec.decode(codec.encode(WireEnvelope(sequence: 10, payload: .seating(plan: ["a": 0, "b": 1], tuning: race))))
         guard case let .seating(_, seated) = seating.payload else {
             Issue.record("seating did not decode")
             return
         }
-        #expect(seated.onlineFrameRate == 30)
-        // A guest whose own pick differs still races the host's.
-        var guestOwn = TrackTuningSnapshot.defaults
-        guestOwn.onlineFrameRate = 120
-        #expect(tuning.onlineFrameRate != guestOwn.onlineFrameRate)
+        #expect(seated.onlineFrameRate == 60)
     }
 
     @Test func thirtyHertzLeavesTheGuestRoomToStepAndReplay() {
