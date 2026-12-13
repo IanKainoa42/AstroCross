@@ -97,6 +97,13 @@ final class TrackScene: SKScene {
     var ghosts: [Ghosts] = []
     var ghostClock = 0.0
     let vignette = SKSpriteNode(color: .clear, size: .zero)
+    /// The slow-motion colour wash (`SlowMoLook`): one flat sprite, only its
+    /// alpha moves per frame.
+    let slowTint = SKSpriteNode(color: .clear, size: .zero)
+    var slowLook = SlowMoLook()
+    var slowLookDepth = 0.0
+    var slowLookGrade = SlowMoLook.Grade(tintAlpha: 0, vignetteAlpha: 0)
+    var slowLookReadClock = 0.0
     /// Crash Out's near-miss gauge, riding on the pilot's ship.
     let impactMeter = SKNode()
 

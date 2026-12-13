@@ -12,6 +12,8 @@ struct RaceTuningView: View {
     @AppStorage("masterVolume2") private var masterVolume = PreferenceDefaults.masterVolume
     @AppStorage("engineVolume2") private var engineVolume = PreferenceDefaults.engineVolume
     @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
+    @AppStorage(SlowMoLook.intensityKey) private var slowLookIntensity = SlowMoLook.defaultIntensity
+    @AppStorage(SlowMoLook.hueKey) private var slowLookHue = SlowMoLook.defaultHue.rawValue
 
     var body: some View {
         ScrollView {
@@ -166,6 +168,35 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
                         TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
                         TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
+                    }
+                }
+                GroupBox("Slow-mo look") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Slow-mo tint",
+                            value: $slowLookIntensity,
+                            range: SlowMoLook.intensityRange,
+                            step: 0.05,
+                            readout: { $0 == 0 ? "Off" : "\(Int(($0 * 100).rounded()))%" },
+                            detail: "How strongly the screen washes with colour and darkens at the edges as the clock slows. It follows your own road, deeper in a tight corner and clear on a straight. 0 turns it off; this phone only, nothing is sent to other players."
+                        )
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Slow-mo colour", selection: $slowLookHue) {
+                                ForEach(SlowMoLook.Hue.allCases, id: \.rawValue) { hue in
+                                    Text(hue.title).tag(hue.rawValue)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .accessibilityIdentifier("slow-look-hue")
+                            Text("Ice is a cold blue, Violet and Amber are warm tones, Mono drains the colour.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Reset slow-mo look") {
+                            slowLookIntensity = SlowMoLook.defaultIntensity
+                            slowLookHue = SlowMoLook.defaultHue.rawValue
+                        }
+                        .buttonStyle(.bordered)
                     }
                 }
                 GroupBox("Jumps") {

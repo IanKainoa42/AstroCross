@@ -45,6 +45,7 @@ extension TrackScene {
             sprinting = false
             SpatialAudioCenter.shared.play(frequency: 46, duration: 0.45, positionX: 0)
         }
+        updateSlowLook(scale: scale, dt: dt)
         updateVignette(depth: depth)
         starLayer.alpha = 1 - 0.2 * CGFloat(depth)
         updateGhosts(snapshot, depth: depth, dt: dt)
@@ -52,6 +53,13 @@ extension TrackScene {
 
     func resetSlowMotion() {
         slowDepth = 0
+        slowLook = SlowMoLook.load()
+        applySlowLookColor()
+        slowLookDepth = 0
+        slowLookGrade = SlowMoLook.Grade(tintAlpha: 0, vignetteAlpha: 0)
+        slowLookReadClock = 0
+        slowTint.alpha = 0
+        slowTint.isHidden = true
         localClock.reset()
         sprinting = false
         ghosts = []
@@ -74,8 +82,41 @@ extension TrackScene {
             vignette.texture = Self.vignetteTexture(size: size)
             vignette.size = size
         }
-        vignette.alpha = 0.32 * CGFloat(depth)
-        vignette.isHidden = depth < 0.01
+        vignette.alpha = 0.32 * CGFloat(depth) + CGFloat(slowLookGrade.vignetteAlpha)
+        vignette.isHidden = vignette.alpha < 0.003
+    }
+
+    // MARK: - Colour grade
+
+    /// Eases the slow-motion wash toward the pilot's own clock and sets the
+    /// one overlay's alpha. No allocation per frame: the colour is rewritten
+    /// only when the saved look changes, which is polled twice a second.
+    private func updateSlowLook(scale: Double, dt: Double) {
+        slowLookReadClock += dt
+        if slowLookReadClock >= 0.5 {
+            slowLookReadClock = 0
+            let saved = SlowMoLook.load()
+            if saved != slowLook {
+                slowLook = saved
+                applySlowLookColor()
+            }
+        }
+        slowLookDepth = SlowMoLook.eased(current: slowLookDepth, toward: SlowMoLook.depth(timeScale: scale), dt: dt)
+        slowLookGrade = slowLook.grade(depth: slowLookDepth)
+        if slowTint.parent == nil {
+            slowTint.zPosition = 490
+            slowTint.isHidden = true
+            cameraNode.addChild(slowTint)
+            applySlowLookColor()
+        }
+        if slowTint.size != size, size.width > 1 { slowTint.size = size }
+        slowTint.alpha = CGFloat(slowLookGrade.tintAlpha)
+        slowTint.isHidden = slowTint.alpha < 0.003
+    }
+
+    private func applySlowLookColor() {
+        let rgb = slowLook.hue.rgb
+        slowTint.color = SKColor(red: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
     }
 
     private static func vignetteTexture(size: CGSize) -> SKTexture {
