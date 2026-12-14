@@ -104,10 +104,13 @@ public struct TrackEngine: Sendable {
                 lastProgress: progress
             ))
         }
-        // A Grand Prix hands each hull's wear on to the next round.
+        // A Grand Prix hands each hull's wear on to the next round, less the
+        // pit stop: every ship (pilots, rivals, a guest's copy) goes through
+        // the same repair, so no one starts a race a touch from a wreck.
         if let damage {
             for index in cars.indices where index < damage.count {
-                cars[index].damage = min(1, max(0, damage[index]))
+                cars[index].damage = configuration.repairedForRace(damage: damage[index])
+                cars[index].damageSeen = cars[index].damage
             }
         }
         state = TrackState(

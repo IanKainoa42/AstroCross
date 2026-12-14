@@ -24,6 +24,14 @@ public struct CarState: Equatable, Sendable {
     /// Zero for a fresh hull, one for a wreck. Only ever goes up: a derby
     /// hit stays with the ship until the flag.
     public var damage = 0.0
+    /// Seconds since this hull last took damage, for self-repair
+    /// (`TrackConfiguration.selfRepairRate`). Not on the wire: a guest's
+    /// copy restarts at zero on every snapshot and the host's repairs ride
+    /// the damage it does send.
+    public var calmSeconds = 0.0
+    /// `damage` as the last tick left it, so the next tick can tell a hit
+    /// from a repair.
+    public var damageSeen = 0.0
     /// The segment of centreline the ship was last over.
     public var sampleIndex: Int
     /// Signed distance off the centreline, positive left.
@@ -540,6 +548,23 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var bendRadius = 0.24
     public var bendCap = TrackGeometry.bendCap
     public var damagePerHit = 0.25
+    /// Hull repair (Ian 2026-12-14: "ways to regenerate health", "every race
+    /// should regenerate some health"). All of it is a share of full hull
+    /// (1 = a whole hull), and every default here is zero (off); Race
+    /// Tuning's defaults turn it on.
+    ///
+    /// Restored at the start of every race a hull carries wear into.
+    public var repairPerRace = 0.0
+    /// A hull never starts a race with less health than this: a ship worn
+    /// to the last few percent used to blow up on the first touch after the
+    /// lights went green.
+    public var startHealthFloor = 0.0
+    /// Restored each time the ship completes a lap (the start line is the pit).
+    public var lapRepair = 0.0
+    /// Restored per second once the hull has gone `selfRepairDelay` seconds
+    /// without taking damage.
+    public var selfRepairRate = 0.0
+    public var selfRepairDelay = 4.0
     public var powerAtWreck = 0.5
     /// Damage barely slows the steering (it read as slow and heavy, Ian
     /// 2026-11-05): a wrecked-to-be hull still turns at this share. It
@@ -667,6 +692,17 @@ public struct TrackConfiguration: Equatable, Sendable {
         } else {
             return max(0.2, terminalSpeed - thrustAcceleration / dragRate)
         }
+    }
+
+    /// A hull's wear as it leaves the pits for the next race: `repairPerRace`
+    /// restored, and never worse than `startHealthFloor`. Wear of zero stays
+    /// zero. Pure, so the host's engine, a guest's board and the HUD's
+    /// "REPAIRED" readout agree on it.
+    public func repairedForRace(damage carried: Double) -> Double {
+        let worn = min(1, max(0, carried.isFinite ? carried : 0))
+        let restored = min(1, 1 - worn + max(0, repairPerRace))
+        let health = max(restored, min(1, max(0, startHealthFloor)))
+        return min(worn, 1 - health)
     }
 
     public func power(damage: Double) -> Double {

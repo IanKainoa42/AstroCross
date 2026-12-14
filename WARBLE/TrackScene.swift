@@ -556,6 +556,10 @@ final class TrackScene: SKScene {
         let tag: SKLabelNode
         let velocityLine: SKShapeNode
         var drawnDamage = -1.0
+        /// Last frame's hull wear, to see it drop, and the repair banked
+        /// since this ship last sparkled (-1: not seen yet).
+        var damageSeen = -1.0
+        var mended = 0.0
         /// The tick this ship last left heat on a rail.
         var heatTick: UInt64 = 0
         /// Which level it is up on, drawn over the roads and ships below it.
@@ -951,6 +955,19 @@ final class TrackScene: SKScene {
                 arcsLeft -= 1
                 arc(at: position, reach: radius * 3)
             }
+            // A hull knitting back sparkles green: a ring and a plus as each
+            // point of hull returns, a bigger one when a lap's repair lands.
+            if ship.damageSeen >= 0, !car.wrecked, car.damage < ship.damageSeen - 0.0002 {
+                ship.mended += ship.damageSeen - car.damage
+                let big = ship.damageSeen - car.damage >= 0.04
+                if (big || ship.mended >= 0.01), cameraNode.contains(ship.body) {
+                    mend(at: position, radius: radius, big: big)
+                    ship.mended = 0
+                }
+            } else if car.damage > ship.damageSeen {
+                ship.mended = 0
+            }
+            ship.damageSeen = car.damage
             let damage = CGFloat(car.damage)
             if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
                 if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.32 {

@@ -397,6 +397,10 @@ extension TrackEngine {
             }
             events.append(.lapCompleted(car: index, lap: car.lapsCompleted, seconds: lapTime))
             car.lapClock = 0
+            // The start line is the pit: every lap flown mends the hull.
+            if car.lapsCompleted < lapsToWin, car.finishSeconds == nil, configuration.lapRepair > 0 {
+                car.damage = max(0, car.damage - configuration.lapRepair)
+            }
         }
         if car.finishSeconds == nil, car.lapsCompleted >= lapsToWin {
             car.finishSeconds = elapsed
@@ -405,7 +409,21 @@ extension TrackEngine {
         if track.berm(side, at: placement.sampleIndex) > 0, car.speed > bermCap {
             car.velocity *= bermCap / car.speed
         }
+        selfRepair(&car, configuration: configuration)
         return SettledShip(car: car, events: events, finished: finished)
+    }
+
+    /// A hull that has gone `selfRepairDelay` seconds without a scratch
+    /// knits back `selfRepairRate` a second. Any new damage (a hit, a rope
+    /// snap) restarts the wait. Shared by the host's `settle` and a guest's
+    /// `stepShip`, so both fly the same hull.
+    static func selfRepair(_ car: inout CarState, configuration: TrackConfiguration) {
+        if car.damage > car.damageSeen + 1e-9 { car.calmSeconds = 0 } else { car.calmSeconds += configuration.stepDuration }
+        if configuration.selfRepairRate > 0, car.damage > 0, car.finishSeconds == nil,
+           car.calmSeconds >= configuration.selfRepairDelay {
+            car.damage = max(0, car.damage - configuration.selfRepairRate * configuration.stepDuration)
+        }
+        car.damageSeen = car.damage
     }
 
     /// A ship on a rail has its nose drawn along it, the way it is heading,

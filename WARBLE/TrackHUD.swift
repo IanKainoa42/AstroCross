@@ -252,10 +252,13 @@ struct TrackHUD: View {
 struct ThinEdgeHullMeter: View {
     let damage: Double
     var flash: Bool = false
+    /// The hull is knitting back (a repair pad, a lap, a quiet spell, the pit
+    /// stop): the bar glows green however low it is, and fills smoothly.
+    var mending: Bool = false
 
     var body: some View {
         let integrity = max(0, min(1, 1 - damage))
-        let tint: Color = integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
+        let tint: Color = mending ? .green : integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
         VStack(spacing: 5) {
             Text("HULL")
                 .font(.system(size: 9, weight: .black, design: .rounded)).tracking(1)
@@ -270,18 +273,43 @@ struct ThinEdgeHullMeter: View {
                 Capsule()
                     .fill(tint.gradient)
                     .frame(width: 8, height: 120 * integrity)
-                    .shadow(color: tint.opacity(0.85), radius: flash ? 10 : 4)
+                    .shadow(color: tint.opacity(0.85), radius: flash || mending ? 10 : 4)
             }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
         .background(.black.opacity(flash ? 0.65 : 0.45), in: Capsule())
-        .overlay(Capsule().stroke(flash ? tint : .white.opacity(0.25), lineWidth: flash ? 2.5 : 1))
+        .overlay(Capsule().stroke(flash || mending ? tint : .white.opacity(0.25), lineWidth: flash ? 2.5 : mending ? 2 : 1))
         .scaleEffect(flash ? 1.05 : 1)
         .animation(.easeOut(duration: 0.22), value: flash)
+        .animation(.easeOut(duration: 0.3), value: mending)
+        .animation(.easeOut(duration: 0.7), value: integrity)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Hull \(Int((integrity * 100).rounded())) percent")
         .accessibilityIdentifier("hud-hull")
+    }
+}
+
+/// "+25% REPAIRED": what a pit stop or a lap's repair just gave the hull.
+struct RepairToast: View {
+    let restored: Double
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "wrench.and.screwdriver.fill")
+                .font(.system(size: 10, weight: .black))
+            Text("+\(max(1, Int((restored * 100).rounded())))% REPAIRED")
+                .font(.system(size: 11, weight: .black, design: .rounded)).tracking(0.8)
+        }
+        .foregroundStyle(.green)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .background(.black.opacity(0.6), in: Capsule())
+        .overlay(Capsule().stroke(.green.opacity(0.8), lineWidth: 1.5))
+        .shadow(color: .green.opacity(0.7), radius: 8)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Hull repaired \(Int((restored * 100).rounded())) percent")
+        .accessibilityIdentifier("hud-repaired")
     }
 }
 

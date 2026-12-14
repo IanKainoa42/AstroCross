@@ -90,6 +90,8 @@ import simd
         93: "c6edc2bc4b1aeb26",
         // 94: the wire fixtures cover `.display(maxFrameRate:)` (wire 83). Physics, tracks and flight are unchanged.
         94: "21ccd0304a81da3e",
+        // 95: hull repair: a pit stop each race (+25%, floor 50%), a lap repair, self-repair; Lady Lamp added as a built-in. Wire 84.
+        95: "ea3c860f4e5d4632",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
