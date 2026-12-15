@@ -468,9 +468,16 @@ final class TrackSession {
 
     private func refreshPreferences() {
         let defaults = UserDefaults.standard
-        cachedInvertSteering = defaults.bool(forKey: "invertSteering")
-        cachedSteeringStrength = defaults.object(forKey: "steeringStrength") as? Double ?? 1.0
-        cachedAutoThrust = defaults.bool(forKey: "autoThrust")
+        // Online everyone steers and burns by the same rules.
+        let input = OnlineInputRules.preferences(
+            invertSteering: defaults.bool(forKey: "invertSteering"),
+            steeringStrength: defaults.object(forKey: "steeringStrength") as? Double ?? 1.0,
+            autoThrust: defaults.bool(forKey: "autoThrust"),
+            online: isOnline
+        )
+        cachedInvertSteering = input.invertSteering
+        cachedSteeringStrength = input.steeringStrength
+        cachedAutoThrust = input.autoThrust
         cachedSpeedUnit = defaults.string(forKey: "speedUnit") ?? "KM/H"
         cachedPlaceTint = UIColor(color(ofCar: 0))
     }

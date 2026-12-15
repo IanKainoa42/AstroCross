@@ -471,7 +471,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// scales it (`BermStretch.slope`) and may set its own width
     /// (`BermStretch.bowl`). 0 turns the bowl off: the old cushioned rail.
     public var bermBowlSlope = 3.0
-    public var bermBowlWidth = 0.7
+    /// Share of the half road the face reaches in from the rail (since sim
+    /// 98 up to bermBowlWidthMax, past the centreline; Race Tuning shows
+    /// half of it, so the old 100% reads 50%).
+    public var bermBowlWidth = 1.0
+    /// Widest bermBowlWidth: the face may reach right across the road.
+    public static let bermBowlWidthMax = 2.0
+    /// The depth (share of the half road) the lip's push is sized on: a
+    /// face this wide takes the old climb; wider takes proportionally more.
+    public static let bermBowlStockWidth = 0.7
     /// Fastest (rad/s, at the lip) the bowl carries a ship's nose round
     /// with the travel it bends; a pilot's steer is faster.
     public var bermBowlNoseCarry = 3.0
@@ -505,20 +513,40 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// 0 since build 160: build 159's 0.6 flung a ship back across the road
     /// off every outside berm (Ian 2026-12-14: "the turns... are real weird").
     public var bermSquishKick = 0.0
-    /// Carve (1/s at the lip, scaled by height): travel coming back down the
-    /// bowl's face is turned along the berm instead of back across the road,
-    /// speed kept. The bowl alone is a spring: a ship that climbs it with
-    /// 2 of sideways speed came straight back off it with 2 the other way
-    /// (build 159), so every corner threw the ship at the inside rail. 0 is
-    /// build 159's bounce. Race Tuning "Berm carve".
-    public var bermBowlCarve = 30.0
+    /// Drop soak (1/s at the lip, scaled by height): travel coming back
+    /// down the bowl's face loses this share of its drop a second. It never
+    /// turns the drop along the berm: build 160 did (30, speed kept), and
+    /// every tick high on the face handed the bowl's push to the ship as
+    /// forward speed, up to +2.8 out of one coasting berm and a different
+    /// amount every berm. 20 since sim 98, and only on corner berms (a
+    /// rhythm pocket keeps build 160's carve, bermPocketCarve).
+    /// Race Tuning "Berm drop soak".
+    public var bermBowlCarve = 20.0
     /// Rebound: the share of the bowl's push a ship already heading back
     /// down the face still gets. 1 hands back every bit of the climb and
     /// more: a ship carried to the top by a rail, or onto a berm as it ramps
     /// in, never paid the climb, and the drop launched it (1.35 -> 3.2 in a
-    /// third of a second on build 159). 0.5 since build 160. Race Tuning
+    /// third of a second on build 159). 0.5 since build 160. Rhythm pockets
+    /// use bermPocketReturn. Race Tuning
     /// "Berm rebound".
     public var bermBowlReturn = 0.5
+    /// A rhythm pocket's berm hands back this share of the climb on the way
+    /// down instead of bermBowlReturn. 0.5 is build 160's pocket; build 159
+    /// handed back all of it (takeoffs about 9% faster, but most ships left
+    /// the face before the lip and missed the throw). Race Tuning "Jump
+    /// pocket rebound".
+    public var bermPocketReturn = 0.5
+    /// Berm pump (since sim 98): on the way down a corner's face this share
+    /// of the work it hands back goes along the road, paid per bit of
+    /// height lost, so a berm ridden well gives a little speed and never
+    /// more than pump x rebound of the climb. Race Tuning "Berm pump".
+    public var bermPump = 0.25
+    /// How far either way along the lap from a rhythm pocket's pin its berm
+    /// counts as the pocket.
+    public static let bermPocketReach = 0.8
+    /// A rhythm pocket's carve (1/s at the lip): build 160's, kept there
+    /// only, so a ship riding a pocket stays on it to the lip.
+    public static let bermPocketCarve = 30.0
     /// The inside (cyan) berm is a rut (Ian 2026-12-07: "ruts that you can
     /// just pin... you still should be able to pop out"). A ship sinks into
     /// its groove from any angle and settles onto the line without losing
@@ -700,6 +728,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     public func launchBoost(reaction: Double) -> Double {
         let left = max(0, 1 - reaction / launchWindowSeconds)
         return launchBoostMax * left * left
+    }
+
+    /// A ship's own top speed on a flat full burn (thrust against drag
+    /// above cruise): the berm and rut drives' caps sit over this.
+    public var burnTopSpeed: Double {
+        cruiseSpeed + thrustAcceleration / max(dragRate, 0.05)
     }
 
     public var cruiseSpeed: Double {

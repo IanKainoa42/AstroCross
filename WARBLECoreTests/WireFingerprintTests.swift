@@ -96,6 +96,8 @@ import simd
         96: "48c104f0eb54bc9f",
         // 97: berm carve (the drop back down a bowl's face turns along the berm, 30) and rebound (half the push on the way down); the squish release no longer kicks (0.6 -> 0). Wire 85.
         97: "4d82544fc2509daa",
+        // 98: one locked online ruleset (the stock tuning); a corner berm's drop only bleeds (carve 20) except the berm pump (25% of the drop's work along the road, per height lost); rhythm pockets keep 160's carve (bermPocketReturn 0.5); bowl width doubled (share up to 2, stock 1.0, climb grows with width); Berm drive and Rut drive cap off the ship's own full-burn top speed. Wire 86.
+        98: "f940a442ae9e76dd",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
@@ -147,7 +149,13 @@ import simd
     /// single fingerprint always hashed (wire, physics, tracks, flight,
     /// snapshots), so every pinned line above stays valid.
     static func simulationParts(tuning base: TrackTuningSnapshot = .defaults) throws -> [(name: String, hash: String)] {
-        var physicsTuning = OnlineSeating.raceTuning(base, pilots: 2)
+        // Online races the locked ruleset, the stock tuning: the physics
+        // part is the tuning as the defaults stand (a default change moves
+        // it), with the match's own fields as raceTuning sets them.
+        let race = OnlineSeating.raceTuning(base, pilots: 2)
+        var physicsTuning = base
+        physicsTuning.trackID = race.trackID
+        physicsTuning.onlineFrameRate = race.onlineFrameRate
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
         let physics = Data(String(describing: physicsTuning.configuration).utf8)
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))

@@ -132,7 +132,9 @@ struct ObstacleTests {
             let track = Self.track {
                 $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: .right, depth: 0.2, width: 1.2, toss: toss)]
             }
-            var race = RailFeelTests.riding(track, piece: Self.straight, along: 0.25, speed: 1.2, configuration: RailFeelTests.configuration())
+            // Berm drive off: it pays on the rail tick the ship leaves, which
+            // is not the throw being measured.
+            var race = RailFeelTests.riding(track, piece: Self.straight, along: 0.25, speed: 1.2, configuration: RailFeelTests.configuration { $0.bermDrive = 0 })
             // The full-toss track's lip says the way it throws; the no-toss
             // one is measured against the same line.
             let thrower = Self.track {

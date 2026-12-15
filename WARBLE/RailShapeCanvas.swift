@@ -365,7 +365,7 @@ extension RailShapeEditor {
     func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat) {
         let stretch = blueprint.berms[number]
         let side = stretch.side
-        let share = min(1, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+        let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
         let count = track.samples.count
         let samples = track.samples.indices.filter { track.tier($0) >= 0 && covers(stretch, track.samples[$0].arcLength) }
         guard samples.count >= 2 else { return }

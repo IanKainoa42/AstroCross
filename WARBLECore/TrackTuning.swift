@@ -77,12 +77,18 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// heading for the rail and the hull squashes; coming off, it springs
     /// the ship back down the face. 0 = hard face.
     public var bermSquish: Double
-    /// Outside berm bowl: how much of the drop back down the face is turned
-    /// along the berm instead of back across the road. 0 = build 159's bounce.
+    /// Outside berm bowl: how much of the drop back down the face bleeds off
+    /// (never turned into forward speed). 0 = off.
     public var bermBowlCarve: Double
     /// Outside berm bowl: the share of its push a ship heading back down
     /// the face still gets (1 = all of it, build 159's catapult).
     public var bermBowlReturn: Double
+    /// A jump pocket's berm (a toss lip just ahead on its rail): the share
+    /// of its push a ship heading back down still gets (0.5 = build 160,
+    /// 1 = build 159's pump).
+    public var bermPocketReturn: Double
+    /// Share of a corner face's drop turned into speed along the road.
+    public var bermPump: Double
     /// How heavy ships are in a bump: heavier leans and pushes, lighter
     /// bounces and spins (1 = stock).
     public var shipWeight: Double
@@ -165,12 +171,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         insideBermHold: Double = 7.0,
         insideBermSteer: Double = 2.5,
         bermBowlSlope: Double = 3.0,
-        bermBowlWidth: Double = 0.7,
+        bermBowlWidth: Double = TrackTuningSnapshot.defaultBermBowlWidth,
         bermBowlCurve: Double = TrackTuningSnapshot.defaultBermBowlCurve,
         bermBowlSpeed: Double = TrackTuningSnapshot.defaultBermBowlSpeed,
         bermSquish: Double = TrackTuningSnapshot.defaultBermSquish,
         bermBowlCarve: Double = TrackTuningSnapshot.defaultBermBowlCarve,
         bermBowlReturn: Double = TrackTuningSnapshot.defaultBermBowlReturn,
+        bermPocketReturn: Double = TrackTuningSnapshot.defaultBermPocketReturn,
+        bermPump: Double = TrackTuningSnapshot.defaultBermPump,
         shipWeight: Double = 1.0,
         railHold: Double = 0.2,
         railScrape: Double = 0.5,
@@ -226,6 +234,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.bermSquish = Self.clamped(bermSquish, to: Self.bermSquishRange, fallback: Self.defaultBermSquish)
         self.bermBowlCarve = Self.clamped(bermBowlCarve, to: Self.bermBowlCarveRange, fallback: Self.defaultBermBowlCarve)
         self.bermBowlReturn = Self.clamped(bermBowlReturn, to: Self.bermBowlReturnRange, fallback: Self.defaultBermBowlReturn)
+        self.bermPocketReturn = Self.clamped(bermPocketReturn, to: Self.bermPocketReturnRange, fallback: Self.defaultBermPocketReturn)
+        self.bermPump = Self.clamped(bermPump, to: Self.bermPumpRange, fallback: Self.defaultBermPump)
         self.shipWeight = shipWeight
         self.railHold = railHold
         self.railScrape = railScrape
@@ -287,15 +297,30 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let bermBowlSpeedRange: ClosedRange<Double> = 0.5 ... 4
     public static let defaultBermSquish = 0.8
     public static let bermSquishRange: ClosedRange<Double> = 0 ... 1
-    /// Ian 2026-12-14 on build 159: "the turns and shit are real weird". 30
-    /// takes a 4.5-speed coast's fling back across the road from 2.2 to 0.6.
-    public static let defaultBermBowlCarve = 30.0
+    /// Drop soak: the share of the drop back down a bowl's face it bleeds
+    /// off. Build 160 turned that drop along the berm with the speed kept
+    /// (30), which handed the bowl's push to the ship as forward speed, a
+    /// different amount every berm (Ian 2026-12-15: "the speed changes are
+    /// all random"). On a corner it only ever bleeds now (20: a square 2.4
+    /// dive comes back under 0.8, not 1.5); a rhythm pocket keeps 160's carve.
+    public static let defaultBermBowlCarve = 20.0
     public static let bermBowlCarveRange: ClosedRange<Double> = 0 ... 60
-    /// Half the push on the way down: a rail-riding ship meeting a berm no
-    /// longer launches (3.2 -> 2.7 in RailFeel's corner lock) and the field
-    /// wrecks far less in the bowls.
+    /// The share of the push on the way down: a corner's berm hands back
+    /// little of the climb, so it no longer throws the ship back across the
+    /// road (4.5-speed coast: 2.2 on build 159) and a rail rider
+    /// meeting a berm is not launched.
     public static let defaultBermBowlReturn = 0.5
     public static let bermBowlReturnRange: ClosedRange<Double> = 0 ... 1
+    /// A rhythm pocket's rebound: 0.5 is build 160's; 1 is build 159's pump
+    /// (faster takeoffs, more missed lips).
+    public static let defaultBermPocketReturn = 0.5
+    public static let bermPocketReturnRange: ClosedRange<Double> = 0 ... 1
+    /// Berm pump: 0.25 of the drop's work goes along the road.
+    public static let defaultBermPump = 0.25
+    public static let bermPumpRange: ClosedRange<Double> = 0 ... 0.6
+    /// Berm width, share of the half road (Race Tuning shows half of it).
+    public static let defaultBermBowlWidth = 1.0
+    public static let bermBowlWidthRange: ClosedRange<Double> = 0.2 ... 2
 
     public static func clamped(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
         guard value.isFinite else { return fallback }
@@ -361,13 +386,15 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.insideBermHold = insideBermHold
         configuration.insideBermSteer = insideBermSteer
         configuration.bermBowlSlope = bermBowlSlope.isFinite ? min(max(bermBowlSlope, 0), 6) : 3
-        configuration.bermBowlWidth = bermBowlWidth.isFinite ? min(max(bermBowlWidth, 0.2), 1) : 0.7
+        configuration.bermBowlWidth = Self.clamped(bermBowlWidth, to: Self.bermBowlWidthRange, fallback: Self.defaultBermBowlWidth)
         // Ride the host's tuning online: kept finite and in the sliders' ranges.
         configuration.bermBowlCurve = Self.clamped(bermBowlCurve, to: Self.bermBowlCurveRange, fallback: Self.defaultBermBowlCurve)
         configuration.bermBowlSpeed = Self.clamped(bermBowlSpeed, to: Self.bermBowlSpeedRange, fallback: Self.defaultBermBowlSpeed)
         configuration.bermSquish = Self.clamped(bermSquish, to: Self.bermSquishRange, fallback: Self.defaultBermSquish)
         configuration.bermBowlCarve = Self.clamped(bermBowlCarve, to: Self.bermBowlCarveRange, fallback: Self.defaultBermBowlCarve)
         configuration.bermBowlReturn = Self.clamped(bermBowlReturn, to: Self.bermBowlReturnRange, fallback: Self.defaultBermBowlReturn)
+        configuration.bermPocketReturn = Self.clamped(bermPocketReturn, to: Self.bermPocketReturnRange, fallback: Self.defaultBermPocketReturn)
+        configuration.bermPump = Self.clamped(bermPump, to: Self.bermPumpRange, fallback: Self.defaultBermPump)
         configuration.shipWeight = shipWeight.isFinite ? min(max(shipWeight, 0.4), 3) : 1
         configuration.railHold = railHold
         configuration.railScrape = railScrape
@@ -439,6 +466,8 @@ public final class TrackTuningStore {
     public var bermSquish: Double { didSet { defaults.set(bermSquish, forKey: Keys.bermSquish) } }
     public var bermBowlCarve: Double { didSet { defaults.set(bermBowlCarve, forKey: Keys.bermBowlCarve) } }
     public var bermBowlReturn: Double { didSet { defaults.set(bermBowlReturn, forKey: Keys.bermBowlReturn) } }
+    public var bermPocketReturn: Double { didSet { defaults.set(bermPocketReturn, forKey: Keys.bermPocketReturn) } }
+    public var bermPump: Double { didSet { defaults.set(bermPump, forKey: Keys.bermPump) } }
     public var shipWeight: Double { didSet { defaults.set(shipWeight, forKey: Keys.shipWeight) } }
     public var railHold: Double { didSet { defaults.set(railHold, forKey: Keys.railHold) } }
     public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
@@ -491,12 +520,15 @@ public final class TrackTuningStore {
         static let insideBermHold = "warble.insideBermHold3"
         static let insideBermSteer = "warble.insideBermSteer3"
         static let bermBowlSlope = "warble.bermBowlSlope2"
-        static let bermBowlWidth = "warble.bermBowlWidth2"
+        static let bermBowlWidth = "warble.bermBowlWidth3"
         static let bermBowlCurve = "warble.bermBowlCurve1"
         static let bermBowlSpeed = "warble.bermBowlSpeed1"
         static let bermSquish = "warble.bermSquish1"
-        static let bermBowlCarve = "warble.bermBowlCarve1"
+        // 2: from sim 98 the carve only bleeds a corner's drop (20).
+        static let bermBowlCarve = "warble.bermBowlCarve2"
         static let bermBowlReturn = "warble.bermBowlReturn1"
+        static let bermPocketReturn = "warble.bermPocketReturn1"
+        static let bermPump = "warble.bermPump1"
         static let shipWeight = "warble.shipWeight1"
         static let railHold = "warble.railHold1"
         static let railScrape = "warble.railScrape2"
@@ -560,6 +592,8 @@ public final class TrackTuningStore {
         bermSquish = TrackTuningSnapshot.clamped(read(Keys.bermSquish, fallback.bermSquish), to: TrackTuningSnapshot.bermSquishRange, fallback: fallback.bermSquish)
         bermBowlCarve = TrackTuningSnapshot.clamped(read(Keys.bermBowlCarve, fallback.bermBowlCarve), to: TrackTuningSnapshot.bermBowlCarveRange, fallback: fallback.bermBowlCarve)
         bermBowlReturn = TrackTuningSnapshot.clamped(read(Keys.bermBowlReturn, fallback.bermBowlReturn), to: TrackTuningSnapshot.bermBowlReturnRange, fallback: fallback.bermBowlReturn)
+        bermPocketReturn = TrackTuningSnapshot.clamped(read(Keys.bermPocketReturn, fallback.bermPocketReturn), to: TrackTuningSnapshot.bermPocketReturnRange, fallback: fallback.bermPocketReturn)
+        bermPump = TrackTuningSnapshot.clamped(read(Keys.bermPump, fallback.bermPump), to: TrackTuningSnapshot.bermPumpRange, fallback: fallback.bermPump)
         shipWeight = read(Keys.shipWeight, fallback.shipWeight)
         railHold = read(Keys.railHold, fallback.railHold)
         railScrape = read(Keys.railScrape, fallback.railScrape)
@@ -618,6 +652,8 @@ public final class TrackTuningStore {
             bermSquish: bermSquish,
             bermBowlCarve: bermBowlCarve,
             bermBowlReturn: bermBowlReturn,
+            bermPocketReturn: bermPocketReturn,
+            bermPump: bermPump,
             shipWeight: shipWeight,
             railHold: railHold,
             railScrape: railScrape,
@@ -677,6 +713,8 @@ public final class TrackTuningStore {
         bermSquish = fallback.bermSquish
         bermBowlCarve = fallback.bermBowlCarve
         bermBowlReturn = fallback.bermBowlReturn
+        bermPocketReturn = fallback.bermPocketReturn
+        bermPump = fallback.bermPump
         shipWeight = fallback.shipWeight
         railHold = fallback.railHold
         railScrape = fallback.railScrape

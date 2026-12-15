@@ -28,6 +28,8 @@ import Testing
         84: "42034fef9ec8d00b",
         // 85: the race tuning carries the host's berm carve and berm rebound (bermBowlCarve, bermBowlReturn).
         85: "ccce45d685279c47",
+        // 86: the race tuning gains the rhythm pocket rebound (bermPocketReturn) and the berm pump (bermPump).
+        86: "69d5ad71b1935fba",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -38,6 +40,7 @@ import Testing
         83: "aff931b06674e1e5",
         84: "aff931b06674e1e5",
         85: "aff931b06674e1e5",
+        86: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -50,6 +53,7 @@ import Testing
         83: "aac33e8ec516b3d1",
         84: "e373e536661f482f",
         85: "6d0ff0fdc183852b",
+        86: "a3fac7af88d0480c",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

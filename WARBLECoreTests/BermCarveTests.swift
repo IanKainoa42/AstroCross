@@ -10,8 +10,12 @@ import simd
 /// climbed it with came straight back the other way (the squish's release
 /// kicked it harder still), so every outside berm threw the ship back across
 /// the road on its own, the sideways jump a lag correction makes online.
-/// Berm carve (TrackConfiguration.bermBowlCarve) turns the drop along the
-/// berm instead, speed kept.
+/// Build 160 cut the rebound (bermBowlReturn 0.5) and turned the drop along
+/// the berm (bermBowlCarve). Sim 98 keeps the rebound cut on corner berms,
+/// makes the carve a soak that only bleeds the drop (turning it along the
+/// berm made speed random, see PredictableBermTests) and soaks 20 on corner
+/// berms; rhythm pockets keep build 160's carve, with their own rebound
+/// knob (bermPocketReturn).
 @Suite("Berm carve") struct BermCarveTests {
     /// Coast into the lab corner's outside berm with the burn held and no
     /// steer; the largest speed back across the road (toward the inside)
@@ -53,16 +57,19 @@ import simd
             let run = Self.fling(speed: speed, configuration: now)
             // Build 159 flung 1.1 / 2.2 / 2.9 back across a 0.9-wide road.
             #expect(run.inward < 0.8, "at \(speed) the berm threw the ship back across the road at \(run.inward)")
-            // Carving keeps most of the speed (the old even bowl kept 0.85 at
-            // 6) and the berm still holds a fast ship off the rail.
-            #expect(run.exit > speed * 0.8, "at \(speed) exit speed \(run.exit)")
+            // Most of the speed is kept (the old even bowl kept 0.85 at 6)
+            // and the berm still holds a fast ship off the rail.
+            // Build 160 kept 0.81 at 6 only by turning the drop into forward
+            // speed (PredictableBermTests); the climb the corner doesn't
+            // hand back is the price of not being thrown.
+            #expect(run.exit > speed * 0.78, "at \(speed) exit speed \(run.exit)")
             #expect(run.rail == 0, "at \(speed) reached the rail")
         }
     }
 
-    @Test("Berm carve 0 with build 159's release is build 159's bounce (the knob has teeth)")
+    @Test("Rebound 1 with build 159's release is build 159's bounce (the knob has teeth)")
     func carveOffIsTheOldBounce() {
-        let bounce = BermCurveTests.configuration { $0.bermBowlCarve = 0; $0.bermSquishKick = 0.6; $0.bermBowlReturn = 1 }
+        let bounce = BermCurveTests.configuration { $0.bermBowlCarve = 0; $0.bermSquishKick = 0.6; $0.bermBowlReturn = 1; $0.bermPump = 0; $0.bermBowlWidth = 0.7 }
         let run = Self.fling(speed: 4.5, configuration: bounce)
         #expect(run.inward > 1.8, "159's bowl flung 2.2, got \(run.inward)")
         let carved = Self.fling(speed: 4.5, configuration: BermCurveTests.configuration())
@@ -91,7 +98,7 @@ import simd
         #expect(now < launched - 0.4, "still launched: \(now) vs 159's \(launched)")
     }
 
-    @MainActor @Test("Berm carve is a Race Tuning knob: it reaches the engine, clamps, rides the host's race")
+    @MainActor @Test("Berm carve is a Race Tuning knob: it reaches the engine and clamps; online it is the stock value")
     func carveKnob() {
         #expect(TrackTuningSnapshot.defaults.configuration.bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
         #expect(TrackConfiguration().bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
@@ -100,17 +107,30 @@ import simd
         #expect(tuning.configuration.bermBowlCarve == 12)
         #expect(TrackTuningSnapshot(bermBowlCarve: 999).bermBowlCarve == TrackTuningSnapshot.bermBowlCarveRange.upperBound)
         #expect(TrackTuningSnapshot(bermBowlCarve: .nan).bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
-        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlCarve == 12)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
         let defaults = UserDefaults(suiteName: "BermCarveTests-\(UUID().uuidString)")!
         #expect(TrackConfiguration().bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
         #expect(TrackTuningSnapshot.defaults.configuration.bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
         tuning.bermBowlReturn = 0.8
         #expect(tuning.configuration.bermBowlReturn == 0.8)
-        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlReturn == 0.8)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
+        #expect(TrackConfiguration().bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
+        #expect(TrackTuningSnapshot.defaults.configuration.bermPocketReturn == 0.5)
+        tuning.bermPocketReturn = 0.7
+        #expect(tuning.configuration.bermPocketReturn == 0.7)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
+        #expect(TrackTuningSnapshot(bermPocketReturn: -3).bermPocketReturn == 0)
+        #expect(TrackTuningSnapshot(bermPocketReturn: .nan).bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
         #expect(TrackTuningSnapshot(bermBowlReturn: 5).bermBowlReturn == 1)
         let store = TrackTuningStore(defaults: defaults)
         store.bermBowlCarve = 7
+        store.bermPocketReturn = 0.4
         #expect(TrackTuningStore(defaults: defaults).snapshot.bermBowlCarve == 7)
+        #expect(TrackTuningStore(defaults: defaults).snapshot.bermPocketReturn == 0.4)
+        // Build 160's stored carve (30, under the old key) is not read back.
+        let old = UserDefaults(suiteName: "BermCarveTests-old-\(UUID().uuidString)")!
+        old.set(30.0, forKey: "warble.bermBowlCarve1")
+        #expect(TrackTuningStore(defaults: old).snapshot.bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
     }
 }
 
@@ -186,5 +206,174 @@ import simd
             // Visible hitches through the berms: under 1% of frames.
             #expect(Double(pace.bermHitches) < Double(pace.frames) * 0.01, "\(id) at \(fps): \(pace.bermHitches) berm hitches in \(pace.frames) frames")
         }
+    }
+}
+
+/// Ian 2026-12-15 on build 160: "the speed changes are all fucking random...
+/// the berm interaction is different and it sucks. it makes the jumps shit".
+/// Build 160's carve turned the drop back down a bowl's face along the berm
+/// with the speed kept, so every tick a ship sat high on the face the bowl's
+/// push came out as forward speed: a coast into a berm left it anywhere from
+/// -0.7 to +2.8 faster along the road (build 159: at most +0.8), depending
+/// on the berm and how long the ship stayed up. And the halved rebound took
+/// the pump out of the pockets that feed a jump: takeoff off a rhythm's lip
+/// fell from 5.06 to 4.68 at a 3.5 entry.
+@Suite("Predictable berms") struct PredictableBermTests {
+    static func place(_ race: inout TrackEngine, track: TrackGeometry, position: SIMD2<Double>, velocity: SIMD2<Double>, near: Int) {
+        let pl = track.placement(of: position, near: near)
+        race.state.cars[0].position = position
+        race.state.cars[0].velocity = velocity
+        race.state.cars[0].heading = atan2(velocity.y, velocity.x)
+        race.state.cars[0].sampleIndex = pl.sampleIndex
+        race.state.cars[0].lastProgress = pl.progress
+        race.state.cars[0].lapProgress = pl.progress
+        race.state.cars[0].railOffset = pl.offset
+        race.state.phase = .racing
+    }
+
+    static var tracks: [TrackGeometry] {
+        TrackCatalog.onlineTracks.filter { t in t.samples.indices.contains { t.toss(at: $0) != nil } }
+    }
+
+    @Test("With the pump off a corner berm only ever moves a ship across the road, never along it, whatever the knobs", arguments: [0.0, 30.0, 60.0])
+    func theBowlNeverTouchesSpeedAlongTheRoad(carve: Double) {
+        var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.bermBowlCarve = carve
+        // The pump (BermPumpWidthTests) is the one thing that may move
+        // speed along the road, and it is off here.
+        configuration.bermPump = 0
+        let radius = configuration.shipRadius
+        var checked = 0
+        for track in Self.tracks.prefix(6) {
+            for index in stride(from: 0, to: track.samples.count, by: 29) {
+                for side in [RailSide.left, RailSide.right] {
+                    let width = track.halfWidth(side, index: index)
+                    let limit = width - radius
+                    guard !TrackEngine.throwsAhead(side: side, index: index, track: track), let face = TrackEngine.bowlFace(side: side, index: index, width: width, limit: limit, track: track, configuration: configuration) else { continue }
+                    let sample = track.samples[index]
+                    for height in [0.2, 0.6, 0.95] {
+                        for lateral in [-1.5, -0.3, 0.4, 1.5] {
+                            let position = sample.point + sample.normal * (side.sign * (face.foot + height * face.depth))
+                            let placement = track.placement(of: position, near: index)
+                            var car = CarState(position: position, heading: atan2(sample.tangent.y, sample.tangent.x), sampleIndex: placement.sampleIndex)
+                            car.velocity = sample.tangent * 3.5 + sample.normal * (side.sign * lateral)
+                            car.sampleIndex = placement.sampleIndex
+                            car.railOffset = placement.offset
+                            let along = simd_dot(car.velocity, placement.tangent)
+                            let w = track.halfWidth(side, index: placement.sampleIndex)
+                            _ = TrackEngine.bowl(&car, side: side, placement: placement, width: w, limit: w - radius, track: track, configuration: configuration)
+                            #expect(abs(simd_dot(car.velocity, placement.tangent) - along) < 1e-9, "\(track.blueprint.id) @\(index): along \(along) -> \(simd_dot(car.velocity, placement.tangent))")
+                            checked += 1
+                        }
+                    }
+                }
+            }
+        }
+        #expect(checked > 100)
+    }
+
+    @Test("Coasting into a corner's berm never comes out much faster along the road")
+    func coastingIntoABermIsPredictable() {
+        var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.rivalCount = 0
+        let radius = configuration.shipRadius
+        var gains: [Double] = []
+        for track in Self.tracks {
+            for index in stride(from: 0, to: track.samples.count, by: 97) {
+                for side in [RailSide.left, RailSide.right] {
+                    let width = track.halfWidth(side, index: index)
+                    guard !TrackEngine.throwsAhead(side: side, index: index, track: track), let face = TrackEngine.bowlFace(side: side, index: index, width: width, limit: width - radius, track: track, configuration: configuration) else { continue }
+                    let sample = track.samples[index]
+                    for speed in [2.5, 4.0] {
+                        let a = 25.0 * .pi / 180
+                        let direction = sample.tangent * cos(a) + sample.normal * (side.sign * sin(a))
+                        var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+                        Self.place(&race, track: track, position: sample.point + sample.normal * (side.sign * (face.foot - 0.01)), velocity: direction * speed, near: index)
+                        var entered = false
+                        for _ in 0 ..< 480 {
+                            race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
+                            let car = race.state.cars[0]
+                            if car.wrecked { break }
+                            let height = TrackEngine.bowlHeight(of: car, track: track, configuration: configuration)
+                            if height > 0.02 { entered = true }
+                            if entered, height <= 0 || side.sign * car.railOffset < face.foot - 0.02 {
+                                gains.append(simd_dot(car.velocity, track.samples[car.sampleIndex].tangent) - speed * cos(a))
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(gains.count > 200)
+        let mean = gains.reduce(0, +) / Double(max(1, gains.count))
+        let spread = (gains.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(max(1, gains.count))).squareRoot()
+        // Build 160: up to +2.84, spread 0.52. Build 159: +0.80, 0.36.
+        #expect((gains.max() ?? 0) < 1.0, "a coast came out \(gains.max() ?? 0) faster along the road")
+        #expect(spread < 0.42, "forward speed out of a berm spread \(spread)")
+    }
+
+    /// Rides each rhythm's first pocket into its lip at 3.5 with the burn
+    /// on and the nose on the road; the takeoff speed of every throw, by the
+    /// engine's own leaving test (as tossFlight reads it).
+    static func takeoffs(_ configuration: TrackConfiguration) -> [Double] {
+        let radius = configuration.shipRadius
+        var speeds: [Double] = []
+        for track in tracks {
+            let n = track.samples.count
+            guard track.toss.count == n else { continue }
+            for e in (0 ..< n) where track.toss[e] != nil && track.toss[(e + n - 1) % n] == nil {
+                guard let toss = track.toss[e], !toss.ride else { continue }
+                let start = track.sampleIndex(atArcLength: track.samples[e].arcLength - 0.3)
+                let sample = track.samples[start]
+                var race = TrackEngine(track: track, configuration: configuration, laps: 3)
+                place(&race, track: track, position: sample.point + sample.normal * (toss.side.sign * (track.halfWidth(toss.side, index: start) - radius)), velocity: sample.tangent * 3.5, near: start)
+                for _ in 0 ..< 720 {
+                    let car = race.state.cars[0]
+                    let at = track.placement(of: car.position, near: car.sampleIndex)
+                    var off = car.heading - atan2(at.tangent.y, at.tangent.x)
+                    off = atan2(sin(off), cos(off))
+                    race.step(input: PlayerInput(tick: 0, torque: off < -0.02 ? 1 : off > 0.02 ? -1 : 0, thrust: true))
+                    let now = race.state.cars[0]
+                    if now.wrecked { break }
+                    let was = track.placement(of: car.position, near: car.sampleIndex)
+                    let here = track.placement(of: now.position, near: now.sampleIndex)
+                    guard let t = track.toss(at: here.sampleIndex), !t.ride else { continue }
+                    let before = track.halfWidth(t.side, index: car.sampleIndex) - t.side.sign * car.railOffset
+                    let after = track.halfWidth(t.side, at: here, deformation: race.state.deformation) - t.side.sign * here.offset
+                    if before < radius * 1.5, after >= radius * 1.5, t.side.sign * here.offset > 0,
+                       -t.side.sign * simd_dot(now.velocity, here.normal) > 0.05 * now.speed {
+                        speeds.append(now.speed)
+                    }
+                    _ = was
+                }
+            }
+        }
+        return speeds
+    }
+
+    @Test("Jump pocket rebound has teeth: build 159's full pump throws off the lip faster")
+    func aPocketPumpsTheJump() {
+        var half = TrackTuningSnapshot.defaults.configuration
+        half.rivalCount = 0
+        #expect(half.bermPocketReturn == 0.5)
+        var full = half
+        full.bermPocketReturn = 1
+        let pumped = Self.takeoffs(full), soft = Self.takeoffs(half)
+        #expect(pumped.count > 20 && soft.count > 20, "\(pumped.count) / \(soft.count) throws")
+        let pumpedMean = pumped.reduce(0, +) / Double(max(1, pumped.count))
+        let softMean = soft.reduce(0, +) / Double(max(1, soft.count))
+        #expect(pumpedMean > softMean * 1.03, "takeoff \(pumpedMean) pumped vs \(softMean) at build 160's 0.5")
+    }
+
+    @Test("A rhythm pocket's berm is the pocket whether or not its lip throws; a corner's is not")
+    func pocketsAreFoundByTheirPins() {
+        for track in Self.tracks.prefix(4) {
+            for pocket in track.rhythmPockets {
+                #expect(TrackEngine.throwsAhead(side: pocket.side, index: pocket.sampleIndex, track: track))
+            }
+        }
+        let corner = BermCurveTests.corner()
+        #expect(!corner.samples.indices.contains { TrackEngine.throwsAhead(side: .left, index: $0, track: corner) || TrackEngine.throwsAhead(side: .right, index: $0, track: corner) })
     }
 }

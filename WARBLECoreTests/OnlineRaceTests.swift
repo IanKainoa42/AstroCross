@@ -432,13 +432,14 @@ import simd
 
         let race = OnlineSeating.raceTuning(solo, pilots: 3)
 
-        // Race format and the host's cosmetic hull scale still come along.
-        // Field size is the online fill, not the host's solo slider.
+        // The track and lap count come along; field size is the online
+        // fill, not the host's solo slider. Since the locked online ruleset
+        // (2026-12-15) hull scale and Crash Out are the stock ones too.
         #expect(race.trackID == "serpent")
         #expect(race.laps == 7)
-        #expect(race.shipScale == 4.2)
+        #expect(race.shipScale == TrackTuningSnapshot.defaults.shipScale)
         #expect(race.rivalCount == OnlineSeating.onlineField - 1)
-        #expect(race.crashOutMode, "Crash Out is the race's format, not a feel slider")
+        #expect(race.crashOutMode == TrackTuningSnapshot.defaults.crashOutMode)
 
         // Every feel/physics field is pinned to the standard, not the host's.
         let defaults = TrackTuningSnapshot.defaults
@@ -447,40 +448,33 @@ import simd
         #expect(race.friction == defaults.friction)
         #expect(race.hullDamage == defaults.hullDamage)
         #expect(race.bermGrab == defaults.bermGrab)
-        // Terminal speed is the exception: the host's Race Tuning value
-        // is authoritative, so the default comes through here.
         #expect(race.terminalSpeed == defaults.terminalSpeed)
     }
 
-    @Test func hostTerminalSpeedIsAuthoritativeAndReachesTheGuest() throws {
+    /// Since the locked online ruleset (Ian, 2026-12-15) the host's terminal
+    /// speed is solo only: every board races the stock one, and a guest
+    /// locks whatever came off the wire.
+    @Test func hostTerminalSpeedStaysSolo() throws {
         var solo = TrackTuningSnapshot.defaults
         #expect(solo.terminalSpeed == 0.5)
-
-        solo.terminalSpeed = 0.25
-        let race = OnlineSeating.raceTuning(solo, pilots: 2)
-        #expect(race.terminalSpeed == 0.25)
-        #expect(race.configuration.terminalSpeed == 0.25)
-
-        solo.terminalSpeed = 0.01
-        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 0.1)
-        solo.terminalSpeed = 9
-        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 3.0)
-        solo.terminalSpeed = .infinity
-        #expect(OnlineSeating.raceTuning(solo, pilots: 2).terminalSpeed == 0.5)
-
-        solo.terminalSpeed = 0.15
-        let host = OnlineSeating.raceTuning(solo, pilots: 2)
+        for speed in [0.25, 0.01, 9, .infinity] {
+            solo.terminalSpeed = speed
+            let race = OnlineSeating.raceTuning(solo, pilots: 2)
+            #expect(race.terminalSpeed == 0.5)
+            #expect(race.configuration.terminalSpeed == TrackTuningSnapshot.defaults.configuration.terminalSpeed)
+        }
+        var sent = TrackTuningSnapshot.defaults
+        sent.terminalSpeed = 0.15
         let envelope = WireEnvelope(
             sequence: 1,
-            payload: .go(race: 1, tuning: host, series: GrandPrix(rounds: 2, cars: 8), inputDelayTicks: 8)
+            payload: .go(race: 1, tuning: sent, series: GrandPrix(rounds: 2, cars: 8), inputDelayTicks: 8)
         )
         let back = try WireCodec().decode(WireCodec().encode(envelope))
         guard case let .go(_, guestTuning, _, _) = back.payload else {
             Issue.record("GO did not decode")
             return
         }
-        #expect(guestTuning.terminalSpeed == 0.15)
-        #expect(guestTuning.configuration.terminalSpeed == 0.15)
+        #expect(OnlineSeating.locked(guestTuning).terminalSpeed == 0.5)
     }
 
     @Test("Customs stay solo: a host on one races a built-in, a guest handed one refuses it")

@@ -456,9 +456,13 @@ private struct Table {
         // The race no longer dents rails or cuts ruts. The guest's copies
         // stay flat with the host's across reconciliations.
         let tuning = soloTuning("serpent")
-        var host = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps, pilots: 1)
+        // The pads must still reach a rail: no corner drop soak (sim 98's
+        // soak holds these pads off serpent's rails for the 8 s).
+        var configuration = tuning.configuration
+        configuration.bermBowlCarve = 0
+        var host = TrackEngine(track: tuning.track, configuration: configuration, laps: tuning.racedLaps, pilots: 1)
         host.state.phase = .racing
-        var predictor = ShipPredictor(track: tuning.track, configuration: tuning.configuration, car: host.state.cars[0])
+        var predictor = ShipPredictor(track: tuning.track, configuration: configuration, car: host.state.cars[0])
         var rails = (copy: host.state.deformation, tick: UInt64(0))
         var ruts = (copy: host.state.rutMap, tick: UInt64(0))
         var struck = false

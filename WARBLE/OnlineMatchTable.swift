@@ -990,7 +990,7 @@ extension OnlineMatchCoordinator {
         case let .go(number, tuning, table, delay):
             guard lifecycle.acceptsGameplayData, !isAuthoritative, playerID == hostID, number > race,
                   !refuses(tuning, from: playerID) else { return }
-            hostTuning = tuning
+            hostTuning = OnlineSeating.locked(tuning)
             series = table
             inputDelayTicks = max(0, delay)
             lateInputCount = 0
@@ -1021,7 +1021,7 @@ extension OnlineMatchCoordinator {
                   !refuses(tuning, from: playerID) else { return }
             seating = plan
             hostID = playerID
-            hostTuning = tuning
+            hostTuning = OnlineSeating.locked(tuning)
             isAuthoritative = false
             // Joining late: a seat whose pilot has already left is a bot, not
             // somebody to wait on, or this board's handshake never finishes.

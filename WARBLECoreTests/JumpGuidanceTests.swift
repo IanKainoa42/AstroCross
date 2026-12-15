@@ -132,25 +132,20 @@ import simd
         #expect(firmTurn > softTurn * 4, "a firmer setting turns it harder (\(softTurn) vs \(firmTurn))")
     }
 
-    @Test("The host's guidance is what every board flies: it rides the online race tuning and the wire")
-    func hostIsAuthoritative() throws {
+    @Test("Online every board flies the stock guidance: the host's slider is solo only")
+    func onlineGuidanceIsLocked() throws {
         var host = TrackTuningSnapshot.defaults
         host.jumpGuidance = 5.5
         host.jumpGuidanceReach = 0.2
         let race = OnlineSeating.raceTuning(host, pilots: 2)
-        #expect(race.jumpGuidance == 5.5)
-        #expect(race.jumpGuidanceReach == 0.2)
-        #expect(race.configuration.tossCurveYaw == 5.5)
-        let bytes = try JSONEncoder().encode(WireEnvelope(sequence: 1, payload: .go(race: 0, tuning: race, series: GrandPrix(rounds: 1, cars: 2))))
+        #expect(race.jumpGuidance == TrackTuningSnapshot.defaultJumpGuidance)
+        #expect(race.jumpGuidanceReach == TrackTuningSnapshot.defaults.jumpGuidanceReach)
+        #expect(race.configuration.tossCurveYaw == TrackTuningSnapshot.defaults.configuration.tossCurveYaw)
+        // Even a host build that still sends its slider: the guest locks it.
+        let bytes = try JSONEncoder().encode(WireEnvelope(sequence: 1, payload: .go(race: 0, tuning: host, series: GrandPrix(rounds: 1, cars: 2))))
         let echoed = try JSONDecoder().decode(WireEnvelope.self, from: bytes)
         guard case let .go(_, tuning, _, _) = echoed.payload else { Issue.record("not a go"); return }
-        #expect(tuning.jumpGuidance == 5.5)
-        #expect(tuning.jumpGuidanceReach == 0.2)
-        #expect(tuning.configuration.tossCurveYaw == race.configuration.tossCurveYaw)
-        // A guest's own slider never leaks into a race it did not host.
-        var guest = TrackTuningSnapshot.defaults
-        guest.jumpGuidance = 0
-        #expect(OnlineSeating.raceTuning(host, pilots: 2).jumpGuidance != guest.jumpGuidance)
+        #expect(OnlineSeating.locked(tuning).jumpGuidance == TrackTuningSnapshot.defaultJumpGuidance)
     }
 
     @MainActor @Test("The saved setting round trips through Race Tuning and Reset restores the soft default")
