@@ -15,9 +15,34 @@ struct RaceTuningView: View {
     @AppStorage(SlowMoLook.intensityKey) private var slowLookIntensity = SlowMoLook.defaultIntensity
     @AppStorage(SlowMoLook.hueKey) private var slowLookHue = SlowMoLook.defaultHue.rawValue
 
+    private var glideDetail: String {
+        switch tuning.glideMode {
+        case nil: "Classic uses your saved settings. Try Flow for a gentle start and frictionless coasting."
+        case .float: "Weakest thrust and lowest top speed. Lift to glide. Turn around and burn to slow down."
+        case .flow: "Gentle start with a stronger midrange. Lift to glide. Turn around and burn to slow down."
+        case .surge: "Quickest buildup and highest glide speed. Lift early to set up a turn."
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                GroupBox("Solo flight") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Picker("Solo flight", selection: $tuning.glideMode) {
+                            Text("Classic").tag(GlideMode?.none)
+                            ForEach(GlideMode.allCases, id: \.self) { mode in
+                                Text(mode.rawValue.capitalized).tag(Optional(mode))
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        Text(glideDetail).font(.footnote).foregroundStyle(.secondary)
+                        if let restart {
+                            Button("Apply and Restart Race", action: restart)
+                                .buttonStyle(.borderedProminent)
+                        }
+                    }
+                }
                 Button {
                     tuning.reset()
                 } label: {
@@ -63,14 +88,17 @@ struct RaceTuningView: View {
                 GroupBox("Flight") {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Terminal speed", value: $tuning.terminalSpeed, range: TrackTuningSnapshot.terminalSpeedRange, step: 0.05, detail: "Top speed a ship settles at on full burn, relative to the original 1.0 cap. Default is 0.5 (half speed); down to 0.1. Kickers and slopes can still push past it.")
+                            .disabled(tuning.glideMode != nil)
                         TuningSlider(title: "Turn rate", value: $tuning.turnRate, range: 2 ... 12, step: 0.25, detail: "How fast every ship swings its nose at full lock.")
                         TuningSlider(title: "Counter-turn burst (seconds)", value: $tuning.counterTurnBoostDuration, range: 0 ... 2, step: 0.1, detail: "Turn at least 270° against your travel to charge a forward burst (the flame glows), then press the gas to fire it when you choose. Set to 0 to disable.")
                         TuningSlider(title: "Friction (course drag)", value: $tuning.friction, range: 0 ... 5, step: 0.05, detail: "How hard drag pulls you back to cruise speed while burning above it. Coasting never drags.")
+                            .disabled(tuning.glideMode != nil)
                         // The default sits at 3.0; the ceiling is above it so the slider can
                         // still go somewhere. Hull size is cosmetic -- every ship
                         // collides as `TrackConfiguration.shipRadius` whatever this says.
                         TuningSlider(title: "Ship size", value: $tuning.shipScale, range: 1 ... 5.0, step: 0.05, detail: "How big hulls look on screen. Cosmetic only: every ship still collides the same size.")
                         TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05, detail: "How hard your path follows your nose round a turn. 0 is pure ice; higher is grippier.")
+                            .disabled(tuning.glideMode != nil)
                         TuningSlider(title: "Ship weight", value: $tuning.shipWeight, range: 0.4 ... 3, step: 0.05, detail: "How heavy ships are in a bump. Light touches are a lean: you push the other ship off its line without anyone spinning or bouncing. Only hard hits, or a knock on a rear corner, spin a ship. Heavier takes a harder hit to spin and moves slower when leaned on.")
                     }
                 }

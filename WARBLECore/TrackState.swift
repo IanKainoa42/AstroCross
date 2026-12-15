@@ -259,6 +259,7 @@ public enum LaunchGrade: String, Codable, Equatable, Sendable {
 
 public struct TrackConfiguration: Equatable, Sendable {
     public var stepDuration = 1.0 / 120.0
+    public var glideEnabled = false
     public var thrustAcceleration = 2.75
     /// Radians per second at full lock.
     public var torqueRate = 5.5
@@ -743,7 +744,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A ship's own top speed on a flat full burn (thrust against drag
     /// above cruise): the berm and rut drives' caps sit over this.
     public var burnTopSpeed: Double {
-        cruiseSpeed + thrustAcceleration / max(dragRate, 0.05)
+        glideEnabled ? terminalSpeed : cruiseSpeed + thrustAcceleration / max(dragRate, 0.05)
     }
 
     public var cruiseSpeed: Double {

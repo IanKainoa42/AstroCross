@@ -1,6 +1,27 @@
 import Foundation
 import Observation
 
+/// Solo experiments. Nil keeps the saved flight settings and the stock wire format.
+public enum GlideMode: String, CaseIterable, Codable, Sendable {
+    case float, flow, surge
+
+    func apply(to configuration: inout TrackConfiguration) {
+        let launch: Double
+        let ceiling: Double
+        switch self {
+        case .float: (launch, ceiling) = (0.22, 1.2)
+        case .flow: (launch, ceiling) = (0.35, 1.7)
+        case .surge: (launch, ceiling) = (0.48, 2.2)
+        }
+        configuration.glideEnabled = true
+        configuration.thrustAcceleration = launch
+        configuration.terminalSpeed = ceiling
+        configuration.launchBoostMax = 0
+        configuration.dragRate = 0
+        configuration.driftGrip = 0
+    }
+}
+
 /// Everything a race is set up with, as plain values.
 public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var trackID: String
@@ -11,6 +32,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var rivalCount: Int
     public var rivalPace: Double
     public var terminalSpeed: Double
+    public var glideMode: GlideMode?
     /// Radians per second at full lock, for every ship on the grid.
     public var turnRate: Double
     /// How hard drag reels a ship back to cruise speed above it.
@@ -140,6 +162,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
+        glideMode: GlideMode? = nil,
         terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
@@ -206,6 +229,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.races = races
         self.rivalCount = rivalCount
         self.rivalPace = rivalPace
+        self.glideMode = glideMode
         self.terminalSpeed = terminalSpeed
         self.turnRate = turnRate
         self.friction = friction
@@ -440,6 +464,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.startHealthFloor = hullDamage ? Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor) : 0
         configuration.lapRepair = hullDamage ? Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair) : 0
         configuration.selfRepairRate = hullDamage ? Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate) : 0
+        glideMode?.apply(to: &configuration)
         return configuration
     }
 }
@@ -455,6 +480,7 @@ public final class TrackTuningStore {
     public var races: Int { didSet { defaults.set(races, forKey: Keys.races) } }
     public var rivalCount: Int { didSet { defaults.set(rivalCount, forKey: Keys.rivalCount) } }
     public var rivalPace: Double { didSet { defaults.set(rivalPace, forKey: Keys.rivalPace) } }
+    public var glideMode: GlideMode? { didSet { defaults.set(glideMode?.rawValue, forKey: Keys.glideMode) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
@@ -516,6 +542,7 @@ public final class TrackTuningStore {
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
+        static let glideMode = "warble.glideMode1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
@@ -587,6 +614,7 @@ public final class TrackTuningStore {
         races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
+        glideMode = defaults.string(forKey: Keys.glideMode).flatMap(GlideMode.init(rawValue:))
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
@@ -650,6 +678,7 @@ public final class TrackTuningStore {
             races: races,
             rivalCount: rivalCount,
             rivalPace: rivalPace,
+            glideMode: glideMode,
             terminalSpeed: terminalSpeed,
             turnRate: turnRate,
             friction: friction,
@@ -714,6 +743,7 @@ public final class TrackTuningStore {
         races = fallback.races
         rivalCount = fallback.rivalCount
         rivalPace = fallback.rivalPace
+        glideMode = nil
         terminalSpeed = fallback.terminalSpeed
         turnRate = fallback.turnRate
         friction = fallback.friction

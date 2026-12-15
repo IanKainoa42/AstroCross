@@ -35,7 +35,8 @@ extension TrackEngine {
         // A damaged ship plans on the engine it has, or it takes corners it
         // can no longer hold and wrecks itself further.
         let thrust = configuration.thrustAcceleration * power
-        let terminal = configuration.cruiseSpeed * power + thrust / configuration.dragRate
+        let terminal = configuration.glideEnabled ? configuration.terminalSpeed * power
+            : configuration.cruiseSpeed * power + thrust / configuration.dragRate
         // Flat out from a pace a little over one: nothing but drag holds a
         // ship back on a straight, so a pace ship that lifts short of
         // terminal is just slow.

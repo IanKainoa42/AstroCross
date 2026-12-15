@@ -169,7 +169,19 @@ extension TrackEngine {
         let gear = Gearbox.scales(for: control.gear)
         var acceleration = SIMD2<Double>(0, 0)
         if control.thrust {
-            acceleration += nose * (configuration.thrustAcceleration * gear.thrust * power)
+            var thrust = configuration.thrustAcceleration * gear.thrust * power
+            if configuration.glideEnabled {
+                // Speed carries the ramp through short lifts. Ease into the
+                // ceiling on a forward burn, keeping full steering authority.
+                let fraction = min(1, car.speed / configuration.terminalSpeed)
+                thrust *= 1 + 2 * fraction
+                if fraction > 0.75, car.speed > 0 {
+                    let travel = car.velocity / car.speed
+                    let forward = max(0, simd_dot(nose, travel))
+                    acceleration -= travel * (forward * thrust * (4 * fraction - 3))
+                }
+            }
+            acceleration += nose * thrust
         }
         // Counter-turn: re-arm on a forward-facing line, measure deliberate
         // steering away from travel, then grant a sustained burst once the
@@ -214,20 +226,26 @@ extension TrackEngine {
             acceleration -= nose * (configuration.retroAcceleration * power)
         }
         let speed = simd_length(car.velocity)
-        // Drag is the burn's limit, not a brake: off the gas a ship coasts
-        // with no loss at all up to full-burn terminal, so lifting to throw
-        // a bolt costs nothing (Ian, 2026-10-17: "zero drag" off the gas).
-        // Only speed past terminal -- a kicker, a launch, a slope -- still
-        // bleeds back while coasting.
-        let cruise = configuration.cruiseSpeed * power * gear.cruise
-        // Coasting still bleeds only past today's terminal. A taller gear
-        // holds its extra speed while the burn is on; lifting does not
-        // start dragging until the ship is already past full-burn terminal.
-        let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
-        if speed > limit {
-            acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)
+        if configuration.dragRate > 0 {
+            // Drag is the burn's limit, not a brake: off the gas a ship coasts
+            // with no loss at all up to full-burn terminal, so lifting to throw
+            // a bolt costs nothing (Ian, 2026-10-17: "zero drag" off the gas).
+            // Only speed past terminal -- a kicker, a launch, a slope -- still
+            // bleeds back while coasting.
+            let cruise = configuration.cruiseSpeed * power * gear.cruise
+            // Coasting still bleeds only past today's terminal. A taller gear
+            // holds its extra speed while the burn is on; lifting does not
+            // start dragging until the ship is already past full-burn terminal.
+            let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
+            if speed > limit {
+                acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)
+            }
         }
         car.velocity += acceleration * dt
+        // Limit only engine gains. A faster exit from a kicker stays fast.
+        if configuration.glideEnabled, car.speed > max(speed, configuration.terminalSpeed) {
+            car.velocity *= max(speed, configuration.terminalSpeed) / car.speed
+        }
         let travelSpeed = simd_length(car.velocity)
         // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
         if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor, control.thrust {
