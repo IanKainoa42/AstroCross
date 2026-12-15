@@ -49,6 +49,26 @@ extension RailShapeEditor {
             ))
             bermStart = nil
         case .inside:
+            // A drawn inside line edits like a ride line: tap a point to
+            // pick it, tap a line to pick it, again to add a point.
+            makeRideLineEditable()
+            if let anchor = nearestRideAnchor(to: point, view) {
+                rideFocus = rideFocus == anchor.index ? nil : anchor.index
+                if rideFocus != nil { notice = "Drag either square on its own · hold the point to remove it" }
+                return
+            }
+            if let hit = rideLineHit(at: point, view), hit != activeRide {
+                insideLineIndex = hit
+                rideFocus = nil
+                FeedbackCenter.shared.tap()
+                notice = "Inside line \(hit + 1) of \(blueprint.insideLines.count) · drag its points · tap it to add one"
+                return
+            }
+            if addRideAnchor(at: point, view) {
+                FeedbackCenter.shared.controlPressed()
+                notice = "Point added · drag it to bend the line · drag its handles to smooth it · hold it to remove"
+                return
+            }
             guard let arc = nearestCentre(to: point, view) else {
                 notice = insideStart == nil ? "Draw along the road, or tap its middle twice" : "Inside berm cancelled"
                 insideStart = nil
@@ -268,6 +288,11 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.controlPressed()
             }
         case .inside:
+            makeRideLineEditable()
+            if let anchor = nearestRideAnchor(to: point, view) {
+                deleteRideAnchor(anchor.index)
+                return
+            }
             if let line = nearestLine(to: point, view) {
                 blueprint.insideLines.remove(at: line)
                 insideStart = nil
@@ -362,7 +387,46 @@ extension RailShapeEditor {
 
     /// A painted berm's band, rail to the foot of its bowl, filled and
     /// outlined in the berm violet.
-    func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat) {
+    /// A berm's heat colour in the builder (BermHeat, at the stock bowl slope).
+    static func heatColor(_ stretch: TrackBlueprint.BermStretch) -> Color {
+        let rgb = BermHeat.rgb(BermHeat.level(slopeScale: stretch.feltSlope))
+        return Color(red: rgb.x, green: rgb.y, blue: rgb.z)
+    }
+
+    /// The berm's tag at the middle of its run: slope, width, squish.
+    func drawBermLabel(_ number: Int, in context: inout GraphicsContext, view: MapView) {
+        let stretch = blueprint.berms[number]
+        guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to) else { return }
+        if to < from { to += track.totalLength }
+        let mid = ((from + to) / 2).truncatingRemainder(dividingBy: track.totalLength)
+        let index = track.sampleIndex(atArcLength: mid)
+        let inward = -track.samples[index].normal * stretch.side.sign
+        let at = view.screen(track.railPoint(stretch.side, index: index) + inward * (track.halfWidth(stretch.side, index: index) * 0.5))
+        let text = Text(BermHeat.label(stretch)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
+        let resolved = context.resolve(text)
+        let size = resolved.measure(in: CGSize(width: 400, height: 40))
+        let box = CGRect(x: at.x - size.width / 2 - 5, y: at.y - size.height / 2 - 3, width: size.width + 10, height: size.height + 6)
+        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(.black.opacity(0.65)))
+        context.stroke(Path(roundedRect: box, cornerRadius: 5), with: .color(Self.heatColor(stretch)), lineWidth: 1.5)
+        context.draw(resolved, at: at)
+    }
+
+    /// The key to the heat colours, bottom left: flat (violet) to steep (red).
+    func drawHeatLegend(in context: inout GraphicsContext, view: MapView) {
+        let origin = CGPoint(x: 16, y: view.fit.size.height - 40)
+        let bar = CGRect(x: origin.x, y: origin.y, width: 120, height: 8)
+        let stops = stride(from: 0.0, through: 1.0, by: 0.25).map { h -> Gradient.Stop in
+            let rgb = BermHeat.rgb(h)
+            return Gradient.Stop(color: Color(red: rgb.x, green: rgb.y, blue: rgb.z), location: h)
+        }
+        context.fill(Path(roundedRect: bar.insetBy(dx: -6, dy: -18).offsetBy(dx: 0, dy: -6), cornerRadius: 6), with: .color(.black.opacity(0.55)))
+        context.fill(Path(roundedRect: bar, cornerRadius: 4), with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: bar.minX, y: bar.midY), endPoint: CGPoint(x: bar.maxX, y: bar.midY)))
+        context.draw(Text("Berm slope").font(.system(size: 9, weight: .bold)).foregroundColor(.white), at: CGPoint(x: bar.midX, y: bar.minY - 10))
+        context.draw(Text("flat").font(.system(size: 8, weight: .semibold)).foregroundColor(.white.opacity(0.8)), at: CGPoint(x: bar.minX + 8, y: bar.maxY + 9))
+        context.draw(Text("steep").font(.system(size: 8, weight: .semibold)).foregroundColor(.white.opacity(0.8)), at: CGPoint(x: bar.maxX - 12, y: bar.maxY + 9))
+    }
+
+    func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat, heat: Bool = false) {
         let stretch = blueprint.berms[number]
         let side = stretch.side
         let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
@@ -391,8 +455,9 @@ extension RailShapeEditor {
             var band = Path()
             band.addLines(span.map(rail) + span.reversed().map(foot))
             band.closeSubpath()
-            context.fill(band, with: .color(Self.violet.opacity(fill)))
-            context.stroke(band, with: .color(Self.violet.opacity(stroke)), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
+            let tint = heat ? Self.heatColor(stretch) : Self.violet
+            context.fill(band, with: .color(tint.opacity(fill)))
+            context.stroke(band, with: .color(tint.opacity(stroke)), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
         }
     }
 
@@ -488,6 +553,16 @@ extension RailShapeEditor {
             selectedLandmark = landmark
             return hold(.landmark(landmark), at: scenery.landmarks[landmark].position, near: nil)
         case .inside:
+            makeRideLineEditable()
+            if let arm = nearestRideArm(to: start, view) {
+                FeedbackCenter.shared.tap()
+                return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
+            }
+            if let anchor = nearestRideAnchor(to: start, view) {
+                FeedbackCenter.shared.tap()
+                rideFocus = anchor.index
+                return hold(.rideAnchor(anchor.index), at: anchor.world, near: anchor.sampleIndex)
+            }
             guard let placement = roadPlacement(start, view) else { return nil }
             insideStart = nil
             stroke = [StrokePoint(
@@ -581,9 +656,10 @@ extension RailShapeEditor {
             case .landmark:
                 return
             case .rideAnchor(let index):
-                moveRideAnchor(index, arc: arc, across: rideAcross(placement))
+                // An inside line stays on the road; a ride line may go past a rail.
+                moveRideAnchor(index, arc: arc, across: editingInside ? max(-1, min(1, rideAcross(placement))) : rideAcross(placement))
             case .rideArm(let index, let forward):
-                moveRideArm(index, forward: forward, arc: arc, across: rideAcross(placement))
+                moveRideArm(index, forward: forward, arc: arc, across: editingInside ? max(-1, min(1, rideAcross(placement))) : rideAcross(placement))
             case .stroke, .rideStroke, .rideCut:
                 guard let last = stroke.last, lapGap(arc, last.arc) >= Self.strokeStep else { return }
                 stroke.append(StrokePoint(
@@ -616,9 +692,17 @@ extension RailShapeEditor {
             notice = "Draw further along the road for an inside line"
             return
         }
-        blueprint.insideLines.append(.init(points: stroke.map {
-            .init(at: track.spot(atArcLength: $0.arc), across: ($0.across * 100).rounded() / 100)
-        }))
+        // A few anchors with a smooth curve through them, as a tapped berm
+        // is smooth, and editable like a ride line. Across is on the uncut
+        // road, the scale the lanes are laid on.
+        let points = stroke.map { point in
+            (arc: point.arc, across: track.uncutAcross(offset: track.offset(across: point.across, at: point.sampleIndex), at: point.sampleIndex))
+        }
+        let anchored = anchoredRideLine(points, pull: 0, cut: false)
+        blueprint.insideLines.append(.init(points: anchored.points, curve: true))
+        insideLineIndex = blueprint.insideLines.count - 1
+        rideFocus = nil
+        notice = "Inside line drawn · drag its points to fix it · tap it to add one"
     }
 
     /// Across the uncut road for the ride stroke, allowed well past the rail:
@@ -999,8 +1083,10 @@ extension RailShapeEditor {
                     context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.insideBlue), lineWidth: 2)
                 }
             }
-            // Each drawn line's ends.
-            for line in blueprint.insideLines {
+            // The edited line's anchors and the focused anchor's arms.
+            drawRideAnchors(in: &context, view: view)
+            // An old freehand line's ends (until it is turned into anchors).
+            for line in blueprint.insideLines where line.curve != true {
                 for spot in [line.points.first, line.points.last].compactMap({ $0 }) {
                     guard let arc = track.arcLength(of: spot.at) else { continue }
                     let index = track.sampleIndex(atArcLength: arc)
@@ -1075,6 +1161,13 @@ extension RailShapeEditor {
         // The berm under the pointer, and the picked one, as a lit band
         // over the whole face, so what a tap would pick is plain to see.
         if tool == .berms {
+            // Every berm's band in its heat, tagged with its slope, width
+            // and squish, so the berms can be told apart at a glance.
+            for number in blueprint.berms.indices where number != selectedBerm && number != hoveredBerm {
+                drawBermBand(number, in: &context, view: view, fill: 0.22, stroke: 0.6, lineWidth: 1, heat: true)
+            }
+            for number in blueprint.berms.indices { drawBermLabel(number, in: &context, view: view) }
+            drawHeatLegend(in: &context, view: view)
             if let hover = hoveredBerm, hover != selectedBerm, blueprint.berms.indices.contains(hover) {
                 drawBermBand(hover, in: &context, view: view, fill: 0.16, stroke: 0.55, lineWidth: 1.5)
             }

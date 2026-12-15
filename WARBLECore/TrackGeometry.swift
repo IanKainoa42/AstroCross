@@ -456,7 +456,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var slopeFelt = bermLeft
         // Across the road, -1...1, for drawn lines; widths are known later.
         var centerAcross = bermLeft
-        let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length) }
+        let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length, curve: $0.curve == true, handles: $0.handles) }
         var paintedLane = bermLeft
         var lineStrength = lines.map { _ in bermLeft }
         var lineAcross = lineStrength

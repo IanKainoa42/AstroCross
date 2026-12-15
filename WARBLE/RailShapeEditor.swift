@@ -122,6 +122,8 @@ struct RailShapeEditor: View {
     @State var rideFocus: Int?
     /// Which ride line is being edited, when there are several.
     @State var rideLineIndex = 0
+    /// The drawn inside line being edited with the Inside tool.
+    @State var insideLineIndex = 0
     /// Scissors: a drag along the ride line cuts that stretch out of it.
     @State var rideScissors = false
     /// Which throw link (0 = first pin → second) is selected for map aiming.
@@ -297,15 +299,7 @@ struct RailShapeEditor: View {
         }
         .clipped()
         .preference(key: ShapePanelOpen.self, value: panelOpen)
-        .onChange(of: tool) { _, new in
-            // The builder's jump list switches to Jumps and picks a jump in
-            // one go: keep that pick rather than clear it.
-            let keep = new == .jumps ? focusedRhythm : nil
-            clearSelection()
-            focusedRhythm = keep
-            if new == .jumps, jumpMode == .ride { makeRideLineEditable() }
-            notice = nil
-        }
+        .onChange(of: tool) { _, new in toolChanged(to: new) }
         .onChange(of: jumpMode) {
             cancelThrowAimDrag()
             if jumpMode == .ride { makeRideLineEditable() }
@@ -315,7 +309,7 @@ struct RailShapeEditor: View {
         }
         .onAppear {
             // Opened straight onto the ride line (launch args, a reopened builder).
-            if tool == .jumps, jumpMode == .ride { makeRideLineEditable() }
+            if editsAnchoredLine { makeRideLineEditable() }
         }
         .onChange(of: blueprint.pieces) { clearSelection() }
         // Selections are indices: one dropped (a remap, a removal) can
@@ -357,6 +351,23 @@ struct RailShapeEditor: View {
         throwAimDragDraft = nil
         throwAimDragStrength = nil
         throwAimDragStartSpan = nil
+    }
+
+    /// The tool shows a line edited by anchors: the ride line, or the
+    /// Inside tool's drawn lines.
+    var editsAnchoredLine: Bool {
+        (tool == .jumps && jumpMode == .ride) || tool == .inside
+    }
+
+    func toolChanged(to new: ShapeTool) {
+        // The builder's jump list switches to Jumps and picks a jump in
+        // one go: keep that pick rather than clear it.
+        let keep = new == .jumps ? focusedRhythm : nil
+        clearSelection()
+        focusedRhythm = keep
+        // Old freehand inside lines turn into anchors when the Inside tool opens.
+        if editsAnchoredLine { makeRideLineEditable() }
+        notice = nil
     }
 
     private func clearSelection() {

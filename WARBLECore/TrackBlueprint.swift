@@ -381,9 +381,20 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
 
         public var points: [Point]
+        /// The points are anchors dragged in the builder and the line runs
+        /// a smooth curve through them, as a ride line does (Ian,
+        /// 2026-12-15: "as smooth as if i tapped it and editable like jump
+        /// line drawing"). Nil: an old freehand stroke, resampled and
+        /// smoothed; the builder turns it into anchors when it is opened.
+        public var curve: Bool?
+        /// One Bezier handle per anchor, as a ride line's. Nil (or out of
+        /// step): the automatic Catmull-Rom handles.
+        public var handles: [RideLine.Handle]?
 
-        public init(points: [Point]) {
+        public init(points: [Point], curve: Bool? = nil, handles: [RideLine.Handle]? = nil) {
             self.points = points
+            self.curve = curve
+            self.handles = handles
         }
     }
 
@@ -749,6 +760,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         insideLines = insideLines.compactMap { line in
             var copy = line
             copy.points = line.points.compactMap { point in spot(point.at).map { InsideLine.Point(at: $0, across: point.across) } }
+            if copy.points.count != line.points.count { copy.handles = nil }
             return copy.points.count >= 2 ? copy : nil
         }
         rideLines = rideLines.compactMap { line in
