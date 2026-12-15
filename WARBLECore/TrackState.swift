@@ -444,6 +444,16 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Bounce off a rail taken nose first. Lively: a square hit is thrown
     public var headOnRestitution = 0.3
     public var kickerBounce = 0.9
+    /// Impact soak (since sim 99): of the speed a hit drives into a rail, a
+    /// jump face or a landing rail, this share at most is soaked instead of
+    /// bounced back (or, off a jump face, thrown back across). It rises
+    /// smoothly from nothing at impactSoft into the wall to all of it at
+    /// impactHard, and with how square the hit is; the speed along the wall
+    /// is never touched, so a smooth landing keeps everything. Race Tuning
+    /// "Impact soak", "Soft impact", "Hard impact".
+    public var impactSoak = 0.6
+    public var impactSoft = 0.6
+    public var impactHard = 3.0
     public var kickerLaunch = 0.25
     public var kickerDrive = 0.08
     public var bermGrab = 1.0

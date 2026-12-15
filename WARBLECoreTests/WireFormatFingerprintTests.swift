@@ -30,6 +30,8 @@ import Testing
         85: "ccce45d685279c47",
         // 86: the race tuning gains the rhythm pocket rebound (bermPocketReturn) and the berm pump (bermPump).
         86: "69d5ad71b1935fba",
+        // 87: the race tuning gains the impact soak (impactSoak, impactSoft, impactHard).
+        87: "9185ae3a0d4579aa",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -41,6 +43,7 @@ import Testing
         84: "aff931b06674e1e5",
         85: "aff931b06674e1e5",
         86: "aff931b06674e1e5",
+        87: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -54,6 +57,7 @@ import Testing
         84: "e373e536661f482f",
         85: "6d0ff0fdc183852b",
         86: "a3fac7af88d0480c",
+        87: "da8e68886a9371f5",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

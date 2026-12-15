@@ -232,12 +232,8 @@ extension TrackEngine {
             let speed = max(simd_length(car.velocity), 1e-9)
             let angle = into / speed
             let headOn = configuration.headOn(angle)
-            let restitution = configuration.glanceRestitution
-                + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn
-            let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
-            let across = car.velocity + normal * into
             let before = car.velocity
-            car.velocity = across * kept + normal * (into * restitution)
+            car.velocity = Self.islandBounce(car.velocity, normal: normal, configuration: configuration)
             // A bounce that turns the travel round leaves the nose where it was:
             // no counter-burn off it. A berm ride bends it a little a tick and keeps it.
             if simd_dot(before, car.velocity) < 0 { car.counterBurnArmed = false }
@@ -803,6 +799,37 @@ extension TrackEngine {
         car.velocity = velocity
     }
 
+    /// A ship meeting an island's surface (normal pointing out of it): the
+    /// part along the surface is kept as a rail keeps it (headOnSpeedKept
+    /// nose-first), the part into it bounces back by the rail restitution,
+    /// less the impact soak (Ian, 2026-12-15: "the islands should also be
+    /// squishier"): a hard square hit soaks up to impactSoak of it, never all.
+    public static func islandBounce(_ velocity: SIMD2<Double>, normal: SIMD2<Double>, configuration: TrackConfiguration) -> SIMD2<Double> {
+        let into = -simd_dot(velocity, normal)
+        guard into > 0 else { return velocity }
+        let speed = max(simd_length(velocity), 1e-9)
+        let angle = into / speed
+        let headOn = configuration.headOn(angle)
+        let restitution = (configuration.glanceRestitution
+            + (configuration.headOnRestitution - configuration.glanceRestitution) * headOn)
+            * (1 - impactSoak(into: into, sine: angle, configuration: configuration))
+        let kept = 1 + (configuration.headOnSpeedKept - 1) * headOn
+        let across = velocity + normal * into
+        return across * kept + normal * (into * restitution)
+    }
+
+    /// The share of a hit's speed into the wall that is soaked, 0 up to
+    /// impactSoak: smoothstep from impactSoft to impactHard on the speed
+    /// in, times smoothstep(0.1, 0.9) on how square it is (the sine of the
+    /// hit's angle). Never all of it: impactSoak is held under 0.9.
+    public static func impactSoak(into: Double, sine: Double, configuration: TrackConfiguration) -> Double {
+        let most = configuration.impactSoak.isFinite ? max(0, min(0.9, configuration.impactSoak)) : 0
+        guard most > 0, into > 0 else { return 0 }
+        let soft = configuration.impactSoft.isFinite ? max(0, configuration.impactSoft) : 0.6
+        let hard = max(soft + 0.05, configuration.impactHard.isFinite ? configuration.impactHard : 3)
+        return most * TrackGeometry.smoothstep(soft, hard, into) * TrackGeometry.smoothstep(0.1, 0.9, sine)
+    }
+
     /// The reflection: the velocity is split into the part into the rail
     /// (`normalPart`, along `outward`) and the part along it. The along part
     /// is kept -- all of it for a glance, `headOnSpeedKept` of it nose-first
@@ -835,6 +862,9 @@ extension TrackEngine {
         let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
         let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
+        // Impact soak: a hard, square hit soaks part of what it drove in.
+        let soak = impactSoak(into: into, sine: angle, configuration: configuration)
+        restitution *= 1 - soak
         let grab = configuration.bermGrab * holdScale * (1 - squish * 0.75)
         restitution *= 1 - b * grab
         // Squish is dirt-berm spring back onto the track (-outward), independent
@@ -868,7 +898,9 @@ extension TrackEngine {
             let currentFwdSpeed = max(0.2, simd_dot(car.velocity, placement.tangent))
             let launchSpeed = max(0.52, speed * configuration.kickerLaunch)
             let driveBoost = 1.0 + configuration.kickerDrive * kicker
-            var newVel = (placement.tangent * currentFwdSpeed * driveBoost) + (crossDir * launchSpeed * kicker)
+            // A jump face soaks a hard square hit like any wall: the throw
+            // back across is what is left of it.
+            var newVel = (placement.tangent * currentFwdSpeed * driveBoost) + (crossDir * launchSpeed * kicker * (1 - soak))
             // Like a berm, a kicker never brakes a ship that came in faster.
             let cap = max(configuration.terminalSpeed * (1 + configuration.bermSpeedCap * 1.5), speed)
             let newSpd = simd_length(newVel)

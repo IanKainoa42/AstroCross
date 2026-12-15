@@ -392,7 +392,10 @@ struct TrackPhysicsTests {
         let car = race.state.player
         let configuration = race.configuration
         #expect(abs(car.damage - (1.0 - TrackEngine.damageThreshold) * configuration.damagePerHit) < 1e-9)
-        #expect(abs(simd_dot(car.velocity, spot.normal) - configuration.headOnRestitution) < 1e-3)
+        // Less the impact soak (since sim 99) a 1.0 square hit takes.
+        let soak = TrackEngine.impactSoak(into: 1, sine: 1, configuration: configuration)
+        #expect(soak > 0 && soak < 0.1)
+        #expect(abs(simd_dot(car.velocity, spot.normal) - configuration.headOnRestitution * (1 - soak)) < 1e-3)
         #expect(race.state.deformation.deepest == 0)
     }
 

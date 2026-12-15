@@ -98,6 +98,8 @@ import simd
         97: "4d82544fc2509daa",
         // 98: one locked online ruleset (the stock tuning); a corner berm's drop only bleeds (carve 20) except the berm pump (25% of the drop's work along the road, per height lost); rhythm pockets keep 160's carve (bermPocketReturn 0.5); bowl width doubled (share up to 2, stock 1.0, climb grows with width); Berm drive and Rut drive cap off the ship's own full-burn top speed. Wire 86.
         98: "f940a442ae9e76dd",
+        // 99: one impact soak: a hard square hit on a rail, berm rail, jump face landing rail or island soaks up to 60% of its speed into the wall (impactSoak, impactSoft 0.6, impactHard 3); speed along the wall untouched. Wire 87.
+        99: "25e062ddf56ed32f",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
