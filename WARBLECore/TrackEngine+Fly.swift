@@ -170,11 +170,11 @@ extension TrackEngine {
         var acceleration = SIMD2<Double>(0, 0)
         if control.thrust {
             var thrust = configuration.thrustAcceleration * gear.thrust * power
-            if configuration.glideEnabled {
+            if let gain = configuration.glideThrustGain {
                 // Speed carries the ramp through short lifts. Ease into the
                 // ceiling on a forward burn, keeping full steering authority.
                 let fraction = min(1, car.speed / configuration.terminalSpeed)
-                thrust *= 1 + 2 * fraction
+                thrust += gain * fraction * gear.thrust * power
                 if fraction > 0.75, car.speed > 0 {
                     let travel = car.velocity / car.speed
                     let forward = max(0, simd_dot(nose, travel))

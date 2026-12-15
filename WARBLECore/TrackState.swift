@@ -259,7 +259,10 @@ public enum LaunchGrade: String, Codable, Equatable, Sendable {
 
 public struct TrackConfiguration: Equatable, Sendable {
     public var stepDuration = 1.0 / 120.0
-    public var glideEnabled = false
+    /// Extra acceleration at full speed before the forward thrust taper.
+    /// A zero gain is a constant burn. Nil selects classic flight.
+    public var glideThrustGain: Double?
+    public var glideEnabled: Bool { glideThrustGain != nil }
     public var thrustAcceleration = 2.75
     /// Radians per second at full lock.
     public var torqueRate = 5.5

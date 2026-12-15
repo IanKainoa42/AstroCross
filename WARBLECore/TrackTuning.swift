@@ -5,7 +5,10 @@ import Observation
 public enum GlideMode: String, CaseIterable, Codable, Sendable {
     case float, flow, surge
 
-    func apply(to configuration: inout TrackConfiguration) {
+    public static let startRange = 0.1 ... 3.0
+    public static let buildupRange = 0.0 ... 3.0
+
+    func apply(to configuration: inout TrackConfiguration, start: Double, buildup: Double) {
         let launch: Double
         let ceiling: Double
         switch self {
@@ -13,8 +16,10 @@ public enum GlideMode: String, CaseIterable, Codable, Sendable {
         case .flow: (launch, ceiling) = (0.35, 1.7)
         case .surge: (launch, ceiling) = (0.48, 2.2)
         }
-        configuration.glideEnabled = true
-        configuration.thrustAcceleration = launch
+        // Both sliders refer to the preset. A weaker launch does not also
+        // scale down the extra thrust earned through the middle of a run.
+        configuration.thrustAcceleration = launch * start
+        configuration.glideThrustGain = 2 * launch * buildup
         configuration.terminalSpeed = ceiling
         configuration.launchBoostMax = 0
         configuration.dragRate = 0
@@ -53,6 +58,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var rivalPace: Double
     public var terminalSpeed: Double
     public var glideMode: GlideMode?
+    public var glideStart: Double?
+    public var glideBuildup: Double?
     /// Radians per second at full lock, for every ship on the grid.
     public var turnRate: Double
     /// How hard drag reels a ship back to cruise speed above it.
@@ -183,6 +190,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
         glideMode: GlideMode? = nil,
+        glideStart: Double? = nil,
+        glideBuildup: Double? = nil,
         terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
@@ -250,6 +259,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.rivalCount = rivalCount
         self.rivalPace = rivalPace
         self.glideMode = glideMode
+        self.glideStart = glideStart
+        self.glideBuildup = glideBuildup
         self.terminalSpeed = terminalSpeed
         self.turnRate = turnRate
         self.friction = friction
@@ -484,7 +495,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.startHealthFloor = hullDamage ? Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor) : 0
         configuration.lapRepair = hullDamage ? Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair) : 0
         configuration.selfRepairRate = hullDamage ? Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate) : 0
-        glideMode?.apply(to: &configuration)
+        glideMode?.apply(
+            to: &configuration,
+            start: Self.clamped(glideStart ?? 1, to: GlideMode.startRange, fallback: 1),
+            buildup: Self.clamped(glideBuildup ?? 1, to: GlideMode.buildupRange, fallback: 1)
+        )
         return configuration
     }
 }
@@ -500,6 +515,8 @@ public final class TrackTuningStore {
     public var races: Int { didSet { defaults.set(races, forKey: Keys.races) } }
     public var rivalCount: Int { didSet { defaults.set(rivalCount, forKey: Keys.rivalCount) } }
     public var rivalPace: Double { didSet { defaults.set(rivalPace, forKey: Keys.rivalPace) } }
+    public var glideStart: Double { didSet { defaults.set(glideStart, forKey: Keys.glideStart) } }
+    public var glideBuildup: Double { didSet { defaults.set(glideBuildup, forKey: Keys.glideBuildup) } }
     public var glideMode: GlideMode? { didSet { defaults.set(glideMode?.rawValue, forKey: Keys.glideMode) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
@@ -562,6 +579,8 @@ public final class TrackTuningStore {
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
+        static let glideStart = "warble.glideStart1"
+        static let glideBuildup = "warble.glideBuildup1"
         static let glideMode = "warble.glideMode1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
@@ -634,6 +653,8 @@ public final class TrackTuningStore {
         races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
+        glideStart = TrackTuningSnapshot.clamped(read(Keys.glideStart, 1), to: GlideMode.startRange, fallback: 1)
+        glideBuildup = TrackTuningSnapshot.clamped(read(Keys.glideBuildup, 1), to: GlideMode.buildupRange, fallback: 1)
         glideMode = defaults.string(forKey: Keys.glideMode).flatMap(GlideMode.init(rawValue:))
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
@@ -699,6 +720,8 @@ public final class TrackTuningStore {
             rivalCount: rivalCount,
             rivalPace: rivalPace,
             glideMode: glideMode,
+            glideStart: glideMode == nil ? nil : glideStart,
+            glideBuildup: glideMode == nil ? nil : glideBuildup,
             terminalSpeed: terminalSpeed,
             turnRate: turnRate,
             friction: friction,
@@ -764,6 +787,8 @@ public final class TrackTuningStore {
         rivalCount = fallback.rivalCount
         rivalPace = fallback.rivalPace
         glideMode = nil
+        glideStart = 1
+        glideBuildup = 1
         terminalSpeed = fallback.terminalSpeed
         turnRate = fallback.turnRate
         friction = fallback.friction

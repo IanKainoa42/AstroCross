@@ -15,12 +15,20 @@ struct RaceTuningView: View {
     @AppStorage(SlowMoLook.intensityKey) private var slowLookIntensity = SlowMoLook.defaultIntensity
     @AppStorage(SlowMoLook.hueKey) private var slowLookHue = SlowMoLook.defaultHue.rawValue
 
-    private var glideDetail: String {
-        switch tuning.glideMode {
-        case nil: "Classic uses your saved settings. Try Flow for a gentle start and frictionless coasting."
-        case .float: "Weakest thrust and lowest top speed. Lift to glide. Turn around and burn to slow down."
-        case .flow: "Gentle start with a stronger midrange. Lift to glide. Turn around and burn to slow down."
-        case .surge: "Quickest buildup and highest glide speed. Lift early to set up a turn."
+    private var thrustControls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TuningSlider(title: "Starting thrust", value: $tuning.glideStart,
+                         range: GlideMode.startRange, step: 0.05,
+                         readout: { $0.formatted(.percent.precision(.fractionLength(0))) })
+            TuningSlider(title: "Thrust buildup", value: $tuning.glideBuildup,
+                         range: GlideMode.buildupRange, step: 0.05,
+                         readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                         detail: "Higher adds more thrust as you gain speed. At 0% the burn stays steady until you approach top speed.")
+            Button("Reset thrust to 100%") {
+                tuning.glideStart = 1
+                tuning.glideBuildup = 1
+            }
+            .disabled(tuning.glideStart == 1 && tuning.glideBuildup == 1)
         }
     }
 
@@ -36,7 +44,12 @@ struct RaceTuningView: View {
                             }
                         }
                         .pickerStyle(.segmented)
-                        Text(glideDetail).font(.footnote).foregroundStyle(.secondary)
+                        if tuning.glideMode != nil {
+                            thrustControls
+                        } else {
+                            Text("Select Float, Flow or Surge to tune starting thrust and buildup.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         if let restart {
                             Button("Apply and Restart Race", action: restart)
                                 .buttonStyle(.borderedProminent)

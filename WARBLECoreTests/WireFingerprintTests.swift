@@ -102,6 +102,8 @@ import simd
         99: "25e062ddf56ed32f",
         // 100: lasso casts and holds stop at island surfaces. Wire 87.
         100: "59f2ae62c81b959e",
+        // 101: solo glide thrust gain replaces the fixed ramp in configuration. Wire 87.
+        101: "b9eee0ea566842dd",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

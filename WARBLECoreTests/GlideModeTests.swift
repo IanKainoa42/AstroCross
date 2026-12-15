@@ -31,6 +31,22 @@ import simd
         #expect(TrackEngine.fly(car, control: burn, configuration: config).speed < car.speed)
     }
 
+    @Test(arguments: GlideMode.allCases)
+    func independentThrustSliders(_ mode: GlideMode) {
+        func acceleration(_ start: Double, _ buildup: Double, at fraction: Double) -> Double {
+            let config = TrackTuningSnapshot(glideMode: mode, glideStart: start, glideBuildup: buildup).configuration
+            let car = CarState(position: .zero, heading: 0, velocity: SIMD2(config.terminalSpeed * fraction, 0), sampleIndex: 0)
+            let next = TrackEngine.fly(car, control: burn, configuration: config)
+            return (next.speed - car.speed) / config.stepDuration
+        }
+        let base = acceleration(1, 1, at: 0)
+        #expect(abs(acceleration(0.25, 3, at: 0) - base * 0.25) < 1e-9)
+        #expect(abs(acceleration(1, 0, at: 0.5) - base) < 1e-9)
+        #expect(abs(acceleration(1, 1, at: 0.5) - base * 2) < 1e-9)
+        #expect(abs(acceleration(0.25, 2, at: 0.5) - base * 2.25) < 1e-9)
+        #expect(abs(acceleration(3, 3, at: 1)) < 1e-9)
+    }
+
     @MainActor @Test func soloOnly() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
@@ -38,14 +54,18 @@ import simd
         let store = TrackTuningStore(defaults: defaults)
         store.friction = 1.25
         store.glideMode = .flow
+        store.glideStart = 0.25
+        store.glideBuildup = 2
         let saved = TrackTuningStore(defaults: defaults)
         #expect(saved.snapshot.configuration.glideEnabled)
+        #expect(saved.snapshot.glideStart == 0.25 && saved.snapshot.glideBuildup == 2)
         #expect(!OnlineSeating.locked(saved.snapshot).configuration.glideEnabled)
         saved.glideMode = nil
         #expect(saved.snapshot.configuration.dragRate == 1.25)
         saved.glideMode = .float
         saved.reset()
         #expect(saved.glideMode == nil)
+        #expect(saved.glideStart == 1 && saved.glideBuildup == 1)
     }
 
     @Test(arguments: GlideMode.allCases)
