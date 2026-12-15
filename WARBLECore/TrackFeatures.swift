@@ -273,10 +273,10 @@ extension TrackGeometry {
         }
         for cutout in cutouts {
             var i = cutout.start
-            var exiting = false
+            // The cutout's exit begins after its peak. Only its actual
+            // toss span (below) may repel, or ships leave before the lip.
             while true {
-                exiting = exiting || i == cutout.peak
-                reserve(cutout.side, i, pad: exiting)
+                reserve(cutout.side, i, pad: false)
                 if i == cutout.end { break }
                 i = (i + 1) % samples.count
             }

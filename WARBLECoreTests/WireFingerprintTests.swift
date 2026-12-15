@@ -106,6 +106,8 @@ import simd
         101: "b9eee0ea566842dd",
         // 102: exclusive jump approaches and thin forward-tilted repulsors. Wire 87.
         102: "9b02107e1b89f693",
+        // 103: ride cutouts repel only at the launch lip. Wire 87.
+        103: "a2b0689a240be98b",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
