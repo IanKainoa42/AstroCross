@@ -17,13 +17,67 @@ extension RailShapeEditor {
     /// The ride line being edited, clamped so a stale pick (an undo, a
     /// delete) still lands on a line. nil with none drawn.
     var activeRide: Int? {
-        blueprint.rideLines.isEmpty ? nil : min(max(0, rideLineIndex), blueprint.rideLines.count - 1)
+        if editingInside {
+            return blueprint.insideLines.isEmpty ? nil : min(max(0, insideLineIndex), blueprint.insideLines.count - 1)
+        }
+        return blueprint.rideLines.isEmpty ? nil : min(max(0, rideLineIndex), blueprint.rideLines.count - 1)
+    }
+
+    /// The Inside tool edits drawn inside lines with the same anchors,
+    /// arms and taps as ride lines (Ian, 2026-12-15).
+    var editingInside: Bool { tool == .inside }
+
+    /// Where line active runs across the road at a sample, for the tool
+    /// being used. nil when the line isn't laid.
+    func lineOffset(_ active: Int, at index: Int) -> Double? {
+        if editingInside {
+            let lanes = track.insideLanes
+            guard lanes.indices.contains(active + 1), lanes[active + 1].offset.indices.contains(index) else { return nil }
+            return lanes[active + 1].offset[index]
+        }
+        guard track.rideOffsets.indices.contains(active), track.rideOffsets[active].indices.contains(index) else { return nil }
+        return track.rideOffsets[active][index]
+    }
+
+    func lineStrength(_ line: Int, at index: Int) -> Double {
+        if editingInside {
+            let lanes = track.insideLanes
+            guard lanes.indices.contains(line + 1), lanes[line + 1].strength.indices.contains(index) else { return 0 }
+            return lanes[line + 1].strength[index]
+        }
+        guard track.rideStrengths.indices.contains(line), track.rideStrengths[line].indices.contains(index) else { return 0 }
+        return track.rideStrengths[line][index]
     }
 
     /// The line being edited; setting nil deletes it.
     var rideLine: TrackBlueprint.RideLine? {
-        get { activeRide.map { blueprint.rideLines[$0] } }
+        get {
+            if editingInside {
+                return activeRide.map { number in
+                    let line = blueprint.insideLines[number]
+                    return TrackBlueprint.RideLine(points: line.points, pull: 0, cut: false, curve: line.curve, handles: line.handles)
+                }
+            }
+            return activeRide.map { blueprint.rideLines[$0] }
+        }
         nonmutating set {
+            if editingInside {
+                guard let active = activeRide else {
+                    if let newValue {
+                        blueprint.insideLines.append(.init(points: newValue.points, curve: newValue.curve, handles: newValue.handles))
+                        insideLineIndex = blueprint.insideLines.count - 1
+                    }
+                    return
+                }
+                if let newValue {
+                    blueprint.insideLines[active] = .init(points: newValue.points, curve: newValue.curve, handles: newValue.handles)
+                } else {
+                    blueprint.insideLines.remove(at: active)
+                    insideLineIndex = max(0, active - 1)
+                    rideFocus = nil
+                }
+                return
+            }
             guard let active = activeRide else {
                 if let newValue { blueprint.rideLines.append(newValue); rideLineIndex = 0 }
                 return
@@ -42,10 +96,11 @@ extension RailShapeEditor {
     func rideLineHit(at point: CGPoint, _ view: MapView) -> Int? {
         let index = track.placement(of: view.world(point)).sampleIndex
         let sample = track.samples[index]
-        let order = (activeRide.map { [$0] } ?? []) + track.rideStrengths.indices.filter { $0 != activeRide }
+        let count = editingInside ? blueprint.insideLines.count : track.rideStrengths.count
+        let order = (activeRide.map { [$0] } ?? []) + (0 ..< count).filter { $0 != activeRide }
         return order.first { line in
-            guard track.rideStrengths[line][index] > 0.05 else { return false }
-            let on = view.screen(sample.point + sample.normal * track.rideOffsets[line][index])
+            guard lineStrength(line, at: index) > 0.05, let offset = lineOffset(line, at: index) else { return false }
+            let on = view.screen(sample.point + sample.normal * offset)
             return hypot(on.x - point.x, on.y - point.y) <= Self.rideAnchorReach
         }
     }
@@ -108,6 +163,14 @@ extension RailShapeEditor {
 
     /// An old freehand line turns into anchors the first time it is edited.
     func makeRideLineEditable() {
+        if editingInside {
+            for (number, line) in blueprint.insideLines.enumerated() where line.curve != true {
+                let points = line.points.compactMap { point in track.arcLength(of: point.at).map { (arc: $0, across: point.across) } }
+                guard points.count >= 2 else { continue }
+                blueprint.insideLines[number] = .init(points: anchoredRideLine(points, pull: 0, cut: false).points, curve: true)
+            }
+            return
+        }
         for (number, line) in blueprint.rideLines.enumerated() where line.curve != true {
             let points = line.points.compactMap { point in track.arcLength(of: point.at).map { (arc: $0, across: point.across) } }
             guard points.count >= 2 else { continue }
@@ -146,8 +209,7 @@ extension RailShapeEditor {
     /// A tap on the drawn line puts an anchor there, on the curve as it runs.
     /// Returns false when the tap was not on the line.
     func addRideAnchor(at point: CGPoint, _ view: MapView) -> Bool {
-        guard let active = activeRide, rideLineHit(at: point, view) == active,
-              track.rideOffsets.indices.contains(active) else { return false }
+        guard let active = activeRide, rideLineHit(at: point, view) == active else { return false }
         let placement = track.placement(of: view.world(point))
         let index = placement.sampleIndex
         makeRideLineEditable()
@@ -158,7 +220,8 @@ extension RailShapeEditor {
         let along = forward(start, arc)
         guard let slot = arcs.indices.dropFirst().first(where: { forward(start, arcs[$0]) > along }),
               forward(arcs[slot - 1], arc) >= Self.rideAnchorGap, forward(arc, arcs[slot]) >= Self.rideAnchorGap else { return false }
-        let across = track.uncutAcross(offset: track.rideOffsets[active][index], at: index)
+        guard let offset = lineOffset(active, at: index) else { return false }
+        let across = track.uncutAcross(offset: offset, at: index)
         line.points.insert(.init(at: track.spot(atArcLength: arc), across: (across * 100).rounded() / 100), at: slot)
         if line.handles != nil {
             // The new anchor takes the automatic arm; the others keep theirs.

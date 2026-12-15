@@ -982,7 +982,9 @@ extension TrackScene {
                         endA: !track.isBermed(side, at: wrap(i - 1)),
                         endB: !track.isBermed(side, at: wrap(j + 1)),
                         formA: form(i), formB: form(j),
-                        outwardA: outwardStep(side, i), outwardB: outwardStep(side, j)
+                        outwardA: outwardStep(side, i), outwardB: outwardStep(side, j),
+                        heatA: BermHeat.level(side, at: wrap(i), track: track, configuration: configuration),
+                        heatB: BermHeat.level(side, at: wrap(j), track: track, configuration: configuration)
                     ))
                 }
             }
@@ -1605,6 +1607,10 @@ extension TrackScene {
         /// One track unit outward past the rail, in scene points.
         var outwardA: CGPoint = .zero
         var outwardB: CGPoint = .zero
+        /// How steep the face is at each end, 0...1 (BermHeat): the face
+        /// warms from violet through yellow to red up toward its lip.
+        var heatA: Double = 0
+        var heatB: Double = 0
     }
 
     /// The smooth shading of every outside berm face in a chunk, painted
@@ -1623,6 +1629,8 @@ extension TrackScene {
         var lipWidth: CGFloat
         /// Premultiplied bright lip colour.
         var brightLip: SIMD4<Float>
+        /// The lip's shade at heat 0, 0.5 and 1 (opaque).
+        var heatStops: [SIMD4<Float>] = []
 
         var bounds: CGRect {
             var rect = CGRect.null
@@ -1661,7 +1669,8 @@ extension TrackScene {
             dropReach: 0.09,
             footShadow: stroke(0.05, atLeast: 4),
             lipWidth: stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm)),
-            brightLip: rgba(Self.bermLipColor)
+            brightLip: rgba(Self.bermLipColor),
+            heatStops: [BermHeat.cool, BermHeat.warm, BermHeat.hot].map { SIMD4(Float($0.x), Float($0.y), Float($0.z), 1) }
         )
     }
 
@@ -1741,7 +1750,17 @@ extension TrackScene {
                         let uc = min(1, max(0, u))
                         var t = uc * uc * 0.7 + uc * 0.3
                         t *= form
-                        var colour: SIMD4<Float> = wall.foot + (wall.lip - wall.foot) * Float(t)
+                        // Heat: steeper faces warm toward red, more so
+                        // higher up the face (display only).
+                        var lip = wall.lip
+                        if wall.heatStops.count == 3 {
+                            let heat = Float(min(1, max(0, quad.heatA + (quad.heatB - quad.heatA) * sc)))
+                            let stop = heat < 0.5
+                                ? wall.heatStops[0] + (wall.heatStops[1] - wall.heatStops[0]) * (heat / 0.5)
+                                : wall.heatStops[1] + (wall.heatStops[2] - wall.heatStops[1]) * ((heat - 0.5) / 0.5)
+                            lip = wall.lip + (stop - wall.lip) * 0.8
+                        }
+                        var colour: SIMD4<Float> = wall.foot + (lip - wall.foot) * Float(t)
                         colour *= Float(coverage * berm * form)
                         blend(offset, colour)
                         // Foot shadow: a soft dark band along the foot,
