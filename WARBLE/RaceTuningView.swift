@@ -52,18 +52,32 @@ struct RaceTuningView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.orange)
                 .accessibilityIdentifier("reset-tuning-top")
-                Text("Berm bowls are steeper and squishier (new height curve, berm speed and squish). If a slider is saved from an older build, reset to feel them as designed.")
+                Text("Glide modes let you slide up the berm and back down. Carry more speed to ride higher. Bolts travel slower and the lasso pulls more gently.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 GroupBox("Race") {
                     VStack(spacing: 14) {
-                        Picker("Track", selection: $tuning.trackID) {
-                            ForEach(TrackCatalog.blueprints, id: \.id) { blueprint in
-                                Text(blueprint.name).tag(blueprint.id)
+                        Menu {
+                            Picker("Track", selection: $tuning.trackID) {
+                                ForEach(TrackCatalog.blueprints, id: \.id) { blueprint in
+                                    Text(blueprint.name).tag(blueprint.id)
+                                }
                             }
+                            .pickerStyle(.inline)
+                        } label: {
+                            HStack {
+                                Text("Track").foregroundStyle(.primary)
+                                Spacer()
+                                Text(TrackCatalog.track(id: tuning.trackID).name)
+                                    .multilineTextAlignment(.trailing)
+                                Image(systemName: "chevron.up.chevron.down")
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
                         }
-                        .pickerStyle(.segmented)
+                        .buttonStyle(.bordered)
                         .accessibilityIdentifier("track-picker")
                         Stepper(tuning.laps == TrackTuningSnapshot.autoLaps ? "Laps: Auto (\(tuning.snapshot.racedLaps))" : "Laps: \(tuning.laps)", value: $tuning.laps, in: TrackTuningSnapshot.autoLaps ... 10)
                             .accessibilityIdentifier("laps-stepper")

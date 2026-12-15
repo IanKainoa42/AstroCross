@@ -100,6 +100,8 @@ import simd
         98: "f940a442ae9e76dd",
         // 99: one impact soak: a hard square hit on a rail, berm rail, jump face landing rail or island soaks up to 60% of its speed into the wall (impactSoak, impactSoft 0.6, impactHard 3); speed along the wall untouched. Wire 87.
         99: "25e062ddf56ed32f",
+        // 100: lasso casts and holds stop at island surfaces. Wire 87.
+        100: "59f2ae62c81b959e",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

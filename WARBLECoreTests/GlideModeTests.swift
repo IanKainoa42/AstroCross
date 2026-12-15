@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import simd
 @testable import WARBLECore
 
 @Suite struct GlideModeTests {
@@ -45,5 +46,60 @@ import Testing
         saved.glideMode = .float
         saved.reset()
         #expect(saved.glideMode == nil)
+    }
+
+    @Test(arguments: GlideMode.allCases)
+    func slidesUpAndBackDown(_ mode: GlideMode) throws {
+        let config = TrackTuningSnapshot(glideMode: mode).configuration
+        let track = RailFeelTests.lab([RailFeelTests.straightBerm])
+        let span = track.pieceSpans[RailFeelTests.straight]
+        let index = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
+        let sample = track.samples[index]
+        let width = track.halfWidth(.right, index: index)
+        let limit = width - config.shipRadius
+        let face = try #require(TrackEngine.bowlFace(side: .right, index: index, width: width, limit: limit, track: track, configuration: config))
+        let entry = config.terminalSpeed * 0.35
+        var car = CarState(position: sample.point - sample.normal * face.foot, heading: 0,
+                           velocity: sample.tangent * 0.25 - sample.normal * entry, sampleIndex: index)
+        var highest = 0.0
+        for _ in 0..<1200 {
+            car.position += car.velocity * config.stepDuration
+            let at = track.placement(of: car.position, near: index)
+            let height = (-at.offset - face.foot) / face.depth
+            if height <= 0 { break }
+            highest = max(highest, height)
+            _ = TrackEngine.bowl(&car, side: .right, placement: at, width: width, limit: limit, track: track, configuration: config)
+        }
+        #expect(highest > 0.65 && highest < 0.9)
+        #expect(simd_dot(car.velocity, sample.normal) > entry * 0.65)
+        #expect(abs(simd_dot(car.velocity, sample.tangent) - 0.25) < 0.03)
+    }
+
+    @Test func islandStopsCastBeforeShip() throws {
+        let track = TrackCatalog.samplerTrack
+        let block = try #require(track.blocks.first)
+        let index = block.sampleIndex
+        let normal = track.samples[index].normal
+        let center = block.closest(to: track.samples[index].point)
+        let config = TrackTuningSnapshot(glideMode: .flow).configuration
+        var state = TrackEngine(track: track, configuration: config).state
+        let pilot = CarState(position: center - normal * 0.28, heading: atan2(normal.y, normal.x), sampleIndex: index)
+        let other = CarState(position: center + normal * 0.28, heading: 0, sampleIndex: index)
+        state.cars = [pilot, other]
+        let cast = TrackEngine.castRope(from: 0, charge: 1, state: state, track: track, configuration: config)
+        #expect(cast.target == .wall(cast.end))
+        #expect(abs(simd_distance(cast.end, block.closest(to: cast.end)) - block.radius) < 0.001)
+        let pull = try #require(TrackEngine.wallRopeImpulse(owner: pilot, anchor: cast.end, remainingTicks: 10,
+            configuration: config, track: track, deformation: state.deformation))
+        #expect(simd_dot(pull, normal) > 0)
+    }
+
+    @Test func glidePacing() {
+        let classic = TrackTuningSnapshot.defaults.configuration
+        let glide = TrackTuningSnapshot(glideMode: .flow).configuration
+        #expect(glide.boltSpeed < classic.boltSpeed)
+        #expect(glide.boltSpeed * glide.boltSeconds == classic.boltSpeed * classic.boltSeconds)
+        #expect(glide.ropePull < classic.ropePull)
+        #expect(glide.ropeSafeSeconds > classic.ropeSafeSeconds)
     }
 }

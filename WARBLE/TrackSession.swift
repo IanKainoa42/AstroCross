@@ -814,8 +814,10 @@ final class TrackSession {
         previousFire = fire
         // A beam held on and sweeping shows its cone through the delay.
         let rawCold = TrackEngine.weaponsColdSecondsRemaining(state: state, configuration: engine.configuration)
+        // Local races know the actual trigger tick even in slow motion.
+        let ready = isGuest ? timestamp >= previewCooldownUntil : engine.localTriggerReady
         scene.aimReady = state.phase == .racing && !attached
-            && rawCold == 0 && !TrackEngine.firstLapCold(state) && (timestamp >= previewCooldownUntil || rope)
+            && rawCold == 0 && !TrackEngine.firstLapCold(state) && (ready || rope)
         scene.beamOn = rope
 
         let isThrusting = thrust && state.phase == .racing

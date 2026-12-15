@@ -526,6 +526,13 @@ extension TrackEngine {
     /// (Since sim 98 that is at the stock depth: the push at the lip stays
     /// put and a wider face takes depth/stock times the climb.)
     static func lipPull(_ face: BowlFace, configuration: TrackConfiguration) -> Double {
+        if configuration.glideEnabled {
+            // A stock glide bowl takes 60% of top speed across the face
+            // to crest, regardless of width. The height power below keeps
+            // the foot gentle and concentrates the turn near the lip.
+            let crest = 0.6 * configuration.terminalSpeed * configuration.bermBowlSpeed / TrackTuningSnapshot.defaultBermBowlSpeed
+            return (curve(configuration) + 1) * face.slope / 3 * face.berm * crest * crest / (2 * face.depth)
+        }
         let speed = bowlSpeed(configuration)
         return (curve(configuration) + 1) * face.slope * face.berm * speed * speed / face.stock
     }

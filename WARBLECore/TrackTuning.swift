@@ -19,6 +19,26 @@ public enum GlideMode: String, CaseIterable, Codable, Sendable {
         configuration.launchBoostMax = 0
         configuration.dragRate = 0
         configuration.driftGrip = 0
+
+        // Let the face turn lateral momentum around instead of absorbing
+        // it or diverting it down the track. Keep the tuning dials live.
+        configuration.bermBowlCarve *= 0.025
+        configuration.bermBowlReturn = 0.8 + 0.2 * configuration.bermBowlReturn
+        configuration.bermPump *= 0.1
+        configuration.bermSquish *= 0.1
+        configuration.bermBowlNoseCarry = 0
+        configuration.bermHold = 0
+
+        // Keep bolt range, with more time to see the flight. The longer
+        // lasso hold pulls more gently to suit the weaker engines.
+        let pace = 0.5
+        configuration.boltSpeed *= pace
+        configuration.boltSeconds /= pace
+        configuration.ropeRecoil *= pace
+        configuration.ropePull *= pace * pace
+        configuration.ropeSeconds /= pace
+        configuration.shipRopeSeconds /= pace
+        configuration.ropeSafeSeconds /= pace
     }
 }
 

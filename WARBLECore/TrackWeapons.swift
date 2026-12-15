@@ -13,6 +13,8 @@ extension TrackEngine {
         var cooldown = 0
     }
 
+    public var localTriggerReady: Bool { (triggers.first?.cooldown ?? 0) == 0 }
+
     mutating func fireWeapons(controls: [PlayerInput], events: inout [TrackEvent]) {
         if triggers.count != state.cars.count {
             triggers = Array(repeating: Trigger(), count: state.cars.count)
@@ -229,7 +231,7 @@ extension TrackEngine {
     }
 
     /// Where a rope cast dead ahead from `index` right now would land: a
-    /// ship in the catch tube, else the first rail within reach, else
+    /// ship in the catch tube, else the first island or rail within reach, else
     /// nothing. Public so the board can draw the aim before the release.
     public static func castRope(
         from index: Int,
@@ -309,6 +311,22 @@ extension TrackEngine {
         deformation: RailDeformation,
         stride: Double
     ) -> Double {
+        // A fixed anchor can be a rail or the first island surface.
+        // March by distance to the capsule spine so even a narrow island
+        // between two rail samples blocks casts and ship holds.
+        var limit = limit
+        for block in track.blocks where track.sameLevel(hint, block.sampleIndex) {
+            var distance = 0.0
+            while distance < limit {
+                let point = origin + direction * distance
+                let clearance = simd_length(point - block.closest(to: point)) - block.radius
+                if clearance <= 0.0001 {
+                    limit = distance
+                    break
+                }
+                distance += clearance
+            }
+        }
         var run = 0.0
         var sample = hint
         while run < limit {
