@@ -478,24 +478,11 @@ extension TrackScene {
                 }
             }
         }
-        // A jump is a rhythm pocket: the run of its rail the pocket bulges.
-        let lap = track.totalLength
-        for pocket in track.rhythmPockets where track.blueprint.rhythms.indices.contains(pocket.rhythm) {
-            let half = max(0.05, track.blueprint.rhythms[pocket.rhythm].width / 2)
-            let at = track.samples[pocket.sampleIndex].arcLength
-            for index in 0 ..< count {
-                var gap = abs(track.samples[index].arcLength - at)
-                gap = min(gap, lap - gap)
-                if gap <= half { jumps[pocket.side.rawValue][index] = true }
-            }
-        }
-        // So is every cutout a ride line opened past a rail.
-        for cutout in track.rideCutouts {
-            var index = cutout.start
-            while true {
-                jumps[cutout.side.rawValue][index] = true
-                if index == cutout.end { break }
-                index = (index + 1) % count
+        // Use the engine's actual exit strip, including individually sized
+        // pockets and ride cutouts. The approach stays unpainted.
+        for side in RailSide.allCases {
+            for i in track.samples.indices where track.jumpZone(side, at: i) == .pad {
+                jumps[side.rawValue][i] = true
             }
         }
         return (bumps, teeth, jumps)
@@ -1072,7 +1059,17 @@ extension TrackScene {
         }
         chunk.kickers.path = marked(kickerMask)
         chunk.teeth.path = marked(teethMask)
-        chunk.jumps.path = marked(jumpMask)
+        let strips = marked(jumpMask)
+        // Short angled ticks indicate the forward lean of the repulsor.
+        for side in RailSide.allCases {
+            for i in start ..< end where jumpMask[side.rawValue][i] && i.isMultiple(of: 5) {
+                let sample = track.samples[i]
+                let edge = track.railPoint(side, index: i, deformation: deformation)
+                strips.move(to: point(edge))
+                strips.addLine(to: point(edge + sample.tangent * 0.03 - sample.normal * (side.sign * 0.09)))
+            }
+        }
+        chunk.jumps.path = strips
 
         // Bent rail glows hot, brighter the further it has gone.
         let dents = CGMutablePath()

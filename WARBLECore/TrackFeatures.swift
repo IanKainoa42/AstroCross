@@ -236,6 +236,66 @@ extension TrackGeometry {
         return best
     }
 
+    /// The rail is clear on entry. Only the exit strip pushes a hull.
+    public enum JumpZone: UInt8, Sendable {
+        case clear, approach, pad
+    }
+
+    public func jumpZone(_ side: RailSide, at index: Int) -> JumpZone {
+        jumpZones[side.rawValue][index]
+    }
+
+    public func overlapsJump(_ side: RailSide, from: Double, to: Double) -> Bool {
+        samples.indices.contains { i in
+            let s = samples[i].arcLength
+            let inside = from <= to ? (s >= from && s <= to) : (s >= from || s <= to)
+            return inside && jumpZone(side, at: i) != .clear
+        }
+    }
+
+    static func layJumpZones(pockets: [LaidRhythm.Pocket], cutouts: [RideCutout], tosses: [Toss?],
+                             samples: [Sample], scale: Double, length: Double) -> [[JumpZone]] {
+        var zones = Array(repeating: Array(repeating: JumpZone.clear, count: samples.count), count: 2)
+        func reserve(_ side: RailSide, _ i: Int, pad: Bool) {
+            if pad || zones[side.rawValue][i] == .clear {
+                zones[side.rawValue][i] = pad ? .pad : .approach
+            }
+        }
+        for pocket in pockets {
+            let half = pocket.halfWidth * scale
+            for i in samples.indices {
+                var gap = samples[i].arcLength - pocket.at * scale
+                gap -= length * (gap / length).rounded()
+                if gap >= -half - 0.3 && gap <= half + bermLead * scale {
+                    reserve(pocket.side, i, pad: gap >= half * 0.35)
+                }
+            }
+        }
+        for cutout in cutouts {
+            var i = cutout.start
+            var exiting = false
+            while true {
+                exiting = exiting || i == cutout.peak
+                reserve(cutout.side, i, pad: exiting)
+                if i == cutout.end { break }
+                i = (i + 1) % samples.count
+            }
+            i = cutout.start
+            var remaining = 0.3
+            for _ in samples.indices {
+                let previous = (i + samples.count - 1) % samples.count
+                remaining -= samples[i].arcLength - samples[previous].arcLength + (i == 0 ? length : 0)
+                if remaining < 0 { break }
+                reserve(cutout.side, previous, pad: false)
+                i = previous
+            }
+        }
+        for (i, toss) in tosses.enumerated() {
+            if let toss { reserve(toss.side, i, pad: true) }
+        }
+        return zones
+    }
+
     public func toss(at index: Int) -> Toss? {
         toss.indices.contains(index) ? toss[index] : nil
     }
@@ -393,8 +453,7 @@ extension TrackGeometry {
     static func bermRuns(
         _ stretches: [TrackBlueprint.BermStretch],
         arc: (TrackBlueprint.Spot) -> Double?,
-        length: Double,
-        adding extra: [BermRun] = []
+        length: Double
     ) -> [BermRun] {
         guard length > 0 else { return [] }
         var runs: [BermRun] = []
@@ -405,12 +464,6 @@ extension TrackGeometry {
                 if end >= length { end -= length }
                 if end <= start { end += length }
                 return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1)
-            }
-            // Runs already in laid units, from wherever on the lap they start.
-            spans += extra.filter { $0.side == side }.map { run in
-                var start = run.start.truncatingRemainder(dividingBy: length)
-                if start < 0 { start += length }
-                return BermRun(side: side, start: start, end: start + (run.end - run.start), depth: run.depth, hold: run.hold, squish: run.squish, slope: run.slope, bowl: run.bowl)
             }
             spans.sort { $0.start < $1.start }
             var merged: [BermRun] = []
@@ -558,10 +611,10 @@ extension TrackGeometry {
             var pocket: Int
             var side: RailSide
             var at: Double
+            var halfWidth: Double
         }
         var handles: [TrackBlueprint.RailHandle] = []
         var chicanes: [(side: RailSide, at: Double, offset: Double, reach: Double)] = []
-        var berms: [BermRun] = []
         var pockets: [Pocket] = []
     }
 
@@ -605,10 +658,7 @@ extension TrackGeometry {
                     reach = min(reach, max(0.5, half * 4))
                 }
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
-                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at))
-                if working.bermed {
-                    laid.berms.append(BermRun(side: side, start: pocket.at - half, end: pocket.at + half, depth: bermDepth))
-                }
+                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half))
                 if working.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
                     let at = pocket.at.truncatingRemainder(dividingBy: length)

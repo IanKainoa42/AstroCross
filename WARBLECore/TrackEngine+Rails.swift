@@ -160,9 +160,10 @@ extension TrackEngine {
         let limit = width - configuration.shipRadius
         let across = width + track.halfWidth(side == .left ? .right : .left, at: placement, deformation: deformation) - 2 * configuration.shipRadius
         let bowled = bowlFace(side: side, index: placement.sampleIndex, width: width, limit: limit, reach: across, track: track, configuration: configuration) != nil
+        let jump = track.jumpZone(side, at: placement.sampleIndex)
         // A wide face reaches past the centreline (bermBowlWidth over 1):
         // the face a ship rides is whichever side's reaches it highest.
-        if let riding = ridingBowl(offset: placement.offset, index: placement.sampleIndex, track: track, configuration: configuration, width: { track.halfWidth($0, at: placement, deformation: deformation) }) {
+        if jump == .clear, let riding = ridingBowl(offset: placement.offset, index: placement.sampleIndex, track: track, configuration: configuration, width: { track.halfWidth($0, at: placement, deformation: deformation) }) {
             _ = bowl(&car, side: riding.side, placement: placement, width: riding.width, limit: riding.limit, reach: riding.reach, track: track, configuration: configuration)
         }
         // The bowl hands back on the way down what it took on the way up:
@@ -192,7 +193,7 @@ extension TrackEngine {
                 )
                 // A rail face turned back against the run is a tooth: the
                 // penalty for cutting in is a hard shove back off that wall.
-                if !track.inHairpin[placement.sampleIndex], simd_dot(outward, placement.tangent) < -0.5 {
+                if jump == .clear, !track.inHairpin[placement.sampleIndex], simd_dot(outward, placement.tangent) < -0.5 {
                     car.velocity -= placement.normal * (side.sign * configuration.toothShove * into * (1 - b))
                 }
             }
@@ -206,8 +207,10 @@ extension TrackEngine {
                 bermCap = max(bermCap, car.speed)
             }
             // A plain rail scrapes. A berm carries.
-            car.velocity *= 1 - min(1, configuration.railScrape * (1 - b) * configuration.stepDuration)
-            alignAlongRail(&car, outward: outward, berm: b, configuration: configuration)
+            if jump == .clear {
+                car.velocity *= 1 - min(1, configuration.railScrape * (1 - b) * configuration.stepDuration)
+                alignAlongRail(&car, outward: outward, berm: b, configuration: configuration)
+            }
             car.railContact = true
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         } else {
@@ -252,7 +255,19 @@ extension TrackEngine {
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         }
 
-        // Leaving a rhythm pocket's berm throws the ship off its lip, at
+        // A thin strip just inside the lip repels away from the rail,
+        // tilted 18 degrees forward. Leave the run-in and the pilot's nose
+        // alone. The authored throw still fires only on crossing the lip.
+        if jump == .pad, phase == .racing, !car.wrecked, car.lapProgress >= 0 {
+            let gap = limit - side.sign * placement.offset
+            let load = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius * 1.5, gap)
+            let direction = placement.tangent * 0.309 - placement.normal * (side.sign * 0.951)
+            let push = configuration.availableThrust(at: car.speed) * (1 + 2 * configuration.bermPocketReturn)
+            car.velocity += direction * (load * push * configuration.stepDuration)
+            bermCap = max(bermCap, car.speed)
+        }
+
+        // Leaving a rhythm pocket throws the ship off its lip, at
         // the lip's pitch, as hard as the rhythm's toss asks, and a little
         // faster (`tossBoost`). Nothing
         // here reads the pilot, so bots and guests are thrown the same.
@@ -261,12 +276,9 @@ extension TrackEngine {
         // pocket under a ship flying straight has not been left.
         if let toss = track.toss(at: placement.sampleIndex), toss.side.sign * placement.offset > 0,
            -toss.side.sign * simd_dot(car.velocity, placement.normal) > 0.05 * car.speed,
-           track.halfWidth(toss.side, index: ship.sampleIndex, deformation: deformation) - toss.side.sign * ship.railOffset
+           track.previousRailGap(of: ship, side: toss.side, snapped: toss.ride, deformation: deformation)
                < configuration.shipRadius * 1.5,
            (toss.ride
-               // A cutout's exit peels so gently that the snapped reading
-               // above and the interpolated one can step past the line
-               // between them; read it the same way both ticks.
                ? track.halfWidth(toss.side, index: placement.sampleIndex, deformation: deformation)
                : track.halfWidth(toss.side, at: placement, deformation: deformation)) - toss.side.sign * placement.offset
                >= configuration.shipRadius * 1.5 {
@@ -873,7 +885,7 @@ extension TrackEngine {
         // is left to the head-on bounce and the tooth shove.
         let forward = simd_dot(car.velocity, placement.tangent) >= 0
         let ramp = -simd_dot(outward, placement.tangent) * (forward ? 1 : -1)
-        let kicker = TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp))
+        let kicker = track.jumpZone(side, at: placement.sampleIndex) == .clear ? TrackGeometry.smoothstep(0.02, 0.1, ramp) * (1 - TrackGeometry.smoothstep(0.4, 0.6, ramp)) : 0
         restitution = max(restitution, configuration.kickerBounce * kicker * (1 - b))
         // Impact soak: a hard, square hit soaks part of what it drove in.
         let soak = impactSoak(into: into, sine: angle, configuration: configuration)

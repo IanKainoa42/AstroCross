@@ -40,6 +40,11 @@ extension RailShapeEditor {
                 notice = "Tap further along the rail to end the berm"
                 return
             }
+            guard !track.overlapsJump(mark.side, from: run.from, to: run.to) else {
+                notice = "Keep the jump approach clear. End the berm before the jump."
+                bermStart = nil
+                return
+            }
             blueprint.berms.append(.init(
                 side: mark.side,
                 from: track.spot(atArcLength: run.from),
@@ -400,6 +405,7 @@ extension RailShapeEditor {
         if to < from { to += track.totalLength }
         let mid = ((from + to) / 2).truncatingRemainder(dividingBy: track.totalLength)
         let index = track.sampleIndex(atArcLength: mid)
+        guard track.jumpZone(stretch.side, at: index) == .clear else { return }
         let inward = -track.samples[index].normal * stretch.side.sign
         let at = view.screen(track.railPoint(stretch.side, index: index) + inward * (track.halfWidth(stretch.side, index: index) * 0.5))
         let text = Text(BermHeat.label(stretch)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
@@ -431,7 +437,7 @@ extension RailShapeEditor {
         let side = stretch.side
         let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
         let count = track.samples.count
-        let samples = track.samples.indices.filter { track.tier($0) >= 0 && covers(stretch, track.samples[$0].arcLength) }
+        let samples = track.samples.indices.filter { track.tier($0) >= 0 && track.jumpZone(side, at: $0) == .clear && covers(stretch, track.samples[$0].arcLength) }
         guard samples.count >= 2 else { return }
         func rail(_ i: Int) -> CGPoint { view.screen(track.railPoint(side, index: i % count)) }
         let tapers = TrackScene.bermEndTapers(on: track)[side] ?? []
@@ -639,6 +645,10 @@ extension RailShapeEditor {
                 var run = (from ? other - arc : arc - other).truncatingRemainder(dividingBy: track.totalLength)
                 if run < 0 { run += track.totalLength }
                 guard run >= 0.1, run <= track.totalLength / 2 else { return }
+                guard !track.overlapsJump(blueprint.berms[index].side, from: from ? arc : other, to: from ? other : arc) else {
+                    notice = "Keep the jump approach clear."
+                    return
+                }
                 if from { blueprint.berms[index].from = spot } else { blueprint.berms[index].to = spot }
             case .pin(let rhythm, let pocket):
                 guard blueprint.rhythms.indices.contains(rhythm), blueprint.rhythms[rhythm].pockets.indices.contains(pocket) else { return }

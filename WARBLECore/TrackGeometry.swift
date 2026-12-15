@@ -136,6 +136,7 @@ public struct TrackGeometry: Equatable, Sendable {
         public var depth: Double
     }
     public let rideCutouts: [RideCutout]
+    let jumpZones: [[JumpZone]]
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
     /// blueprint back up by id, which silently misses custom tracks.
@@ -384,7 +385,7 @@ public struct TrackGeometry: Equatable, Sendable {
             let bounds = laid.bounds[spot.piece]
             return bounds.start + (bounds.end - bounds.start) * min(1, max(0, spot.along))
         }
-        // Rhythm sections lay their own handles and berms on top of the
+        // Rhythm sections lay their own handles on top of the
         // pilot's: a pocket on its rail, and with a chicane the other rail
         // pulled in opposite it.
         let rhythm = Self.layRhythms(blueprint.rhythms, arc: laidArc, length: laid.length) { Self.baseWidth(at: $0, keys: keys, length: laid.length) }
@@ -398,7 +399,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 + rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach) })
                 .sorted { $0.at < $1.at }
         }
-        let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length, adding: rhythm.berms)
+        let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length)
         // Painted inside berms hold like a rail berm does, easing in over
         // `bermLead`; a track without any painted takes the drawn ones.
         // Slopes ease in like berms, each on its own: where two overlap,
@@ -713,18 +714,6 @@ public struct TrackGeometry: Equatable, Sendable {
         for index in 0 ..< count where hairpinTurns[index] != 0 {
             if hairpinTurns[index] > 0 { bermRight[index] = 1 } else { bermLeft[index] = 1 }
         }
-        self.bermLeft = bermLeft
-        self.bermRight = bermRight
-        self.bermHoldLeft = bermHoldLeft
-        self.bermHoldRight = bermHoldRight
-        self.bermSquishLeft = bermSquishLeft
-        self.bermSquishRight = bermSquishRight
-        self.bermSlopeLeft = bermSlopeLeft
-        self.bermSlopeRight = bermSlopeRight
-        self.bermBowlLeft = bermBowlLeft
-        self.bermBowlRight = bermBowlRight
-        self.bermBank = bermBank
-        self.centerBerm = centerBerm
         slope = slopeAcross
         self.slopeAlong = slopeAlong
         self.heldLeft = heldLeft
@@ -766,6 +755,30 @@ public struct TrackGeometry: Equatable, Sendable {
         for (index, ride) in ridden.tosses.enumerated() where tosses[index] == nil {
             tosses[index] = ride
         }
+        // Resolve conflicts after every source of berms, including legacy
+        // tracks, hairpins and user edits. Keep the opposite rail usable.
+        let zones = Self.layJumpZones(pockets: rhythm.pockets, cutouts: ridden.cutouts,
+                                      tosses: tosses, samples: samples, scale: scale, length: running)
+        jumpZones = zones
+        for i in samples.indices {
+            let leftJump = zones[RailSide.left.rawValue][i] != .clear
+            let rightJump = zones[RailSide.right.rawValue][i] != .clear
+            if leftJump { bermLeft[i] = 0 }
+            if rightJump { bermRight[i] = 0 }
+            if curvature[i] >= 0 ? rightJump : leftJump { bermBank[i] = 0 }
+        }
+        self.bermLeft = bermLeft
+        self.bermRight = bermRight
+        self.bermHoldLeft = bermHoldLeft
+        self.bermHoldRight = bermHoldRight
+        self.bermSquishLeft = bermSquishLeft
+        self.bermSquishRight = bermSquishRight
+        self.bermSlopeLeft = bermSlopeLeft
+        self.bermSlopeRight = bermSlopeRight
+        self.bermBowlLeft = bermBowlLeft
+        self.bermBowlRight = bermBowlRight
+        self.bermBank = bermBank
+        self.centerBerm = centerBerm
         rideCutouts = ridden.cutouts
         toss = tosses
         blocks = Self.layBlocks(
@@ -1077,6 +1090,18 @@ public struct TrackGeometry: Equatable, Sendable {
         let next = (placement.sampleIndex + 1) % samples.count
         return halfWidth(side, index: placement.sampleIndex, deformation: deformation) * (1 - placement.t)
             + halfWidth(side, index: next, deformation: deformation) * placement.t
+    }
+
+    /// Reconstruct the last settled width with the same interpolation as
+    /// the current tick. Snapping only one end can skip the lip crossing.
+    func previousRailGap(of ship: CarState, side: RailSide, snapped: Bool, deformation: RailDeformation) -> Double {
+        let i = ship.sampleIndex
+        let width = halfWidth(side, index: i, deformation: deformation)
+        let gap = width - side.sign * ship.railOffset
+        guard !snapped, segmentLength[i] > 0 else { return gap }
+        let t = min(1, max(0, (ship.lastProgress * totalLength - samples[i].arcLength) / segmentLength[i]))
+        let next = halfWidth(side, index: (i + 1) % samples.count, deformation: deformation)
+        return gap + (next - width) * t
     }
 
     /// The narrower of the two unbent rails at a sample.

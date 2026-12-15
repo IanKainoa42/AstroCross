@@ -104,6 +104,8 @@ import simd
         100: "59f2ae62c81b959e",
         // 101: solo glide thrust gain replaces the fixed ramp in configuration. Wire 87.
         101: "b9eee0ea566842dd",
+        // 102: exclusive jump approaches and thin forward-tilted repulsors. Wire 87.
+        102: "9b02107e1b89f693",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

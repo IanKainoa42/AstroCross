@@ -504,7 +504,6 @@ struct RailShapeEditor: View {
             }
             HStack(spacing: 8) {
                 Toggle("One wall", isOn: Binding(get: { rhythm.oneWall }, set: { on in update { $0.oneWall = on } }))
-                Toggle("Berms", isOn: Binding(get: { rhythm.bermed }, set: { on in update { $0.bermed = on } }))
                 Toggle("Chicane", isOn: Binding(get: { rhythm.chicane > 0 }, set: { on in update { $0.chicane = on ? 0.8 : 0 } }))
             }
             .toggleStyle(.button)
@@ -1000,6 +999,7 @@ struct RailShapeEditor: View {
         var best: (berm: Int, distance: Double)?
         for (number, stretch) in blueprint.berms.enumerated() where covers(stretch, arc) {
             let side = stretch.side
+            guard track.jumpZone(side, at: index) == .clear else { continue }
             let half = track.halfWidth(side, index: index)
             let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
             // Across the road, signed toward this berm's side.

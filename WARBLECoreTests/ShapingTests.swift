@@ -387,7 +387,7 @@ struct RhythmTests {
         #expect(steepest(wide) < steepest(tight))
     }
 
-    @Test("A triple lays three pockets on alternating rails, each a berm, and the road stays clear")
+    @Test("A triple lays three clear approaches on alternating rails")
     func tripleLaysPockets() {
         var blueprint = Self.blueprint()
         blueprint.rhythms = [.init(piece: Self.straight, count: 3, startSide: .left, depth: 0.25, width: 1.2)]
@@ -402,17 +402,20 @@ struct RhythmTests {
             let other = side == .left ? track.rightWidth[i] - plain.rightWidth[i] : track.leftWidth[i] - plain.leftWidth[i]
             #expect(abs(out - 0.25) < 0.02, "pocket \(pocket) bulges its rail")
             #expect(abs(other) < 0.02, "pocket \(pocket) leaves the other rail")
-            #expect(track.isBermed(side, at: i), "pocket \(pocket) is a berm")
+            #expect(track.jumpZone(side, at: i) == .approach)
+            #expect(track.berm(side, at: i) == 0)
             #expect(!track.isBermed(side == .left ? .right : .left, at: i))
         }
         // Between pockets, neither rail is bermed: the pilot has to hop.
         let between = Self.index(track, piece: Self.straight, along: 1.0 / 3)
         #expect(!track.isBermed(.left, at: between) && !track.isBermed(.right, at: between))
         #expect(ShapingTests.clearance(track) > 0)
-        // No berm means no berm; the pockets stay.
+        // Old saves with the berm switch off have the same jump zones.
         blueprint.rhythms[0].bermed = false
         let bare = TrackGeometry(blueprint: blueprint)
         #expect(bare.leftWidth == track.leftWidth)
+        #expect(bare.jumpZones == track.jumpZones)
+        #expect(track.overlapsJump(.left, from: track.totalLength - 0.01, to: track.samples[track.rhythmPockets[0].sampleIndex].arcLength))
         #expect(!bare.bermLeft.contains { $0 > 0 } && !bare.bermRight.contains { $0 > 0 })
     }
 
@@ -432,7 +435,8 @@ struct RhythmTests {
         let plain = TrackGeometry(blueprint: Self.blueprint())
         let second = Self.index(track, piece: Self.straight, along: 0.2)
         #expect(abs(track.rightWidth[second] - plain.rightWidth[second] - 0.2) < 0.02)
-        #expect(track.isBermed(.right, at: second))
+        #expect(track.jumpZone(.right, at: second) == .approach)
+        #expect(track.berm(.right, at: second) == 0)
         // A quad is four.
         blueprint.rhythms = [.init(piece: Self.straight, count: 4)]
         #expect(TrackGeometry(blueprint: blueprint).rhythmPockets.map(\.side) == [.left, .right, .left, .right])

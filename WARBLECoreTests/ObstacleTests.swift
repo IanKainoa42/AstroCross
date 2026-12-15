@@ -126,6 +126,46 @@ struct ObstacleTests {
         #expect(deep > shallow, "deep \(deep), shallow \(shallow)")
     }
 
+    @Test("A jump cuts through saved berm paint, protecting both run-in and exit", arguments: RailSide.allCases)
+    func jumpOwnsRail(_ side: RailSide) throws {
+        let track = Self.track {
+            $0.rhythms = [.init(piece: Self.straight, count: 2, startSide: side, depth: 0.2, width: 1.2, toss: 1)]
+            $0.berms = [.init(side: side, from: .init(piece: Self.straight, along: 0.02),
+                              to: .init(piece: Self.straight, along: 0.95))]
+        }
+        let pin = track.rhythmPockets[0].sampleIndex
+        let first = try #require(track.samples.indices.first { track.toss(at: $0)?.side == side })
+        // A point exactly at the start of a segment can belong to the
+        // previous segment. Sample inside the strip.
+        let lip = first + 2
+        #expect(track.jumpZone(side, at: pin) == .approach)
+        #expect(track.jumpZone(side, at: lip) == .pad)
+        #expect(track.overlapsJump(side, from: track.samples[pin].arcLength, to: track.samples[lip].arcLength))
+        #expect(track.samples.indices.allSatisfy { track.jumpZone(side, at: $0) == .clear || track.berm(side, at: $0) == 0 })
+        #expect(track.berm(side, at: ShapingTests.index(track, piece: Self.straight, along: 0.65)) > 0.9)
+
+        let config = TrackTuningSnapshot(glideMode: .flow).configuration
+        func impulse(at i: Int, gap: Double) -> SIMD2<Double> {
+            var race = Self.flying(track, along: 0.25, offset: 0, speed: 1)
+            race.updateConfiguration(config)
+            let sample = track.samples[i]
+            let offset = side.sign * (track.halfWidth(side, index: i) - config.shipRadius - gap)
+            race.state.cars[0].position = sample.point + sample.normal * offset
+            race.state.cars[0].sampleIndex = i
+            race.state.cars[0].railOffset = offset
+            race.state.cars[0].velocity = sample.tangent
+            var events: [TrackEvent] = []
+            race.settle(car: 0, events: &events)
+            return race.state.player.velocity - sample.tangent
+        }
+        #expect(simd_length(impulse(at: pin, gap: 0.01)) < 1e-9)
+        #expect(simd_length(impulse(at: lip, gap: 0.12)) < 1e-9)
+        let push = impulse(at: lip, gap: 0.01)
+        let forward = simd_dot(push, track.samples[lip].tangent)
+        let away = -side.sign * simd_dot(push, track.samples[lip].normal)
+        #expect(away > forward && forward > 0)
+    }
+
     @Test("A full toss throws a ship off a pocket's lip at the lip's pitch and a tenth faster; none leaves it to the pilot")
     func tossLeavesAtTheLipPitch() {
         func leave(toss: Double) -> (aim: Double, gain: Double) {

@@ -204,7 +204,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var depth: Double
         /// Arc length each pocket runs, centre eased to centre eased.
         public var width: Double
-        /// Whether each pocket is painted as a berm.
+        /// Legacy saved field. Jump approaches always override berm paint.
         public var bermed: Bool
         /// How much of the way the other rail pulls in opposite each pocket,
         /// so the lane zig-zags: 0 is none, 1 leaves only a slot
