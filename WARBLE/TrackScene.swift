@@ -959,7 +959,7 @@ final class TrackScene: SKScene {
             // point of hull returns, a bigger one when a lap's repair lands.
             if ship.damageSeen >= 0, !car.wrecked, car.damage < ship.damageSeen - 0.0002 {
                 ship.mended += ship.damageSeen - car.damage
-                let big = ship.damageSeen - car.damage >= 0.04
+                let big = ship.damageSeen - car.damage >= 0.015
                 if (big || ship.mended >= 0.01), cameraNode.contains(ship.body) {
                     mend(at: position, radius: radius, big: big)
                     ship.mended = 0

@@ -233,18 +233,18 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.selfRepairRate = Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate)
     }
 
-    /// Hull repair defaults. A race restores a quarter of the hull and never
-    /// starts below half: ships carried a few percent of health into the
-    /// next race and blew up on the first touch after the green. Between
-    /// races is the big repair; in a race a lap mends a tenth and a hull
-    /// left alone for four seconds knits back a point a second.
-    public static let defaultRepairPerRace = 0.25
+    /// Hull repair defaults. Ian (2026-12-14, later the same day): "I don't
+    /// want the health to completely regenerate. I just want it to
+    /// regenerate." A race tops the hull up by 15% and no more (no floor), a
+    /// lap mends 2%, and self-repair is off. The earlier defaults (25%, floor
+    /// 50%, 10% a lap, 1%/s) live only on this branch, never released.
+    public static let defaultRepairPerRace = 0.15
     public static let repairPerRaceRange: ClosedRange<Double> = 0 ... 1
-    public static let defaultStartHealthFloor = 0.5
+    public static let defaultStartHealthFloor = 0.0
     public static let startHealthFloorRange: ClosedRange<Double> = 0 ... 1
-    public static let defaultLapRepair = 0.1
+    public static let defaultLapRepair = 0.02
     public static let lapRepairRange: ClosedRange<Double> = 0 ... 0.5
-    public static let defaultSelfRepairRate = 0.01
+    public static let defaultSelfRepairRate = 0.0
     public static let selfRepairRateRange: ClosedRange<Double> = 0 ... 0.05
 
     /// A light pull along a jump's curve. 14 (build 150) dragged ships into
@@ -483,10 +483,10 @@ public final class TrackTuningStore {
         static let sprintStraights = "warble.sprintStraights1"
         static let jumpGuidance = "warble.jumpGuidance1"
         static let jumpGuidanceReach = "warble.jumpGuidanceReach1"
-        static let repairPerRace = "warble.repairPerRace1"
-        static let startHealthFloor = "warble.startHealthFloor1"
-        static let lapRepair = "warble.lapRepair1"
-        static let selfRepairRate = "warble.selfRepairRate1"
+        static let repairPerRace = "warble.repairPerRace2"
+        static let startHealthFloor = "warble.startHealthFloor2"
+        static let lapRepair = "warble.lapRepair2"
+        static let selfRepairRate = "warble.selfRepairRate2"
     }
 
     public init(defaults: UserDefaults = .standard) {

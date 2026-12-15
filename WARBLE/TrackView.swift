@@ -332,7 +332,9 @@ struct TrackView: View {
                 // Hull coming back: a lap's repair lands in one step, a quiet
                 // spell's creeps. Either way the bar glows green while it fills.
                 if damage < old - 0.0005, session.phase != .countdown {
-                    if old - damage >= 0.04 { showRepaired(old - damage, holdSeconds: 1.6) }
+                    // A lap's repair (2% by default) is worth saying; a quiet
+                    // spell's creep (a fraction of a percent a frame) is not.
+                    if old - damage >= 0.015 { showRepaired(old - damage, holdSeconds: 1.6) }
                     mendGeneration += 1
                     let generation = mendGeneration
                     hullMending = true

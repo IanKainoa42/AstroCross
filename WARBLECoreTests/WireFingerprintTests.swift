@@ -92,6 +92,8 @@ import simd
         94: "21ccd0304a81da3e",
         // 95: hull repair: a pit stop each race (+25%, floor 50%), a lap repair, self-repair; Lady Lamp added as a built-in. Wire 84.
         95: "ea3c860f4e5d4632",
+        // 96: gentler hull repair defaults: 15% a race, no starting floor, 2% a lap, self-repair off.
+        96: "48c104f0eb54bc9f",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
