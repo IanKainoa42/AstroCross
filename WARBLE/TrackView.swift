@@ -93,7 +93,8 @@ struct TrackView: View {
                         windowFrame: TouchControls.windowFrame(in: geometry),
                         loadout: .racer,
                         weaponsLocked: session.weaponsLocked,
-                        ropeAttached: session.ropeAttached
+                        ropeAttached: session.ropeAttached,
+                        online: session.isOnline
                     )
                     // Out of the race, the glass is the spectator's to drag.
                     .allowsHitTesting(!spectating)

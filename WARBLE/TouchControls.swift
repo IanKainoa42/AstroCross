@@ -39,6 +39,9 @@ struct TouchControls: View {
     var weaponsLocked = false
     /// The beam has hold of something: the pad stays lit while held.
     var ropeAttached = false
+    /// Online the pad always burns while held (OnlineInputRules).
+    var online = false
+    private var coasts: Bool { autoThrust && !online }
 
     @State private var leftPressed = false
     @State private var rightPressed = false
@@ -175,7 +178,7 @@ struct TouchControls: View {
             )
             placeable("thrust", scale: .zero, grip: .station) {
                 ControlZone(
-                    icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : "Thrust", identifier: "thrust-control", tint: .green,
+                    icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : "Thrust", identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: engineSize, bottomPadding: 0,
                     pressChanged: setThrustPressed
                 )
@@ -350,7 +353,7 @@ struct TouchControls: View {
             }
             placeable("thrust", scale: bakedScale) {
                 ControlZone(
-                    icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
+                    icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
                     pressChanged: setThrustPressed
                 )
@@ -671,7 +674,7 @@ struct TouchControls: View {
                 )
             }
             ControlZone(
-                icon: autoThrust ? "pause.fill" : "arrowtriangle.up.fill", label: autoThrust ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
+                icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                 active: thrustPressed, chrome: thrustChrome, pressChanged: setThrustPressed
             )
         }

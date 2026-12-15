@@ -69,7 +69,7 @@ import simd
 
     @Test("Rebound 1 with build 159's release is build 159's bounce (the knob has teeth)")
     func carveOffIsTheOldBounce() {
-        let bounce = BermCurveTests.configuration { $0.bermBowlCarve = 0; $0.bermSquishKick = 0.6; $0.bermBowlReturn = 1 }
+        let bounce = BermCurveTests.configuration { $0.bermBowlCarve = 0; $0.bermSquishKick = 0.6; $0.bermBowlReturn = 1; $0.bermPump = 0; $0.bermBowlWidth = 0.7 }
         let run = Self.fling(speed: 4.5, configuration: bounce)
         #expect(run.inward > 1.8, "159's bowl flung 2.2, got \(run.inward)")
         let carved = Self.fling(speed: 4.5, configuration: BermCurveTests.configuration())
@@ -98,7 +98,7 @@ import simd
         #expect(now < launched - 0.4, "still launched: \(now) vs 159's \(launched)")
     }
 
-    @MainActor @Test("Berm carve is a Race Tuning knob: it reaches the engine, clamps, rides the host's race")
+    @MainActor @Test("Berm carve is a Race Tuning knob: it reaches the engine and clamps; online it is the stock value")
     func carveKnob() {
         #expect(TrackTuningSnapshot.defaults.configuration.bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
         #expect(TrackConfiguration().bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
@@ -107,18 +107,18 @@ import simd
         #expect(tuning.configuration.bermBowlCarve == 12)
         #expect(TrackTuningSnapshot(bermBowlCarve: 999).bermBowlCarve == TrackTuningSnapshot.bermBowlCarveRange.upperBound)
         #expect(TrackTuningSnapshot(bermBowlCarve: .nan).bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
-        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlCarve == 12)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlCarve == TrackTuningSnapshot.defaultBermBowlCarve)
         let defaults = UserDefaults(suiteName: "BermCarveTests-\(UUID().uuidString)")!
         #expect(TrackConfiguration().bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
         #expect(TrackTuningSnapshot.defaults.configuration.bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
         tuning.bermBowlReturn = 0.8
         #expect(tuning.configuration.bermBowlReturn == 0.8)
-        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlReturn == 0.8)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermBowlReturn == TrackTuningSnapshot.defaultBermBowlReturn)
         #expect(TrackConfiguration().bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
         #expect(TrackTuningSnapshot.defaults.configuration.bermPocketReturn == 0.5)
         tuning.bermPocketReturn = 0.7
         #expect(tuning.configuration.bermPocketReturn == 0.7)
-        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermPocketReturn == 0.7)
+        #expect(OnlineSeating.raceTuning(tuning, pilots: 2).bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
         #expect(TrackTuningSnapshot(bermPocketReturn: -3).bermPocketReturn == 0)
         #expect(TrackTuningSnapshot(bermPocketReturn: .nan).bermPocketReturn == TrackTuningSnapshot.defaultBermPocketReturn)
         #expect(TrackTuningSnapshot(bermBowlReturn: 5).bermBowlReturn == 1)
@@ -235,10 +235,13 @@ import simd
         TrackCatalog.onlineTracks.filter { t in t.samples.indices.contains { t.toss(at: $0) != nil } }
     }
 
-    @Test("A corner berm only ever moves a ship across the road, never along it, whatever the knobs", arguments: [0.0, 30.0, 60.0])
+    @Test("With the pump off a corner berm only ever moves a ship across the road, never along it, whatever the knobs", arguments: [0.0, 30.0, 60.0])
     func theBowlNeverTouchesSpeedAlongTheRoad(carve: Double) {
         var configuration = TrackTuningSnapshot.defaults.configuration
         configuration.bermBowlCarve = carve
+        // The pump (BermPumpWidthTests) is the one thing that may move
+        // speed along the road, and it is off here.
+        configuration.bermPump = 0
         let radius = configuration.shipRadius
         var checked = 0
         for track in Self.tracks.prefix(6) {

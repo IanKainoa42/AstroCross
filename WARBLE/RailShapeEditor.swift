@@ -571,7 +571,7 @@ struct RailShapeEditor: View {
         let number = (order.firstIndex(of: index) ?? index) + 1
         return panel("Berm \(number) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
             slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
-            slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 20).rounded() / 20 } }), in: 0.2 ... 1, format: "%.0f%%", scale: 100)
+            slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
             Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish here only matters with Slope at 0% (a flat berm): a spring off the rail. Bowl squish and steepness are set for every berm in Race Tuning.")
@@ -990,7 +990,7 @@ struct RailShapeEditor: View {
         for (number, stretch) in blueprint.berms.enumerated() where covers(stretch, arc) {
             let side = stretch.side
             let half = track.halfWidth(side, index: index)
-            let share = min(1, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+            let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
             // Across the road, signed toward this berm's side.
             let across = placement.offset * side.sign
             let outer = half + pad

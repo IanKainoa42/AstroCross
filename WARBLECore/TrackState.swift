@@ -471,7 +471,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// scales it (`BermStretch.slope`) and may set its own width
     /// (`BermStretch.bowl`). 0 turns the bowl off: the old cushioned rail.
     public var bermBowlSlope = 3.0
-    public var bermBowlWidth = 0.7
+    /// Share of the half road the face reaches in from the rail (since sim
+    /// 98 up to bermBowlWidthMax, past the centreline; Race Tuning shows
+    /// half of it, so the old 100% reads 50%).
+    public var bermBowlWidth = 1.0
+    /// Widest bermBowlWidth: the face may reach right across the road.
+    public static let bermBowlWidthMax = 2.0
+    /// The depth (share of the half road) the lip's push is sized on: a
+    /// face this wide takes the old climb; wider takes proportionally more.
+    public static let bermBowlStockWidth = 0.7
     /// Fastest (rad/s, at the lip) the bowl carries a ship's nose round
     /// with the travel it bends; a pilot's steer is faster.
     public var bermBowlNoseCarry = 3.0
@@ -528,6 +536,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// the face before the lip and missed the throw). Race Tuning "Jump
     /// pocket rebound".
     public var bermPocketReturn = 0.5
+    /// Berm pump (since sim 98): on the way down a corner's face this share
+    /// of the work it hands back goes along the road, paid per bit of
+    /// height lost, so a berm ridden well gives a little speed and never
+    /// more than pump x rebound of the climb. Race Tuning "Berm pump".
+    public var bermPump = 0.25
     /// How far either way along the lap from a rhythm pocket's pin its berm
     /// counts as the pocket.
     public static let bermPocketReach = 0.8
@@ -715,6 +728,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     public func launchBoost(reaction: Double) -> Double {
         let left = max(0, 1 - reaction / launchWindowSeconds)
         return launchBoostMax * left * left
+    }
+
+    /// A ship's own top speed on a flat full burn (thrust against drag
+    /// above cruise): the berm and rut drives' caps sit over this.
+    public var burnTopSpeed: Double {
+        cruiseSpeed + thrustAcceleration / max(dragRate, 0.05)
     }
 
     public var cruiseSpeed: Double {

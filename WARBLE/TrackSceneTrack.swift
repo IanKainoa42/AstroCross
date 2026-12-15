@@ -924,7 +924,7 @@ extension TrackScene {
             // what is drawn as the wall is what a ship climbs.
             func bank(_ i: Int) -> Double {
                 let index = wrap(i)
-                let share = min(1, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+                let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
                 return track.halfWidth(side, index: index) * share * track.berm(side, at: index)
             }
             func insideFace(_ i: Int, _ share: Double) -> CGPoint {

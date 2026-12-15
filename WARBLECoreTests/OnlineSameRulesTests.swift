@@ -95,12 +95,12 @@ import Testing
         return try JSONDecoder().decode(TrackTuningSnapshot.self, from: data)
     }
 
-    /// Fields a host's race may carry to every board. Anything else a host's
-    /// sliders touch is the standard feel on every board, host included.
+    /// Fields a race takes from the match: the voted track, the host's lap
+    /// and series count, the field and the frame rate. Every other field is
+    /// the locked online ruleset (the stock tuning) on every board, host
+    /// included (Ian, 2026-12-15: "one online settings").
     static let sharedFromHost: Set<String> = [
-        "trackID", "laps", "races", "shipScale", "terminalSpeed", "crashOutMode", "crashOutWallSpeed",
-        "crashOutShipSpeed", "raceSpeed", "sprintStraights", "jumpGuidance", "jumpGuidanceReach",
-        "bermBowlCurve", "bermBowlSpeed", "bermSquish", "bermBowlCarve", "bermBowlReturn", "bermPocketReturn",
+        "trackID", "laps", "races",
         // Set by the match, never by the host's sliders.
         "rivalCount", "onlineFrameRate",
     ]
@@ -121,7 +121,7 @@ import Testing
         #expect(touched.count > 20)
     }
 
-    @Test func theHostsSharedSettingsRideToEveryBoard() throws {
+    @Test func theHostsRaceTuningNeverReachesOnline() throws {
         var host = TrackTuningSnapshot.defaults
         host.jumpGuidance = 0.7
         host.jumpGuidanceReach = 0.6
@@ -131,19 +131,63 @@ import Testing
         host.bermBowlCarve = 9
         host.bermBowlReturn = 0.8
         host.bermPocketReturn = 0.6
+        host.bermPump = 0.5
+        host.bermBowlWidth = 1.8
         host.terminalSpeed = 0.8
         host.raceSpeed = 0.9
+        host.shipScale = 1.4
+        host.crashOutMode = !TrackTuningSnapshot.defaults.crashOutMode
         let race = OnlineSeating.raceTuning(host, pilots: 2)
-        #expect(race.jumpGuidance == 0.7)
-        #expect(race.jumpGuidanceReach == 0.6)
-        #expect(race.bermBowlCurve == 2)
-        #expect(race.bermBowlSpeed == 3)
-        #expect(race.bermSquish == 0.4)
-        #expect(race.bermBowlCarve == 9)
-        #expect(race.bermBowlReturn == 0.8)
-        #expect(race.bermPocketReturn == 0.6)
-        #expect(race.terminalSpeed == 0.8)
-        #expect(race.raceSpeed == 0.9)
+        var stock = TrackTuningSnapshot.defaults
+        stock.trackID = race.trackID
+        stock.laps = race.laps
+        stock.races = race.races
+        stock.rivalCount = race.rivalCount
+        stock.onlineFrameRate = race.onlineFrameRate
+        #expect(race == stock)
+        #expect(race.configuration == stock.configuration)
+    }
+
+    /// A guest locks whatever came off the wire: a host build that still
+    /// sends its own sliders can't move the guest's race.
+    @Test func aGuestLocksTheSetupItReceives() throws {
+        var host = try Self.hostile()
+        host.trackID = TrackCatalog.onlineTracks[0].id
+        host.onlineFrameRate = 60
+        let locked = OnlineSeating.locked(host)
+        #expect(locked.trackID == host.trackID)
+        #expect(locked.onlineFrameRate == OnlineFrameRate.clamped(60))
+        #expect(locked.laps == host.laps)
+        #expect(locked.rivalCount == host.rivalCount)
+        var stock = TrackTuningSnapshot.defaults
+        stock.trackID = locked.trackID
+        stock.laps = locked.laps
+        stock.races = locked.races
+        stock.rivalCount = locked.rivalCount
+        stock.onlineFrameRate = locked.onlineFrameRate
+        #expect(locked == stock)
+        // And locking twice is the same race.
+        #expect(OnlineSeating.locked(locked) == locked)
+    }
+
+    /// Invert steering, steering strength and auto-thrust are fixed online
+    /// and the pilot's own in solo.
+    @Test func inputPreferencesAreFixedOnline() throws {
+        let online = OnlineInputRules.preferences(invertSteering: true, steeringStrength: 0.4, autoThrust: true, online: true)
+        #expect(online.invertSteering == false)
+        #expect(online.steeringStrength == 1)
+        #expect(online.autoThrust == false)
+        let solo = OnlineInputRules.preferences(invertSteering: true, steeringStrength: 0.4, autoThrust: true, online: false)
+        #expect(solo.invertSteering == true)
+        #expect(solo.steeringStrength == 0.4)
+        #expect(solo.autoThrust == true)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let session = try String(contentsOf: root.appending(path: "WARBLE/TrackSession.swift"), encoding: .utf8)
+        #expect(session.contains("OnlineInputRules.preferences("))
+        #expect(session.contains("online: isOnline"))
+        let table = try String(contentsOf: root.appending(path: "WARBLE/OnlineMatchTable.swift"), encoding: .utf8)
+        #expect(!table.contains("hostTuning = tuning\n"), "a guest must lock the setup it receives")
+        #expect(table.contains("hostTuning = OnlineSeating.locked(tuning)"))
     }
 
     /// The guest predicts from the host's snapshot as it came off the wire,

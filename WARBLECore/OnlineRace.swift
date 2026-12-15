@@ -144,42 +144,39 @@ public enum OnlineSeating {
     /// `matchRate` is the agreed frame rate (`OnlineFrameRate.agreed`), never
     /// the host's own preference: the host has none online.
     ///
-    /// Same rules for everyone (Ian, 2026-12-13): the guest predicts from this
-    /// snapshot, never from its own sliders. The host's values ride for the
-    /// fields copied here; every other sim-affecting slider is its default on
-    /// every board, host included. `OnlineSameRulesTests` audits the split.
+    /// One locked ruleset online (Ian, 2026-12-15: "there should be one
+    /// online settings so everyone has to be on the same page"): every
+    /// board, host included, races the stock tuning. Only the voted track,
+    /// the host's lap and series count, the field size and the match frame rate (the lowest display ceiling
+    /// across the boards) come from the match; the host's Race Tuning is
+    /// solo only. OnlineSameRulesTests audits it.
     public static func raceTuning(
         _ tuning: TrackTuningSnapshot,
         pilots: Int,
         matchRate: Int = OnlineFrameRate.defaultPick
     ) -> TrackTuningSnapshot {
-        var race = TrackTuningSnapshot.defaults
-        race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
-        race.laps = tuning.laps
-        race.races = tuning.races
-        race.shipScale = tuning.shipScale
-        race.terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(tuning.terminalSpeed)
+        var race = locked(tuning)
         race.onlineFrameRate = OnlineFrameRate.clamped(matchRate)
-        race.crashOutMode = tuning.crashOutMode
-        race.crashOutWallSpeed = tuning.crashOutWallSpeed
-        race.crashOutShipSpeed = tuning.crashOutShipSpeed
-        race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
-        race.sprintStraights = tuning.sprintStraights
-        // The host's jump guidance: a guest steers its own prediction with it.
-        race.jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(tuning.jumpGuidance)
-        race.jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(tuning.jumpGuidanceReach)
-        // The host's berm bowl (curve, speed, squish, carve, rebound): the guest's prediction
-        // rides the same face.
-        race.bermBowlCurve = TrackTuningSnapshot.clamped(tuning.bermBowlCurve, to: TrackTuningSnapshot.bermBowlCurveRange, fallback: TrackTuningSnapshot.defaultBermBowlCurve)
-        race.bermBowlSpeed = TrackTuningSnapshot.clamped(tuning.bermBowlSpeed, to: TrackTuningSnapshot.bermBowlSpeedRange, fallback: TrackTuningSnapshot.defaultBermBowlSpeed)
-        race.bermSquish = TrackTuningSnapshot.clamped(tuning.bermSquish, to: TrackTuningSnapshot.bermSquishRange, fallback: TrackTuningSnapshot.defaultBermSquish)
-        race.bermBowlCarve = TrackTuningSnapshot.clamped(tuning.bermBowlCarve, to: TrackTuningSnapshot.bermBowlCarveRange, fallback: TrackTuningSnapshot.defaultBermBowlCarve)
-        race.bermBowlReturn = TrackTuningSnapshot.clamped(tuning.bermBowlReturn, to: TrackTuningSnapshot.bermBowlReturnRange, fallback: TrackTuningSnapshot.defaultBermBowlReturn)
-        race.bermPocketReturn = TrackTuningSnapshot.clamped(tuning.bermPocketReturn, to: TrackTuningSnapshot.bermPocketReturnRange, fallback: TrackTuningSnapshot.defaultBermPocketReturn)
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race
     }
+
+    /// The locked online ruleset for a setup off the wire: stock tuning with
+    /// only the match's track, field size and frame rate kept. A guest races
+    /// this whatever else the host's snapshot carries.
+    public static func locked(_ tuning: TrackTuningSnapshot) -> TrackTuningSnapshot {
+        var race = TrackTuningSnapshot.defaults
+        race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
+        race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
+        race.rivalCount = tuning.rivalCount
+        // The match's format, not its feel: the host's lap and series count
+        // are the same on every board.
+        race.laps = tuning.laps
+        race.races = tuning.races
+        return race
+    }
+
 
     /// Why a guest can't race the setup the host sent, if it can't: a track
     /// this build doesn't have is refused, never swapped for another one
@@ -702,3 +699,22 @@ public enum MatchDoor: Equatable, Sendable {
     }
 }
 
+
+
+/// The pilot's input preferences, locked online: every board steers the same
+/// way (not inverted, full strength) and holds its own burn (no auto-thrust),
+/// whatever its Settings say (Ian, 2026-12-15). Solo keeps the pilot's own.
+public enum OnlineInputRules {
+    public static let invertSteering = false
+    public static let steeringStrength = 1.0
+    public static let autoThrust = false
+
+    public static func preferences(
+        invertSteering: Bool,
+        steeringStrength: Double,
+        autoThrust: Bool,
+        online: Bool
+    ) -> (invertSteering: Bool, steeringStrength: Double, autoThrust: Bool) {
+        online ? (Self.invertSteering, Self.steeringStrength, Self.autoThrust) : (invertSteering, steeringStrength, autoThrust)
+    }
+}
