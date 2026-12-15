@@ -230,16 +230,31 @@ struct HairpinTests {
         configuration.boltStunSeconds = 0
         configuration.boltSpin = 14
         var race = TrackEngine(track: Self.bankTrack(), configuration: configuration, laps: 2)
+        // Build 159 (hull repair on): a bolt doubled bot 2's speed 0.3 s before
+        // the bank turn's wall, which is the weapon at work. A wreck only counts
+        // against the corner when nothing hit that ship in the last second.
+        var lastHit = [Double](repeating: -.infinity, count: race.state.cars.count)
+        var cornerWrecks: [Int] = []
         while race.state.finishOrder.count + race.state.cars.filter(\.wrecked).count < 6, race.state.elapsed < 240 {
             var traffic = race.state.cars
             traffic.removeFirst()
+            let before = race.state.cars.map(\.wrecked)
             race.step(input: TrackEngine.paceCommand(
                 track: race.track, car: race.state.player, configuration: race.configuration,
                 pace: race.configuration.rivalPace, traffic: traffic, tick: race.state.tick
             ))
+            for event in race.lastEvents {
+                switch event {
+                case let .boltHit(_, target, _): lastHit[target] = race.state.elapsed
+                case let .shipContact(first, second, _, _): lastHit[first] = race.state.elapsed; lastHit[second] = race.state.elapsed
+                default: break
+                }
+            }
+            for index in race.state.cars.indices where race.state.cars[index].wrecked && !before[index] {
+                if race.state.elapsed - lastHit[index] > 1 { cornerWrecks.append(index) }
+            }
         }
-        let wrecked = race.state.cars.indices.filter { race.state.cars[$0].wrecked }
-        #expect(wrecked.isEmpty)
+        #expect(cornerWrecks.isEmpty, "wrecked by the corner alone: \(cornerWrecks)")
     }
 
     @Test("A full field of bots gets round a hairpin track")

@@ -94,6 +94,8 @@ import simd
         95: "ea3c860f4e5d4632",
         // 96: gentler hull repair defaults: 15% a race, no starting floor, 2% a lap, self-repair off.
         96: "48c104f0eb54bc9f",
+        // 97: berm carve (the drop back down a bowl's face turns along the berm, 30) and rebound (half the push on the way down); the squish release no longer kicks (0.6 -> 0). Wire 85.
+        97: "4d82544fc2509daa",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

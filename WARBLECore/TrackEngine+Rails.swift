@@ -542,13 +542,17 @@ extension TrackEngine {
         let height = min(1, max(0, (side.sign * placement.offset - face.foot) / face.depth))
         guard height > 0 else { return true }
         let lip = lipPull(face, configuration: configuration)
-        let pull = lip * pow(height, curve(configuration))
         let down = placement.normal * -side.sign
+        // A ship already coming back down gets only the rebound's share of
+        // the push (bermBowlReturn): the drop must not hand back more than
+        // the climb took.
+        let descending = simd_dot(car.velocity, down) > 0
+        let pull = lip * pow(height, curve(configuration)) * (descending ? configuration.bermBowlReturn : 1)
         let before = car.velocity
         car.velocity += down * (pull * configuration.stepDuration)
         // Squish: the top of the face is soft. Loading into it soaks the
-        // speed heading for the rail; coming back off it, it springs the
-        // ship back down the face.
+        // speed heading for the rail; the release (bermSquishKick, 0 since
+        // build 160) can spring the ship back down the face.
         let soft = squishDepth(height: height, berm: face.berm, configuration: configuration)
         if soft > 0 {
             let toward = simd_dot(car.velocity, -down)
@@ -568,6 +572,20 @@ extension TrackEngine {
             let swing = atan2(sin(turned), cos(turned))
             let most = configuration.bermBowlNoseCarry * height * configuration.stepDuration
             car.heading += max(-most, min(most, swing * 0.85))
+        }
+        // After the nose: carving moves the travel, never the pilot's nose.
+        // Carve: travel coming back down the face is turned along the berm,
+        // never back across the road; the speed is kept, only its direction
+        // moves (`bermBowlCarve`). Without it the bowl hands back all the
+        // sideways speed it took and flings the ship at the inside rail.
+        let falling = simd_dot(car.velocity, down)
+        if configuration.bermBowlCarve > 0, falling > 0 {
+            let tangent = placement.tangent
+            let along = simd_dot(car.velocity, tangent)
+            let speedNow = simd_length(car.velocity)
+            let keep = falling * (1 - min(1, configuration.bermBowlCarve * height * configuration.stepDuration))
+            let alongSpeed = (max(0, speedNow * speedNow - keep * keep)).squareRoot()
+            car.velocity = tangent * (along >= 0 ? alongSpeed : -alongSpeed) + down * keep
         }
         return true
     }

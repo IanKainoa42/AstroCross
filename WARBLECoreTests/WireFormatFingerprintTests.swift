@@ -26,6 +26,8 @@ import Testing
         83: "246e872a7fd1a046",
         // 84: the race tuning carries the hull repair settings (repairPerRace, startHealthFloor, lapRepair, selfRepairRate).
         84: "42034fef9ec8d00b",
+        // 85: the race tuning carries the host's berm carve and berm rebound (bermBowlCarve, bermBowlReturn).
+        85: "ccce45d685279c47",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -35,6 +37,7 @@ import Testing
         82: "aff931b06674e1e5",
         83: "aff931b06674e1e5",
         84: "aff931b06674e1e5",
+        85: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -46,6 +49,7 @@ import Testing
         82: "70d5292a1287232e",
         83: "aac33e8ec516b3d1",
         84: "e373e536661f482f",
+        85: "6d0ff0fdc183852b",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
