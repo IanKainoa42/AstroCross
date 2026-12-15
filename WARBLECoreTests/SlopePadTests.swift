@@ -24,6 +24,41 @@ struct SlopePadTests {
         #expect(track.padPull(at: 0, offset: 0) == .zero)
     }
 
+    @Test("Painted forces follow starting thrust and buildup while coasting", arguments: GlideMode.allCases)
+    func glidePull(_ mode: GlideMode) {
+        let piece = ObstacleTests.straight
+        let track = ObstacleTests.track {
+            $0.slopes = [.init(side: .left, from: .init(piece: piece, along: 0.1),
+                               to: .init(piece: piece, along: 0.9), depth: 1, angle: 0)]
+            $0.pads = [.init(at: .init(piece: piece, along: 0.5), across: 0,
+                             length: 1, width: 0.8, angle: 90, depth: 1)]
+        }
+        var race = ObstacleTests.flying(track, along: 0.5, offset: 0, speed: 0)
+        let start = race.state.player
+        let sample = track.samples[start.sampleIndex]
+        func pull(_ config: TrackConfiguration, speed: Double) -> SIMD2<Double> {
+            race.updateConfiguration(config)
+            race.state.cars[0] = start
+            let velocity = sample.tangent * speed
+            race.state.cars[0].velocity = velocity
+            var events: [TrackEvent] = []
+            race.settle(car: 0, events: &events)
+            return (race.state.player.velocity - velocity) / config.stepDuration
+        }
+        let classic = pull(TrackTuningSnapshot.defaults.configuration, speed: 0)
+        #expect(abs(simd_dot(classic, sample.normal)) > 1)
+        #expect(abs(simd_dot(classic, sample.tangent)) > 1)
+        let launch = TrackTuningSnapshot(glideMode: mode).configuration.thrustAcceleration
+        for (startScale, buildup) in [(0.25, 2.0), (1.0, 0.0), (1.0, 1.0)] {
+            let config = TrackTuningSnapshot(glideMode: mode, glideStart: startScale, glideBuildup: buildup).configuration
+            for fraction in [0, 0.5, 1.0, 1.5] {
+                let expected = launch * (startScale + 2 * buildup * min(1, fraction)) / 2.75
+                let actual = pull(config, speed: fraction * config.terminalSpeed)
+                #expect(simd_distance(actual, classic * expected) < 1e-9)
+            }
+        }
+    }
+
     @Test("Pads survive a round trip through Codable")
     func codable() throws {
         let pad = TrackBlueprint.SlopePad(at: .init(piece: 0, along: 0.5))

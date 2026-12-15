@@ -263,7 +263,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// A zero gain is a constant burn. Nil selects classic flight.
     public var glideThrustGain: Double?
     public var glideEnabled: Bool { glideThrustGain != nil }
-    public var thrustAcceleration = 2.75
+    static let classicThrust = 2.75
+    public var thrustAcceleration = TrackConfiguration.classicThrust
+
+    /// Available thrust before gear, damage and the forward speed limit.
+    /// Terrain follows this curve even when the pilot lifts.
+    func availableThrust(at speed: Double) -> Double {
+        guard let gain = glideThrustGain else { return thrustAcceleration }
+        return thrustAcceleration + gain * min(1, speed / terminalSpeed)
+    }
     /// Radians per second at full lock.
     public var torqueRate = 5.5
     public var retroAcceleration = 1.8

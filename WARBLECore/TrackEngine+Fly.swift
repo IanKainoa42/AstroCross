@@ -169,12 +169,11 @@ extension TrackEngine {
         let gear = Gearbox.scales(for: control.gear)
         var acceleration = SIMD2<Double>(0, 0)
         if control.thrust {
-            var thrust = configuration.thrustAcceleration * gear.thrust * power
-            if let gain = configuration.glideThrustGain {
+            let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
+            if configuration.glideEnabled {
                 // Speed carries the ramp through short lifts. Ease into the
                 // ceiling on a forward burn, keeping full steering authority.
                 let fraction = min(1, car.speed / configuration.terminalSpeed)
-                thrust += gain * fraction * gear.thrust * power
                 if fraction > 0.75, car.speed > 0 {
                     let travel = car.velocity / car.speed
                     let forward = max(0, simd_dot(nose, travel))

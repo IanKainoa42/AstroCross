@@ -351,7 +351,13 @@ extension TrackEngine {
            !car.wrecked, car.lapProgress >= 0, phase == .racing || phase == .finished {
             let slopePull = placement.normal * slope
             let alongPull = placement.tangent * slopeAlong
-            let totalPull = slopePull + alongPull + padPull + bankPull + hillPull + bankTurnPull
+            // Painted slopes and pads retain their strength relative to
+            // the engine. Dedicated bank and hairpin forces stay separate.
+            var paintedPull = slopePull + alongPull + padPull
+            if configuration.glideEnabled {
+                paintedPull *= configuration.availableThrust(at: car.speed) / TrackConfiguration.classicThrust
+            }
+            let totalPull = paintedPull + bankPull + hillPull + bankTurnPull
             car.velocity += totalPull * (configuration.slopePull * dt)
             if bankTurn.height > 0 {
                 let nose = SIMD2(cos(car.heading), sin(car.heading))
