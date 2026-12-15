@@ -527,6 +527,21 @@ extension TrackEngine {
     /// the burn doesn't just swing the travel back at the wall: the nose
     /// is carried round, and a steer away from the berm takes over at once.
     /// True when it is on here.
+    /// True when this berm is a rhythm pocket's: within bermPocketReach of
+    /// one of its pins on this side, along the lap either way. The pocket's
+    /// own shape decides, never whether its lip throws, so a pilot riding
+    /// into a pocket meets the same berm with or without a toss.
+    static func throwsAhead(side: RailSide, index: Int, track: TrackGeometry) -> Bool {
+        guard !track.rhythmPockets.isEmpty, track.totalLength > 0 else { return false }
+        let here = track.samples[index].arcLength
+        for pocket in track.rhythmPockets where pocket.side == side {
+            var gap = here - track.samples[pocket.sampleIndex].arcLength
+            gap -= track.totalLength * (gap / track.totalLength).rounded()
+            if abs(gap) <= TrackConfiguration.bermPocketReach { return true }
+        }
+        return false
+    }
+
     static func bowl(
         _ car: inout CarState,
         side: RailSide,
@@ -547,7 +562,11 @@ extension TrackEngine {
         // the push (bermBowlReturn): the drop must not hand back more than
         // the climb took.
         let descending = simd_dot(car.velocity, down) > 0
-        let pull = lip * pow(height, curve(configuration)) * (descending ? configuration.bermBowlReturn : 1)
+        // A rhythm pocket's berm hands back its own share (bermPocketReturn,
+        // 0.5 like build 160; 1 is build 159's pump into the jump).
+        let pocket = throwsAhead(side: side, index: placement.sampleIndex, track: track)
+        let rebound = !descending ? 1 : pocket ? configuration.bermPocketReturn : configuration.bermBowlReturn
+        let pull = lip * pow(height, curve(configuration)) * rebound
         let before = car.velocity
         car.velocity += down * (pull * configuration.stepDuration)
         // Squish: the top of the face is soft. Loading into it soaks the
@@ -573,19 +592,32 @@ extension TrackEngine {
             let most = configuration.bermBowlNoseCarry * height * configuration.stepDuration
             car.heading += max(-most, min(most, swing * 0.85))
         }
-        // After the nose: carving moves the travel, never the pilot's nose.
-        // Carve: travel coming back down the face is turned along the berm,
-        // never back across the road; the speed is kept, only its direction
-        // moves (`bermBowlCarve`). Without it the bowl hands back all the
-        // sideways speed it took and flings the ship at the inside rail.
+        // After the nose: the soak moves the travel, never the pilot's nose.
+        // Drop soak (bermBowlCarve, 20 since sim 98; not in a rhythm
+        // pocket): travel coming back down a corner's face loses that share
+        // of its drop; nothing is turned along the berm. Build 160 turned the drop along the
+        // berm with the speed kept, so every tick high on the face handed
+        // the push down it to the ship as forward speed: up to +4.6 out of
+        // one coasting berm, a different amount each berm, and a pilot
+        // steering off the face was laid flat along it instead (Ian
+        // 2026-12-15: "the speed changes are all random"). The bowl only
+        // ever moves the ship across the road; its speed along it is the
+        // pilot's.
         let falling = simd_dot(car.velocity, down)
-        if configuration.bermBowlCarve > 0, falling > 0 {
+        if falling > 0, pocket {
+            // A rhythm pocket keeps build 160's carve: the drop is turned
+            // along the berm, speed kept, so a ship riding the pocket stays
+            // on it to the lip and is thrown (without it most leave the
+            // face early and miss the lip, as on build 159).
             let tangent = placement.tangent
             let along = simd_dot(car.velocity, tangent)
             let speedNow = simd_length(car.velocity)
-            let keep = falling * (1 - min(1, configuration.bermBowlCarve * height * configuration.stepDuration))
+            let keep = falling * (1 - min(1, TrackConfiguration.bermPocketCarve * height * configuration.stepDuration))
             let alongSpeed = (max(0, speedNow * speedNow - keep * keep)).squareRoot()
             car.velocity = tangent * (along >= 0 ? alongSpeed : -alongSpeed) + down * keep
+        } else if configuration.bermBowlCarve > 0, falling > 0 {
+            let keep = falling * (1 - min(1, configuration.bermBowlCarve * height * configuration.stepDuration))
+            car.velocity -= down * (falling - keep)
         }
         return true
     }

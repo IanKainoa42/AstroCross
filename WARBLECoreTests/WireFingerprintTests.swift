@@ -96,6 +96,8 @@ import simd
         96: "48c104f0eb54bc9f",
         // 97: berm carve (the drop back down a bowl's face turns along the berm, 30) and rebound (half the push on the way down); the squish release no longer kicks (0.6 -> 0). Wire 85.
         97: "4d82544fc2509daa",
+        // 98: a corner berm never adds forward speed: the carve only bleeds the drop (20), rhythm pockets keep 160's carve with their own rebound (bermPocketReturn 0.5). Wire 86.
+        98: "2c8a8508ea35051d",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

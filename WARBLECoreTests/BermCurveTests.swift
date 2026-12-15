@@ -177,7 +177,7 @@ import simd
         #expect(soft.peak < hard.peak - 0.02, "soft peak \(soft.peak) vs hard \(hard.peak)")
         #expect(soft.squish > 0.3, "the hull must visibly squash (\(soft.squish))")
         #expect(hard.squish == 0)
-        // Release: it comes back down off the face carved along the berm, never
+        // Release: it comes back down off the face soft (rebound 0.5, drop soak 20), never
         // flung back across the road (build 159 sprang it out at 1+, Ian
         // 2026-12-14: "the turns... are real weird"; see BermCarveTests).
         #expect(soft.rebound < 0.8, "the ship was flung back toward the road (inward \(soft.rebound))")

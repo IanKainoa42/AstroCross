@@ -175,6 +175,7 @@ public enum OnlineSeating {
         race.bermSquish = TrackTuningSnapshot.clamped(tuning.bermSquish, to: TrackTuningSnapshot.bermSquishRange, fallback: TrackTuningSnapshot.defaultBermSquish)
         race.bermBowlCarve = TrackTuningSnapshot.clamped(tuning.bermBowlCarve, to: TrackTuningSnapshot.bermBowlCarveRange, fallback: TrackTuningSnapshot.defaultBermBowlCarve)
         race.bermBowlReturn = TrackTuningSnapshot.clamped(tuning.bermBowlReturn, to: TrackTuningSnapshot.bermBowlReturnRange, fallback: TrackTuningSnapshot.defaultBermBowlReturn)
+        race.bermPocketReturn = TrackTuningSnapshot.clamped(tuning.bermPocketReturn, to: TrackTuningSnapshot.bermPocketReturnRange, fallback: TrackTuningSnapshot.defaultBermPocketReturn)
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race
