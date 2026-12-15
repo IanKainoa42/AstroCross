@@ -89,6 +89,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bermPocketReturn: Double
     /// Share of a corner face's drop turned into speed along the road.
     public var bermPump: Double
+    public var impactSoak: Double
+    public var impactSoft: Double
+    public var impactHard: Double
     /// How heavy ships are in a bump: heavier leans and pushes, lighter
     /// bounces and spins (1 = stock).
     public var shipWeight: Double
@@ -179,6 +182,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bermBowlReturn: Double = TrackTuningSnapshot.defaultBermBowlReturn,
         bermPocketReturn: Double = TrackTuningSnapshot.defaultBermPocketReturn,
         bermPump: Double = TrackTuningSnapshot.defaultBermPump,
+        impactSoak: Double = TrackTuningSnapshot.defaultImpactSoak,
+        impactSoft: Double = TrackTuningSnapshot.defaultImpactSoft,
+        impactHard: Double = TrackTuningSnapshot.defaultImpactHard,
         shipWeight: Double = 1.0,
         railHold: Double = 0.2,
         railScrape: Double = 0.5,
@@ -236,6 +242,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.bermBowlReturn = Self.clamped(bermBowlReturn, to: Self.bermBowlReturnRange, fallback: Self.defaultBermBowlReturn)
         self.bermPocketReturn = Self.clamped(bermPocketReturn, to: Self.bermPocketReturnRange, fallback: Self.defaultBermPocketReturn)
         self.bermPump = Self.clamped(bermPump, to: Self.bermPumpRange, fallback: Self.defaultBermPump)
+        self.impactSoak = Self.clamped(impactSoak, to: Self.impactSoakRange, fallback: Self.defaultImpactSoak)
+        self.impactSoft = Self.clamped(impactSoft, to: Self.impactSoftRange, fallback: Self.defaultImpactSoft)
+        self.impactHard = Self.clamped(impactHard, to: Self.impactHardRange, fallback: Self.defaultImpactHard)
         self.shipWeight = shipWeight
         self.railHold = railHold
         self.railScrape = railScrape
@@ -317,7 +326,18 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let bermPocketReturnRange: ClosedRange<Double> = 0 ... 1
     /// Berm pump: 0.25 of the drop's work goes along the road.
     public static let defaultBermPump = 0.25
+    /// Impact soak (since sim 99): the most of the speed into a rail, a jump
+    /// face or a landing a hit soaks instead of bouncing back, reached by a
+    /// hard square hit; a glance or a soft touch keeps it all.
+    public static let defaultImpactSoak = 0.6
+    /// Speed into the wall under which a hit soaks nothing.
+    public static let defaultImpactSoft = 0.6
+    /// Speed into the wall from which a square hit soaks the most.
+    public static let defaultImpactHard = 3.0
     public static let bermPumpRange: ClosedRange<Double> = 0 ... 0.6
+    public static let impactSoakRange: ClosedRange<Double> = 0 ... 0.9
+    public static let impactSoftRange: ClosedRange<Double> = 0 ... 3
+    public static let impactHardRange: ClosedRange<Double> = 0.5 ... 8
     /// Berm width, share of the half road (Race Tuning shows half of it).
     public static let defaultBermBowlWidth = 1.0
     public static let bermBowlWidthRange: ClosedRange<Double> = 0.2 ... 2
@@ -395,6 +415,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.bermBowlReturn = Self.clamped(bermBowlReturn, to: Self.bermBowlReturnRange, fallback: Self.defaultBermBowlReturn)
         configuration.bermPocketReturn = Self.clamped(bermPocketReturn, to: Self.bermPocketReturnRange, fallback: Self.defaultBermPocketReturn)
         configuration.bermPump = Self.clamped(bermPump, to: Self.bermPumpRange, fallback: Self.defaultBermPump)
+        configuration.impactSoak = Self.clamped(impactSoak, to: Self.impactSoakRange, fallback: Self.defaultImpactSoak)
+        configuration.impactSoft = Self.clamped(impactSoft, to: Self.impactSoftRange, fallback: Self.defaultImpactSoft)
+        configuration.impactHard = Self.clamped(impactHard, to: Self.impactHardRange, fallback: Self.defaultImpactHard)
         configuration.shipWeight = shipWeight.isFinite ? min(max(shipWeight, 0.4), 3) : 1
         configuration.railHold = railHold
         configuration.railScrape = railScrape
@@ -468,6 +491,9 @@ public final class TrackTuningStore {
     public var bermBowlReturn: Double { didSet { defaults.set(bermBowlReturn, forKey: Keys.bermBowlReturn) } }
     public var bermPocketReturn: Double { didSet { defaults.set(bermPocketReturn, forKey: Keys.bermPocketReturn) } }
     public var bermPump: Double { didSet { defaults.set(bermPump, forKey: Keys.bermPump) } }
+    public var impactSoak: Double { didSet { defaults.set(impactSoak, forKey: Keys.impactSoak) } }
+    public var impactSoft: Double { didSet { defaults.set(impactSoft, forKey: Keys.impactSoft) } }
+    public var impactHard: Double { didSet { defaults.set(impactHard, forKey: Keys.impactHard) } }
     public var shipWeight: Double { didSet { defaults.set(shipWeight, forKey: Keys.shipWeight) } }
     public var railHold: Double { didSet { defaults.set(railHold, forKey: Keys.railHold) } }
     public var railScrape: Double { didSet { defaults.set(railScrape, forKey: Keys.railScrape) } }
@@ -529,6 +555,9 @@ public final class TrackTuningStore {
         static let bermBowlReturn = "warble.bermBowlReturn1"
         static let bermPocketReturn = "warble.bermPocketReturn1"
         static let bermPump = "warble.bermPump1"
+        static let impactSoak = "warble.impactSoak1"
+        static let impactSoft = "warble.impactSoft1"
+        static let impactHard = "warble.impactHard1"
         static let shipWeight = "warble.shipWeight1"
         static let railHold = "warble.railHold1"
         static let railScrape = "warble.railScrape2"
@@ -594,6 +623,9 @@ public final class TrackTuningStore {
         bermBowlReturn = TrackTuningSnapshot.clamped(read(Keys.bermBowlReturn, fallback.bermBowlReturn), to: TrackTuningSnapshot.bermBowlReturnRange, fallback: fallback.bermBowlReturn)
         bermPocketReturn = TrackTuningSnapshot.clamped(read(Keys.bermPocketReturn, fallback.bermPocketReturn), to: TrackTuningSnapshot.bermPocketReturnRange, fallback: fallback.bermPocketReturn)
         bermPump = TrackTuningSnapshot.clamped(read(Keys.bermPump, fallback.bermPump), to: TrackTuningSnapshot.bermPumpRange, fallback: fallback.bermPump)
+        impactSoak = TrackTuningSnapshot.clamped(read(Keys.impactSoak, fallback.impactSoak), to: TrackTuningSnapshot.impactSoakRange, fallback: fallback.impactSoak)
+        impactSoft = TrackTuningSnapshot.clamped(read(Keys.impactSoft, fallback.impactSoft), to: TrackTuningSnapshot.impactSoftRange, fallback: fallback.impactSoft)
+        impactHard = TrackTuningSnapshot.clamped(read(Keys.impactHard, fallback.impactHard), to: TrackTuningSnapshot.impactHardRange, fallback: fallback.impactHard)
         shipWeight = read(Keys.shipWeight, fallback.shipWeight)
         railHold = read(Keys.railHold, fallback.railHold)
         railScrape = read(Keys.railScrape, fallback.railScrape)
@@ -654,6 +686,9 @@ public final class TrackTuningStore {
             bermBowlReturn: bermBowlReturn,
             bermPocketReturn: bermPocketReturn,
             bermPump: bermPump,
+            impactSoak: impactSoak,
+            impactSoft: impactSoft,
+            impactHard: impactHard,
             shipWeight: shipWeight,
             railHold: railHold,
             railScrape: railScrape,
@@ -715,6 +750,9 @@ public final class TrackTuningStore {
         bermBowlReturn = fallback.bermBowlReturn
         bermPocketReturn = fallback.bermPocketReturn
         bermPump = fallback.bermPump
+        impactSoak = fallback.impactSoak
+        impactSoft = fallback.impactSoft
+        impactHard = fallback.impactHard
         shipWeight = fallback.shipWeight
         railHold = fallback.railHold
         railScrape = fallback.railScrape
