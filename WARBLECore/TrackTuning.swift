@@ -109,6 +109,15 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// How far off the curve a ship still counts as flying it
     /// (`TrackConfiguration.tossCurveReach`); 0 is off.
     public var jumpGuidanceReach: Double
+    /// Hull repair (Ian 2026-12-14). Shares of a full hull; each is off at 0.
+    /// Restored at the start of every race after the first of a series.
+    public var repairPerRace: Double
+    /// A hull never starts a race with less health than this.
+    public var startHealthFloor: Double
+    /// Restored each lap, at the start line.
+    public var lapRepair: Double
+    /// Restored per second after `TrackConfiguration.selfRepairDelay` clean seconds.
+    public var selfRepairRate: Double
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -164,7 +173,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         raceSpeed: Double = TrackTuningSnapshot.defaultRaceSpeed,
         sprintStraights: Bool = true,
         jumpGuidance: Double = TrackTuningSnapshot.defaultJumpGuidance,
-        jumpGuidanceReach: Double = TrackTuningSnapshot.defaultJumpGuidanceReach
+        jumpGuidanceReach: Double = TrackTuningSnapshot.defaultJumpGuidanceReach,
+        repairPerRace: Double = TrackTuningSnapshot.defaultRepairPerRace,
+        startHealthFloor: Double = TrackTuningSnapshot.defaultStartHealthFloor,
+        lapRepair: Double = TrackTuningSnapshot.defaultLapRepair,
+        selfRepairRate: Double = TrackTuningSnapshot.defaultSelfRepairRate
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -214,7 +227,25 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.sprintStraights = sprintStraights
         self.jumpGuidance = Self.clampedJumpGuidance(jumpGuidance)
         self.jumpGuidanceReach = Self.clampedJumpGuidanceReach(jumpGuidanceReach)
+        self.repairPerRace = Self.clamped(repairPerRace, to: Self.repairPerRaceRange, fallback: Self.defaultRepairPerRace)
+        self.startHealthFloor = Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor)
+        self.lapRepair = Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair)
+        self.selfRepairRate = Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate)
     }
+
+    /// Hull repair defaults. Ian (2026-12-14, later the same day): "I don't
+    /// want the health to completely regenerate. I just want it to
+    /// regenerate." A race tops the hull up by 15% and no more (no floor), a
+    /// lap mends 2%, and self-repair is off. The earlier defaults (25%, floor
+    /// 50%, 10% a lap, 1%/s) live only on this branch, never released.
+    public static let defaultRepairPerRace = 0.15
+    public static let repairPerRaceRange: ClosedRange<Double> = 0 ... 1
+    public static let defaultStartHealthFloor = 0.0
+    public static let startHealthFloorRange: ClosedRange<Double> = 0 ... 1
+    public static let defaultLapRepair = 0.02
+    public static let lapRepairRange: ClosedRange<Double> = 0 ... 0.5
+    public static let defaultSelfRepairRate = 0.0
+    public static let selfRepairRateRange: ClosedRange<Double> = 0 ... 0.05
 
     /// A light pull along a jump's curve. 14 (build 150) dragged ships into
     /// the far wall; 1.5 keeps race times within about 5% of build 149.
@@ -332,6 +363,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         // Rides the host's tuning online, like the race speed.
         configuration.tossCurveYaw = Self.clampedJumpGuidance(jumpGuidance)
         configuration.tossCurveReach = Self.clampedJumpGuidanceReach(jumpGuidanceReach)
+        // Repair means nothing with hull damage off. Online every board runs
+        // the defaults (`OnlineSeating.raceTuning`), so host and guest agree.
+        configuration.repairPerRace = hullDamage ? Self.clamped(repairPerRace, to: Self.repairPerRaceRange, fallback: Self.defaultRepairPerRace) : 0
+        configuration.startHealthFloor = hullDamage ? Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor) : 0
+        configuration.lapRepair = hullDamage ? Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair) : 0
+        configuration.selfRepairRate = hullDamage ? Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate) : 0
         return configuration
     }
 }
@@ -390,6 +427,10 @@ public final class TrackTuningStore {
     public var sprintStraights: Bool { didSet { defaults.set(sprintStraights, forKey: Keys.sprintStraights) } }
     public var jumpGuidance: Double { didSet { defaults.set(jumpGuidance, forKey: Keys.jumpGuidance) } }
     public var jumpGuidanceReach: Double { didSet { defaults.set(jumpGuidanceReach, forKey: Keys.jumpGuidanceReach) } }
+    public var repairPerRace: Double { didSet { defaults.set(repairPerRace, forKey: Keys.repairPerRace) } }
+    public var startHealthFloor: Double { didSet { defaults.set(startHealthFloor, forKey: Keys.startHealthFloor) } }
+    public var lapRepair: Double { didSet { defaults.set(lapRepair, forKey: Keys.lapRepair) } }
+    public var selfRepairRate: Double { didSet { defaults.set(selfRepairRate, forKey: Keys.selfRepairRate) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -442,6 +483,10 @@ public final class TrackTuningStore {
         static let sprintStraights = "warble.sprintStraights1"
         static let jumpGuidance = "warble.jumpGuidance1"
         static let jumpGuidanceReach = "warble.jumpGuidanceReach1"
+        static let repairPerRace = "warble.repairPerRace2"
+        static let startHealthFloor = "warble.startHealthFloor2"
+        static let lapRepair = "warble.lapRepair2"
+        static let selfRepairRate = "warble.selfRepairRate2"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -499,6 +544,10 @@ public final class TrackTuningStore {
         sprintStraights = defaults.object(forKey: Keys.sprintStraights) as? Bool ?? fallback.sprintStraights
         jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(read(Keys.jumpGuidance, fallback.jumpGuidance))
         jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(read(Keys.jumpGuidanceReach, fallback.jumpGuidanceReach))
+        repairPerRace = TrackTuningSnapshot.clamped(read(Keys.repairPerRace, fallback.repairPerRace), to: TrackTuningSnapshot.repairPerRaceRange, fallback: fallback.repairPerRace)
+        startHealthFloor = TrackTuningSnapshot.clamped(read(Keys.startHealthFloor, fallback.startHealthFloor), to: TrackTuningSnapshot.startHealthFloorRange, fallback: fallback.startHealthFloor)
+        lapRepair = TrackTuningSnapshot.clamped(read(Keys.lapRepair, fallback.lapRepair), to: TrackTuningSnapshot.lapRepairRange, fallback: fallback.lapRepair)
+        selfRepairRate = TrackTuningSnapshot.clamped(read(Keys.selfRepairRate, fallback.selfRepairRate), to: TrackTuningSnapshot.selfRepairRateRange, fallback: fallback.selfRepairRate)
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -550,7 +599,11 @@ public final class TrackTuningStore {
             raceSpeed: raceSpeed,
             sprintStraights: sprintStraights,
             jumpGuidance: jumpGuidance,
-            jumpGuidanceReach: jumpGuidanceReach
+            jumpGuidanceReach: jumpGuidanceReach,
+            repairPerRace: repairPerRace,
+            startHealthFloor: startHealthFloor,
+            lapRepair: lapRepair,
+            selfRepairRate: selfRepairRate
         )
     }
 
@@ -604,5 +657,9 @@ public final class TrackTuningStore {
         sprintStraights = fallback.sprintStraights
         jumpGuidance = fallback.jumpGuidance
         jumpGuidanceReach = fallback.jumpGuidanceReach
+        repairPerRace = fallback.repairPerRace
+        startHealthFloor = fallback.startHealthFloor
+        lapRepair = fallback.lapRepair
+        selfRepairRate = fallback.selfRepairRate
     }
 }

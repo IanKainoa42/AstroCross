@@ -221,6 +221,43 @@ struct RaceTuningView: View {
                         .accessibilityIdentifier("jump-guidance-reach-slider")
                     }
                 }
+                GroupBox("Hull repair") {
+                    VStack(spacing: 14) {
+                        TuningSlider(
+                            title: "Repair each race",
+                            value: $tuning.repairPerRace,
+                            range: TrackTuningSnapshot.repairPerRaceRange,
+                            step: 0.05,
+                            readout: { "+\(Int(($0 * 100).rounded()))%" },
+                            detail: "Hull restored at the start of every race after the first of a series."
+                        )
+                        TuningSlider(
+                            title: "Starting hull floor",
+                            value: $tuning.startHealthFloor,
+                            range: TrackTuningSnapshot.startHealthFloorRange,
+                            step: 0.05,
+                            readout: { "\(Int(($0 * 100).rounded()))%" },
+                            detail: "No ship starts a race with less hull than this, so a worn one does not blow up on its first touch after the green."
+                        )
+                        TuningSlider(
+                            title: "Repair each lap",
+                            value: $tuning.lapRepair,
+                            range: TrackTuningSnapshot.lapRepairRange,
+                            step: 0.01,
+                            readout: { "+\(Int(($0 * 100).rounded()))%" },
+                            detail: "Hull restored each time a ship crosses the start line to finish a lap."
+                        )
+                        TuningSlider(
+                            title: "Self-repair",
+                            value: $tuning.selfRepairRate,
+                            range: TrackTuningSnapshot.selfRepairRateRange,
+                            step: 0.002,
+                            readout: { String(format: "%.1f%%/s", $0 * 100) },
+                            detail: "Hull knit back each second once a ship has gone four seconds without taking damage. Online every board uses the standard values."
+                        )
+                    }
+                    .disabled(!tuning.hullDamage)
+                }
                 GroupBox("Slow motion") {
                     VStack(spacing: 14) {
                         TuningSlider(
@@ -265,7 +302,7 @@ struct RaceTuningView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("hull-damage-toggle")
                         Group {
-                            TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01, detail: "Hull lost on each nose-first hit. Hull never heals before the flag.")
+                            TuningSlider(title: "Damage per hit", value: $tuning.damagePerHit, range: 0 ... 0.8, step: 0.01, detail: "Hull lost on each nose-first hit. Hull repairs are under Hull repair, below.")
                             Toggle("Wreck at 100% hull damage", isOn: $tuning.wreckAtFullDamage)
                                 .tint(.orange)
                                 .accessibilityIdentifier("wreck-at-full-toggle")
@@ -286,9 +323,8 @@ struct RaceTuningView: View {
                 zero is pure ice, and the tail always hangs out further than \
                 the nose. A glance settles you onto the rail and turns your nose with it, for \
                 free; kickers still throw you across. With hull damage \
-                on, nose-first hits cost hull, and hull never heals before the \
-                flag: each one takes thrust and steering further toward the wreck \
-                floor. Turn rate is how fast every ship swings its nose. Rails \
+                on, nose-first hits cost hull: each one takes thrust and steering \
+                further toward the wreck floor, until a repair (below) mends it. Turn rate is how fast every ship swings its nose. Rails \
                 only bend outward, harder the faster and squarer the hit, never \
                 more than most of a hull.
                 """)

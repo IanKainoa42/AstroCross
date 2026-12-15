@@ -34,6 +34,12 @@ struct TrackView: View {
     @State private var overviewOn = false
     @State private var hullDamageFlash = false
     @State private var lastHullDamage = 0.0
+    /// The pit stop's repair reads as the bar filling during the lights:
+    /// the bar holds the carried wear until this flips.
+    @State private var startRepairApplied = true
+    @State private var repairToast: Double?
+    @State private var hullMending = false
+    @State private var mendGeneration = 0
 
     init(
         tuning: TrackTuningStore,
@@ -111,11 +117,19 @@ struct TrackView: View {
                     // slider's knob, and inset by the safe area a second time
                     // (the stack is already inside it) it straddled the pad's
                     // inner edge on the Duo's outer screen.
-                    ThinEdgeHullMeter(damage: session.playerDamage, flash: hullDamageFlash)
+                    ThinEdgeHullMeter(damage: shownHullDamage, flash: hullDamageFlash, mending: hullMending)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(.leading, 18)
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)
+                    if let restored = repairToast {
+                        RepairToast(restored: restored)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .padding(.leading, 18)
+                            .padding(.top, hudBottom + 10 + 176)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
                 }
 
                 FlipMeter(charge: session.flipCharge, ready: session.flipReady)
@@ -299,7 +313,36 @@ struct TrackView: View {
             .onChange(of: scenePhase) { _, phase in
                 session.setApplicationActive(phase == .active)
             }
-            .onChange(of: session.playerDamage) { _, damage in
+            .onChange(of: session.startRepair, initial: true) { _, repair in
+                guard let repair else { startRepairApplied = true; return }
+                // Show the wear the hull came in with, say what the pit stop
+                // did, then let the bar fill to what it starts with.
+                startRepairApplied = false
+                showRepaired(repair.restored, holdSeconds: 2.4)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(900))
+                    startRepairApplied = true
+                    hullMending = true
+                    FeedbackCenter.shared.tap()
+                    try? await Task.sleep(for: .milliseconds(1300))
+                    hullMending = false
+                }
+            }
+            .onChange(of: session.playerDamage) { old, damage in
+                // Hull coming back: a lap's repair lands in one step, a quiet
+                // spell's creeps. Either way the bar glows green while it fills.
+                if damage < old - 0.0005, session.phase != .countdown {
+                    // A lap's repair (2% by default) is worth saying; a quiet
+                    // spell's creep (a fraction of a percent a frame) is not.
+                    if old - damage >= 0.015 { showRepaired(old - damage, holdSeconds: 1.6) }
+                    mendGeneration += 1
+                    let generation = mendGeneration
+                    hullMending = true
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(1400))
+                        if generation == mendGeneration { hullMending = false }
+                    }
+                }
                 if damage < lastHullDamage { lastHullDamage = damage }
                 guard damage > lastHullDamage + 0.004 else { return }
                 lastHullDamage = damage
@@ -422,6 +465,21 @@ struct TrackView: View {
             bottom: 6,
             right: phone ? max(geometry.safeAreaInsets.trailing, window.maxX - arena.maxX) : geometry.safeAreaInsets.trailing
         )
+    }
+
+    /// The wear the bar shows: what the hull carried in until the pit stop's
+    /// repair is revealed, then the live figure.
+    private var shownHullDamage: Double {
+        if !startRepairApplied, let repair = session.startRepair { return repair.before }
+        return session.playerDamage
+    }
+
+    private func showRepaired(_ restored: Double, holdSeconds: Double) {
+        withAnimation(.spring(duration: 0.35)) { repairToast = restored }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(holdSeconds))
+            withAnimation(.easeIn(duration: 0.3)) { repairToast = nil }
+        }
     }
 
     /// Untouched sliders just resume; changing physics updates live; changing track or grid restarts.

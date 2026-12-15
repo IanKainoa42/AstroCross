@@ -32,6 +32,9 @@ final class TrackSession {
     private(set) var weaponsColdFirstLap = false
     private(set) var ropeAttached = false
     private(set) var playerDamage = 0.0
+    /// What the pit stop before this race did for the pilot's hull, for the
+    /// "REPAIRED" readout; nil when nothing was carried in or nothing mended.
+    private(set) var startRepair: HullRepair?
     /// How far round the pilot's counter-turn flip is wound (0...1, in
     /// twentieths), and whether a burst is charged waiting for a gas press.
     private(set) var flipCharge = 0.0
@@ -264,6 +267,7 @@ final class TrackSession {
             damage: online?.series.damage
         )
         self.engine = engine
+        startRepair = HullRepair(carried: online?.series.damage, cars: engine.state.cars, seat: seat)
         soloSeries = GrandPrix(
             rounds: online == nil ? tuning.races : 1,
             cars: engine.state.cars.count,
@@ -668,6 +672,7 @@ final class TrackSession {
             startHold: TrackEngine.randomStartHold(),
             damage: soloSeries.damage
         )
+        startRepair = HullRepair(carried: soloSeries.damage, cars: engine.state.cars, seat: 0)
         scores = LeaderboardTracker()
         state = engine.state
         syncViewState()
@@ -1670,5 +1675,24 @@ final class TrackSession {
                 }
             }
         }
+    }
+}
+
+/// A hull's wear going into a race and coming out of the pit stop: what the
+/// pilot sees as "+25% REPAIRED" and the bar filling during the lights.
+struct HullRepair: Equatable {
+    /// Wear (0...1) the hull carried in, and the wear it started with.
+    let before: Double
+    let after: Double
+    /// Hull restored, as a share of a full hull.
+    var restored: Double { before - after }
+
+    init?(carried: [Double]?, cars: [CarState], seat: Int) {
+        guard let carried, carried.indices.contains(seat), cars.indices.contains(seat) else { return nil }
+        let before = min(1, max(0, carried[seat]))
+        let after = cars[seat].damage
+        guard before - after >= 0.005 else { return nil }
+        self.before = before
+        self.after = after
     }
 }

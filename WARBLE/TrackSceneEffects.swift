@@ -560,6 +560,47 @@ extension TrackScene {
         bolt.run(.sequence([.fadeOut(withDuration: 0.12), .removeFromParent()]))
     }
 
+    static let mendColor = SKColor(red: 0.25, green: 1, blue: 0.5, alpha: 1)
+
+    /// Repair: a green ring swells off the hull and a plus lifts away from
+    /// it. `big` is a lap's repair, a wider ring with three more plusses.
+    /// Rare (a lap, or about each point of hull a quiet spell returns), so
+    /// the nodes are made and dropped rather than pooled.
+    func mend(at position: CGPoint, radius: CGFloat, big: Bool) {
+        let ring = SKShapeNode(circleOfRadius: radius * 1.1)
+        ring.strokeColor = Self.mendColor
+        ring.lineWidth = big ? 2.4 : 1.6
+        ring.fillColor = Self.mendColor.withAlphaComponent(big ? 0.18 : 0.1)
+        ring.glowWidth = big ? 5 : 2
+        ring.position = position
+        effectLayer.addChild(ring)
+        ring.run(.sequence([
+            .group([.scale(to: big ? 2.8 : 1.9, duration: 0.55), .fadeOut(withDuration: 0.55)]),
+            .removeFromParent(),
+        ]))
+        let plus = CGMutablePath()
+        let arm = radius * 0.34
+        plus.move(to: CGPoint(x: -arm, y: 0)); plus.addLine(to: CGPoint(x: arm, y: 0))
+        plus.move(to: CGPoint(x: 0, y: -arm)); plus.addLine(to: CGPoint(x: 0, y: arm))
+        for index in 0 ..< (big ? 4 : 1) {
+            let sparkle = SKShapeNode(path: plus)
+            sparkle.strokeColor = Self.mendColor
+            sparkle.lineWidth = big ? 2.2 : 1.8
+            sparkle.lineCap = .round
+            sparkle.glowWidth = 2
+            let spread = big ? CGFloat(index) - 1.5 : 0
+            sparkle.position = CGPoint(x: position.x + spread * radius * 0.7, y: position.y)
+            effectLayer.addChild(sparkle)
+            sparkle.run(.sequence([
+                .group([
+                    .moveBy(x: spread * radius * 0.4, y: radius * (2.2 + 0.4 * CGFloat(index % 2)), duration: 0.8),
+                    .fadeOut(withDuration: 0.8),
+                ]),
+                .removeFromParent(),
+            ]))
+        }
+    }
+
     /// A smoke puff from the pool; every ship is the same size, so one
     /// circle serves them all and no puff is ever shaped twice.
     func smoke(at position: CGPoint, radius: CGFloat) {
