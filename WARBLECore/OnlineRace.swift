@@ -168,11 +168,13 @@ public enum OnlineSeating {
         // The host's jump guidance: a guest steers its own prediction with it.
         race.jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(tuning.jumpGuidance)
         race.jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(tuning.jumpGuidanceReach)
-        // The host's berm bowl (curve, speed, squish): the guest's prediction
+        // The host's berm bowl (curve, speed, squish, carve, rebound): the guest's prediction
         // rides the same face.
         race.bermBowlCurve = TrackTuningSnapshot.clamped(tuning.bermBowlCurve, to: TrackTuningSnapshot.bermBowlCurveRange, fallback: TrackTuningSnapshot.defaultBermBowlCurve)
         race.bermBowlSpeed = TrackTuningSnapshot.clamped(tuning.bermBowlSpeed, to: TrackTuningSnapshot.bermBowlSpeedRange, fallback: TrackTuningSnapshot.defaultBermBowlSpeed)
         race.bermSquish = TrackTuningSnapshot.clamped(tuning.bermSquish, to: TrackTuningSnapshot.bermSquishRange, fallback: TrackTuningSnapshot.defaultBermSquish)
+        race.bermBowlCarve = TrackTuningSnapshot.clamped(tuning.bermBowlCarve, to: TrackTuningSnapshot.bermBowlCarveRange, fallback: TrackTuningSnapshot.defaultBermBowlCarve)
+        race.bermBowlReturn = TrackTuningSnapshot.clamped(tuning.bermBowlReturn, to: TrackTuningSnapshot.bermBowlReturnRange, fallback: TrackTuningSnapshot.defaultBermBowlReturn)
         let seats = max(pilots, onlineField)
         race.rivalCount = seats - 1
         return race

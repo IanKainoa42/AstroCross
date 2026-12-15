@@ -100,7 +100,7 @@ import Testing
     static let sharedFromHost: Set<String> = [
         "trackID", "laps", "races", "shipScale", "terminalSpeed", "crashOutMode", "crashOutWallSpeed",
         "crashOutShipSpeed", "raceSpeed", "sprintStraights", "jumpGuidance", "jumpGuidanceReach",
-        "bermBowlCurve", "bermBowlSpeed", "bermSquish",
+        "bermBowlCurve", "bermBowlSpeed", "bermSquish", "bermBowlCarve", "bermBowlReturn",
         // Set by the match, never by the host's sliders.
         "rivalCount", "onlineFrameRate",
     ]
@@ -128,6 +128,8 @@ import Testing
         host.bermBowlCurve = 2
         host.bermBowlSpeed = 3
         host.bermSquish = 0.4
+        host.bermBowlCarve = 9
+        host.bermBowlReturn = 0.8
         host.terminalSpeed = 0.8
         host.raceSpeed = 0.9
         let race = OnlineSeating.raceTuning(host, pilots: 2)
@@ -136,6 +138,8 @@ import Testing
         #expect(race.bermBowlCurve == 2)
         #expect(race.bermBowlSpeed == 3)
         #expect(race.bermSquish == 0.4)
+        #expect(race.bermBowlCarve == 9)
+        #expect(race.bermBowlReturn == 0.8)
         #expect(race.terminalSpeed == 0.8)
         #expect(race.raceSpeed == 0.9)
     }

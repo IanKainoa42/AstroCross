@@ -169,7 +169,7 @@ import simd
         return (peak, squish, rebound, speedIn, race.state.player.speed, rail)
     }
 
-    @Test("Squish: loading into the top compresses (speed toward the rail soaks, the hull squashes), then springs back out")
+    @Test("Squish: loading into the top compresses (speed toward the rail soaks, the hull squashes), then lets go along the berm")
     func squishCompressesAndRebounds() {
         let soft = Self.stuff(configuration: Self.configuration { $0.bermSquish = 1 })
         let hard = Self.stuff(configuration: Self.configuration { $0.bermSquish = 0 })
@@ -177,8 +177,10 @@ import simd
         #expect(soft.peak < hard.peak - 0.02, "soft peak \(soft.peak) vs hard \(hard.peak)")
         #expect(soft.squish > 0.3, "the hull must visibly squash (\(soft.squish))")
         #expect(hard.squish == 0)
-        // Rebound: it comes back off the face heading into the road.
-        #expect(soft.rebound > 1, "the ship must spring back toward the road (inward \(soft.rebound))")
+        // Release: it comes back down off the face carved along the berm, never
+        // flung back across the road (build 159 sprang it out at 1+, Ian
+        // 2026-12-14: "the turns... are real weird"; see BermCarveTests).
+        #expect(soft.rebound < 0.8, "the ship was flung back toward the road (inward \(soft.rebound))")
         #expect(soft.rail == 0)
         // The release redirects; it never adds speed.
         #expect(soft.speedOut <= soft.speedIn + 1e-6, "squish added speed: \(soft.speedIn) -> \(soft.speedOut)")

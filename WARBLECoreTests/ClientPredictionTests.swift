@@ -1083,8 +1083,15 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         // that the guest wrecks where the host does, not where the limit sits.
         // The berm cushion (wire v79) keeps the scripted lap off oval's rail
         // entirely, so it is off here; `bermCushionsTheHit` pins the cushion.
+        // So does the carved bowl (sim v97): the scripted lap rides it round,
+        // so this flies build 159's bouncing bowl; BermCarveTests pins the carve.
         tuning.crashOutWallSpeed = 1.0
-        var table = Table(tuning: tuning, delay: 12) { $0.bermCushionDepth = 0 }
+        var table = Table(tuning: tuning, delay: 12) {
+            $0.bermCushionDepth = 0
+            $0.bermBowlCarve = 0
+            $0.bermBowlReturn = 1
+            $0.bermSquishKick = 0.6
+        }
         table.pilot = lapper(tuning)
         table.host.state.elapsed = 10
         table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)

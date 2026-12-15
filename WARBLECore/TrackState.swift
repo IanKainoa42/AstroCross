@@ -502,7 +502,23 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// How fast (1/s, full squish at the lip) loading soaks speed toward the rail.
     public var bermSquishSoak = 14.0
     /// The release: extra push back down the face, as a share of the lip's pull.
-    public var bermSquishKick = 0.6
+    /// 0 since build 160: build 159's 0.6 flung a ship back across the road
+    /// off every outside berm (Ian 2026-12-14: "the turns... are real weird").
+    public var bermSquishKick = 0.0
+    /// Carve (1/s at the lip, scaled by height): travel coming back down the
+    /// bowl's face is turned along the berm instead of back across the road,
+    /// speed kept. The bowl alone is a spring: a ship that climbs it with
+    /// 2 of sideways speed came straight back off it with 2 the other way
+    /// (build 159), so every corner threw the ship at the inside rail. 0 is
+    /// build 159's bounce. Race Tuning "Berm carve".
+    public var bermBowlCarve = 30.0
+    /// Rebound: the share of the bowl's push a ship already heading back
+    /// down the face still gets. 1 hands back every bit of the climb and
+    /// more: a ship carried to the top by a rail, or onto a berm as it ramps
+    /// in, never paid the climb, and the drop launched it (1.35 -> 3.2 in a
+    /// third of a second on build 159). 0.5 since build 160. Race Tuning
+    /// "Berm rebound".
+    public var bermBowlReturn = 0.5
     /// The inside (cyan) berm is a rut (Ian 2026-12-07: "ruts that you can
     /// just pin... you still should be able to pop out"). A ship sinks into
     /// its groove from any angle and settles onto the line without losing
