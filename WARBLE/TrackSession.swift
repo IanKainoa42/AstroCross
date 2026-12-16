@@ -1344,7 +1344,14 @@ final class TrackSession {
             scene.present(own)
             announce(own)
         }
-        guard let hostState else { return }
+        guard let hostState else {
+            // The host holds tick zero until we report ready. Keep baking
+            // the initial grid in batches while no race snapshots arrive.
+            if !scene.paintReady {
+                phaseClock.measure(.scene) { scene.render() }
+            }
+            return
+        }
         phaseClock.begin(.smooth)
         smoothing.decay(dt: elapsed)
         smoothing.renderDelay = RaceSmoothing.baseDelay(jitterMilliseconds: online?.roundTrip.jitterMilliseconds ?? 0)

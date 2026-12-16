@@ -1080,8 +1080,6 @@ extension TrackScene {
         let lineJoin: CGLineJoin
     }
 
-    static let bakesPerFrame = 3
-
     /// Every chunk's still paint is on the glass: nothing waiting to bake.
     var paintReady: Bool {
         isBuilt && chunks.allSatisfy { $0.paintings.allSatisfy(\.painted) }
@@ -1106,7 +1104,10 @@ extension TrackScene {
             }
         }
         let scale = displayScale
-        for (index, painting) in due.prefix(Self.bakesPerFrame) {
+        let budget = TrackReveal.paintBudget(
+            initialLayers: chunks.count * chunks[0].paintings.count, coverUp: coverUp
+        )
+        for (index, painting) in due.prefix(budget) {
             bake(painting, scale: scale)
             bakeCursor = (index + 1) % chunks.count
         }

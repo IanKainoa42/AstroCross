@@ -6,6 +6,18 @@ import Testing
 /// 2026-12-16): the host gate, its timeout, the guest's reports, and the
 /// cover rule for a scene built after the green.
 @Suite("Load gate") struct LoadGateTests {
+    @Test func longTracksQueueBeforeTimeoutEvenAtThirtyFPS() {
+        // Itzakadoozie has 12,672 samples, 24 per chunk, three layers each.
+        let layers = 528 * 3
+        let budget = TrackReveal.paintBudget(initialLayers: layers, coverUp: true)
+        let frames = (layers + budget - 1) / budget
+        #expect(frames <= 120)
+        #expect(Double(frames) / 30 < LoadGate.timeoutSeconds)
+        #expect(TrackReveal.paintBudget(initialLayers: layers, coverUp: false) == 3)
+        #expect(TrackReveal.paintBudget(initialLayers: 96, coverUp: true) == 3)
+        #expect(TrackReveal.paintBudget(initialLayers: 10000, coverUp: true) == 18)
+    }
+
     @Test func theHostHoldsUntilItHasPaintedAndEveryPilotHasLoaded() {
         var gate = LoadGate(startedAt: 100)
         let pilots: Set<String> = ["G:a", "G:b"]

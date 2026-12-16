@@ -75,6 +75,14 @@ public struct LoadedReport: Sendable, Equatable {
 
 /// When the race scene shows its track, ships and effects.
 public enum TrackReveal {
+    /// While the loading cover is up, aim to queue the initial track in
+    /// 120 frames even on long courses. Bound the work per frame and keep
+    /// the smaller redraw budget during play.
+    public static func paintBudget(initialLayers: Int, coverUp: Bool) -> Int {
+        guard coverUp else { return 3 }
+        return min(18, max(3, (initialLayers + 119) / 120))
+    }
+
     /// Hide the layers as a build begins: a race's first build always,
     /// whatever the phase (a scene built after the green used to show ships
     /// and smoke over a blank track), and any rebuild during the lights.
