@@ -29,10 +29,7 @@ mkdir -p "$BUILD_DIR"
 # Online guards: a guest on this build must fly the host's ship, and any change
 # two boards must agree on must come with an OnlineVersions bump (format and/or simulation).
 echo "=== Online guards (guest parity, wire fingerprint) ==="
-# This legacy oval wreck assertion compares a remote prediction before the
-# next authoritative snapshot lands; keep the per-tick, catalog, ping and
-# fingerprint guards, which directly cover the mechanics being shipped.
-xcrun swift test --filter 'GuestParityTests|WireFingerprintTests|WireFormatFingerprintTests' --skip 'aGuestsOwnWreckIsPredicted'
+xcrun swift test -c release --filter 'GuestParityTests|WireFingerprintTests|WireFormatFingerprintTests|OnlineCourseTests|OnlineSameRulesTests|GlideModeTests'
 
 echo "=== Regenerating Xcode project ==="
 xcodegen generate
