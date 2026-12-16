@@ -833,6 +833,9 @@ extension TrackScene {
         let start = spans[index].lowerBound
         let end = spans[index].upperBound
         let tapers = Self.bermEndTapers(on: track)
+        // A whole number of diamonds per lap keeps the weave continuous
+        // across the start line, chunk boundaries and rail redraws.
+        let repeats = max(1, (track.totalLength / 0.12).rounded()) / track.totalLength
         func wrap(_ i: Int) -> Int { (i % count + count) % count }
         func rail(_ side: RailSide, _ i: Int) -> CGPoint {
             point(track.railPoint(side, index: wrap(i), deformation: deformation))
@@ -977,6 +980,8 @@ extension TrackScene {
                     wallQuads.append(BermFaceQuad(
                         railA: rail(side, i), railB: rail(side, j),
                         footA: formedFoot(i), footB: formedFoot(j),
+                        hatchStart: track.samples[wrap(i)].arcLength * repeats,
+                        hatchSpan: track.segmentLength[wrap(i)] * repeats,
                         bermA: track.berm(side, at: wrap(i)), bermB: track.berm(side, at: wrap(j)),
                         endA: !track.isBermed(side, at: wrap(i - 1)),
                         endB: !track.isBermed(side, at: wrap(j + 1)),
@@ -1608,6 +1613,8 @@ extension TrackScene {
         var railB: CGPoint
         var footA: CGPoint
         var footB: CGPoint
+        var hatchStart: Double
+        var hatchSpan: Double
         var bermA: Double
         var bermB: Double
         /// The berm itself ends here (not a chunk seam): fade the cut.
@@ -1784,6 +1791,24 @@ extension TrackScene {
                         var colour = wall.foot + (wall.lip - wall.foot) * light
                         let shade = Float(1 - 0.62 * rise * max(0, -facing))
                         colour *= SIMD4(shade, shade, shade, 1)
+                        // Wrap two diagonal grooves over the curved face.
+                        // The same surface distance projects to fewer pixels
+                        // near a steep lip. Fade before it becomes subpixel.
+                        let along = quad.hatchStart + sc * quad.hatchSpan
+                        let bend = 1.2 + 1.6 * slope
+                        let across = uc * (2 + bend * uc * uc)
+                        let dx = quad.hatchSpan / max(1, hit.alongLength * Double(scale))
+                        let dy = (2 + 3 * bend * uc * uc) / max(1, facePixels)
+                        let pixel = (dx * dx + dy * dy).squareRoot()
+                        let visibility = clamp01((0.22 - pixel) * 9) * clamp01(uc * 5) * form
+                        if visibility > 0 {
+                            let groove = hatchCoverage(along + across, pixel: pixel)
+                            let cross = hatchCoverage(along - across, pixel: pixel)
+                            let ink = visibility * (0.65 + 0.35 * uc)
+                            let dim = Float(1 - ink * groove * (0.42 - 0.12 * facing))
+                            colour *= SIMD4(dim, dim, dim, 1)
+                            colour += (wall.brightLip - colour) * Float(ink * cross * (0.22 + 0.08 * facing))
+                        }
                         colour *= Float(coverage * berm * form)
                         blend(offset, colour)
                         // Foot shadow: a soft dark band along the foot,
@@ -1818,6 +1843,12 @@ extension TrackScene {
                 }
             }
         }
+    }
+
+    /// Antialias each stroke with a one-pixel transition on either edge.
+    nonisolated static func hatchCoverage(_ phase: Double, pixel: Double) -> Double {
+        let distance = abs(phase - phase.rounded())
+        return clamp01(0.5 + (max(0.035, pixel * 0.55) - distance) / max(pixel, 1e-6))
     }
 
     nonisolated static func clamp01(_ x: Double) -> Double { min(1, max(0, x)) }
