@@ -927,8 +927,8 @@ extension TrackGeometry {
             }
             guard strength > 0 else { continue }
             let landing = sampleAtLaid(to.at)
-            // The lip is the face on the way out of the pocket, not the
-            // trough. A ship in the bottom rides the berm; it leaves at the crest.
+            // The toss lives on the exit face, not the trough. The line
+            // leaves that face short of the crest (`faceLaunchIndex`).
             let lipFrom = from.at + half * 0.35
             let lipTo = from.at + half + bermLead
             for index in 0 ..< count {

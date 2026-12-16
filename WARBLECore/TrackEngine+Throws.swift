@@ -153,7 +153,8 @@ extension TrackEngine {
                 .compactMap({ track.toss[$0 % track.samples.count] }).first(where: { $0.ride && $0.side == cutout.side }) else { return nil }
             let pin = TrackGeometry.RhythmPocket(rhythm: -1, pocket: number, side: cutout.side, sampleIndex: cutout.peak)
             let next = TrackGeometry.RhythmPocket(rhythm: -1, pocket: number + 1, side: toss.landingSide, sampleIndex: toss.landing)
-            return tossFlight(on: track, from: pin, to: next)
+            let exit = faceLaunchIndex(on: track, side: cutout.side, near: cutout.peak, speed: TrackConfiguration().cruiseSpeed)
+            return coastingThrowFlight(on: track, from: pin, to: next, toss: toss, launchIndex: exit)
         }
     }
 
@@ -265,7 +266,7 @@ extension TrackEngine {
         to next: TrackGeometry.RhythmPocket,
         aim: TrackBlueprint.ThrowAim
     ) -> TossFlight? {
-        let launchIndex = throwRampSamples(on: track, from: pin, to: next)?.exit ?? takeoffIndex(on: track, pocket: pin)
+        let launchIndex = faceLaunchIndex(on: track, pocket: pin, speed: TrackConfiguration().cruiseSpeed)
         let sample = track.samples[launchIndex]
         let pitch = min(TrackGeometry.maxTossPitch, abs(aim.heading) * .pi / 180)
         let toss = TrackGeometry.Toss(
@@ -325,7 +326,8 @@ extension TrackEngine {
         to next: TrackGeometry.RhythmPocket
     ) -> TossFlight? {
         guard let ramp = throwRampSamples(on: track, from: pin, to: next) else { return nil }
-        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: ramp.exit)
+        let exit = faceLaunchIndex(on: track, pocket: pin, speed: TrackConfiguration().cruiseSpeed)
+        return coastingThrowFlight(on: track, from: pin, to: next, toss: ramp.toss, launchIndex: exit)
     }
 
     /// Map overlay and aim tuning: laid toss + coasting preview, no engine sim.
@@ -351,8 +353,9 @@ extension TrackEngine {
         return builderThrowFlightFast(on: track, from: pin, to: next, aim: aim)
     }
 
-    /// The crest of a pocket: where its rail sticks out furthest. That is
-    /// the takeoff the arrow is drawn from.
+    /// The crest of a pocket: where its rail sticks out furthest. A ship
+    /// does not leave from here. The line leaves the face below it
+    /// (`faceLaunchIndex`).
     public static func takeoffIndex(on track: TrackGeometry, pocket: TrackGeometry.RhythmPocket) -> Int {
         let count = track.samples.count
         let pin = pocket.sampleIndex
@@ -390,6 +393,51 @@ extension TrackEngine {
             consider(index)
         }
         return best
+    }
+
+    /// Where the line leaves a jump: on the face that climbs into the crest,
+    /// never on the crest itself. A ship comes off on a line parallel to its
+    /// travel that touches that face. Faster sits higher up the face; full
+    /// speed still stops short of the crest, because past the face the line
+    /// would be leaving from open air.
+    public static func faceLaunchIndex(on track: TrackGeometry, side: RailSide, near crest: Int, speed: Double) -> Int {
+        let count = track.samples.count
+        guard count > 2, track.samples.indices.contains(crest) else { return crest }
+        func step(from: Int, to: Int) -> Double {
+            var run = track.samples[to].arcLength - track.samples[from].arcLength
+            if run <= 0 { run += track.totalLength }
+            return run
+        }
+        // Upstream of the crest, while the rail is still climbing into it.
+        var face: [Int] = []
+        var index = crest
+        var walked = 0.0
+        let crestWidth = track.halfWidth(side, index: crest)
+        while walked < 2.5, face.count < count - 1 {
+            let prev = (index + count - 1) % count
+            if walked > 0.02 {
+                let width = track.halfWidth(side, index: prev)
+                if width > crestWidth + 1e-4 { break }
+                let stillFace = track.berm(side, at: prev) >= 0.05 || track.rideOpens(side, at: prev)
+                if !stillFace, width + 1e-3 < crestWidth { break }
+            }
+            walked += step(from: prev, to: index)
+            index = prev
+            if index == crest { break }
+            face.append(index)
+        }
+        guard face.count > 1 else { return face.first ?? (crest + count - 1) % count }
+        let terminal = max(0.2, TrackConfiguration().terminalSpeed)
+        let pace = min(1, max(0, speed / terminal))
+        // 0.35 of the way up at a crawl, 0.90 at full speed. 1 would be the crest.
+        let height = 0.35 + 0.55 * pace
+        let slot = Int(((1 - height) * Double(face.count - 1)).rounded())
+        return face[min(face.count - 1, max(0, slot))]
+    }
+
+    /// The face a pocket's line leaves from, at `speed`.
+    public static func faceLaunchIndex(on track: TrackGeometry, pocket: TrackGeometry.RhythmPocket, speed: Double) -> Int {
+        faceLaunchIndex(on: track, side: pocket.side, near: takeoffIndex(on: track, pocket: pocket), speed: speed)
     }
 
     /// Halfway down the landing face: midway from where that pocket's berm

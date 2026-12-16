@@ -18,7 +18,7 @@ extension RailShapeEditor {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
         case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
-        case .ride: "Ride lines are a sketch of where a jump goes, never a push on a ship · each stroke adds a line · tap a line to pick it · drag points to bend · Scissors cut a stretch out · Delete removes a point"
+        case .ride: "Ride lines are a sketch of where a jump goes, never a push on a ship · each stroke adds a line · drag a point to move it · drag a square handle to bend that side · Scissors cut a stretch out · Delete removes a point"
         }
     }
 

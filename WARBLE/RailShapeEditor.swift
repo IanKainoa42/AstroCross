@@ -1213,8 +1213,7 @@ struct RailShapeEditor: View {
         )
         // The arrow is the geometric flight from the lip. Searching for a
         // landing, or resolving the blueprint, is what made the aim lag.
-        let lip = TrackEngine.throwRampSamples(on: track, from: fromPin, to: toPin)?.exit
-            ?? TrackEngine.takeoffIndex(on: track, pocket: fromPin)
+        let lip = TrackEngine.faceLaunchIndex(on: track, pocket: fromPin, speed: TrackConfiguration().cruiseSpeed)
         let flight = TrackEngine.aimThrowFlight(on: track, from: fromPin, to: toPin, aim: raw)
             ?? throwAimDragLive?.flight
         guard let flight else { return }
