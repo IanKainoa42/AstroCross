@@ -216,6 +216,27 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// One aim per consecutive pair in lap order. Nil: legacy depth/width/toss.
         public var throwAims: [ThrowAim]?
 
+        /// Forward lean on the incoming half of each divot, indexed by pin.
+        private var landingBlends: [Double]?
+
+        public func landingBlend(for pin: Int) -> Double {
+            guard let landingBlends, landingBlends.indices.contains(pin) else { return 0 }
+            return min(1, max(0, landingBlends[pin]))
+        }
+
+        public mutating func setLandingBlend(_ value: Double, for pin: Int) {
+            guard pockets.indices.contains(pin), value.isFinite else { return }
+            var blends = pockets.indices.map { landingBlend(for: $0) }
+            blends[pin] = min(1, max(0, value))
+            landingBlends = blends.contains(where: { $0 > 0 }) ? blends : nil
+        }
+
+        public mutating func removePocket(at pin: Int) {
+            pockets.remove(at: pin)
+            if landingBlends?.indices.contains(pin) == true { landingBlends?.remove(at: pin) }
+            if landingBlends?.contains(where: { $0 > 0 }) == false { landingBlends = nil }
+        }
+
         public var count: Int { pockets.count }
 
         /// Whether the builder edits throw direction directly.
@@ -326,6 +347,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
 
         private enum CodingKeys: String, CodingKey {
             case pockets, piece, count, startSide, oneWall, depth, width, bermed, chicane, toss
+            case landingBlends
             case throwAims = "throws"
         }
 
@@ -347,6 +369,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             bermed = try container.decodeIfPresent(Bool.self, forKey: .bermed) ?? true
             chicane = try container.decodeIfPresent(Double.self, forKey: .chicane) ?? 0
             toss = try container.decodeIfPresent(Double.self, forKey: .toss) ?? 0
+            landingBlends = try container.decodeIfPresent([Double].self, forKey: .landingBlends)
             throwAims = try container.decodeIfPresent([ThrowAim].self, forKey: .throwAims)
         }
 
@@ -362,6 +385,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             try container.encode(bermed, forKey: .bermed)
             if chicane > 0 { try container.encode(chicane, forKey: .chicane) }
             if throwAims == nil, toss > 0 { try container.encode(toss, forKey: .toss) }
+            try container.encodeIfPresent(landingBlends, forKey: .landingBlends)
             if let throwAims, !throwAims.isEmpty { try container.encode(throwAims, forKey: .throwAims) }
         }
     }
@@ -617,6 +641,20 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// Saved before several were allowed, a track carried one under
     /// `rideLine`; it reads back as a list of one.
     public var rideLines: [RideLine]
+    /// Cutouts are solved from all lines together, numbered in lap order.
+    private var rideLandings: [Double]?
+
+    public func rideLanding(at index: Int) -> Double {
+        guard let rideLandings, rideLandings.indices.contains(index) else { return 0 }
+        return min(1, max(0, rideLandings[index]))
+    }
+
+    public mutating func setRideLanding(_ value: Double, at index: Int, count: Int) {
+        guard (0 ..< count).contains(index), value.isFinite else { return }
+        var settings = (0 ..< count).map { rideLanding(at: $0) }
+        settings[index] = min(1, max(0, value))
+        rideLandings = settings.contains(where: { $0 > 0 }) ? settings : nil
+    }
 
     public init(
         id: String,
@@ -653,7 +691,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -674,6 +712,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pads = try container.decodeIfPresent([SlopePad].self, forKey: .pads) ?? []
         origin = try container.decodeIfPresent(String.self, forKey: .origin)
         scenery = try container.decodeIfPresent(Scenery.self, forKey: .scenery)
+        rideLandings = try container.decodeIfPresent([Double].self, forKey: .rideLandings)
         rideLines = try container.decodeIfPresent([RideLine].self, forKey: .rideLines)
             ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
     }
@@ -694,6 +733,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !pads.isEmpty { try container.encode(pads, forKey: .pads) }
         try container.encodeIfPresent(origin, forKey: .origin)
         try container.encodeIfPresent(scenery, forKey: .scenery)
+        try container.encodeIfPresent(rideLandings, forKey: .rideLandings)
         if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
     }
 
@@ -754,7 +794,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         // A rhythm or a line left with fewer than two points is gone.
         rhythms = rhythms.compactMap { rhythm in
             var copy = rhythm
-            copy.pockets = rhythm.pockets.compactMap(spot)
+            for pin in rhythm.pockets.indices.reversed() {
+                if let moved = spot(rhythm.pockets[pin]) {
+                    copy.pockets[pin] = moved
+                } else {
+                    copy.removePocket(at: pin)
+                }
+            }
             return copy.pockets.count >= 2 ? copy : nil
         }
         insideLines = insideLines.compactMap { line in

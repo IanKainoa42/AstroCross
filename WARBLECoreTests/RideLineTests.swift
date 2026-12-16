@@ -82,6 +82,16 @@ struct RideLineTests {
         #expect(bend < 40, "opened rail bends \(bend)")
     }
 
+    @Test func landingBlendOnRideCuts() throws {
+        var blueprint = Self.blueprint(line: true, reach: 1.6)
+        blueprint.rideLines = [TrackBlueprint.RideLine(points: blueprint.rideLines[0].points)]
+        blueprint.setRideLanding(1, at: 1, count: 3)
+        let saved = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        let track = TrackGeometry(blueprint: saved)
+        #expect(track.rideCutouts.map { track.jumpZone($0.side, at: $0.start).lean } == [0, 1, 0])
+        #expect(TrackEngine.rideTossFlights(on: track).count == 3)
+    }
+
     @Test("Every cutout is a jump: thrown off its way out toward the next cutout")
     func cutoutsAreJumps() {
         var blueprint = Self.blueprint(line: true, reach: 1.6)

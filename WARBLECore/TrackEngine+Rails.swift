@@ -256,13 +256,13 @@ extension TrackEngine {
         }
 
         // A thin strip just inside the lip repels away from the rail,
-        // tilted 18 degrees forward. Leave the run-in and the pilot's nose
-        // alone. The authored throw still fires only on crossing the lip.
-        if jump == .pad, phase == .racing, !car.wrecked, car.lapProgress >= 0 {
+        // sweeping up to 18 degrees forward. Only the lip triggers a throw.
+        if let lean = jump.lean, phase == .racing, !car.wrecked, car.lapProgress >= 0 {
             let gap = limit - side.sign * placement.offset
-            let load = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius * 1.5, gap)
-            let direction = placement.tangent * 0.309 - placement.normal * (side.sign * 0.951)
-            let push = configuration.availableThrust(at: car.speed) * (1 + 2 * configuration.bermPocketReturn)
+            let load = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius * 0.85, gap)
+            let angle = lean * .pi / 10
+            let direction = placement.tangent * sin(angle) - placement.normal * (side.sign * cos(angle))
+            let push = configuration.availableThrust(at: car.speed) * (0.12 + jump.drive * (0.88 + 2 * configuration.bermPocketReturn))
             car.velocity += direction * (load * push * configuration.stepDuration)
             bermCap = max(bermCap, car.speed)
         }

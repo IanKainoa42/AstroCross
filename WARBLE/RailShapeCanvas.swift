@@ -59,7 +59,7 @@ extension RailShapeEditor {
             makeRideLineEditable()
             if let anchor = nearestRideAnchor(to: point, view) {
                 rideFocus = rideFocus == anchor.index ? nil : anchor.index
-                if rideFocus != nil { notice = "Drag either square on its own · hold the point to remove it" }
+                if rideFocus != nil { notice = "Drag the handles or use Delete point · hold to delete the line" }
                 return
             }
             if let hit = rideLineHit(at: point, view), hit != activeRide {
@@ -71,7 +71,7 @@ extension RailShapeEditor {
             }
             if addRideAnchor(at: point, view) {
                 FeedbackCenter.shared.controlPressed()
-                notice = "Point added · drag it to bend the line · drag its handles to smooth it · hold it to remove"
+                notice = "Point added · drag its handles to smooth it · hold to delete the line"
                 return
             }
             guard let arc = nearestCentre(to: point, view) else {
@@ -294,14 +294,8 @@ extension RailShapeEditor {
             }
         case .inside:
             makeRideLineEditable()
-            if let anchor = nearestRideAnchor(to: point, view) {
-                deleteRideAnchor(anchor.index)
-                return
-            }
-            if let line = nearestLine(to: point, view) {
-                blueprint.insideLines.remove(at: line)
-                insideStart = nil
-                FeedbackCenter.shared.controlPressed()
+            if let line = rideLineHit(at: point, view) ?? nearestLine(to: point, view) {
+                deleteInsideLine(line)
                 return
             }
             guard let arc = nearestCentre(to: point, view) else {
@@ -312,7 +306,9 @@ extension RailShapeEditor {
                 blueprint = blueprint.paintingInsideBerms(from: track)
             }
             let before = blueprint.insideBerms?.count ?? 0
-            blueprint.insideBerms?.removeAll { covers($0, arc) }
+            if let hit = blueprint.insideBerms?.lastIndex(where: { covers($0, arc) }) {
+                blueprint.insideBerms?.remove(at: hit)
+            }
             if (blueprint.insideBerms?.count ?? 0) == before {
                 notice = "No inside berm painted there"
             } else {
@@ -335,7 +331,7 @@ extension RailShapeEditor {
             }
             // A pin off a triple or quad; a double's pin takes the double with it.
             if blueprint.rhythms[pin.rhythm].count > 2 {
-                blueprint.rhythms[pin.rhythm].pockets.remove(at: pin.pocket)
+                blueprint.rhythms[pin.rhythm].removePocket(at: pin.pocket)
                 // One aim per pair: one pin fewer, one throw fewer.
                 if blueprint.rhythms[pin.rhythm].throwAims != nil { blueprint.rhythms[pin.rhythm].ensureThrowAims() }
                 selectedPocket = nil
@@ -931,24 +927,20 @@ extension RailShapeEditor {
     /// deepest point, and the throw the race makes off it -- arrow and
     /// dashed guideline, flown through the engine like a rhythm pocket's.
     func drawRideJumps(in context: inout GraphicsContext, view: MapView, riding: Bool) {
-        let count = track.samples.count
         let alpha = riding ? 1.0 : 0.6
-        var ramps = Path()
-        for cutout in track.rideCutouts {
-            var index = cutout.start
-            ramps.move(to: view.screen(track.railPoint(cutout.side, index: index)))
-            while index != cutout.end {
-                index = (index + 1) % count
-                ramps.addLine(to: view.screen(track.railPoint(cutout.side, index: index)))
-            }
-        }
-        context.stroke(ramps, with: .color(.black.opacity(0.6 * alpha)), style: StrokeStyle(lineWidth: 7.5, lineCap: .round, lineJoin: .round))
-        context.stroke(ramps, with: .color(Self.mint.opacity(alpha)), style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round))
-        for cutout in track.rideCutouts {
+        for (number, cutout) in track.rideCutouts.enumerated() {
             let at = view.screen(track.railPoint(cutout.side, index: cutout.peak))
             let dot = Path(ellipseIn: CGRect(x: at.x - 5, y: at.y - 5, width: 10, height: 10))
             context.fill(dot, with: .color(Self.mint.opacity(alpha)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
+            if riding {
+                context.draw(Text("\(number + 1)").font(.caption.bold()).foregroundStyle(.white),
+                             at: CGPoint(x: at.x, y: at.y - 14))
+                if number == landingIndex {
+                    context.stroke(Path(ellipseIn: CGRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16)),
+                                   with: .color(.white), lineWidth: 2)
+                }
+            }
         }
         for flight in rideTossFlights() {
             let (from, tip) = arrowEnds(flight, view)
@@ -1080,6 +1072,24 @@ extension RailShapeEditor {
             context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
         }
 
+        // Preview the same continuous strip and bristle angles as the race.
+        if !track.rhythmPockets.isEmpty || !track.rideCutouts.isEmpty {
+            var brush = Path()
+            for side in RailSide.allCases {
+                for i in track.samples.indices {
+                    guard let lean = track.jumpZone(side, at: i).lean else { continue }
+                    let edge = track.railPoint(side, index: i)
+                    brush.move(to: view.screen(edge))
+                    brush.addLine(to: view.screen(track.railPoint(side, index: (i + 1) % count)))
+                    if i.isMultiple(of: 3) {
+                        let sample = track.samples[i]
+                        brush.move(to: view.screen(edge))
+                        brush.addLine(to: view.screen(edge + sample.tangent * (0.02 * lean) - sample.normal * (0.06 * side.sign)))
+                    }
+                }
+            }
+            context.stroke(brush, with: .color(Self.mint), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+        }
         drawRideLine(in: &context, view: view, indices: indices)
         drawCrossings(in: &context, view: view)
 

@@ -387,6 +387,26 @@ struct RhythmTests {
         #expect(steepest(wide) < steepest(tight))
     }
 
+    @Test func landingBlend() throws {
+        var blueprint = Self.blueprint()
+        var rhythm = TrackBlueprint.Rhythm(piece: Self.straight, count: 3)
+        rhythm.setLandingBlend(0.5, for: 0)
+        rhythm.setLandingBlend(2, for: 2)
+        let data = try JSONEncoder().encode(rhythm)
+        let saved = try JSONDecoder().decode(TrackBlueprint.Rhythm.self, from: data)
+        #expect(saved == rhythm)
+        blueprint.rhythms = [saved]
+        let track = TrackGeometry(blueprint: blueprint)
+        for pin in track.rhythmPockets {
+            let values = (-3 ... 3).compactMap { track.jumpZone(pin.side, at: pin.sampleIndex + $0).lean }
+            #expect(values.count == 7)
+            #expect(values.first == [0.5, 0, 1][pin.pocket])
+            #expect(values == values.sorted())
+        }
+        rhythm.removePocket(at: 1)
+        #expect(rhythm.landingBlend(for: 1) == 1)
+    }
+
     @Test("A triple lays three clear approaches on alternating rails")
     func tripleLaysPockets() {
         var blueprint = Self.blueprint()
@@ -402,7 +422,7 @@ struct RhythmTests {
             let other = side == .left ? track.rightWidth[i] - plain.rightWidth[i] : track.leftWidth[i] - plain.leftWidth[i]
             #expect(abs(out - 0.25) < 0.02, "pocket \(pocket) bulges its rail")
             #expect(abs(other) < 0.02, "pocket \(pocket) leaves the other rail")
-            #expect(track.jumpZone(side, at: i) == .approach)
+            #expect(track.jumpZone(side, at: i).lean != nil)
             #expect(track.berm(side, at: i) == 0)
             #expect(!track.isBermed(side == .left ? .right : .left, at: i))
         }
@@ -435,7 +455,7 @@ struct RhythmTests {
         let plain = TrackGeometry(blueprint: Self.blueprint())
         let second = Self.index(track, piece: Self.straight, along: 0.2)
         #expect(abs(track.rightWidth[second] - plain.rightWidth[second] - 0.2) < 0.02)
-        #expect(track.jumpZone(.right, at: second) == .approach)
+        #expect(track.jumpZone(.right, at: second).lean != nil)
         #expect(track.berm(.right, at: second) == 0)
         // A quad is four.
         blueprint.rhythms = [.init(piece: Self.straight, count: 4)]
@@ -616,6 +636,10 @@ struct RhythmTests {
         #expect(abs(track.centerOffset(at: start) - 0.5 * track.leftWidth[start]) < 0.01)
         #expect(abs(track.centerOffset(at: middle)) < 0.01)
         #expect(abs(track.centerOffset(at: end) + 0.5 * track.rightWidth[end]) < 0.01)
+        var edited = blueprint.paintingInsideBerms(from: track)
+        edited.insideLines.remove(at: 0)
+        #expect(edited.insideBerms == [])
+        #expect(!TrackGeometry(blueprint: edited).centerBerm.contains { $0 > 0 })
         // Drawn backwards, it is the same line.
         blueprint.insideLines[0].points.reverse()
         #expect(TrackGeometry(blueprint: blueprint).centerOffset == track.centerOffset)

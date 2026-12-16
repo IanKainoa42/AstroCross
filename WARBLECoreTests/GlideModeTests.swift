@@ -4,6 +4,26 @@ import simd
 @testable import WARBLECore
 
 @Suite struct GlideModeTests {
+    @Test(arguments: GlideMode.allCases, ["oval", "kraken"])
+    func glideBotLap(_ mode: GlideMode, _ id: String) {
+        let track = TrackCatalog.track(id: id)
+        var config = TrackTuningSnapshot(glideMode: mode).configuration
+        config.rivalCount = 1
+        config.weaponsColdSeconds = 300
+        var race = TrackEngine(track: track, configuration: config, laps: 2, grid: [1, 0])
+        race.state.phase = .racing
+        var ticks = 0
+        // From a standing start, average at least 82% of nominal
+        // terminal pace over the lap, including turns and acceleration.
+        let deadline = track.totalLength / (0.82 * config.terminalSpeed)
+        while race.state.cars[1].lapsCompleted == 0 && Double(ticks) * config.stepDuration < deadline && !race.state.cars[1].wrecked {
+            race.step(input: .idle(tick: race.state.tick))
+            ticks += 1
+        }
+        #expect(race.state.cars[1].lapsCompleted == 1)
+        #expect(race.state.cars[1].damage < 0.1)
+    }
+
     let burn = PlayerInput(tick: 0, torque: 0, thrust: true)
 
     @Test(arguments: GlideMode.allCases)

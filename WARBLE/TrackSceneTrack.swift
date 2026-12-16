@@ -40,10 +40,15 @@ extension TrackScene {
         }
         if buildProgress.isComplete {
             finishBuild(deformation: deformation)
+        } else {
+            bakePaintings()
         }
     }
 
     private func prepareBuild() {
+        // Reveal the starting grid in one frame once every layer is ready.
+        trackLayer.isHidden = snapshot?.phase == .countdown
+        actorLayer.isHidden = trackLayer.isHidden
         builtSinceReset = true
         frameTrack()
         starLayer.removeAllChildren()
@@ -290,6 +295,14 @@ extension TrackScene {
             if block.spine.count == 1 { path.addLine(to: point(block.spine[0])) }
             let width = CGFloat(block.radius * 2) * pointsPerUnit
             let lift = Self.lift(block.tier)
+            let shadow = SKShapeNode(path: path)
+            shadow.strokeColor = SKColor(white: 0, alpha: 0.46)
+            shadow.lineWidth = width
+            shadow.lineCap = .round
+            shadow.lineJoin = .round
+            shadow.position = point(bridgeShadowFall * 0.24)
+            shadow.zPosition = 3.4 + lift
+            trackLayer.addChild(shadow)
             let rim = SKShapeNode(path: path)
             rim.strokeColor = Self.railColor.withAlphaComponent(0.95)
             rim.lineWidth = width + stroke(0.02, atLeast: 2)
@@ -478,10 +491,9 @@ extension TrackScene {
                 }
             }
         }
-        // Use the engine's actual exit strip, including individually sized
-        // pockets and ride cutouts. The approach stays unpainted.
+        // The whole strip follows the simulation, from landing through exit.
         for side in RailSide.allCases {
-            for i in track.samples.indices where track.jumpZone(side, at: i) == .pad {
+            for i in track.samples.indices where track.jumpZone(side, at: i).lean != nil {
                 jumps[side.rawValue][i] = true
             }
         }
@@ -528,7 +540,7 @@ extension TrackScene {
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
-        chunk.centerBermGlow.strokeColor = Self.centerBermGlow.withAlphaComponent(0.55 * FeatureInk.glow)
+        chunk.centerBermGlow.strokeColor = SKColor(white: 0.02, alpha: 0.82)
         chunk.centerBermGlow.lineWidth = stroke(0.055 * Self.weight(.inside), atLeast: 4.5 * Self.weight(.inside))
         chunk.centerBermGlow.lineCap = .round
         chunk.centerBermGlow.zPosition = 1.5
@@ -654,7 +666,7 @@ extension TrackScene {
         chunk.teeth.lineCap = .round
         chunk.teeth.zPosition = 5.05
         chunk.jumps.strokeColor = Self.jumpColor
-        chunk.jumps.lineWidth = stroke(0.026 * Self.weight(.jumps), atLeast: 1.4 * Self.weight(.jumps))
+        chunk.jumps.lineWidth = stroke(0.014 * Self.weight(.jumps), atLeast: 0.9 * Self.weight(.jumps))
         chunk.jumps.lineCap = .round
         chunk.jumps.zPosition = 5.1
 
@@ -986,7 +998,7 @@ extension TrackScene {
         chunk.hairpinMound.path = hairpinMoundPath
         chunk.bankLip.path = bankLipPath
         chunk.bankMound.path = bankMoundPath
-        chunk.rails.bermWall = wallQuads.isEmpty ? nil : bermWallWash(wallQuads)
+        chunk.rails.bermWall = wallQuads.isEmpty ? nil : bermWallWash(wallQuads, road: chunk.tarmac.fillColor)
 
         // Gravity slopes: the pull is the same across the whole road, so the
         // glow always covers it edge to edge. Strength shows as intensity:
@@ -1062,11 +1074,12 @@ extension TrackScene {
         let strips = marked(jumpMask)
         // Short angled ticks indicate the forward lean of the repulsor.
         for side in RailSide.allCases {
-            for i in start ..< end where jumpMask[side.rawValue][i] && i.isMultiple(of: 5) {
+            for i in start ..< end where jumpMask[side.rawValue][i] && i.isMultiple(of: 3) {
+                let lean = track.jumpZone(side, at: i).lean ?? 0
                 let sample = track.samples[i]
                 let edge = track.railPoint(side, index: i, deformation: deformation)
                 strips.move(to: point(edge))
-                strips.addLine(to: point(edge + sample.tangent * 0.03 - sample.normal * (side.sign * 0.09)))
+                strips.addLine(to: point(edge + sample.tangent * (0.02 * lean) - sample.normal * (side.sign * 0.06)))
             }
         }
         chunk.jumps.path = strips
@@ -1107,7 +1120,7 @@ extension TrackScene {
 
     /// Every chunk's still paint is on the glass: nothing waiting to bake.
     var paintReady: Bool {
-        isBuilt && chunks.allSatisfy { $0.paintings.allSatisfy { !$0.dirty && !$0.baking } }
+        isBuilt && chunks.allSatisfy { $0.paintings.allSatisfy(\.painted) }
     }
 
     /// Sends every painting whose paths changed since it was last drawn
@@ -1162,6 +1175,7 @@ extension TrackScene {
         guard !frame.isNull, frame.width.isFinite, frame.height.isFinite, frame.width < 8192, frame.height < 8192 else {
             sprite.texture = nil
             sprite.size = .zero
+            painting.painted = true
             return
         }
         frame = frame.insetBy(dx: -2, dy: -2).integral
@@ -1172,6 +1186,7 @@ extension TrackScene {
             await MainActor.run {
                 guard let self, self.bakeGeneration == generation else { return }
                 painting?.baking = false
+                painting?.painted = true
                 guard let image, let sprite, let painting else { return }
                 sprite.texture = SKTexture(cgImage: image)
                 sprite.size = frame.size
@@ -1454,7 +1469,7 @@ extension TrackScene {
             low = simd_min(low, sample.point)
             high = simd_max(high, sample.point)
         }
-        return (SIMD2(high.x + 2.0, high.y + 1.4), nil)
+        return (high + SIMD2(0.4, 0.3), nil)
     }
 
     /// One world-space push, from the light through the bridge.
@@ -1543,7 +1558,7 @@ extension TrackScene {
         }
         // A sky with no star of its own still gets one, off the road, so the
         // bridge's shadow has something to fall away from.
-        if light.landmarkIndex == nil, track.hasBridges {
+        if light.landmarkIndex == nil {
             hang(Scenery.Landmark(kind: .sun, x: light.position.x, y: light.position.y, size: 0.7, hue: 0.08), casting: true)
         }
 
@@ -1604,8 +1619,7 @@ extension TrackScene {
         /// One track unit outward past the rail, in scene points.
         var outwardA: CGPoint = .zero
         var outwardB: CGPoint = .zero
-        /// How steep the face is at each end, 0...1 (BermHeat): the face
-        /// warms from violet through yellow to red up toward its lip.
+        /// Slope at each end of the face, normalized to 0...1.
         var heatA: Double = 0
         var heatB: Double = 0
     }
@@ -1626,8 +1640,7 @@ extension TrackScene {
         var lipWidth: CGFloat
         /// Premultiplied bright lip colour.
         var brightLip: SIMD4<Float>
-        /// The lip's shade at heat 0, 0.5 and 1 (opaque).
-        var heatStops: [SIMD4<Float>] = []
+        var shadowDirection: SIMD2<Double>
 
         var bounds: CGRect {
             var rect = CGRect.null
@@ -1649,25 +1662,21 @@ extension TrackScene {
     /// The colours of the wall's face: dark at its foot, where it meets
     /// the road and its shadow lies, brightening up to the lip. Opaque, so
     /// two chunks' washes can never double up along a seam.
-    func bermWallWash(_ quads: [BermFaceQuad]) -> BermWallWash {
+    func bermWallWash(_ quads: [BermFaceQuad], road: SKColor) -> BermWallWash {
         func rgba(_ colour: SKColor) -> SIMD4<Float> {
             var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
             colour.getRed(&r, green: &g, blue: &b, alpha: &a)
             return SIMD4(Float(r * a), Float(g * a), Float(b * a), Float(a))
         }
-        let road = Self.tarmac
-        let berm = Self.bermBankColor
-        let foot = Self.blend(road, berm, 0.55)
-        let lip = FeatureInk.lifted(berm, by: 0.42)
         return BermWallWash(
             quads: quads,
-            foot: rgba(foot),
-            lip: rgba(Self.blend(lip, .white, 0.12)),
+            foot: rgba(road),
+            lip: rgba(Self.blend(road, .white, 0.45)),
             dropReach: 0.09,
             footShadow: stroke(0.05, atLeast: 4),
             lipWidth: stroke(0.024 * Self.weight(.berm), atLeast: 2.2 * Self.weight(.berm)),
-            brightLip: rgba(Self.bermLipColor),
-            heatStops: [BermHeat.cool, BermHeat.warm, BermHeat.hot].map { SIMD4(Float($0.x), Float($0.y), Float($0.z), 1) }
+            brightLip: rgba(Self.blend(road, .white, 0.68)),
+            shadowDirection: simd_normalize(bridgeShadowFall)
         )
     }
 
@@ -1686,15 +1695,6 @@ extension TrackScene {
         let width = context.width, height = context.height
         let quads = wall.quads
         let dropReach = Double(wall.dropReach)
-        // Pixel bounds of each quad, grown to take in the drop shadow
-        // beyond the lip and a pixel of fringe.
-        let boxes: [CGRect] = quads.map { q in
-            var r = CGRect.null
-            for p in [q.railA, q.railB, q.footA, q.footB] { r = r.union(CGRect(x: p.x, y: p.y, width: 0, height: 0)) }
-            let out = CGFloat(dropReach) * max(hypot(q.outwardA.x, q.outwardA.y), hypot(q.outwardB.x, q.outwardB.y))
-            let grow = out + 3 / scale
-            return r.insetBy(dx: -grow, dy: -grow)
-        }
         func blend(_ offset: Int, _ colour: SIMD4<Float>) {
             let keep = 1 - colour.w
             for c in 0 ..< 3 {
@@ -1704,12 +1704,43 @@ extension TrackScene {
             let dstA = Float(pixels[offset + 3]) / 255
             pixels[offset + 3] = UInt8(min(255, max(0, (colour.w + dstA * keep) * 255 + 0.5)))
         }
-        for row in 0 ..< height {
-            let y = frame.maxY - (CGFloat(row) + 0.5) / scale
-            for column in 0 ..< width {
-                let x = frame.minX + (CGFloat(column) + 0.5) / scale
-                let p = CGPoint(x: x, y: y)
-                for (index, quad) in quads.enumerated() where boxes[index].contains(p) {
+        // Rasterize one narrow face at a time. Testing every quad against
+        // every pixel of the whole chunk could take longer than the countdown.
+        for quad in quads {
+            // Extend along the same parametric axes as faceCoordinates so
+            // the footprint also covers the soft foot and the cast shadow.
+            func along(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+                CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+            }
+            let start: CGFloat = quad.endA ? -0.6 : 0
+            let end: CGFloat = quad.endB ? 1.6 : 1
+            let a = along(quad.footA, quad.footB, start)
+            let b = along(quad.footA, quad.footB, end)
+            let c = along(quad.railA, quad.railB, end)
+            let d = along(quad.railA, quad.railB, start)
+            let corners = [along(a, d, -0.6), along(b, c, -0.6), along(b, c, 1.6), along(a, d, 1.6)]
+            let top = corners.map(\.y).max() ?? 0
+            let bottom = corners.map(\.y).min() ?? 0
+            let first = max(0, Int(((frame.maxY - top) * scale).rounded(.down)))
+            let last = min(height, Int(((frame.maxY - bottom) * scale).rounded(.up)))
+            guard first < last else { continue }
+            for row in first ..< last {
+                let y = frame.maxY - (CGFloat(row) + 0.5) / scale
+                var left = frame.maxX, right = frame.minX
+                for i in corners.indices {
+                    let v = corners[i], w = corners[(i + 1) % 4]
+                    guard (v.y > y) != (w.y > y) else { continue }
+                    let x = v.x + (w.x - v.x) * ((y - v.y) / (w.y - v.y))
+                    left = min(left, x)
+                    right = max(right, x)
+                }
+                let lo = max(0, Int(((left - frame.minX) * scale).rounded(.down)))
+                let hi = min(width, Int(((right - frame.minX) * scale).rounded(.up)))
+                guard lo < hi else { continue }
+                for column in lo ..< hi {
+                    let offset = row * bytesPerRow + column * 4
+                    guard pixels[offset + 3] == 0 else { continue }
+                    let p = CGPoint(x: frame.minX + (CGFloat(column) + 0.5) / scale, y: y)
                     guard let hit = faceCoordinates(of: p, in: quad, margin: 0.6) else { continue }
                     let s = hit.s, u = hit.u
                     // Along the track: half-open, so the join between two
@@ -1724,16 +1755,16 @@ extension TrackScene {
                     let faceWidth = hit.faceWidth
                     let outward = SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y)) + (SIMD2(Double(quad.outwardB.x), Double(quad.outwardB.y)) - SIMD2(Double(quad.outwardA.x), Double(quad.outwardA.y))) * sc
                     let unit = simd_length(outward)
+                    // The face points inward, opposite the outward rail normal.
+                    let facing = simd_dot(outward, wall.shadowDirection) / max(unit, 1e-9)
                     let facePixels = faceWidth * Double(scale)
-                    let offset = row * bytesPerRow + column * 4
-
                     if u < 0 {
                         // Foot shadow spilling onto the road at the foot.
                         let roadBand = Double(wall.footShadow) * Double(scale) * 0.5 * form
                         let d = -u * facePixels
                         guard roadBand > 0.3, d < roadBand + 1 else { continue }
                         let k = clamp01(1 - d / roadBand)
-                        let a = Float(0.22 * k * k * form)
+                        let a = Float(0.22 * k * k * form * max(0, -facing))
                         if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
                     } else if u <= 1 {
                         // The face: dark at its foot, brightening up to the
@@ -1747,17 +1778,12 @@ extension TrackScene {
                         let uc = min(1, max(0, u))
                         var t = uc * uc * 0.7 + uc * 0.3
                         t *= form
-                        // Heat: steeper faces warm toward red, more so
-                        // higher up the face (display only).
-                        var lip = wall.lip
-                        if wall.heatStops.count == 3 {
-                            let heat = Float(min(1, max(0, quad.heatA + (quad.heatB - quad.heatA) * sc)))
-                            let stop = heat < 0.5
-                                ? wall.heatStops[0] + (wall.heatStops[1] - wall.heatStops[0]) * (heat / 0.5)
-                                : wall.heatStops[1] + (wall.heatStops[2] - wall.heatStops[1]) * ((heat - 0.5) / 0.5)
-                            lip = wall.lip + (stop - wall.lip) * 0.8
-                        }
-                        var colour: SIMD4<Float> = wall.foot + (lip - wall.foot) * Float(t)
+                        let slope = clamp01(quad.heatA + (quad.heatB - quad.heatA) * sc)
+                        let rise = t * (0.35 + 0.65 * slope)
+                        let light = Float(rise * (0.5 + 0.5 * facing))
+                        var colour = wall.foot + (wall.lip - wall.foot) * light
+                        let shade = Float(1 - 0.62 * rise * max(0, -facing))
+                        colour *= SIMD4(shade, shade, shade, 1)
                         colour *= Float(coverage * berm * form)
                         blend(offset, colour)
                         // Foot shadow: a soft dark band along the foot,
@@ -1765,14 +1791,14 @@ extension TrackScene {
                         let footBand = Double(wall.footShadow) * Double(scale) * form
                         if footBand > 0.3 {
                             let k = clamp01(1 - fromFoot / footBand)
-                            let a = Float(0.32 * k * k * form * coverage)
+                            let a = Float(0.32 * k * k * form * coverage * max(0, -facing))
                             if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
                         }
                         // Bright lip: a thin bright line just inside the
                         // rail, thinning and fading as the wall forms.
                         let lipBand = Double(wall.lipWidth) * Double(scale) * (0.25 + 0.75 * form)
                         let lipK = clamp01(1 - fromLip / max(lipBand, 0.5) + 0.5 / max(lipBand, 0.5))
-                        let lipA = Float(0.9 * lipK * form)
+                        let lipA = Float((0.6 + 0.3 * facing) * lipK * form)
                         if lipA > 0.002 {
                             var lipColour = wall.brightLip
                             lipColour *= lipA
@@ -1780,16 +1806,15 @@ extension TrackScene {
                         }
                     } else {
                         // Drop shadow beyond the lip, in track units out.
-                        guard unit > 1e-6 else { continue }
+                        guard unit > 1e-6, facing > 0 else { continue }
                         let outUnits = (u - 1) * faceWidth / unit
-                        let reach = dropReach * (0.3 + 0.7 * form)
+                        let reach = dropReach * (0.3 + 0.7 * form) * facing
                         guard outUnits < reach + 1 / Double(scale) / unit else { continue }
                         let k = clamp01(1 - outUnits / reach)
                         let edge = clamp01((reach - outUnits) * unit * Double(scale) + 0.5)
                         let a = Float(0.5 * k * form * edge)
                         if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
                     }
-                    break
                 }
             }
         }
@@ -1814,17 +1839,19 @@ extension TrackScene {
         let k2 = cross(b, d)
         let k1 = cross(b, c) - cross(e, d)
         let k0 = -cross(e, c)
-        var roots: [Double] = []
+        var roots = SIMD2<Double>(repeating: .nan)
         if abs(k2) < 1e-9 {
-            if abs(k1) > 1e-12 { roots.append(-k0 / k1) }
+            if abs(k1) > 1e-12 { roots.x = -k0 / k1 }
         } else {
             let disc = k1 * k1 - 4 * k2 * k0
             guard disc >= 0 else { return nil }
             let r = disc.squareRoot()
-            roots.append((-k1 + r) / (2 * k2))
-            roots.append((-k1 - r) / (2 * k2))
+            roots.x = (-k1 + r) / (2 * k2)
+            roots.y = (-k1 - r) / (2 * k2)
         }
-        for s in roots where s >= -margin && s <= 1 + margin {
+        for index in 0 ..< 2 {
+            let s = roots[index]
+            guard s >= -margin && s <= 1 + margin else { continue }
             let denom = c + s * d
             let u: Double
             if abs(denom.x) > abs(denom.y), abs(denom.x) > 1e-12 {

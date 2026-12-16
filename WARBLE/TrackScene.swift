@@ -519,6 +519,7 @@ final class TrackScene: SKScene {
             var dirty = true
             /// A bake is on the queue; the next look waits for it.
             var baking = false
+            var painted = false
             /// The smooth shading of the outside berm faces in this chunk
             /// (`TrackSceneBermWall`), painted under the nodes' strokes.
             var bermWall: BermWallWash?
@@ -540,8 +541,8 @@ final class TrackScene: SKScene {
 
         init() {
             ground = Painting(z: 0, [tarmac] + slopeBands)
-            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, centerBermMound, centerBermGlow, centerBerm, kerbRed, kerbWhite, hairpinMarks, bankMarks])
-            rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks])
+            rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, centerBermMound, centerBermGlow, centerBerm, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
         }
     }
 
@@ -818,6 +819,10 @@ final class TrackScene: SKScene {
         }
         if !rutDirty.isEmpty { drainRutRedraws(snapshot.rutMap) }
         bakePaintings()
+        if trackLayer.isHidden, paintReady {
+            trackLayer.isHidden = false
+            actorLayer.isHidden = false
+        }
         phases?.end()
         phases?.begin(.weapons)
         drawWeapons(snapshot)

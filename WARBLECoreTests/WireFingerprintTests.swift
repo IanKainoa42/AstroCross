@@ -108,6 +108,8 @@ import simd
         102: "9b02107e1b89f693",
         // 103: ride cutouts repel only at the launch lip. Wire 87.
         103: "a2b0689a240be98b",
+        // 104: thin jump brushes with independent landing angles. Wire 87.
+        104: "fe35b5d5e81661c6",
     ]
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

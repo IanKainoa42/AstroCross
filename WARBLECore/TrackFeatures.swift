@@ -236,9 +236,23 @@ extension TrackGeometry {
         return best
     }
 
-    /// The rail is clear on entry. Only the exit strip pushes a hull.
-    public enum JumpZone: UInt8, Sendable {
-        case clear, approach, pad
+    public enum JumpZone: Equatable, Sendable {
+        case clear, approach, landing(Double, turn: Double), pad
+
+        /// Keep the landing gentle even when the brush is angled forward.
+        var drive: Double {
+            if case .landing(_, let turn) = self { return turn }
+            return self == .pad ? 1 : 0
+        }
+
+        /// Nil outside the strip. Zero points straight off the wall.
+        public var lean: Double? {
+            switch self {
+            case .clear, .approach: return nil
+            case .landing(let blend, let turn): return blend + (1 - blend) * turn
+            case .pad: return 1
+            }
+        }
     }
 
     public func jumpZone(_ side: RailSide, at index: Int) -> JumpZone {
@@ -253,12 +267,13 @@ extension TrackGeometry {
         }
     }
 
-    static func layJumpZones(pockets: [LaidRhythm.Pocket], cutouts: [RideCutout], tosses: [Toss?],
+    static func layJumpZones(pockets: [LaidRhythm.Pocket], cutouts: [RideCutout], landing: (Int) -> Double, tosses: [Toss?],
                              samples: [Sample], scale: Double, length: Double) -> [[JumpZone]] {
         var zones = Array(repeating: Array(repeating: JumpZone.clear, count: samples.count), count: 2)
-        func reserve(_ side: RailSide, _ i: Int, pad: Bool) {
-            if pad || zones[side.rawValue][i] == .clear {
-                zones[side.rawValue][i] = pad ? .pad : .approach
+        func reserve(_ side: RailSide, _ i: Int, _ zone: JumpZone) {
+            let current = zones[side.rawValue][i]
+            if current == .clear || (zone.lean != nil && (current.lean == nil || zone.drive > current.drive)) {
+                zones[side.rawValue][i] = zone
             }
         }
         for pocket in pockets {
@@ -267,16 +282,25 @@ extension TrackGeometry {
                 var gap = samples[i].arcLength - pocket.at * scale
                 gap -= length * (gap / length).rounded()
                 if gap >= -half - 0.3 && gap <= half + bermLead * scale {
-                    reserve(pocket.side, i, pad: gap >= half * 0.35)
+                    // Keep the buffer clear of berms, then sweep continuously
+                    // from the landing angle into the forward brush.
+                    if abs(gap) > half {
+                        reserve(pocket.side, i, .approach)
+                    } else if gap >= half * 0.35 {
+                        reserve(pocket.side, i, .pad)
+                    } else {
+                        let turn = smoothstep(0, 0.35, gap / half)
+                        reserve(pocket.side, i, .landing(pocket.blend, turn: turn))
+                    }
                 }
             }
         }
-        for cutout in cutouts {
+        for (number, cutout) in cutouts.enumerated() {
+            let blend = landing(number)
             var i = cutout.start
-            // The cutout's exit begins after its peak. Only its actual
-            // toss span (below) may repel, or ships leave before the lip.
+            // Only the actual toss span below leans forward.
             while true {
-                reserve(cutout.side, i, pad: false)
+                reserve(cutout.side, i, .landing(blend, turn: 0))
                 if i == cutout.end { break }
                 i = (i + 1) % samples.count
             }
@@ -286,12 +310,12 @@ extension TrackGeometry {
                 let previous = (i + samples.count - 1) % samples.count
                 remaining -= samples[i].arcLength - samples[previous].arcLength + (i == 0 ? length : 0)
                 if remaining < 0 { break }
-                reserve(cutout.side, previous, pad: false)
+                reserve(cutout.side, previous, .approach)
                 i = previous
             }
         }
         for (i, toss) in tosses.enumerated() {
-            if let toss { reserve(toss.side, i, pad: true) }
+            if let toss { reserve(toss.side, i, .pad) }
         }
         return zones
     }
@@ -306,8 +330,11 @@ extension TrackGeometry {
     public func insideBermRuns(above floor: Double = 0.5) -> [(start: Double, end: Double)] {
         let count = samples.count
         guard count > 0 else { return [] }
-        func on(_ index: Int) -> Bool { centerBerm[index] >= floor }
-        if !centerBerm.contains(where: { $0 < floor }) { return [(0, totalLength)] }
+        // Only copy the centre lane. The strongest lane also includes
+        // hand-drawn lines, which would leave a duplicate after deletion.
+        let centre = insideLanes[0].strength
+        func on(_ index: Int) -> Bool { centre[index] >= floor }
+        if !centre.contains(where: { $0 < floor }) { return [(0, totalLength)] }
         guard let first = (0 ..< count).first(where: { on($0) && !on(($0 - 1 + count) % count) }) else { return [] }
         var runs: [(start: Double, end: Double)] = []
         var index = first
@@ -589,7 +616,7 @@ extension TrackGeometry {
         var order = lapOrder(of: rhythm)
         guard order.count >= 2 else { return copy }
         while order.count > count {
-            copy.pockets.remove(at: order.removeLast().pocket)
+            copy.removePocket(at: order.removeLast().pocket)
             order = lapOrder(of: copy)
         }
         let spacing = (order[order.count - 1].at - order[0].at) / Double(order.count - 1)
@@ -612,6 +639,7 @@ extension TrackGeometry {
             var side: RailSide
             var at: Double
             var halfWidth: Double
+            var blend: Double
         }
         var handles: [TrackBlueprint.RailHandle] = []
         var chicanes: [(side: RailSide, at: Double, offset: Double, reach: Double)] = []
@@ -658,7 +686,7 @@ extension TrackGeometry {
                     reach = min(reach, max(0.5, half * 4))
                 }
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
-                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half))
+                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half, blend: working.landingBlend(for: pocket.pocket)))
                 if working.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
                     let at = pocket.at.truncatingRemainder(dividingBy: length)

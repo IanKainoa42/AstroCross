@@ -464,6 +464,16 @@ extension TrackBuilderView {
                             set: { toss in updateRhythm(slot) { $0.toss = (toss * 20).rounded() / 20 } }
                         ), in: 0 ... 1, percent: true)
                     }
+                    Text("Landing lean · straight to forward")
+                        .font(.caption2).foregroundStyle(.secondary)
+                    let pins = solvedTrack?.lapOrder(of: rhythm).map(\.pocket) ?? Array(rhythm.pockets.indices)
+                    ForEach(pins.indices, id: \.self) { position in
+                        let pin = pins[position]
+                        rhythmSlider("Pin \(position + 1)", value: Binding(
+                            get: { rhythm.landingBlend(for: pin) },
+                            set: { value in updateRhythm(slot) { $0.setLandingBlend(value, for: pin) } }
+                        ), in: 0 ... 1, percent: true)
+                    }
                     if rhythm.chicane > 0 {
                         rhythmSlider("Chicane", value: Binding(
                             get: { rhythm.chicane },

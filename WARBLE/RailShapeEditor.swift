@@ -122,6 +122,7 @@ struct RailShapeEditor: View {
     @State var rideFocus: Int?
     /// Which ride line is being edited, when there are several.
     @State var rideLineIndex = 0
+    @State var landingIndex = 0
     /// The drawn inside line being edited with the Inside tool.
     @State var insideLineIndex = 0
     /// Scissors: a drag along the ride line cuts that stretch out of it.
@@ -289,10 +290,15 @@ struct RailShapeEditor: View {
             // Below the builder's tool chips, which sit over the map's top.
             if tool == .scenery {
                 sceneryBar.padding(.leading, 10).padding(.top, 52)
+            } else if editingInside, let active = activeRide {
+                insideLineBar(active).padding(.leading, 10).padding(.top, 52)
             } else if tool == .jumps {
                 VStack(alignment: .leading, spacing: 6) {
                     jumpModeBar
-                    if jumpMode == .ride { rideLineBar }
+                    if jumpMode == .ride {
+                        rideLineBar
+                        if !track.rideCutouts.isEmpty { rideLandingBar }
+                    }
                 }
                 .padding(.leading, 10).padding(.top, 52)
             }
@@ -438,6 +444,27 @@ struct RailShapeEditor: View {
         .foregroundStyle(.white)
     }
 
+    private var rideLandingBar: some View {
+        let count = track.rideCutouts.count
+        let cut = min(landingIndex, count - 1)
+        return HStack {
+            Picker("Landing", selection: $landingIndex) {
+                ForEach(0 ..< count, id: \.self) { index in
+                    Text("Cut \(index + 1)").tag(index)
+                }
+            }
+            .labelsHidden()
+            slider("Lean", value: Binding(
+                get: { blueprint.rideLanding(at: cut) },
+                set: { blueprint.setRideLanding($0, at: cut, count: count) }
+            ), in: 0 ... 1, format: "%.0f%%", scale: 100)
+        }
+        .onChange(of: count) { landingIndex = min(landingIndex, max(0, count - 1)) }
+        .frame(width: 290)
+        .padding(6)
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     /// A rhythm's sliders: how many pins, which rail first, how deep and
     /// wide each pocket, how hard the chicane closes and the toss throws.
     private func rhythmPanel(_ index: Int) -> some View {
@@ -446,7 +473,8 @@ struct RailShapeEditor: View {
             guard blueprint.rhythms.indices.contains(index) else { return }
             change(&blueprint.rhythms[index])
         }
-        let pinLabel = selectedPocket == nil ? "all pins" : "pin \((selectedPocket ?? 0) + 1)"
+        let pins = track.lapOrder(of: rhythm).map(\.pocket)
+        let pinLabel = selectedPocket.flatMap { pins.firstIndex(of: $0) }.map { "pin \($0 + 1)" } ?? "all pins"
         return panel("Jump \(index + 1) · \(rhythm.count) pins · \(pinLabel)", close: { focusedRhythm = nil; selectedPocket = nil }, accent: Self.mint) {
             HStack(spacing: 6) {
                 Picker("Pins", selection: Binding(
@@ -558,6 +586,15 @@ struct RailShapeEditor: View {
                 slider("Depth", value: Binding(get: { rhythm.depth }, set: { value in update { $0.depth = (value * 100).rounded() / 100 } }), in: 0.05 ... 0.6, format: "%.2f")
                 slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
                 slider("Toss", value: Binding(get: { rhythm.toss }, set: { value in update { $0.toss = (value * 20).rounded() / 20 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+            }
+            Text("Landing lean · straight to forward")
+                .font(.caption2).foregroundStyle(.secondary)
+            ForEach(pins.indices, id: \.self) { position in
+                let pin = pins[position]
+                slider("Pin \(position + 1)", value: Binding(
+                    get: { rhythm.landingBlend(for: pin) },
+                    set: { value in update { $0.setLandingBlend(value, for: pin) } }
+                ), in: 0 ... 1, format: "%.0f%%", scale: 100)
             }
             if rhythm.chicane > 0 {
                 slider("Close", value: Binding(get: { rhythm.chicane }, set: { value in update { $0.chicane = (value * 20).rounded() / 20 } }), in: 0.05 ... 1, format: "%.0f%%", scale: 100)
@@ -1294,6 +1331,42 @@ struct RailShapeEditor: View {
         guard placement.offset <= track.halfWidth(.left, index: index),
               -placement.offset <= track.halfWidth(.right, index: index) else { return nil }
         return placement
+    }
+
+    func deleteInsideLine(_ index: Int) {
+        guard blueprint.insideLines.indices.contains(index) else { return }
+        blueprint.insideLines.remove(at: index)
+        insideLineIndex = min(index, max(0, blueprint.insideLines.count - 1))
+        rideFocus = nil
+        insideStart = nil
+        notice = "Inside line removed · Undo puts it back"
+        FeedbackCenter.shared.controlPressed()
+    }
+
+    private func insideLineBar(_ active: Int) -> some View {
+        let count = blueprint.insideLines.count
+        return HStack(spacing: 6) {
+            if count > 1 {
+                Button {
+                    insideLineIndex = (active + 1) % count
+                    rideFocus = nil
+                    insideStart = nil
+                } label: {
+                    Label("Line \(active + 1)/\(count)", systemImage: "arrow.right.circle")
+                }
+            }
+            Button(role: .destructive) { deleteInsideLine(active) } label: {
+                Label("Delete line", systemImage: "trash")
+            }
+            .keyboardShortcut(.delete, modifiers: [])
+            if let focus = rideFocus, let line = rideLine, line.points.count > 2, line.points.indices.contains(focus) {
+                Button("Delete point") { deleteRideAnchor(focus) }
+            }
+        }
+        .font(.caption.bold())
+        .buttonStyle(.bordered)
+        .padding(6)
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
     }
 
     /// The drawn line with a point nearest the tap.

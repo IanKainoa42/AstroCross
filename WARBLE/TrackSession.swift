@@ -898,7 +898,7 @@ final class TrackSession {
         }
     }
 
-    /// Most the grid holds at tick 0 for the track to finish baking.
+    /// Bound the wait for a network host or a detached view.
     private static let paintWaitSeconds = 4.0
     @ObservationIgnored private var paintWait = 0.0
 
@@ -919,9 +919,10 @@ final class TrackSession {
                 TrackEngine.rewindTicks(lead: $0, timeScale: engine.state.timeScale, stepDuration: step)
             }
         }
-        // The grid waits on the paint: lights stay dark until every chunk
-        // of track has baked in, or `paintWaitSeconds` has gone by.
-        if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady, paintWait < Self.paintWaitSeconds {
+        // Never start a solo race behind an unfinished track.
+        let waitForGrid = online == nil && scene.view != nil
+        if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady,
+           waitForGrid || paintWait < Self.paintWaitSeconds {
             paintWait += elapsed
         } else {
             // Slow motion: real time buys fewer game seconds, never a

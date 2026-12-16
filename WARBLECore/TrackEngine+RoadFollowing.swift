@@ -34,7 +34,8 @@ extension TrackEngine {
         let power = configuration.power(damage: car.damage)
         // A damaged ship plans on the engine it has, or it takes corners it
         // can no longer hold and wrecks itself further.
-        let thrust = configuration.thrustAcceleration * power
+        let glide = configuration.glideEnabled
+        let thrust = configuration.availableThrust(at: car.speed) * power
         let terminal = configuration.glideEnabled ? configuration.terminalSpeed * power
             : configuration.cruiseSpeed * power + thrust / configuration.dragRate
         // Flat out from a pace a little over one: nothing but drag holds a
@@ -45,7 +46,12 @@ extension TrackEngine {
         // the nose at up to `driftGrip * driftRate`, plus what a sideways burn
         // adds, with no v-squared anywhere. The old square-root law braked
         // to 1.1 for bends the ship could hold at 1.9.
-        let turnRate = configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage)
+        // In glide the sideways burn grows with speed. Solve bend * v²
+        // against start thrust plus the gain at v, up to terminal speed.
+        let turnRate = glide
+            ? (configuration.glideThrustGain ?? 0) * power / configuration.terminalSpeed
+            : configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage)
+        let startThrust = configuration.thrustAcceleration * power
         let margin = turnShare * pace
         let shedding = max(0.1, configuration.retroAcceleration * power)
 
@@ -57,7 +63,7 @@ extension TrackEngine {
         while ahead < brakingHorizon {
             let bend = abs(track.curvature[index])
             if bend > 1e-6 {
-                let corner = min(topSpeed, (margin * turnRate + ((margin * turnRate) * (margin * turnRate) + 4 * bend * margin * thrust).squareRoot()) / (2 * bend))
+                let corner = min(topSpeed, (margin * turnRate + ((margin * turnRate) * (margin * turnRate) + 4 * bend * margin * startThrust).squareRoot()) / (2 * bend))
                 wanted = min(wanted, (corner * corner + 2 * shedding * ahead).squareRoot())
             }
             ahead += track.segmentLength[index]
@@ -68,6 +74,9 @@ extension TrackEngine {
         // Aim down the road, but not so far that the chord across the
         // sharpest bend ahead cuts more than a third of the narrowest lane.
         var lookahead = 0.10 + 0.28 * (wanted / max(topSpeed, 1e-6))
+        // Without drift grip, aim further down the road. Chasing a point
+        // just ahead makes a gliding ship burn across the track repeatedly.
+        if glide { lookahead += 0.45 * min(car.speed, terminal) }
         var sharpest = 0.0
         var narrowest = track.minimumHalfWidth(at: placement.sampleIndex)
         index = placement.sampleIndex
@@ -101,7 +110,7 @@ extension TrackEngine {
             index = (index + 1) % count
         }
         let inside = max(-1, min(1, turning / apexFullTurn))
-        let apex = min(apexMost, max(0, (pace - 0.85) * 1.2))
+        let apex = min(glide ? 0.35 : apexMost, max(0, (pace - 0.85) * 1.2))
         let apexRoom = max(0, min(track.minimumHalfWidth(at: targetIndex), narrowest) - configuration.shipRadius - 0.02)
         var aim = targetOffset.map { max(-1, min(1, $0)) * room }
             ?? (laneBias * (1 - apex) * room + inside * apex * apexRoom)
@@ -145,6 +154,9 @@ extension TrackEngine {
         var toward = target - car.position
         let reach = simd_length(toward)
         toward = reach > 1e-9 ? toward / reach : placement.tangent
+        if glide {
+            toward = simd_normalize(toward * 0.65 + targetSample.tangent * 0.35)
+        }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         // Under the speed it wants, ask for more than that. Asking for
         // exactly `wanted` leaves only the sideways correction in the burn as

@@ -757,7 +757,7 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         // Resolve conflicts after every source of berms, including legacy
         // tracks, hairpins and user edits. Keep the opposite rail usable.
-        let zones = Self.layJumpZones(pockets: rhythm.pockets, cutouts: ridden.cutouts,
+        let zones = Self.layJumpZones(pockets: rhythm.pockets, cutouts: ridden.cutouts, landing: blueprint.rideLanding(at:),
                                       tosses: tosses, samples: samples, scale: scale, length: running)
         jumpZones = zones
         for i in samples.indices {

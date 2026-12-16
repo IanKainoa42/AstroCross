@@ -138,7 +138,7 @@ struct ObstacleTests {
         // A point exactly at the start of a segment can belong to the
         // previous segment. Sample inside the strip.
         let lip = first + 2
-        #expect(track.jumpZone(side, at: pin) == .approach)
+        #expect(track.jumpZone(side, at: pin).lean ?? 1 < 0.01)
         #expect(track.jumpZone(side, at: lip) == .pad)
         #expect(track.overlapsJump(side, from: track.samples[pin].arcLength, to: track.samples[lip].arcLength))
         #expect(track.samples.indices.allSatisfy { track.jumpZone(side, at: $0) == .clear || track.berm(side, at: $0) == 0 })
@@ -158,7 +158,9 @@ struct ObstacleTests {
             race.settle(car: 0, events: &events)
             return race.state.player.velocity - sample.tangent
         }
-        #expect(simd_length(impulse(at: pin, gap: 0.01)) < 1e-9)
+        let landing = impulse(at: pin - 2, gap: 0.01)
+        #expect(-side.sign * simd_dot(landing, track.samples[pin - 2].normal) > 0)
+        #expect(abs(simd_dot(landing, track.samples[pin - 2].tangent)) < 1e-9)
         #expect(simd_length(impulse(at: lip, gap: 0.12)) < 1e-9)
         let push = impulse(at: lip, gap: 0.01)
         let forward = simd_dot(push, track.samples[lip].tangent)
