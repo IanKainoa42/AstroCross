@@ -100,7 +100,7 @@ import Testing
     /// the locked online ruleset (the stock tuning) on every board, host
     /// included (Ian, 2026-12-15: "one online settings").
     static let sharedFromHost: Set<String> = [
-        "trackID", "laps", "races",
+        "trackID", "laps", "races", "sharedCourse", "glideMode", "glideStart", "glideBuildup",
         // Set by the match, never by the host's sliders.
         "rivalCount", "onlineFrameRate",
     ]
@@ -238,5 +238,97 @@ import Testing
             let source = try String(contentsOf: root.appending(path: file), encoding: .utf8)
             #expect(!source.contains("$tuning.onlineFrameRate"), "\(file) still lets a player pick the frame rate")
         }
+    }
+}
+
+@Suite("Shared online flight and custom tracks")
+struct OnlineCourseTests {
+    @Test(arguments: GlideMode.allCases)
+    func guestFliesTheHostCourse(_ mode: GlideMode) throws {
+        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp"))
+        bp.id = "custom_berm_circuit"
+        bp.name = "Shared circuit"
+        bp.berms[0].slope = 2.25
+        bp.berms[0].bowl = 0.6
+        let local = TrackCatalog.blueprint(id: bp.id)
+        var setup = TrackTuningSnapshot.defaults
+        setup.trackID = bp.id
+        setup.sharedCourse = try #require(OnlineCourse(bp))
+        setup.glideMode = mode
+        setup.glideStart = 0.45
+        setup.glideBuildup = 1.8
+        setup.friction = 2
+        let host = OnlineSeating.raceTuning(setup, pilots: 2)
+        var lobby = OnlineLobby(race: 1)
+        lobby.preview(host, course: host.sharedCourse)
+        #expect(lobby.courseName == bp.name)
+        #expect(lobby.glideMode == mode)
+        let packet = WireEnvelope(sequence: 3, payload: .go(race: 1, tuning: host,
+            series: GrandPrix(rounds: 1, cars: 8), inputDelayTicks: 4))
+        let data = try WireCodec().encode(packet)
+        #expect(data.count < 87_000)
+        guard case let .go(_, received, _, _) = try WireCodec().decode(data).payload else {
+            Issue.record("Missing race setup")
+            return
+        }
+        #expect(OnlineSeating.refusal(of: received, hostName: "Host") == nil)
+        let guest = OnlineSeating.locked(received)
+        #expect(guest == host)
+        #expect(guest.glideStart == 0.45 && guest.glideBuildup == 1.8)
+        #expect(guest.friction == TrackTuningSnapshot.defaults.friction)
+        #expect(guest.configuration == host.configuration)
+        #expect(guest.track == TrackGeometry(blueprint: bp))
+        #expect(guest.racedLaps == host.racedLaps)
+        var prediction = guest
+        prediction.rivalCount = 0
+        prediction.laps = 99
+        _ = GuestParityTests.flyAlongside(prediction, trackID: bp.id)
+        #expect(TrackCatalog.blueprint(id: bp.id) == local)
+        var next = received
+        next.trackID = "oval"
+        #expect(OnlineSeating.refusal(of: next, hostName: "Host") != nil)
+        next.sharedCourse = nil
+        #expect(OnlineSeating.locked(next).track.id == "oval")
+    }
+
+    @Test func validatesAndRefreshesEditedTracks() throws {
+        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp"))
+        #expect(OnlineCourse(bp) == nil)
+        bp.id = "custom_revision"
+        let first = try #require(OnlineCourse(bp))
+        let original = TrackCatalog.matchTrack(first)
+        bp.berms[0].slope = 0
+        let second = try #require(OnlineCourse(bp))
+        #expect(TrackCatalog.matchTrack(second) != original)
+        bp.blurb = String(repeating: "x", count: OnlineCourse.byteLimit)
+        #expect(OnlineCourse(bp) == nil)
+        bp.blurb = ""
+        bp.pieces = [.flex(1), .flex(1), .straight(1, 1)]
+        #expect(OnlineCourse(bp) == nil)
+    }
+
+    @Test func savedForksFitTheReliableSetup() throws {
+        for var bp in TrackCatalog.builtInBlueprints {
+            bp.id = "custom_" + bp.id
+            let course = try #require(OnlineCourse(bp), "Cannot share \(bp.id)")
+            var setup = TrackTuningSnapshot.defaults
+            setup.trackID = bp.id
+            setup.sharedCourse = course
+            let plan = WireEnvelope(sequence: 2, payload: .seating(plan: ["host": 0, "guest": 1], tuning: setup))
+            let bytes = try WireCodec().encode(plan)
+            #expect(bytes.count < 87_000)
+            #expect(try WireCodec().decode(bytes) == plan)
+        }
+    }
+
+    @Test func sharedThrustLimits() {
+        var setup = TrackTuningSnapshot.defaults
+        setup.glideStart = -1
+        setup.glideBuildup = 80
+        #expect(OnlineSeating.locked(setup).glideStart == nil)
+        setup.glideMode = .surge
+        let race = OnlineSeating.locked(setup)
+        #expect(race.glideStart == GlideMode.startRange.lowerBound)
+        #expect(race.glideBuildup == GlideMode.buildupRange.upperBound)
     }
 }

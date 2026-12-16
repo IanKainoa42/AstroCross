@@ -240,9 +240,6 @@ public enum InviteNotice: Equatable, Sendable {
     case pilotJoining(name: String)
     /// Game Center refused to carry the invite.
     case inviteSendFailed(name: String, detail: String)
-    /// The host's garage track is a custom, which stays solo. `racing` is the
-    /// built-in flown instead, once the lights go with no vote.
-    case soloTrack(name: String, racing: String?)
     /// Joined a table mid-race: the host seats them at the next vote.
     case joinsNextRace(hostName: String)
     /// A pilot came onto a table already racing.
@@ -304,8 +301,6 @@ public enum InviteNotice: Equatable, Sendable {
             return "\(name.uppercased()) IS JOINING"
         case let .inviteSendFailed(name, detail):
             return "COULDN'T INVITE \(name.uppercased()) · \(detail.uppercased())"
-        case let .soloTrack(name, racing):
-            return "\(name.uppercased()) IS SOLO ONLY · " + (racing.map { "RACING \($0.uppercased())" } ?? "VOTE A TRACK")
         case let .joinsNextRace(hostName):
             return "\(hostName.uppercased())'S RACE IS ON · YOU'RE IN AT THE NEXT VOTE"
         case let .pilotSeatedLate(name, nextRace):

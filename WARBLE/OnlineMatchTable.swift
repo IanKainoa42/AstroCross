@@ -35,6 +35,7 @@ extension OnlineMatchCoordinator {
     func resetTable() {
         hostID = nil
         hostTuning = .defaults
+        selectedCourse = nil
         displayCeilings = [:]
         belowRateNoted = false
         racedTracks = []
@@ -204,7 +205,6 @@ extension OnlineMatchCoordinator {
         seating = OnlineSeating.plan(hostID: localID, peerIDs: peerIDs)
         hostID = localID
         hostTuning = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count, matchRate: agreedFrameRate)
-        sayIfSolo(preferredTuning.trackID, racing: nil)
         isAuthoritative = true
         startConfiguredMatch()
     }
@@ -481,12 +481,16 @@ extension OnlineMatchCoordinator {
     /// points table; nil before the first race.
     func openLobby(recording finishingOrder: [Int]? = nil, cars: [CarState]? = nil) {
         guard isAuthoritative, lifecycle.acceptsGameplayData, stage != .lobby else { return }
+        selectedCourse = nil
+        // Late arrivals should never be sent the last race's custom track.
+        hostTuning = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count, matchRate: agreedFrameRate)
         let onLink = Set(match?.players.map(\.gamePlayerID) ?? [])
         for id in arrivals.sorted() where onLink.contains(id) { seatLate(id, name: nameOf(id)) }
         arrivals = []
         if race == 0 { series = freshSeries() }
         if let finishingOrder, stage == .racing { series.record(finishingOrder, cars: cars) }
         lobby = OnlineLobby(race: race + 1, series: series)
+        lobby.preview(preferredTuning, course: nil)
         localVote = nil
         stage = .lobby
         note("LOBBY OPEN · VOTING FOR RACE \(lobby.race)" + (series.isComplete ? " · SERIES OVER" : " · ROUND \(series.nextRound)/\(series.rounds)"))
@@ -603,7 +607,23 @@ extension OnlineMatchCoordinator {
         seating.filter { !droppedCars.contains($0.value) }.map(\.key)
     }
 
+    func chooseCourse(_ course: OnlineCourse?) {
+        guard isAuthoritative, stage == .lobby, lifecycle.acceptsGameplayData else { return }
+        selectedCourse = course
+        // Preload the layout on the same reliable plan that seats late joiners.
+        // GO repeats the final setup so an early start needs no preview.
+        hostTuning = raceSetup(course: course, fallback: preferredTuning.trackID)
+        send(.seating(plan: seating, tuning: hostTuning), mode: .reliable)
+        lobby.preview(preferredTuning, course: course)
+        lobby.votes = [:]
+        localVote = nil
+        lobby.secondsLeft = OnlineLobby.waitSeconds
+        send(.lobby(lobby), mode: .reliable)
+        beginLobbyClock()
+    }
+
     func vote(for trackID: String) {
+        guard lobby.courseName == nil else { return }
         guard stage == .lobby, lifecycle.acceptsGameplayData, TrackCatalog.racesOnline(trackID) else { return }
         localVote = trackID
         if isAuthoritative {
@@ -634,6 +654,13 @@ extension OnlineMatchCoordinator {
         return GrandPrix(rounds: preferredTuning.races, cars: grid.rivalCount + 1)
     }
 
+    private func raceSetup(course: OnlineCourse?, fallback: @autoclosure () -> String) -> TrackTuningSnapshot {
+        var setup = preferredTuning
+        setup.sharedCourse = course
+        setup.trackID = course?.blueprint.id ?? fallback()
+        return OnlineSeating.raceTuning(setup, pilots: seating.count, matchRate: agreedFrameRate)
+    }
+
     /// The host ends the vote: the winning track, the host's own laps and
     /// field, to every board.
     func startRace() {
@@ -647,12 +674,10 @@ extension OnlineMatchCoordinator {
             series = freshSeries()
             series.previousRace = last
         }
-        var setup = preferredTuning
-        setup.trackID = lobby.winner(raced: racedTracks, roll: Int.random(in: 0 ..< 1_000_000))
-        hostTuning = OnlineSeating.raceTuning(setup, pilots: seating.count, matchRate: agreedFrameRate)
+        hostTuning = raceSetup(course: selectedCourse,
+                               fallback: lobby.winner(raced: racedTracks, roll: Int.random(in: 0 ..< 1_000_000)))
         noteAgreedFrameRate()
         racedTracks.append(hostTuning.trackID)
-        if hostTuning.trackID != setup.trackID { sayIfSolo(setup.trackID, racing: hostTuning.trackID) }
         // Sized for the slowest guest at the table, not whoever answered first.
         let link = sharedDelayLink
         let delay = SharedInputDelay.resolvedTicks(
@@ -975,7 +1000,7 @@ extension OnlineMatchCoordinator {
         case let .vote(trackID):
             guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .lobby,
                   let car = seating[playerID], reclaimIfBack(playerID, car: car),
-                  TrackCatalog.racesOnline(trackID) else { return }
+                  selectedCourse == nil, TrackCatalog.racesOnline(trackID) else { return }
             lobby.votes[playerID] = trackID
             send(.lobby(lobby), mode: .reliable)
         case let .lobby(update):
@@ -984,6 +1009,7 @@ extension OnlineMatchCoordinator {
                 localVote = nil
                 note("LOBBY · VOTING FOR RACE \(update.race)")
             }
+            if update.courseName != nil { localVote = nil }
             lobby = update
             series = update.series
             stage = .lobby
@@ -1007,6 +1033,10 @@ extension OnlineMatchCoordinator {
                 // A pilot coming back keeps their car, so the plan can be
                 // unchanged while who is flying it is not.
                 guard !isAuthoritative, playerID == hostID, plan[localID] == localCar else { return }
+                if stage != .racing {
+                    guard !refuses(tuning, from: playerID) else { return }
+                    selectedCourse = tuning.sharedCourse
+                }
                 let flying = droppedCars
                 for (id, car) in plan where id != localID && id != playerID {
                     if onLink.contains(id) { droppedCars.remove(car) } else { droppedCars.insert(car) }
@@ -1021,6 +1051,7 @@ extension OnlineMatchCoordinator {
                   !refuses(tuning, from: playerID) else { return }
             seating = plan
             hostID = playerID
+            selectedCourse = tuning.sharedCourse
             hostTuning = OnlineSeating.locked(tuning)
             isAuthoritative = false
             // Joining late: a seat whose pilot has already left is a bot, not

@@ -132,24 +132,8 @@ public enum OnlineSeating {
         return plan
     }
 
-    /// Every online race flies on the standard feel, not whatever the host's
-    /// solo sliders happen to be set to -- only the format (track, laps,
-    /// race count, Crash Out), the host's terminal speed, and the cosmetic
-    /// hull scale are theirs to choose. The field is always `onlineField`
-    /// ships, bots filling whatever seats the pilots leave, so long as there
-    /// is room for every seated pilot. A host sitting on a custom track
-    /// races the first built-in instead: customs stay solo, since no guest
-    /// has one to draw.
-    ///
-    /// `matchRate` is the agreed frame rate (`OnlineFrameRate.agreed`), never
-    /// the host's own preference: the host has none online.
-    ///
-    /// One locked ruleset online (Ian, 2026-12-15: "there should be one
-    /// online settings so everyone has to be on the same page"): every
-    /// board, host included, races the stock tuning. Only the voted track,
-    /// the host's lap and series count, the field size and the match frame rate (the lowest display ceiling
-    /// across the boards) come from the match; the host's Race Tuning is
-    /// solo only. OnlineSameRulesTests audits it.
+    /// Everyone starts from stock, with only the agreed controls below.
+    /// Match rate is the lowest display ceiling and bots fill vacant seats.
     public static func raceTuning(
         _ tuning: TrackTuningSnapshot,
         pilots: Int,
@@ -162,12 +146,20 @@ public enum OnlineSeating {
         return race
     }
 
-    /// The locked online ruleset for a setup off the wire: stock tuning with
-    /// only the match's track, field size and frame rate kept. A guest races
-    /// this whatever else the host's snapshot carries.
+    /// Apply the same allowlist on both ends of the connection.
     public static func locked(_ tuning: TrackTuningSnapshot) -> TrackTuningSnapshot {
         var race = TrackTuningSnapshot.defaults
-        race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
+        if let course = tuning.sharedCourse, course.blueprint.id == tuning.trackID {
+            race.sharedCourse = course
+            race.trackID = course.blueprint.id
+        } else {
+            race.trackID = TrackCatalog.racesOnline(tuning.trackID) ? tuning.trackID : TrackCatalog.builtInBlueprints[0].id
+        }
+        if let mode = tuning.glideMode {
+            race.glideMode = mode
+            race.glideStart = TrackTuningSnapshot.clamped(tuning.glideStart ?? 1, to: GlideMode.startRange, fallback: 1)
+            race.glideBuildup = TrackTuningSnapshot.clamped(tuning.glideBuildup ?? 1, to: GlideMode.buildupRange, fallback: 1)
+        }
         race.onlineFrameRate = OnlineFrameRate.clamped(tuning.onlineFrameRate)
         race.rivalCount = tuning.rivalCount
         // The match's format, not its feel: the host's lap and series count
@@ -182,7 +174,8 @@ public enum OnlineSeating {
     /// this build doesn't have is refused, never swapped for another one
     /// while the host's ships fly the real one.
     public static func refusal(of tuning: TrackTuningSnapshot, hostName: String) -> ConnectionFailureReason? {
-        TrackCatalog.racesOnline(tuning.trackID) ? nil : .unknownTrack(hostName: hostName, trackID: tuning.trackID)
+        let known = tuning.sharedCourse.map { $0.blueprint.id == tuning.trackID } ?? TrackCatalog.racesOnline(tuning.trackID)
+        return known ? nil : .unknownTrack(hostName: hostName, trackID: tuning.trackID)
     }
 
     /// True once every pilot in the plan other than the local one has sent
@@ -190,6 +183,82 @@ public enum OnlineSeating {
     public static func allPeersReady(seating: [String: Int], localID: String, readyPeers: Set<String>) -> Bool {
         let peers = seating.keys.filter { $0 != localID }
         return !peers.isEmpty && peers.allSatisfy(readyPeers.contains)
+    }
+}
+
+/// A complete, match-only track. Both boards solve the saved representation,
+/// including the editor's normalization of aimed jumps and landing blends.
+public struct OnlineCourse: Codable, Equatable, Sendable {
+    public let blueprint: TrackBlueprint
+    private let bytes: Data
+    // Leave room for the setup and the Grand Prix table in one reliable GO.
+    static let byteLimit = 64 * 1024
+
+    public init?(_ source: TrackBlueprint) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(source) else { return nil }
+        self.init(bytes: data)
+    }
+
+    private init?(bytes: Data) {
+        guard bytes.count <= Self.byteLimit,
+              let json = try? JSONSerialization.jsonObject(with: bytes),
+              Self.bounded(json),
+              let bp = try? JSONDecoder().decode(TrackBlueprint.self, from: bytes),
+              !bp.id.isEmpty, bp.id.utf8.count <= 256, !TrackCatalog.isBuiltIn(id: bp.id),
+              !bp.name.isEmpty, bp.name.utf8.count <= 256,
+              bp.pieces.count <= 128, bp.rhythms.count <= 64,
+              bp.rhythms.allSatisfy({ (2...16).contains($0.pockets.count) }),
+              Self.reasonableLength(bp.pieces), TrackGeometry.canSolve(blueprint: bp) else { return nil }
+        self.bytes = bytes
+        blueprint = bp
+    }
+
+    // Bound numbers before the legacy rhythm decoder can expand a count
+    // and before converting dimensions into sample counts.
+    private static func bounded(_ value: Any) -> Bool {
+        if let number = value as? NSNumber { return abs(number.doubleValue) <= 4096 }
+        if let array = value as? [Any] { return array.allSatisfy(bounded) }
+        if let object = value as? [String: Any] { return object.values.allSatisfy(bounded) }
+        return true
+    }
+
+    private static func reasonableLength(_ pieces: [TrackBlueprint.Piece]) -> Bool {
+        var length = 0.0
+        for piece in pieces {
+            guard (0.05...10).contains(piece.halfWidth),
+                  (0.05...10).contains(piece.endHalfWidth ?? piece.halfWidth) else { return false }
+            switch piece.warble {
+            case let .alternating(period, _), let .whoops(period, _), let .teeth(_, period, _):
+                guard period >= 0.01 else { return false }
+            default: break
+            }
+            switch piece.shape {
+            case .flex: continue
+            case let .straight(run):
+                guard run >= 0.01 else { return false }
+                length += run
+            case let .arc(radius, degrees):
+                guard radius >= 0.01, abs(degrees) >= 0.01 else { return false }
+                length += radius * abs(degrees) * .pi / 180
+            case .bankTurn, .hairpin: length += .pi * (piece.halfWidth + TrackGeometry.hairpinGap)
+            }
+        }
+        return (1...250).contains(length)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(bytes)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        guard let course = Self(bytes: try container.decode(Data.self)) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid shared track")
+        }
+        self = course
     }
 }
 
@@ -203,6 +272,19 @@ public struct OnlineLobby: Codable, Equatable, Sendable {
     public static let waitSeconds = 30
     /// The count left once every pilot has voted.
     public static let allVotedSeconds = 3
+
+    /// Only the preview travels with the clock. GO carries the full course.
+    public var courseName: String?
+    public var glideMode: GlideMode?
+    public var glideStart: Double?
+    public var glideBuildup: Double?
+
+    public mutating func preview(_ tuning: TrackTuningSnapshot, course: OnlineCourse?) {
+        courseName = course?.blueprint.name
+        glideMode = tuning.glideMode
+        glideStart = tuning.glideMode == nil ? nil : tuning.glideStart
+        glideBuildup = tuning.glideMode == nil ? nil : tuning.glideBuildup
+    }
 
     /// The race this vote is for, counting from one.
     public var race: Int

@@ -75,10 +75,16 @@ final class OnlineMatchCoordinator: NSObject,
     var seating: [String: Int] = [:]
     /// The local race setup: what every board flies when this end hosts.
     var preferredTuning = TrackTuningSnapshot.defaults {
-        didSet { reformatUnstartedSeries(from: oldValue) }
+        didSet {
+            if isAuthoritative, stage == .lobby {
+                lobby.preview(preferredTuning, course: selectedCourse)
+            }
+            reformatUnstartedSeries(from: oldValue)
+        }
     }
     /// The race every board flies, from the host's seating message.
     var hostTuning = TrackTuningSnapshot.defaults
+    var selectedCourse: OnlineCourse?
     /// Each board's fastest display rate, said with its handshake
     /// (`.display`); the host's agreed match rate is the lowest of them.
     @ObservationIgnored var displayCeilings: [String: Int] = [:]
@@ -427,15 +433,6 @@ final class OnlineMatchCoordinator: NSObject,
         leaveMatch()
         status = .failed(reason: reason)
         return true
-    }
-
-    /// A host whose garage track is a custom is told it stays solo, rather
-    /// than finding the grid on another track with no word why.
-    func sayIfSolo(_ requested: String, racing: String?) {
-        guard !TrackCatalog.racesOnline(requested) else { return }
-        let name = TrackCatalog.track(id: requested).name
-        note("SOLO TRACK: \(requested.uppercased())")
-        inviteNotice = .soloTrack(name: name, racing: racing.map { TrackCatalog.track(id: $0).name })
     }
 
     /// Once a frame from the race: closes a window of the meter now and

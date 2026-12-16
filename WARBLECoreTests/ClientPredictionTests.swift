@@ -1083,23 +1083,22 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
     @Test func aGuestsOwnWreckIsPredicted() {
         var tuning = onlineTuning("oval")
         tuning.crashOutMode = true
-        // Low enough that the scripted lap is sure to hit it; the check is
-        // that the guest wrecks where the host does, not where the limit sits.
-        // The berm cushion (wire v79) keeps the scripted lap off oval's rail
-        // entirely, so it is off here; `bermCushionsTheHit` pins the cushion.
-        // So does the carved bowl (sim v97): the scripted lap rides it round,
-        // so this flies build 159's bouncing bowl; BermCarveTests pins the carve.
+        // Drive straight into the wall above the threshold. The normal
+        // racing line avoids the rail and its cruise speed is below 1.
         tuning.crashOutWallSpeed = 1.0
         var table = Table(tuning: tuning, delay: 12) {
             $0.bermCushionDepth = 0
-            $0.bermBowlCarve = 0
-            $0.bermBowlReturn = 1
-            $0.bermSquishKick = 0.6
         }
-        table.pilot = lapper(tuning)
+        let index = table.host.state.cars[0].sampleIndex
+        let outward = tuning.track.samples[index].normal
+        let rail = tuning.track.railPoint(.left, index: index)
+        table.host.state.cars[0].position = rail - outward * (tuning.configuration.shipRadius + 0.015)
+        table.host.state.cars[0].velocity = outward * 2
+        table.host.state.cars[0].heading = atan2(outward.y, outward.x)
+        table.script = { .idle(tick: UInt64($0)) }
         table.host.state.elapsed = 10
         table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
-        for _ in 0 ..< 120 * 60 where !table.host.state.cars[0].wrecked {
+        for _ in 0 ..< 120 where !table.host.state.cars[0].wrecked {
             table.step()
         }
         #expect(table.host.state.cars[0].wrecked, "the scripted pilot should wreck on oval")

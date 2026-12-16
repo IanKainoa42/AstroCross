@@ -477,8 +477,8 @@ import simd
         #expect(OnlineSeating.locked(guestTuning).terminalSpeed == 0.5)
     }
 
-    @Test("Customs stay solo: a host on one races a built-in, a guest handed one refuses it")
-    func customTracksStaySolo() {
+    @Test("Only built-ins can race by ID without a shared blueprint")
+    func customTracksRequireBlueprints() {
         #expect(TrackCatalog.onlineTracks.map(\.id) == TrackCatalog.builtInBlueprints.map(\.id))
 
         var solo = TrackTuningSnapshot.defaults
@@ -495,11 +495,6 @@ import simd
             == .unknownTrack(hostName: "NOKAOI42", trackID: "custom_iansmaze_1789752301"))
         sent.trackID = "omega"
         #expect(OnlineSeating.refusal(of: sent, hostName: "NOKAOI42") == nil)
-
-        #expect(InviteNotice.soloTrack(name: "Berm Odyssey", racing: "Ian's Maze").message
-            == "BERM ODYSSEY IS SOLO ONLY · RACING IAN'S MAZE")
-        #expect(InviteNotice.soloTrack(name: "Berm Odyssey", racing: nil).message
-            == "BERM ODYSSEY IS SOLO ONLY · VOTE A TRACK")
 
         let lobby = OnlineLobby(race: 1, votes: ["A": "custom_berm_circuit", "B": "oval"])
         #expect(lobby.tally == ["oval": 1])

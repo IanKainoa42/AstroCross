@@ -67,7 +67,7 @@ import simd
         #expect(abs(acceleration(3, 3, at: 1)) < 1e-9)
     }
 
-    @MainActor @Test func soloOnly() throws {
+    @MainActor @Test func savedGlideSettingsCarryIntoOnlineRaces() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -79,7 +79,10 @@ import simd
         let saved = TrackTuningStore(defaults: defaults)
         #expect(saved.snapshot.configuration.glideEnabled)
         #expect(saved.snapshot.glideStart == 0.25 && saved.snapshot.glideBuildup == 2)
-        #expect(!OnlineSeating.locked(saved.snapshot).configuration.glideEnabled)
+        let online = OnlineSeating.locked(saved.snapshot)
+        #expect(online.configuration.glideEnabled)
+        #expect(online.glideStart == 0.25 && online.glideBuildup == 2)
+        #expect(online.friction == TrackTuningSnapshot.defaults.friction)
         saved.glideMode = nil
         #expect(saved.snapshot.configuration.dragRate == 1.25)
         saved.glideMode = .float

@@ -431,9 +431,15 @@ public enum TrackCatalog {
         blueprints.contains { $0.id == id }
     }
 
-    /// What races online: the built-ins, never a custom. A custom lives on
-    /// one phone, so a guest handed its id has nothing to draw and would put
-    /// the host's ships on some other track.
+    // Never insert a host's blueprint into the guest's garage. Compare the
+    // entire blueprint so edits under an existing ID invalidate the cache.
+    private static let solvedMatch = SolvedCustoms()
+
+    public static func matchTrack(_ course: OnlineCourse) -> TrackGeometry {
+        solvedMatch.tracks(for: [course.blueprint])[0]
+    }
+
+    /// Tracks that can be voted on and loaded by ID alone.
     public static var onlineTracks: [TrackGeometry] { builtInTracks }
 
     /// Forces every online geometry to load now so the first GO after a

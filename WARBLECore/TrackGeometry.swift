@@ -244,7 +244,7 @@ public struct TrackGeometry: Equatable, Sendable {
         }
         let turns = (probe.heading / (2 * .pi)).rounded()
         let deg = (probe.heading * 180 / .pi).rounded()
-        guard abs(probe.heading - turns * 2 * .pi) < 1e-4 else {
+        guard abs(probe.heading - turns * 2 * .pi) < 1e-6 else {
             return "Pieces must turn whole laps (currently \(Int(deg))°, needs \(Int(turns * 360))°)"
         }
         let first = probe.flexDirections[0]
@@ -887,7 +887,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 landingSide = next.side
             } else {
                 var at = cutout.end
-                while ahead(cutout.end, at) < 0.6 { at = (at + 1) % count }
+                repeat { at = (at + 1) % count }
+                while at != cutout.end && ahead(cutout.end, at) < 0.6
                 landing = at
                 landingSide = cutout.side == .left ? .right : .left
             }

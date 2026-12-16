@@ -32,6 +32,7 @@ import Testing
         86: "69d5ad71b1935fba",
         // 87: the race tuning gains the impact soak (impactSoak, impactSoft, impactHard).
         87: "9185ae3a0d4579aa",
+        88: "307ee6eea78fdbd8",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -44,6 +45,7 @@ import Testing
         85: "aff931b06674e1e5",
         86: "aff931b06674e1e5",
         87: "aff931b06674e1e5",
+        88: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -58,6 +60,7 @@ import Testing
         85: "6d0ff0fdc183852b",
         86: "a3fac7af88d0480c",
         87: "da8e68886a9371f5",
+        88: "39c872a7452659af",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

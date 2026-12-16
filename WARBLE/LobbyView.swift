@@ -12,6 +12,7 @@ struct LobbyView: View {
     /// Opens the Pilots sheet, to pull more pilots onto this table.
     let invite: () -> Void
 
+    @State private var courseError = false
     @State private var showLog = false
     @State private var confirmLeave = false
 
@@ -23,19 +24,31 @@ struct LobbyView: View {
             .frame(width: 250)
 
             VStack(spacing: 10) {
-                ScrollView(showsIndicators: false) {
-                    LazyVGrid(columns: TrackCard.grid, spacing: 10) {
-                        ForEach(TrackCatalog.onlineTracks, id: \.id) { track in
-                            TrackCard(track: track, selected: myVote == track.id, voters: voters(for: track.id)) {
-                                online.vote(for: track.id)
-                            }
-                            .disabled(online.stage != .lobby)
+                if online.stage == .lobby {
+                    setupBar
+                }
+                if let name = online.lobby.courseName {
+                    VStack(spacing: 12) {
+                        Label("HOST’S CUSTOM TRACK", systemImage: "flag.checkered")
+                            .font(.caption.bold()).foregroundStyle(.cyan)
+                        Text(name).font(.title.bold())
+                        if let course = online.selectedCourse, course.blueprint.name == name {
+                            TrackOutlineView(track: TrackCatalog.matchTrack(course), tint: .cyan)
+                                .frame(maxHeight: 180)
                         }
+                        Text("Shared for this race only").foregroundStyle(.secondary)
                     }
-                    .padding(2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    voteGrid
                 }
                 footer
             }
+        }
+        .alert("Can’t share this track", isPresented: $courseError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Choose a closed circuit with a saved layout up to 64 KB. Your previous selection is unchanged.")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
@@ -65,11 +78,59 @@ struct LobbyView: View {
         }
     }
 
+    private var voteGrid: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVGrid(columns: TrackCard.grid, spacing: 10) {
+                ForEach(TrackCatalog.onlineTracks, id: \.id) { track in
+                    TrackCard(track: track, selected: myVote == track.id, voters: voters(for: track.id)) {
+                        online.vote(for: track.id)
+                    }
+                    .disabled(online.stage != .lobby)
+                }
+            }
+            .padding(2)
+        }
+    }
+
+    private var setupBar: some View {
+        let setup = online.lobby
+        return HStack {
+            if online.isAuthoritative {
+                Menu {
+                    Button("Vote on built-in tracks") { online.chooseCourse(nil) }
+                    Section("My saved tracks") {
+                        ForEach(CustomTrackStore.shared.customTracks, id: \.id) { track in
+                            Button(track.name) {
+                                guard let course = OnlineCourse(track) else {
+                                    courseError = true
+                                    return
+                                }
+                                online.chooseCourse(course)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(setup.courseName == nil ? "Choose custom track" : "Change track", systemImage: "map")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("lobby-course")
+            }
+            Spacer()
+            if let mode = setup.glideMode {
+                Text("\(mode.rawValue.uppercased()) · Start \((setup.glideStart ?? 1).formatted(.percent)) · Buildup \((setup.glideBuildup ?? 1).formatted(.percent))")
+            } else {
+                Text("CLASSIC")
+            }
+        }
+        .font(.caption.bold())
+        .foregroundStyle(.cyan)
+    }
+
     // MARK: Pilots
 
     private var pilotColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(online.stage == .lobby ? "RACE \(online.lobby.race) · TRACK VOTE" : "JOINING THE TABLE")
+            Text(online.stage == .lobby ? "RACE \(online.lobby.race) · " + (online.lobby.courseName == nil ? "TRACK VOTE" : "CUSTOM") : "JOINING THE TABLE")
                 .font(.system(size: 20, weight: .black, design: .rounded))
                 .tracking(1.5)
                 .foregroundStyle(.cyan)
@@ -219,6 +280,20 @@ struct LobbyView: View {
             Text("RACE SETUP")
                 .font(.system(size: 9, weight: .heavy)).tracking(1)
                 .foregroundStyle(.white.opacity(0.5))
+            Picker("Flight", selection: $tuning.glideMode) {
+                Text("Classic").tag(GlideMode?.none)
+                ForEach(GlideMode.allCases, id: \.self) { mode in
+                    Text(mode.rawValue.capitalized).tag(Optional(mode))
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("lobby-flight")
+            if tuning.glideMode != nil {
+                TuningSlider(title: "Starting thrust", value: $tuning.glideStart,
+                             range: GlideMode.startRange, step: 0.05, readout: { $0.formatted(.percent) })
+                TuningSlider(title: "Thrust buildup", value: $tuning.glideBuildup,
+                             range: GlideMode.buildupRange, step: 0.05, readout: { $0.formatted(.percent) })
+            }
             Text("SHIPS: \(OnlineSeating.onlineField)")
                 .accessibilityIdentifier("lobby-ships")
             Stepper(
@@ -269,6 +344,7 @@ struct LobbyView: View {
     private func voteLine(_ pilot: OnlineMatchCoordinator.Pilot) -> String {
         if pilot.hasLeft { return "LEFT · A BOT FLIES THEIR SHIP" }
         guard online.stage == .lobby else { return "CAR \(pilot.car + 1)" }
+        if online.lobby.courseName != nil { return "CAR \(pilot.car + 1)" }
         guard let vote = pilot.vote else { return "VOTING…" }
         return "VOTED \(TrackCatalog.track(id: vote).name.uppercased())"
     }
@@ -285,7 +361,7 @@ struct LobbyView: View {
                     .font(.system(size: 11, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.cyan)
                     .lineLimit(1)
-                Text("TAP A TRACK TO VOTE · MOST VOTES WINS · A TIE IS A COIN TOSS")
+                Text(online.lobby.courseName == nil ? "TAP A TRACK TO VOTE · MOST VOTES WINS · A TIE IS A COIN TOSS" : "THE HOST PICKED THIS CIRCUIT")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
@@ -321,6 +397,7 @@ struct LobbyView: View {
 
     private var leaderLine: String {
         guard online.stage == .lobby else { return " " }
+        if let name = online.lobby.courseName { return name.uppercased() }
         // Tally and leaders only count the host's copy; show this pilot's
         // own pick straight away.
         var lobby = online.lobby
@@ -329,7 +406,7 @@ struct LobbyView: View {
         }
         let leaders = lobby.leaders
         switch leaders.count {
-        case 0: return "NO VOTES YET · HOST'S TRACK IF NOBODY PICKS"
+        case 0: return "NO VOTES YET · RANDOM TRACK IF NOBODY PICKS"
         case 1: return "LEADING · \(TrackCatalog.track(id: leaders[0]).name.uppercased())"
         default: return "TIED · " + leaders.map { TrackCatalog.track(id: $0).name.uppercased() }.joined(separator: " / ")
         }

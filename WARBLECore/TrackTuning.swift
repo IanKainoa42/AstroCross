@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Solo experiments. Nil keeps the saved flight settings and the stock wire format.
+/// Presets shared by solo flight and the host’s online race setup.
 public enum GlideMode: String, CaseIterable, Codable, Sendable {
     case float, flow, surge
 
@@ -50,6 +50,7 @@ public enum GlideMode: String, CaseIterable, Codable, Sendable {
 /// Everything a race is set up with, as plain values.
 public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var trackID: String
+    public var sharedCourse: OnlineCourse?
     /// Laps to race; `autoLaps` (0) picks them from the track's length.
     public var laps: Int
     /// Races in a Grand Prix; one is a plain race.
@@ -412,7 +413,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public static let defaults = TrackTuningSnapshot()
 
-    public var track: TrackGeometry { TrackCatalog.track(id: trackID) }
+    public var track: TrackGeometry {
+        if let course = sharedCourse, course.blueprint.id == trackID {
+            return TrackCatalog.matchTrack(course)
+        }
+        return TrackCatalog.track(id: trackID)
+    }
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0

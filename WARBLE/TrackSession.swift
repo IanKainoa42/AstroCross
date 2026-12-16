@@ -992,11 +992,7 @@ final class TrackSession {
         if !events.isEmpty {
             scene.present(events)
             announce(events)
-            let submissions = scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count)
-            // Stage the lap before the local best, so a kill between the two
-            // still has a time to send. The toast is in-memory either way.
-            GameCenter.shared.record(submissions)
-            checkForPersonalBest(submissions)
+            recordScores(events)
         }
         phaseClock.measure(.view) {
             refreshTags()
@@ -1454,7 +1450,17 @@ final class TrackSession {
         guard !local.isEmpty else { return }
         scene.present(local)
         announce(local)
-        let submissions = scores.consume(local, trackID: tuning.trackID, fieldSize: state.cars.count)
+        recordScores(local)
+    }
+
+    private func recordScores(_ events: [TrackEvent]) {
+        var submissions = scores.consume(events, trackID: tuning.trackID, fieldSize: state.cars.count)
+        // A match-only circuit has no Game Center lap board and its ID
+        // may already belong to a different local best on this device.
+        if tuning.sharedCourse != nil {
+            submissions.removeAll { $0 != .raceWon }
+        }
+        // Persist the lap before showing the local best.
         GameCenter.shared.record(submissions)
         checkForPersonalBest(submissions)
     }

@@ -110,7 +110,17 @@ import simd
         103: "a2b0689a240be98b",
         // 104: thin jump brushes with independent landing angles. Wire 87.
         104: "fe35b5d5e81661c6",
+        // 105: shared glide controls and a match-local course on GO. Wire 88.
+        105: sharedFlightFingerprint,
     ]
+
+    // The scripted flight differs under optimization (also reproduced
+    // on v104). Keep an exact expectation for each build configuration.
+    #if DEBUG
+    private static let sharedFlightFingerprint = "c1575549fa4fc65e"
+    #else
+    private static let sharedFlightFingerprint = "4febb7a7d2446e9e"
+    #endif
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
         let parts = try Self.simulationParts()
@@ -257,6 +267,16 @@ import simd
         var series = GrandPrix(rounds: 4, cars: 3)
         series.results = [[2, 0, 1]]
         series.trackIDs = ["oval"]
+        var setup = tuning
+        var course = TrackCatalog.builtInBlueprints.first { $0.id == "ladylamp" }!
+        course.id = "custom_fixture"
+        setup.trackID = course.id
+        setup.sharedCourse = OnlineCourse(course)
+        setup.glideMode = .flow
+        setup.glideStart = 0.25
+        setup.glideBuildup = 1.5
+        var lobby = OnlineLobby(race: 2, votes: ["G:host": "oval"], secondsLeft: 12, series: series)
+        lobby.preview(setup, course: setup.sharedCourse)
         let state = fixtureState(tuning: tuning)
         var bent = state.deformation
         bent.bend(.left, around: 40, by: 0.05, radius: 0.24, cap: 0.3, track: fixtureTrack)
@@ -276,9 +296,9 @@ import simd
             .seating(plan: ["G:host": 0, "G:guest": 2], tuning: tuning),
             .ping(nanoseconds: 123_456_789),
             .pong(nanoseconds: 123_456_789),
-            .lobby(OnlineLobby(race: 2, votes: ["G:host": "oval"], secondsLeft: 12, series: series)),
+            .lobby(lobby),
             .vote(trackID: "serpent"),
-            .go(race: 2, tuning: tuning, series: series, inputDelayTicks: 8),
+            .go(race: 2, tuning: setup, series: series, inputDelayTicks: 8),
             .inputDelay(ticks: 8),
             .profile(seat: 2, hull: .manta),
             .display(maxFrameRate: 120),
