@@ -525,6 +525,7 @@ extension RailShapeEditor {
                 }
                 if let arm = nearestRideArm(to: start, view) {
                     FeedbackCenter.shared.tap()
+                    rideFocus = arm.anchor
                     return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
                 }
                 if let anchor = nearestRideAnchor(to: start, view) {
@@ -558,6 +559,7 @@ extension RailShapeEditor {
             makeRideLineEditable()
             if let arm = nearestRideArm(to: start, view) {
                 FeedbackCenter.shared.tap()
+                rideFocus = arm.anchor
                 return hold(.rideArm(arm.anchor, forward: arm.forward), at: arm.world, near: arm.sampleIndex)
             }
             if let anchor = nearestRideAnchor(to: start, view) {
@@ -721,7 +723,6 @@ extension RailShapeEditor {
     }
 
     private func finishRideStroke() {
-        rideFocus = nil
         defer { stroke = [] }
         guard stroke.count >= 4 else {
             notice = "Draw further along the road for a ride line"
@@ -739,10 +740,11 @@ extension RailShapeEditor {
         }
         blueprint = next
         rideLineIndex = next.rideLines.count - 1
+        rideFocus = max(0, (next.rideLines.last?.points.count ?? 1) / 2)
         let opened = laid.leftWidth.indices.contains { laid.leftWidth[$0] > laid.uncutLeft[$0] + 1e-6 || laid.rightWidth[$0] > laid.uncutRight[$0] + 1e-6 }
         notice = opened
-            ? "Line \(next.rideLines.count) drawn · drag its points to fix it · each cutout past the rail is a jump"
-            : "Line \(next.rideLines.count) drawn · drag a point past a rail to cut a jump there"
+            ? "Line \(next.rideLines.count) drawn · drag a point or its square handles · each cutout past the rail is a jump"
+            : "Line \(next.rideLines.count) drawn · drag a point or its square handles past a rail to cut a jump"
         FeedbackCenter.shared.controlPressed()
     }
 

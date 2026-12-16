@@ -65,7 +65,7 @@ struct TossCurveTests {
         let pockets = track.rhythmPockets
         for (link, aim) in mixedAims.enumerated() {
             let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
-            let exit = try #require(TrackEngine.throwRampSamples(on: track, from: pockets[link], to: pockets[link + 1])).exit
+            let exit = TrackEngine.faceLaunchIndex(on: track, pocket: pockets[link], speed: TrackConfiguration().cruiseSpeed)
             #expect(simd_distance(curve.launch, TrackEngine.launchPoint(on: track, side: pockets[link].side, index: exit)) < 1e-9)
             let sample = track.samples[exit]
             let toss = try #require(track.toss.compactMap { $0 }.first { $0.landing == pockets[link + 1].sampleIndex })
@@ -83,13 +83,35 @@ struct TossCurveTests {
         }
     }
 
+    @Test("The line leaves the face, short of the crest, and a faster ship leaves higher")
+    func leavesTheFaceNotTheCrest() throws {
+        let track = multiJump()
+        let pocket = track.rhythmPockets[0]
+        let crest = TrackEngine.takeoffIndex(on: track, pocket: pocket)
+        let slow = TrackEngine.faceLaunchIndex(on: track, pocket: pocket, speed: 0.4)
+        let fast = TrackEngine.faceLaunchIndex(on: track, pocket: pocket, speed: TrackConfiguration().terminalSpeed)
+        func beforeCrest(_ index: Int) -> Double {
+            var run = track.samples[crest].arcLength - track.samples[index].arcLength
+            if run < 0 { run += track.totalLength }
+            return run
+        }
+        #expect(slow != crest)
+        #expect(fast != crest)
+        #expect(beforeCrest(slow) > 0.01)
+        #expect(beforeCrest(fast) > 0.01)
+        #expect(beforeCrest(fast) < beforeCrest(slow), "fast \(beforeCrest(fast)) slow \(beforeCrest(slow))")
+        let curve = try #require(track.tossCurves[track.rhythmPockets[1].sampleIndex])
+        let cruise = TrackEngine.faceLaunchIndex(on: track, pocket: pocket, speed: TrackConfiguration().cruiseSpeed)
+        #expect(simd_distance(curve.launch, TrackEngine.launchPoint(on: track, side: pocket.side, index: cruise)) < 1e-6)
+    }
+
     @Test("A steeper jump leaves steeper than a shallower one")
     func strengthAndAngleShapeTheCurve() throws {
         let track = multiJump(aims: mixedAims)
         let pockets = track.rhythmPockets
         func lean(_ link: Int) throws -> Double {
             let curve = try #require(track.tossCurves[pockets[link + 1].sampleIndex])
-            let sample = track.samples[try #require(TrackEngine.throwRampSamples(on: track, from: pockets[link], to: pockets[link + 1])).exit]
+            let sample = track.samples[TrackEngine.faceLaunchIndex(on: track, pocket: pockets[link], speed: TrackConfiguration().cruiseSpeed)]
             return abs(simd_dot(curve.launchHeading, sample.normal))
         }
         let strong = try lean(1), weak = try lean(0)
@@ -125,7 +147,9 @@ struct TossCurveTests {
             // where the road bends away from the throw, so it only gets the side
             // check above; the others must land within half a metre of the curve.
             if link < 2 {
-                #expect(simd_distance(landing, curve.end) < 0.5, "link \(link) line lands \(simd_distance(landing, curve.end)) from the curve's end")
+                // The curve ends on the next face, short of that crest. The
+                // coast meets the rail beside that face.
+                #expect(simd_distance(landing, curve.end) < 1, "link \(link) line lands \(simd_distance(landing, curve.end)) from the curve's end")
             }
         }
         // A drag ahead of the solved track leaves the same lip and also crosses to the far rail.

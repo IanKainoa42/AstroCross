@@ -185,13 +185,17 @@ extension TrackEngine {
             for link in 0 ..< pockets.count - 1 {
                 let from = pockets[link], to = pockets[link + 1]
                 guard let ramp = throwRampSamples(on: track, from: from, to: to) else { continue }
-                let start = launchPoint(on: track, side: from.side, index: ramp.exit)
-                let sample = track.samples[ramp.exit]
+                // The line leaves the face, short of the crest, at cruise:
+                // that is the parallel touch a ship riding the face makes.
+                let exit = faceLaunchIndex(on: track, pocket: from, speed: TrackConfiguration().cruiseSpeed)
+                let start = launchPoint(on: track, side: from.side, index: exit)
+                let sample = track.samples[exit]
                 let heading = launchHeading(ramp.toss, tangent: sample.tangent, normal: sample.normal)
                 var onward: (point: SIMD2<Double>, heading: SIMD2<Double>, exit: Int)?
                 if link + 2 < pockets.count, let next = throwRampSamples(on: track, from: to, to: pockets[link + 2]) {
-                    let at = track.samples[next.exit]
-                    onward = (launchPoint(on: track, side: to.side, index: next.exit), launchHeading(next.toss, tangent: at.tangent, normal: at.normal), next.exit)
+                    let nextExit = faceLaunchIndex(on: track, pocket: to, speed: TrackConfiguration().cruiseSpeed)
+                    let at = track.samples[nextExit]
+                    onward = (launchPoint(on: track, side: to.side, index: nextExit), launchHeading(next.toss, tangent: at.tangent, normal: at.normal), nextExit)
                 }
                 if let onward {
                     // Lip to lip: leaves on the aim's angle, reaches the far rail

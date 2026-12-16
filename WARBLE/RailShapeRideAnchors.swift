@@ -257,26 +257,30 @@ extension RailShapeEditor {
         var sampleIndex: Int
     }
 
-    /// The focused anchor's two arm ends, where the curve actually uses them
-    /// (an arm past `armReach` of its gap shows shortened).
+    /// Every anchor's two arm ends, where the curve actually uses them
+    /// (an arm past `armReach` of its gap shows shortened). All of them
+    /// show, so a mouse can grab a handle without a click on the point first.
     func rideArmEnds() -> [RideArm] {
-        guard let focus = rideFocus, let line = rideLine, line.curve == true,
-              line.points.indices.contains(focus) else { return [] }
+        guard let line = rideLine, line.curve == true else { return [] }
         let anchors = laidAnchors(line)
-        let arm = rideArms(line)[focus]
+        let arms = rideArms(line)
+        guard anchors.count == arms.count else { return [] }
         var ends: [RideArm] = []
-        for forward in [true, false] {
-            let neighbour = forward ? focus + 1 : focus - 1
-            let gap = anchors.indices.contains(neighbour) ? abs(anchors[neighbour].at - anchors[focus].at) : track.totalLength / 4
-            let full = max(forward ? arm.along : arm.back, 1e-6)
-            let scale = min(1, TrackGeometry.armReach * gap / full)
-            let at = anchors[focus].at + (forward ? full : -full) * scale
-            let across = anchors[focus].across + (forward ? arm.across : arm.backRise) * scale
-            var arc = at.truncatingRemainder(dividingBy: track.totalLength)
-            if arc < 0 { arc += track.totalLength }
-            let index = track.sampleIndex(atArcLength: arc)
-            let sample = track.samples[index]
-            ends.append(RideArm(anchor: focus, forward: forward, world: sample.point + sample.normal * track.uncutOffset(across: across, at: index), sampleIndex: index))
+        for focus in anchors.indices {
+            let arm = arms[focus]
+            for forward in [true, false] {
+                let neighbour = forward ? focus + 1 : focus - 1
+                let gap = anchors.indices.contains(neighbour) ? abs(anchors[neighbour].at - anchors[focus].at) : track.totalLength / 4
+                let full = max(forward ? arm.along : arm.back, 1e-6)
+                let scale = min(1, TrackGeometry.armReach * gap / full)
+                let at = anchors[focus].at + (forward ? full : -full) * scale
+                let across = anchors[focus].across + (forward ? arm.across : arm.backRise) * scale
+                var arc = at.truncatingRemainder(dividingBy: track.totalLength)
+                if arc < 0 { arc += track.totalLength }
+                let index = track.sampleIndex(atArcLength: arc)
+                let sample = track.samples[index]
+                ends.append(RideArm(anchor: focus, forward: forward, world: sample.point + sample.normal * track.uncutOffset(across: across, at: index), sampleIndex: index))
+            }
         }
         return ends
     }
@@ -452,24 +456,24 @@ extension RailShapeEditor {
         FeedbackCenter.shared.controlPressed()
     }
 
-    /// Anchors as knobs over the curve: white, ringed in the line's green;
-    /// the focused one shows its arms as squares on a thin bar.
+    /// Anchors as knobs over the curve, each with its two Bezier handles:
+    /// a square on a bar. The one under the pointer is the large one.
     func drawRideAnchors(in context: inout GraphicsContext, view: MapView) {
-        let ends = rideArmEnds()
-        if let focus = rideAnchors().first(where: { $0.index == rideFocus }), ends.count == 2 {
+        let anchors = rideAnchors()
+        for end in rideArmEnds() {
+            guard let focus = anchors.first(where: { $0.index == end.anchor }) else { continue }
             let centre = view.screen(focus.world)
-            for end in ends {
-                let at = view.screen(end.world)
-                var bar = Path()
-                bar.move(to: centre)
-                bar.addLine(to: at)
-                context.stroke(bar, with: .color(.white.opacity(0.8)), lineWidth: 1.5)
-                let grabbed = drag == .rideArm(end.anchor, forward: end.forward)
-                let side: CGFloat = grabbed ? 13 : 10
-                let square = Path(CGRect(x: at.x - side / 2, y: at.y - side / 2, width: side, height: side))
-                context.fill(square, with: .color(Self.slopeGreen))
-                context.stroke(square, with: .color(.white), lineWidth: 1.5)
-            }
+            let at = view.screen(end.world)
+            let hot = rideFocus == end.anchor || drag == .rideArm(end.anchor, forward: end.forward)
+            var bar = Path()
+            bar.move(to: centre)
+            bar.addLine(to: at)
+            context.stroke(bar, with: .color(.white.opacity(hot ? 0.9 : 0.45)), lineWidth: hot ? 1.5 : 1)
+            let grabbed = drag == .rideArm(end.anchor, forward: end.forward)
+            let side: CGFloat = grabbed ? 13 : hot ? 10 : 8
+            let square = Path(CGRect(x: at.x - side / 2, y: at.y - side / 2, width: side, height: side))
+            context.fill(square, with: .color(Self.slopeGreen.opacity(hot ? 1 : 0.85)))
+            context.stroke(square, with: .color(.white.opacity(hot ? 1 : 0.7)), lineWidth: 1.5)
         }
         for anchor in rideAnchors() {
             let at = view.screen(anchor.world)
