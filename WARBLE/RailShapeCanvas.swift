@@ -386,62 +386,101 @@ extension RailShapeEditor {
         }
     }
 
-    /// A painted berm's band, rail to the foot of its bowl, filled and
-    /// outlined in the berm violet.
-    /// A berm's heat colour in the builder (BermHeat, at the stock bowl slope).
-    static func heatColor(_ stretch: TrackBlueprint.BermStretch) -> Color {
-        let rgb = BermHeat.rgb(BermHeat.level(slopeScale: stretch.feltSlope))
-        return Color(red: rgb.x, green: rgb.y, blue: rgb.z)
+    // The bitmap is clipped to the viewport, even at maximum zoom. Keep
+    // world bounds so the last frame follows a pan until the next is ready.
+    struct BermLayer: Sendable {
+        let image: CGImage
+        let world: CGRect
+
+        func draw(in context: inout GraphicsContext, view: MapView) {
+            let top = view.screen(SIMD2(world.minX, world.maxY))
+            let size = CGSize(width: world.width * view.perUnit, height: world.height * view.perUnit)
+            context.draw(Image(decorative: image, scale: 1), in: CGRect(origin: top, size: size))
+        }
     }
 
-    /// The berm's tag at the middle of its run: slope, width, squish.
-    func drawBermLabel(_ number: Int, in context: inout GraphicsContext, view: MapView) {
-        let stretch = blueprint.berms[number]
-        guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to) else { return }
+    struct BermRequest: Equatable {
+        let blueprint: TrackBlueprint
+        let configuration: TrackConfiguration
+        let unit: CGFloat
+        let viewport: CGRect
+        let scale: CGFloat
+
+        init(blueprint: TrackBlueprint, configuration: TrackConfiguration, view: MapView, scale: CGFloat) {
+            self.blueprint = blueprint
+            self.configuration = configuration
+            unit = view.perUnit
+            let origin = view.screen(.zero)
+            viewport = CGRect(x: -origin.x, y: origin.y - view.fit.size.height,
+                              width: view.fit.size.width, height: view.fit.size.height).integral
+            self.scale = min(2, scale)
+        }
+    }
+
+    func renderBerms(_ request: BermRequest) async {
+        let light = TrackScene.bridgeLight(track: track, scenery: scenery)
+        let shadow = TrackScene.shadowOffset(awayFrom: light.position, track: track)
+        let unit = request.unit
+        let styles = (0 ... track.topTier).map { tier in
+            TrackScene.bermWallWash([], road: tier == 0 ? TrackScene.tarmac : TrackScene.deckColor(tier: tier),
+                                     configuration: configuration, pointsPerUnit: unit, shadow: shadow)
+        }
+        let job = Task.detached(priority: .userInitiated) { [track, configuration] in
+            var layers: [Int: BermLayer] = [:]
+            let quads = TrackScene.bermQuads(track: track, configuration: configuration, deformation: nil,
+                                             range: track.samples.indices, pointsPerUnit: unit)
+            for (tier, faces) in Dictionary(grouping: quads, by: \.tier) {
+                guard !Task.isCancelled, styles.indices.contains(tier) else { continue }
+                var wall = styles[tier]
+                wall.quads = faces
+                let frame = wall.bounds.insetBy(dx: -5, dy: -5).integral.intersection(request.viewport)
+                guard !frame.isEmpty, let image = TrackScene.paint([], in: frame, scale: request.scale, wall: wall) else { continue }
+                let world = CGRect(x: frame.minX / unit, y: frame.minY / unit,
+                                   width: frame.width / unit, height: frame.height / unit)
+                layers[tier] = BermLayer(image: image, world: world)
+            }
+            return layers
+        }
+        let result = await withTaskCancellationHandler { await job.value } onCancel: { job.cancel() }
+        if !Task.isCancelled { bermLayers = result }
+    }
+
+    func bermMidpoint(_ stretch: TrackBlueprint.BermStretch) -> Int? {
+        guard let from = track.arcLength(of: stretch.from), var to = track.arcLength(of: stretch.to),
+              track.totalLength > 0 else { return nil }
         if to < from { to += track.totalLength }
         let mid = ((from + to) / 2).truncatingRemainder(dividingBy: track.totalLength)
-        let index = track.sampleIndex(atArcLength: mid)
+        return track.sampleIndex(atArcLength: mid)
+    }
+
+    func drawBermLabel(_ number: Int, in context: inout GraphicsContext, view: MapView) {
+        let stretch = blueprint.berms[number]
+        guard let index = bermMidpoint(stretch) else { return }
         guard track.jumpZone(stretch.side, at: index) == .clear else { return }
         let inward = -track.samples[index].normal * stretch.side.sign
         let at = view.screen(track.railPoint(stretch.side, index: index) + inward * (track.halfWidth(stretch.side, index: index) * 0.5))
-        let text = Text(BermHeat.label(stretch)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
+        let text = Text(BermHeat.label(stretch, defaultWidth: configuration.bermBowlWidth)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
         let resolved = context.resolve(text)
         let size = resolved.measure(in: CGSize(width: 400, height: 40))
         let box = CGRect(x: at.x - size.width / 2 - 5, y: at.y - size.height / 2 - 3, width: size.width + 10, height: size.height + 6)
         context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(.black.opacity(0.65)))
-        context.stroke(Path(roundedRect: box, cornerRadius: 5), with: .color(Self.heatColor(stretch)), lineWidth: 1.5)
+        context.stroke(Path(roundedRect: box, cornerRadius: 5), with: .color(Self.violet), lineWidth: 1.5)
         context.draw(resolved, at: at)
     }
 
-    /// The key to the heat colours, bottom left: flat (violet) to steep (red).
-    func drawHeatLegend(in context: inout GraphicsContext, view: MapView) {
-        let origin = CGPoint(x: 16, y: view.fit.size.height - 40)
-        let bar = CGRect(x: origin.x, y: origin.y, width: 120, height: 8)
-        let stops = stride(from: 0.0, through: 1.0, by: 0.25).map { h -> Gradient.Stop in
-            let rgb = BermHeat.rgb(h)
-            return Gradient.Stop(color: Color(red: rgb.x, green: rgb.y, blue: rgb.z), location: h)
-        }
-        context.fill(Path(roundedRect: bar.insetBy(dx: -6, dy: -18).offsetBy(dx: 0, dy: -6), cornerRadius: 6), with: .color(.black.opacity(0.55)))
-        context.fill(Path(roundedRect: bar, cornerRadius: 4), with: .linearGradient(Gradient(stops: stops), startPoint: CGPoint(x: bar.minX, y: bar.midY), endPoint: CGPoint(x: bar.maxX, y: bar.midY)))
-        context.draw(Text("Berm slope").font(.system(size: 9, weight: .bold)).foregroundColor(.white), at: CGPoint(x: bar.midX, y: bar.minY - 10))
-        context.draw(Text("flat").font(.system(size: 8, weight: .semibold)).foregroundColor(.white.opacity(0.8)), at: CGPoint(x: bar.minX + 8, y: bar.maxY + 9))
-        context.draw(Text("steep").font(.system(size: 8, weight: .semibold)).foregroundColor(.white.opacity(0.8)), at: CGPoint(x: bar.maxX - 12, y: bar.maxY + 9))
-    }
-
-    func drawBermBand(_ number: Int, in context: inout GraphicsContext, view: MapView, fill: Double, stroke: Double, lineWidth: CGFloat, heat: Bool = false) {
+    func drawBermOutline(_ number: Int, in context: inout GraphicsContext, view: MapView, selected: Bool) {
         let stretch = blueprint.berms[number]
         let side = stretch.side
-        let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
         let count = track.samples.count
         let samples = track.samples.indices.filter { track.tier($0) >= 0 && track.jumpZone(side, at: $0) == .clear && covers(stretch, track.samples[$0].arcLength) }
         guard samples.count >= 2 else { return }
         func rail(_ i: Int) -> CGPoint { view.screen(track.railPoint(side, index: i % count)) }
-        let tapers = TrackScene.bermEndTapers(on: track)[side] ?? []
         func foot(_ i: Int) -> CGPoint {
-            let inward = -track.samples[i % count].normal * side.sign
-            let form = tapers.indices.contains(i % count) ? tapers[i % count] : 1
-            let reach = track.halfWidth(side, index: i % count) * share * form
-            return view.screen(track.railPoint(side, index: i % count) + inward * reach)
+            let index = i % count
+            guard let face = TrackEngine.bowlProfile(side: side, index: index, track: track,
+                                                     configuration: configuration) else { return rail(i) }
+            let sample = track.samples[index]
+            return view.screen(sample.point + sample.normal * (side.sign * face.visibleFoot))
         }
         // Split into runs of consecutive samples (a berm can wrap the lap).
         var runs: [[Int]] = []
@@ -457,9 +496,8 @@ extension RailShapeEditor {
             var band = Path()
             band.addLines(span.map(rail) + span.reversed().map(foot))
             band.closeSubpath()
-            let tint = heat ? Self.heatColor(stretch) : Self.violet
-            context.fill(band, with: .color(tint.opacity(fill)))
-            context.stroke(band, with: .color(tint.opacity(stroke)), style: StrokeStyle(lineWidth: lineWidth, lineJoin: .round))
+            context.stroke(band, with: .color(Self.violet.opacity(selected ? 1 : 0.6)),
+                           style: StrokeStyle(lineWidth: selected ? 1.8 : 1, lineJoin: .round))
         }
     }
 
@@ -1012,6 +1050,7 @@ extension RailShapeEditor {
             // ground-level route remains visible beneath bridges and crossings.
             context.fill(tarmac, with: .color(.white.opacity(raised ? 0.045 : 0.12)))
             drawSlopes(in: &context, view: view, indices: indices, level: level)
+            bermLayers[level]?.draw(in: &context, view: view)
             for run in runs where run.level == level {
                 var rails = Path()
                 rails.addLines(run.slots.map { left[$0] })
@@ -1022,7 +1061,7 @@ extension RailShapeEditor {
             // Berms as the rail actually carries them, merges and all.
             for side in RailSide.allCases {
                 let berm = track.bermLine(side, indices: indices, rail: side == .left ? left : right, level: level)
-                context.stroke(berm, with: .color(Self.violet.opacity(0.95)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                context.stroke(berm, with: .color(Self.violet.opacity(0.65)), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
             }
             // A hairpin's outside hill in orange, so the U-turn stands out.
             var hairpin = Path()
@@ -1180,21 +1219,16 @@ extension RailShapeEditor {
         // Rhythm pins and their throws, up or down by the Jumps mode.
         drawJumps(in: &context, view: view)
 
-        // The berm under the pointer, and the picked one, as a lit band
-        // over the whole face, so what a tap would pick is plain to see.
+        // Leave the selected face visible underneath the live controls.
         if tool == .berms {
-            // Every berm's band in its heat, tagged with its slope, width
-            // and squish, so the berms can be told apart at a glance.
             for number in blueprint.berms.indices where number != selectedBerm && number != hoveredBerm {
-                drawBermBand(number, in: &context, view: view, fill: 0.22, stroke: 0.6, lineWidth: 1, heat: true)
+                drawBermLabel(number, in: &context, view: view)
             }
-            for number in blueprint.berms.indices { drawBermLabel(number, in: &context, view: view) }
-            drawHeatLegend(in: &context, view: view)
             if let hover = hoveredBerm, hover != selectedBerm, blueprint.berms.indices.contains(hover) {
-                drawBermBand(hover, in: &context, view: view, fill: 0.16, stroke: 0.55, lineWidth: 1.5)
+                drawBermOutline(hover, in: &context, view: view, selected: false)
             }
             if let chosen = selectedBerm, blueprint.berms.indices.contains(chosen) {
-                drawBermBand(chosen, in: &context, view: view, fill: 0.34, stroke: 1, lineWidth: 2.5)
+                drawBermOutline(chosen, in: &context, view: view, selected: true)
             }
         }
 

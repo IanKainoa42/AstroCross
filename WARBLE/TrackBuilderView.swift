@@ -316,6 +316,7 @@ public struct TrackBuilderView: View {
                     blueprint: $blueprint,
                     focusedRhythm: $focusedRhythm,
                     track: track,
+                    configuration: tuning.snapshot.configuration,
                     tool: tool,
                     jumpMode: $jumpMode,
                     highlightPiece: tool == .jumps ? nil : selectedIndex

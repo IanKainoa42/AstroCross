@@ -84,6 +84,9 @@ struct RailShapeEditor: View {
     @Binding var blueprint: TrackBlueprint
     @Binding var focusedRhythm: Int?
     let track: TrackGeometry
+    let configuration: TrackConfiguration
+    @Environment(\.displayScale) private var displayScale
+    @State var bermLayers: [Int: BermLayer] = [:]
     let tool: ShapeTool
     /// Whether a drag on a jump moves its pin or aims its throw.
     @Binding var jumpMode: JumpHandleMode
@@ -203,6 +206,8 @@ struct RailShapeEditor: View {
     var body: some View {
         GeometryReader { proxy in
             let view = mapView(size: proxy.size)
+            let request = view.map { BermRequest(blueprint: blueprint, configuration: configuration,
+                                                 view: $0, scale: displayScale) }
             ZStack(alignment: .topTrailing) {
                 // The sky on its own layer: a bridge deck clears what's
                 // under it, and that must not punch through to black.
@@ -227,7 +232,7 @@ struct RailShapeEditor: View {
                     // Below the builder's tool chips, which sit over the map's top.
                     .padding(.top, 52)
             }
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: panelAlignment(view)) {
                 Group {
                 if tool == .rails, let index = selected, blueprint.handles.indices.contains(index) {
                     handlePanel(index)
@@ -238,6 +243,8 @@ struct RailShapeEditor: View {
                 } else if tool == .berms, let index = selectedBerm, blueprint.berms.indices.contains(index) {
                     bermPanel(index)
                         .padding(10)
+                        .padding(.top, 52)
+                        .padding(.bottom, 82)
                 } else if tool == .islands, let index = selectedIsland, blueprint.islands.indices.contains(index) {
                     islandPanel(index)
                         .padding(10)
@@ -260,6 +267,9 @@ struct RailShapeEditor: View {
                 .opacity(drag == nil ? 1 : 0.15)
                 .allowsHitTesting(drag == nil)
                 .animation(.easeOut(duration: 0.12), value: drag == nil)
+            }
+            .task(id: request) {
+                if let request { await renderBerms(request) }
             }
             .onAppear { mapSize = proxy.size }
             .onChange(of: proxy.size) { _, size in mapSize = size }
@@ -394,6 +404,15 @@ struct RailShapeEditor: View {
         stroke = []
     }
 
+    // Keep the controls across the map from the selected bend.
+    private func panelAlignment(_ view: MapView?) -> Alignment {
+        guard tool == .berms, let view, let index = selectedBerm,
+              blueprint.berms.indices.contains(index),
+              let middle = bermMidpoint(blueprint.berms[index]) else { return .bottomTrailing }
+        let point = view.screen(track.railPoint(blueprint.berms[index].side, index: middle))
+        return point.x > view.fit.size.width / 2 ? .bottomLeading : .bottomTrailing
+    }
+
     /// A panel of sliders over the map's corner.
     private func panel<Content: View>(_ title: String, close: @escaping () -> Void, accent: Color, @ViewBuilder content: () -> Content) -> some View {
         let sliders = content()
@@ -434,7 +453,7 @@ struct RailShapeEditor: View {
                     }
                     .scrollIndicators(.visible)
                 }
-                .frame(maxHeight: tallest)
+                .frame(maxHeight: tool == .berms ? nil : tallest)
             }
         }
         .padding(10)
@@ -618,7 +637,7 @@ struct RailShapeEditor: View {
         let number = (order.firstIndex(of: index) ?? index) + 1
         return panel("Berm \(number) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
             slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
-            slider("Width", value: Binding(get: { live()?.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
+            slider("Width", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
             Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish here only matters with Slope at 0% (a flat berm): a spring off the rail. Bowl squish and steepness are set for every berm in Race Tuning.")
@@ -1038,13 +1057,14 @@ struct RailShapeEditor: View {
             let side = stretch.side
             guard track.jumpZone(side, at: index) == .clear else { continue }
             let half = track.halfWidth(side, index: index)
-            let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, stretch.bowl ?? TrackTuningSnapshot.defaults.bermBowlWidth))
+            let foot = TrackEngine.bowlProfile(side: side, index: index, track: track,
+                                               configuration: configuration)?.visibleFoot ?? half
             // Across the road, signed toward this berm's side.
             let across = placement.offset * side.sign
             let outer = half + pad
-            let inner = half * (1 - share) - pad
+            let inner = foot - pad
             guard across <= outer, across >= inner else { continue }
-            let distance = across > half ? across - half : (across < half * (1 - share) ? half * (1 - share) - across : 0)
+            let distance = across > half ? across - half : max(0, foot - across)
             if distance < (best?.distance ?? .infinity) { best = (number, distance) }
         }
         return best?.berm
