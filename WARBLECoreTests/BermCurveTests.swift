@@ -92,8 +92,7 @@ import simd
 
     /// The push down the face after one tick, for a ship sitting still at
     /// a height on the straight's berm.
-    static func push(at height: Double, configuration: TrackConfiguration) -> Double {
-        let track = RailFeelTests.lab([RailFeelTests.straightBerm])
+    static func push(at height: Double, configuration: TrackConfiguration, track: TrackGeometry = RailFeelTests.lab([RailFeelTests.straightBerm])) -> Double {
         let span = track.pieceSpans[RailFeelTests.straight]
         let index = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
         let sample = track.samples[index]
@@ -113,6 +112,74 @@ import simd
         race.state.phase = .racing
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
         return simd_dot(race.state.player.velocity, sample.normal)
+    }
+
+    @Test("The rendered grade matches a coasting ship’s acceleration")
+    func renderedBowlGrade() throws {
+        // Isolate the bowl from the automatic centre rut on legacy tracks.
+        var blueprint = RailFeelTests.lab([RailFeelTests.straightBerm]).blueprint
+        blueprint.insideBerms = []
+        let track = TrackGeometry(blueprint: blueprint)
+        let span = track.pieceSpans[RailFeelTests.straight]
+        let index = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
+        for mode in [nil, GlideMode.float, .flow, .surge] {
+            var config = TrackTuningSnapshot(glideMode: mode).configuration
+            config.bermSquish = 0
+            config.bermBowlCarve = 0
+            config.bermPump = 0
+            config.rivalCount = 0
+            let profile = try #require(TrackEngine.bowlProfile(side: .right, index: index, track: track, configuration: config))
+            for h in [0.25, 0.5, 0.9] {
+                let delta = 0.00001
+                let grade = (profile.climbWork(at: h + delta) - profile.climbWork(at: h - delta)) / (2 * delta * profile.depth)
+                let measured = Self.push(at: h, configuration: config, track: track) / config.stepDuration
+                #expect(abs(grade - measured) < 0.00001)
+            }
+        }
+    }
+
+    @Test("A flat berm disappears and steeper or narrower glide bowls read stronger")
+    func renderedBowlSettings() throws {
+        var config = TrackTuningSnapshot(glideMode: .flow).configuration
+        func profile(slope: Double, width: Double) -> TrackEngine.BowlProfile? {
+            var berm = RailFeelTests.straightBerm
+            berm.slope = slope
+            berm.bowl = width
+            let track = RailFeelTests.lab([berm])
+            let index = track.sampleIndex(atArcLength: track.pieceSpans[RailFeelTests.straight].lowerBound + 2)
+            return TrackEngine.bowlProfile(side: .right, index: index, track: track, configuration: config)
+        }
+        #expect(profile(slope: 0, width: 1) == nil)
+        let gentle = try #require(profile(slope: 0.5, width: 1))
+        let steep = try #require(profile(slope: 2, width: 1))
+        let narrow = try #require(profile(slope: 2, width: 0.5))
+        #expect(abs(steep.climbWork(at: 0.7) - 4 * gentle.climbWork(at: 0.7)) < 1e-9)
+        #expect(abs(narrow.lipPull - 2 * steep.lipPull) < 1e-9)
+        #expect(abs(steep.climbWork(at: 1) - narrow.climbWork(at: 1)) < 1e-9)
+        config.bermBowlCurve = 6
+        let late = try #require(profile(slope: 2, width: 1))
+        #expect(late.climbWork(at: 0.5) < steep.climbWork(at: 0.5))
+        #expect(late.lipPull > steep.lipPull)
+    }
+
+    @Test("Opposing wide faces meet where the ship switches sides")
+    func renderedBowlOverlap() throws {
+        var left = RailFeelTests.straightBerm
+        left.side = .left
+        left.bowl = 1.8
+        var right = RailFeelTests.straightBerm
+        right.bowl = 1.25
+        let track = RailFeelTests.lab([left, right])
+        let index = track.sampleIndex(atArcLength: track.pieceSpans[RailFeelTests.straight].lowerBound + 2)
+        let config = Self.configuration()
+        let a = try #require(TrackEngine.bowlProfile(side: .left, index: index, track: track, configuration: config))
+        let b = try #require(TrackEngine.bowlProfile(side: .right, index: index, track: track, configuration: config))
+        #expect(abs(a.visibleFoot + b.visibleFoot) < 1e-9)
+        for side in RailSide.allCases {
+            let ride = TrackEngine.ridingBowl(offset: a.visibleFoot + side.sign * 0.001, index: index, track: track,
+                                              configuration: config, width: { track.halfWidth($0, index: index) })
+            #expect(ride?.side == side)
+        }
     }
 
     @Test("The push back grows faster than the climb: gentle low, a wall near the rail")

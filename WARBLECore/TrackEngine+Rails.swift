@@ -503,6 +503,56 @@ extension TrackEngine {
         return (slope, limit - depth, depth, min(1, b), stock)
     }
 
+    /// A cross section of the static climb. Work per unit mass is a
+    /// height field whose derivative is exactly the uphill resistance.
+    /// Rebound, pump and impact damping depend on the moving ship.
+    public struct BowlProfile: Sendable {
+        public let foot: Double
+        public let depth: Double
+        public let lipPull: Double
+        public let exponent: Double
+        public let visibleFoot: Double
+
+        fileprivate static func pull(lip: Double, height: Double, exponent: Double) -> Double {
+            lip * pow(height, exponent)
+        }
+
+        /// Sample a point on the face, interpolating between rail samples.
+        public func surface(toward next: BowlProfile, fraction: Double, height: Double) -> (pull: Double, work: Double) {
+            let h = min(1, max(0, height))
+            let lip = lipPull + (next.lipPull - lipPull) * fraction
+            let span = depth + (next.depth - depth) * fraction
+            let force = Self.pull(lip: lip, height: h, exponent: exponent)
+            return (force, force * span * h / (exponent + 1))
+        }
+
+        public func climbWork(at height: Double) -> Double {
+            surface(toward: self, fraction: 0, height: height).work
+        }
+    }
+
+    public static func bowlProfile(side: RailSide, index: Int, track: TrackGeometry,
+                                   configuration: TrackConfiguration, deformation: RailDeformation? = nil) -> BowlProfile? {
+        let other: RailSide = side == .left ? .right : .left
+        let width = track.halfWidth(side, index: index, deformation: deformation)
+        let opposite = track.halfWidth(other, index: index, deformation: deformation)
+        let radius = configuration.shipRadius
+        let reach = width + opposite - 2 * radius
+        guard let face = bowlFace(side: side, index: index, width: width, limit: width - radius,
+                                  reach: reach, track: track, configuration: configuration) else { return nil }
+        var start = face.foot
+        // Solve for equal fractional heights where two bowls meet.
+        // ridingBowl picks the higher side, regardless of paint order.
+        if let back = bowlFace(side: other, index: index, width: opposite, limit: opposite - radius,
+                               reach: reach, track: track, configuration: configuration) {
+            let split = width - radius - reach * face.depth / (face.depth + back.depth)
+            start = max(start, split)
+        }
+        if track.jumpZone(other, at: index) != .clear { start = max(0, start) }
+        return BowlProfile(foot: face.foot, depth: face.depth, lipPull: lipPull(face, configuration: configuration),
+                           exponent: curve(configuration), visibleFoot: start)
+    }
+
     /// The face a ship at this offset rides: of the two sides' faces that
     /// reach it, the one it is highest up. Nil: on neither.
     static func ridingBowl(
@@ -634,7 +684,7 @@ extension TrackEngine {
         // 0.5 like build 160; 1 is build 159's pump into the jump).
         let pocket = throwsAhead(side: side, index: placement.sampleIndex, track: track)
         let rebound = !descending ? 1 : pocket ? configuration.bermPocketReturn : configuration.bermBowlReturn
-        let pull = lip * pow(height, curve(configuration)) * rebound
+        let pull = BowlProfile.pull(lip: lip, height: height, exponent: curve(configuration)) * rebound
         let before = car.velocity
         let push = pull * configuration.stepDuration
         // Berm pump (bermPump, since sim 98; corners, not rhythm pockets):

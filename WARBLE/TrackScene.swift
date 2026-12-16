@@ -690,6 +690,13 @@ final class TrackScene: SKScene {
 
     /// Live update of physics configuration without tearing down the track.
     func updateConfiguration(_ configuration: TrackConfiguration, shipScale: Double) {
+        let old = self.configuration
+        if old.bermBowlSlope != configuration.bermBowlSlope || old.bermBowlCurve != configuration.bermBowlCurve ||
+           old.bermBowlWidth != configuration.bermBowlWidth || old.bermBowlSpeed != configuration.bermBowlSpeed ||
+           old.terminalSpeed != configuration.terminalSpeed || old.glideEnabled != configuration.glideEnabled ||
+           old.shipRadius != configuration.shipRadius {
+            railDirty.formUnion(chunks.indices)
+        }
         self.configuration = configuration
         self.shipScale = CGFloat(shipScale)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
