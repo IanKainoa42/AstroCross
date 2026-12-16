@@ -112,6 +112,8 @@ import simd
         104: "fe35b5d5e81661c6",
         // 105: shared glide controls and a match-local course on GO. Wire 88.
         105: sharedFlightFingerprint,
+        // 106: the wire fixtures cover `.loaded(race:)` (wire 89). Physics, tracks and flight are unchanged.
+        106: loadGateFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -120,6 +122,11 @@ import simd
     private static let sharedFlightFingerprint = "c1575549fa4fc65e"
     #else
     private static let sharedFlightFingerprint = "4febb7a7d2446e9e"
+    #endif
+    #if DEBUG
+    private static let loadGateFingerprint = "5bf4f9463b126a82"
+    #else
+    private static let loadGateFingerprint = "3078d8e1c4eb06c5"
     #endif
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
@@ -302,6 +309,7 @@ import simd
             .inputDelay(ticks: 8),
             .profile(seat: 2, hull: .manta),
             .display(maxFrameRate: 120),
+            .loaded(race: 3),
         ]
     }
 
@@ -358,7 +366,7 @@ import simd
 
     // MARK: Case coverage -- no `default:`, so a new case will not compile here
 
-    static let payloadCases = 18
+    static let payloadCases = 19
     static func payloadCase(_ payload: WirePayload) -> Int {
         switch payload {
         case .input: 0
@@ -379,6 +387,7 @@ import simd
         case .snapshotAck: 16
         case .inputDelay: 17
         case .display: 18
+        case .loaded: 19
         }
     }
 

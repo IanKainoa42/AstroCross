@@ -564,3 +564,25 @@ struct PersonalBestBanner: View {
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.5), lineWidth: 1.5))
     }
 }
+
+/// Online, over the race until the start has been called and this board's
+/// track has painted: no ship, thruster or puff of smoke shows over a track
+/// that is not there yet (`LoadGate`).
+struct LoadingTrackCover: View {
+    var body: some View {
+        ZStack {
+            Color(red: 0.015, green: 0.02, blue: 0.055)
+            VStack(spacing: 12) {
+                ProgressView()
+                    .tint(.white)
+                Text("LOADING TRACK · WAITING FOR PILOTS")
+                    .font(.custom("AvenirNext-Heavy", size: 14))
+                    .tracking(1.5)
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+    }
+}

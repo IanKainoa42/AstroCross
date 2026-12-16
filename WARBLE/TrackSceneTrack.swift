@@ -46,9 +46,16 @@ extension TrackScene {
     }
 
     private func prepareBuild() {
-        // Reveal the starting grid in one frame once every layer is ready.
-        trackLayer.isHidden = snapshot?.phase == .countdown
-        actorLayer.isHidden = trackLayer.isHidden
+        // Reveal the grid in one frame once every layer is ready: a race's
+        // first build stays hidden whatever the phase, so ships and smoke
+        // never show over a track that has not painted yet.
+        let hide = coverUp || TrackReveal.hidesOnBuild(
+            firstBuildOfRace: !builtSinceReset,
+            countdown: snapshot?.phase == .countdown
+        )
+        trackLayer.isHidden = hide
+        actorLayer.isHidden = hide
+        effectLayer.isHidden = hide
         builtSinceReset = true
         frameTrack()
         starLayer.removeAllChildren()
