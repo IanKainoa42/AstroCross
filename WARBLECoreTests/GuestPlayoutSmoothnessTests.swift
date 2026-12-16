@@ -191,6 +191,25 @@ struct GuestPlayoutSmoothnessTests {
         #expect(r.backwards == 0)
     }
 
+    @Test("A clump does not stack worst-case snapshot delay on top of ping jitter")
+    func isolatedClumpDoesNotCompoundJitter() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        let template = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 2).state
+        let base = RaceSmoothing.baseDelay(jitterMilliseconds: 30)
+        var smoothing = RaceSmoothing(renderDelay: base)
+        // A 120 ms pause every two seconds delivers four packets together.
+        // The steady packets have up to 20 ms of additional variation.
+        for i in 0..<300 {
+            let sent = Double(i) / 30
+            let offset = i % 60
+            let jitter = Double(i % 3) * 0.01
+            let delay = max(jitter, 0.12 - Double(offset) / 30)
+            smoothing.insert(Self.state(at: sent, template: template), arrivedAt: sent + 0.03 + delay)
+            #expect(smoothing.delay <= base + 0.01)
+        }
+    }
+
     @Test("The delay grows to cover a stall, never past its ceiling, and is given back on a steady link")
     func delayCoversAStallThenSettles() {
         var tuning = TrackTuningSnapshot.defaults

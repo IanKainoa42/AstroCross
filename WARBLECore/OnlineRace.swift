@@ -539,7 +539,7 @@ public struct PeerLivenessMonitor: Equatable, Sendable {
 /// arrival lag seen over the last few seconds, less the delay) by at most
 /// `maximumSlew` of real time, so a change in that estimate bends the
 /// speed of the rivals by a few percent for a moment instead of moving
-/// them. The delay itself grows to cover the worst lateness of the last
+/// them. The delay itself grows to cover recurring lateness of the last
 /// couple of seconds, quickly, and shrinks slowly, so a clump after a
 /// stall is already in the buffer when the playhead gets there.
 ///
@@ -606,13 +606,15 @@ public struct RaceSmoothing: Sendable {
         currentDelay = renderDelay
     }
 
+    static let steadyDelay: TimeInterval = 0.05
+
     /// The steady-link delay for a link that jitters this much: the 50 ms
     /// floor plus the spread of the last few pings, so a jittery link starts
     /// with a buffer sized for it instead of finding out a stall at a time
     /// (the lateness rise is `delayRiseRate`, a fifth of a second a second).
     public static func baseDelay(jitterMilliseconds: Double) -> TimeInterval {
         let jitter = jitterMilliseconds.isFinite ? max(0, jitterMilliseconds) : 0
-        return min(0.15, 0.05 + jitter / 1000)
+        return min(0.15, steadyDelay + jitter / 1000)
     }
 
     public var newest: TrackState? { keyframes.last?.state }
@@ -644,8 +646,14 @@ public struct RaceSmoothing: Sendable {
         lag = best
         lateness.append((arrivedAt, max(0, sample - best)))
         lateness.removeAll { arrivedAt - $0.arrived > Self.latenessWindow }
-        let worst = lateness.reduce(0) { max($0, $1.late) }
-        let wanted = min(maximumDelay, max(renderDelay, renderDelay + worst))
+        // Ping jitter and late snapshots often measure the same hiccup.
+        // Cover the larger estimate once. At 30 Hz a single delayed burst
+        // should use the short velocity run-on, not slow every rival for
+        // the entire window. Repeated stalls still raise the 90th percentile.
+        let sorted = lateness.map(\.late).sorted()
+        let recurring = sorted[sorted.count - 1 - sorted.count / 10]
+        let cushion = min(renderDelay, Self.steadyDelay)
+        let wanted = min(maximumDelay, max(renderDelay, cushion + recurring))
         let since = max(0, arrivedAt - (delayUpdatedAt ?? arrivedAt))
         delayUpdatedAt = max(delayUpdatedAt ?? arrivedAt, arrivedAt)
         if wanted > currentDelay {
