@@ -727,7 +727,23 @@ extension OnlineMatchCoordinator {
         sendFailureNoted = false
         sendFailureCount = 0
         sendFailureLoggedAt = nil
+        loadedPeers = []
+        raceBeganAt = Self.now
         stage = .racing
+    }
+
+    /// Guest: this board's track is painted; the host may start the lights.
+    func sendLoaded() {
+        guard lifecycle.acceptsGameplayData, stage == .racing, !isAuthoritative else { return }
+        send(.loaded(race: race), mode: .reliable)
+    }
+
+    /// Host: every seated, still-flying pilot but this board, the ones the
+    /// lights wait on. A pilot who drops leaves the set, so nobody waits on
+    /// a bot.
+    var pilotsToLoad: Set<String> {
+        let localID = GKLocalPlayer.local.gamePlayerID
+        return Set(seatedPilotIDs.filter { $0 != localID })
     }
 
     // MARK: - Sending
@@ -1102,6 +1118,13 @@ extension OnlineMatchCoordinator {
         case let .display(maxFrameRate):
             guard lifecycle.acceptsNetworkMessages else { return }
             displayCeilings[playerID] = OnlineFrameRate.floorChoice(maxFrameRate)
+        case let .loaded(number):
+            guard lifecycle.acceptsGameplayData, isAuthoritative, stage == .racing, number == race,
+                  let car = seating[playerID], !droppedCars.contains(car) else { return }
+            if loadedPeers.insert(playerID).inserted {
+                let ms = Int(((Self.now - raceBeganAt) * 1000).rounded())
+                note("LOADED: \(nameOf(playerID).uppercased()) IN \(ms) MS (\(loadedPeers.count)/\(pilotsToLoad.count))")
+            }
         case .ready:
             guard lifecycle.acceptsNetworkMessages else { return }
             let firstHearing = readyPeers.insert(playerID).inserted

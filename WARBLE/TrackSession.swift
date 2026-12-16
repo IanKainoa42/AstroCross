@@ -292,6 +292,9 @@ final class TrackSession {
         scene.colorSeat = seat
         scene.phases = phaseClock
         scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
+        // Online, the cover is up from the first frame (`LoadGate`).
+        scene.coverUp = online != nil
+        loadCoverUp = online != nil
         scene.snapshot = state
         refreshPreferences()
         syncViewState()
@@ -802,6 +805,7 @@ final class TrackSession {
             if let line = startWatch.record(work: work, gap: gap) { online?.note(line) }
         }
 
+        if let online { updateLoadCover(online, now: timestamp) }
         callTheStart(elapsed: elapsed)
 
         // Show the beam's reach before the press. Both weapons share a
@@ -901,6 +905,69 @@ final class TrackSession {
     /// Bound the wait for a network host or a detached view.
     private static let paintWaitSeconds = 4.0
     @ObservationIgnored private var paintWait = 0.0
+    /// Online: the loading cover is up (`TrackReveal.coverUp`).
+    var loadCoverUp = false
+    /// Host: the lights wait on every board's track (`LoadGate`).
+    @ObservationIgnored private var loadGate: LoadGate?
+    /// Guest: when to say `.loaded` (`LoadedReport`).
+    @ObservationIgnored private var loadedReport = LoadedReport()
+    @ObservationIgnored private var loadStartedAt: CFTimeInterval?
+    @ObservationIgnored private var ownPaintNoted = false
+
+    /// Host: the grid holds at tick 0 until this board has painted and
+    /// every pilot has said `.loaded`, or the gate's timeout has gone by.
+    private func hostLoadGateOpen(_ online: OnlineMatchCoordinator) -> Bool {
+        let now = CACurrentMediaTime()
+        var gate = loadGate ?? LoadGate(startedAt: now)
+        defer { loadGate = gate }
+        if gate.isOpen { return true }
+        guard let release = gate.check(
+            now: now,
+            hostPainted: scene.paintReady,
+            waitingOn: online.pilotsToLoad,
+            loaded: online.loadedPeers
+        ) else { return false }
+        switch release {
+        case let .allLoaded(seconds):
+            online.note("LOADED: ALL PILOTS IN \(Self.millis(seconds)) MS · LIGHTS GO")
+        case let .timedOut(missing, hostPainted, seconds):
+            for id in missing { online.note("\(online.nameOf(id).uppercased()) NEVER LOADED · STARTING") }
+            if !hostPainted { online.note("HOST TRACK NOT PAINTED · STARTING") }
+            online.note("LOADED: GAVE UP AFTER \(Self.millis(seconds)) MS · LIGHTS GO")
+        }
+        return true
+    }
+
+    /// Online, every frame: a guest says `.loaded` once painted, and the
+    /// loading cover stays up until the start has been called and this
+    /// board's track is on the glass.
+    private func updateLoadCover(_ online: OnlineMatchCoordinator, now: CFTimeInterval) {
+        let since = loadStartedAt ?? now
+        loadStartedAt = since
+        let painted = scene.paintReady
+        let started: Bool
+        if isGuest {
+            let lightsStarted = (hostState?.tick ?? 0) > 0
+            if loadedReport.due(now: now, painted: painted, lightsStarted: lightsStarted) {
+                if loadedReport.sent == 1 {
+                    online.note("LOADED: TRACK PAINTED IN \(Self.millis((loadedReport.paintedAt ?? now) - since)) MS · TOLD THE HOST")
+                }
+                online.sendLoaded()
+            }
+            started = lightsStarted
+        } else {
+            if painted, !ownPaintNoted {
+                ownPaintNoted = true
+                online.note("LOADED: HOST TRACK PAINTED IN \(Self.millis(now - since)) MS")
+            }
+            started = loadGate?.isOpen ?? false
+        }
+        let up = TrackReveal.coverUp(online: true, started: started, paintReady: painted)
+        scene.coverUp = up
+        if loadCoverUp != up { loadCoverUp = up }
+    }
+
+    private static func millis(_ seconds: Double) -> Int { Int((seconds * 1000).rounded()) }
 
     /// Solo, or hosting: step the engine, then tell the table.
     private func hostFrame(timestamp: CFTimeInterval, elapsed: Double) {
@@ -919,10 +986,17 @@ final class TrackSession {
                 TrackEngine.rewindTicks(lead: $0, timeScale: engine.state.timeScale, stepDuration: step)
             }
         }
-        // Never start a solo race behind an unfinished track.
-        let waitForGrid = online == nil && scene.view != nil
-        if engine.state.phase == .countdown, engine.state.tick == 0, !scene.paintReady,
-           waitForGrid || paintWait < Self.paintWaitSeconds {
+        // Never start a solo race behind an unfinished track; online, never
+        // before every board has its whole track painted (`LoadGate`).
+        let holding: Bool
+        if engine.state.phase != .countdown || engine.state.tick != 0 {
+            holding = false
+        } else if let online, online.isAuthoritative {
+            holding = !hostLoadGateOpen(online)
+        } else {
+            holding = !scene.paintReady && (scene.view != nil || paintWait < Self.paintWaitSeconds)
+        }
+        if holding {
             paintWait += elapsed
         } else {
             // Slow motion: real time buys fewer game seconds, never a

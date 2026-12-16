@@ -377,6 +377,11 @@ final class OnlineMatchCoordinator: NSObject,
     @ObservationIgnored var eventGate = MonotonicSequenceGate()
     var lifecycle = OnlineMatchLifecycle()
     @ObservationIgnored var readyPeers: Set<String> = []
+    /// Host: pilots whose boards have this race's whole track painted
+    /// (`.loaded`); the lights wait on them (`LoadGate`).
+    @ObservationIgnored var loadedPeers: Set<String> = []
+    /// When this board went to the grid for the current race.
+    @ObservationIgnored var raceBeganAt: TimeInterval = 0
     var role: OnlineMatchRole = .automatch
     var hostID: String?
     /// Bumped on every search, invite, join and cancel, so a completion from

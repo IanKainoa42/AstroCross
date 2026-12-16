@@ -65,6 +65,9 @@ struct TrackView: View {
                 RaceSpriteView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
+                if session.loadCoverUp {
+                    LoadingTrackCover()
+                }
                 if spectating {
                     spectatorSurface
                 }

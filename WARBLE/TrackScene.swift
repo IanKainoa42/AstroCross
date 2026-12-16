@@ -242,6 +242,16 @@ final class TrackScene: SKScene {
     var viewScale: CGFloat = 1
     var targetScale: CGFloat = 1
     var isBuilt = false
+    /// Online loading cover: the track, ships and effects all stay hidden
+    /// under it (`TrackReveal`).
+    var coverUp = false {
+        didSet {
+            guard coverUp != oldValue, coverUp else { return }
+            trackLayer.isHidden = true
+            actorLayer.isHidden = true
+            effectLayer.isHidden = true
+        }
+    }
     /// The first build after a fresh grid waits for the layout to stop
     /// moving. SwiftUI measures the HUD and the SKView resizes over the first
     /// few hundred ms, and each used to rebuild and repaint the whole track:
@@ -826,9 +836,10 @@ final class TrackScene: SKScene {
         }
         if !rutDirty.isEmpty { drainRutRedraws(snapshot.rutMap) }
         bakePaintings()
-        if trackLayer.isHidden, paintReady {
+        if TrackReveal.reveals(hidden: trackLayer.isHidden, paintReady: paintReady, coverUp: coverUp) {
             trackLayer.isHidden = false
             actorLayer.isHidden = false
+            effectLayer.isHidden = false
         }
         phases?.end()
         phases?.begin(.weapons)

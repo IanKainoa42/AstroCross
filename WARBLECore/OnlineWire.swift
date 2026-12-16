@@ -60,6 +60,10 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// the lowest of them (`OnlineFrameRate.agreed`) and every board draws at
     /// that one rate. Nobody picks it. Wire 83.
     case display(maxFrameRate: Int)
+    /// Reliable, guest to host: this board has race `race`'s whole track
+    /// painted and drawn. Said about once a second until the lights start;
+    /// the host holds the grid until every pilot has said it (`LoadGate`).
+    case loaded(race: Int)
 }
 
 public struct WireEnvelope: Codable, Equatable, Sendable {
@@ -234,6 +238,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// said with the handshake. The host agrees the lowest as the match
     /// rate; the picker in Race Tuning is gone. An older peer cannot decode
     /// the new case, and would still draw at a host's pick.
+    /// 89: `.loaded(race:)`, each guest's word that its track has painted;
+    /// the host starts the lights only once every board has said it. An
+    /// older peer cannot decode the new case.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
