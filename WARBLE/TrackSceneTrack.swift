@@ -1587,6 +1587,8 @@ extension TrackScene {
                 TrackEngine.bowlProfile(side: side, index: i, track: track,
                                         configuration: configuration, deformation: deformation)
             }
+            let fades = BermQuarterPipe.endFades(range: range.lowerBound ..< range.upperBound + 1, count: count,
+                                                 segment: { track.segmentLength[$0] }, exists: { section($0) != nil })
             var previous = section(range.lowerBound)
             for i in range {
                 let j = (i + 1) % count
@@ -1603,7 +1605,8 @@ extension TrackScene {
                     footB: point(track.samples[j].point + outB * b.visibleFoot),
                     hatchStart: track.samples[i].arcLength * repeats,
                     hatchSpan: track.segmentLength[i] * repeats,
-                    outwardA: point(outA), outwardB: point(outB), a: a, b: b
+                    outwardA: point(outA), outwardB: point(outB), a: a, b: b,
+                    fadeA: fades[i - range.lowerBound], fadeB: fades[i - range.lowerBound + 1]
                 ))
             }
         }
@@ -1622,6 +1625,9 @@ extension TrackScene {
         var hold: CGFloat
         var rib: Bool
         var flat: Bool
+        /// The berm's end fade at the guide's start and end.
+        var fade: CGFloat = 1
+        var fadeEnd: CGFloat = 1
     }
 
     nonisolated static func lipGuides(track: TrackGeometry, configuration c: TrackConfiguration,
@@ -1646,6 +1652,8 @@ extension TrackScene {
                 return (point(limit), point(inner), CGFloat(soft), CGFloat(hold), face == nil)
             }
             guard let first = range.first else { continue }
+            let fades = BermQuarterPipe.endFades(range: range.lowerBound ..< range.upperBound + 1, count: track.samples.count,
+                                                 segment: { track.segmentLength[$0] }, exists: { section($0) != nil })
             var previous = section(first)
             for i in range {
                 let next = section((i + 1) % track.samples.count)
@@ -1654,7 +1662,8 @@ extension TrackScene {
                 let start = track.samples[i].arcLength
                 let rib = floor(start / 0.09) != floor((start + track.segmentLength[i]) / 0.09)
                 guides.append(LipGuide(tier: track.tier(i), lip: a.lip, end: b.lip, inner: a.inner, innerEnd: b.inner,
-                                       softness: a.soft, hold: a.hold, rib: rib, flat: a.flat))
+                                       softness: a.soft, hold: a.hold, rib: rib, flat: a.flat,
+                                       fade: CGFloat(fades[i - first]), fadeEnd: CGFloat(fades[i - first + 1])))
             }
         }
         return guides
@@ -1663,20 +1672,42 @@ extension TrackScene {
     nonisolated static func paintGuides(_ wall: BermWallWash, in context: CGContext) {
         let radius = wall.radius * wall.unit
         context.setLineCap(.round)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let stops: [CGFloat] = [0, 0.25, 0.5, 0.75, 1]
+        // Premultiplied-free RGBA stops whose alpha rises out of the face:
+        // nothing at the cushion's inner edge, full at the lip.
+        func rising(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ alpha: CGFloat) -> CGGradient? {
+            let components = stops.flatMap { [r, g, b, alpha * CGFloat(BermQuarterPipe.riseFromInner(Double($0)))] }
+            return CGGradient(colorSpace: space, colorComponents: components, locations: stops, count: stops.count)
+        }
+        func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
         for g in wall.guides {
             let soft = min(1, g.softness).squareRoot()
+            // The berm's front and back ease in from the road.
+            let fade = (g.fade + g.fadeEnd) / 2
+            guard fade > 0.002 else { continue }
+            let inner = mid(g.inner, g.innerEnd), lip = mid(g.lip, g.end)
             if soft > 0 {
                 // A cushion has transverse ribs. A flat spring has separate
-                // teeth instead of a continuous soft face.
-                if !g.flat {
-                    context.setFillColor(red: 1, green: 0.53, blue: 0.08, alpha: 0.32 * soft)
+                // teeth instead of a continuous soft face. Both come up out
+                // of the face toward the lip instead of starting at a line.
+                if !g.flat, let wash = rising(1, 0.53, 0.08, 0.32 * soft * fade) {
+                    context.saveGState()
                     context.addLines(between: [g.lip, g.end, g.innerEnd, g.inner])
-                    context.fillPath()
+                    context.closePath()
+                    context.clip()
+                    context.drawLinearGradient(wash, start: inner, end: lip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.restoreGState()
                 }
-                if g.rib {
-                    context.setStrokeColor(red: 1, green: 0.72, blue: 0.24, alpha: 0.32 + 0.65 * soft)
+                if g.rib, let ink = rising(1, 0.72, 0.24, (0.32 + 0.65 * soft) * fade) {
+                    context.saveGState()
                     context.setLineWidth(max(0.8, radius * (0.1 + 0.22 * soft)))
-                    context.strokeLineSegments(between: [g.lip, g.inner])
+                    context.move(to: g.inner)
+                    context.addLine(to: g.lip)
+                    context.replacePathWithStrokedPath()
+                    context.clip()
+                    context.drawLinearGradient(ink, start: g.inner, end: g.lip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.restoreGState()
                 }
             }
             if g.hold > 0 {
@@ -1690,10 +1721,10 @@ extension TrackScene {
                 let inset = sign * radius / length
                 let a = CGPoint(x: g.lip.x - dy * inset, y: g.lip.y + dx * inset)
                 let b = CGPoint(x: g.end.x - dy * inset, y: g.end.y + dx * inset)
-                context.setFillColor(red: 0.01, green: 0.09, blue: 0.10, alpha: 0.38 + 0.38 * strength)
+                context.setFillColor(red: 0.01, green: 0.09, blue: 0.10, alpha: (0.38 + 0.38 * strength) * fade)
                 context.addLines(between: [g.lip, g.end, b, a])
                 context.fillPath()
-                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: 0.55 + 0.45 * strength)
+                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: (0.55 + 0.45 * strength) * fade)
                 context.setLineWidth(max(0.85, radius * (0.13 + 0.34 * strength)))
                 context.strokeLineSegments(between: [a, b])
             }
@@ -1713,6 +1744,11 @@ extension TrackScene {
         var outwardB: CGPoint
         var a: TrackEngine.BowlProfile
         var b: TrackEngine.BowlProfile
+        /// How far the face has eased in from the road at each cross
+        /// section: 0 at the berm's front and back ends, 1 once
+        /// BermQuarterPipe.endFadeLength in.
+        var fadeA: Double = 1
+        var fadeB: Double = 1
     }
 
     /// The smooth shading of every outside berm face in a chunk, painted
@@ -1727,15 +1763,18 @@ extension TrackScene {
         var lip: SIMD4<Float>
         /// Track units: how far the drop shadow reaches beyond the lip.
         var dropReach: CGFloat
-        /// Points: the foot shadow's width on the face, and the bright
-        /// lip line's width.
-        var footShadow: CGFloat
+        /// Points: the bright lip line's width.
         var lipWidth: CGFloat
         /// Premultiplied bright lip colour.
         var brightLip: SIMD4<Float>
         var shadowDirection: SIMD2<Double>
         var radius: Double
         var gravity: Double
+        /// Scales the display grade so a stock bowl's lip reads as
+        /// BermQuarterPipe.stockLipGrade in either ruleset when spacing and
+        /// inking the hatch. Glide's display gravity is far gentler, so
+        /// without this its quarter pipes would draw nearly flat.
+        var contourScale: Double = 1
 
         var bounds: CGRect {
             var rect = CGRect.null
@@ -1774,14 +1813,14 @@ extension TrackScene {
             foot: rgba(road),
             lip: rgba(Self.blend(road, .white, 0.45)),
             dropReach: 0.09,
-            footShadow: max(0.05 * pointsPerUnit, 4),
             lipWidth: max(0.024 * pointsPerUnit, 2.2) * Self.weight(.berm),
             brightLip: rgba(Self.blend(road, .white, 0.68)),
             shadowDirection: simd_normalize(shadow),
             radius: configuration.shipRadius,
             // Display units for potential energy. One scale per ruleset,
             // fixed across tracks, tuning, widths and individual berms.
-            gravity: configuration.glideEnabled ? 3.25 : 38.5
+            gravity: configuration.glideEnabled ? 3.25 : 38.5,
+            contourScale: configuration.glideEnabled ? 11.5 : 1
         )
     }
 
@@ -1817,6 +1856,14 @@ extension TrackScene {
             let liftB = quad.b.climbWork(at: 1) / wall.gravity
             let widthA = quad.a.foot + quad.a.depth + wall.radius - quad.a.visibleFoot
             let widthB = quad.b.foot + quad.b.depth + wall.radius - quad.b.visibleFoot
+            // Distance over the curved surface from the foot, at both cross
+            // sections, for laying the hatch at equal steps on the bowl
+            // itself: wide on the near-flat transition, packed at the lip.
+            let reachA = quad.a.depth + wall.radius, reachB = quad.b.depth + wall.radius
+            let surfaceA = BermQuarterPipe.surfaceTable(lipGrade: quad.a.lipPull / wall.gravity * wall.contourScale,
+                                                        exponent: quad.a.exponent, depth: quad.a.depth, reach: reachA)
+            let surfaceB = BermQuarterPipe.surfaceTable(lipGrade: quad.b.lipPull / wall.gravity * wall.contourScale,
+                                                        exponent: quad.b.exponent, depth: quad.b.depth, reach: reachB)
             let corners = [along(a, d, -0.6), along(b, c, -0.6), along(b, c, 1.6), along(a, d, 1.6)]
             let top = corners.map(\.y).max() ?? 0
             let bottom = corners.map(\.y).min() ?? 0
@@ -1853,18 +1900,18 @@ extension TrackScene {
                     // The face points inward, opposite the outward rail normal.
                     let facing = simd_dot(outward, wall.shadowDirection) / max(unit, 1e-9)
                     let facePixels = faceWidth * Double(scale)
+                    // The berm's front and back ease in from the road.
+                    let fade = quad.fadeA + (quad.fadeB - quad.fadeA) * s
+                    guard fade > 0.002 else { continue }
                     if u < 0 {
-                        // Foot shadow spilling onto the road at the foot.
-                        let roadBand = Double(wall.footShadow) * Double(scale) * 0.5 * form
-                        let d = -u * facePixels
-                        guard roadBand > 0.3, d < roadBand + 1 else { continue }
-                        let k = clamp01(1 - d / roadBand)
-                        let a = Float(0.22 * k * k * form * max(0, -facing))
-                        if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
+                        // The road. A quarter pipe has no line at its foot:
+                        // the face starts as road colour and nothing is cast.
+                        continue
                     } else if u <= 1 {
-                        let fromFoot = u * facePixels
                         let fromLip = (1 - u) * facePixels
-                        let coverage = clamp01(min(fromFoot, fromLip) + 0.5)
+                        // No edge at the foot: the face's colour is the
+                        // road's there, and it rises out of it.
+                        let coverage = clamp01(fromLip + 0.5) * BermQuarterPipe.smoothstep(0, 0.3, u) * fade
                         guard coverage > 0.002 else { continue }
                         // The ship's centre reaches full load one hull
                         // radius before the rail. Keep the rolled rim lit.
@@ -1874,7 +1921,6 @@ extension TrackScene {
                         let height = clamp01(distance / depth)
                         let surface = quad.a.surface(toward: quad.b, fraction: s, height: height)
                         let grade = surface.pull / wall.gravity
-                        let elevation = surface.work / wall.gravity
                         let normalZ = 1 / (1 + grade * grade).squareRoot()
                         let diffuse = (0.72 + 0.69 * facing * grade) * normalZ
                         let steep = grade * normalZ
@@ -1882,37 +1928,38 @@ extension TrackScene {
                         var colour = wall.foot + (wall.lip - wall.foot) * light
                         let shade = Float(1 - 0.65 * clamp01(0.72 - diffuse))
                         colour *= SIMD4(shade, shade, shade, 1)
-                        // Equal intervals of travel plus climb work. A
-                        // stronger pull packs the diamonds closer together.
+                        // Equal intervals of travel along, and of distance
+                        // over the curved bowl across: seen from above the
+                        // diamonds open up on the transition and pack in
+                        // toward the lip, tighter the steeper the berm.
                         let along = quad.hatchStart + s * quad.hatchSpan
-                        let across = (distance + elevation) / 0.14
+                        let overA = BermQuarterPipe.surfaceDistance(surfaceA, reach: reachA, at: distance)
+                        let overB = BermQuarterPipe.surfaceDistance(surfaceB, reach: reachB, at: distance)
+                        let across = (overA + (overB - overA) * s) / 0.14
+                        let localGrade = grade * wall.contourScale
+                        let stretch = (1 + localGrade * localGrade).squareRoot()
                         let dx = quad.hatchSpan / max(1, hit.alongLength * Double(scale))
-                        let dy = width * (1 + (distance < depth ? grade : 0)) / (0.14 * max(1, facePixels))
+                        let dy = width * stretch / (0.14 * max(1, facePixels))
                         let pixel = (dx * dx + dy * dy).squareRoot()
-                        let visibility = clamp01((0.22 - pixel) * 9) * clamp01(height * 6) * min(1, form * 1.5)
+                        // The lines come up out of the road with the grade.
+                        let visibility = clamp01((0.22 - pixel) * 9) * BermQuarterPipe.hatchInk(localGrade: localGrade)
+                            * min(1, form * 2.2) * fade
                         if visibility > 0 {
                             let groove = hatchCoverage(along + across, pixel: pixel)
                             let cross = hatchCoverage(along - across, pixel: pixel)
-                            let ink = visibility * (0.5 + 0.5 * steep)
-                            let dim = Float(1 - ink * groove * (0.42 - 0.12 * facing))
+                            // Darker and brighter the steeper it gets here.
+                            let ink = visibility * (0.6 + 0.4 * min(1, localGrade / BermQuarterPipe.stockLipGrade))
+                            let dim = Float(1 - ink * groove * (0.46 - 0.12 * facing))
                             colour *= SIMD4(dim, dim, dim, 1)
-                            colour += (wall.brightLip - colour) * Float(ink * cross * (0.22 + 0.08 * facing))
+                            colour += (wall.brightLip - colour) * Float(ink * cross * (0.3 + 0.08 * facing))
                         }
                         colour *= Float(coverage * form)
                         blend(offset, colour)
-                        // Foot shadow: a soft dark band along the foot,
-                        // on the face's side of it.
-                        let footBand = Double(wall.footShadow) * Double(scale) * form
-                        if footBand > 0.3 {
-                            let k = clamp01(1 - fromFoot / footBand)
-                            let a = Float(0.32 * k * k * form * coverage * max(0, -facing))
-                            if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
-                        }
                         // Bright lip: a thin bright line just inside the
                         // rail, thinning and fading as the wall forms.
                         let lipBand = Double(wall.lipWidth) * Double(scale) * (0.25 + 0.75 * form)
                         let lipK = clamp01(1 - fromLip / max(lipBand, 0.5) + 0.5 / max(lipBand, 0.5))
-                        let lipA = Float((0.6 + 0.3 * facing) * lipK * form)
+                        let lipA = Float((0.6 + 0.3 * facing) * lipK * form * fade)
                         if lipA > 0.002 {
                             var lipColour = wall.brightLip
                             lipColour *= lipA
@@ -1927,7 +1974,7 @@ extension TrackScene {
                         guard outUnits < reach + 1 / Double(scale) / unit else { continue }
                         let k = clamp01(1 - outUnits / reach)
                         let edge = clamp01((reach - outUnits) * unit * Double(scale) + 0.5)
-                        let a = Float(0.5 * k * form * edge)
+                        let a = Float(0.5 * k * form * edge * fade)
                         if a > 0.002 { blend(offset, SIMD4(0, 0, 0, a)) }
                     }
                 }
