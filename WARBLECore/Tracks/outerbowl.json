@@ -1,184 +1,176 @@
 {
-  "berms": [
+  "berms" : [
     {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 1
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 0
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 1
+      "side" : 1,
+      "slope" : 1.1,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 2
       }
     },
     {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 3
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 2
       },
-      "side": 0,
-      "to": {
-        "along": 1,
-        "piece": 3
+      "side" : 0,
+      "slope" : 1.55,
+      "to" : {
+        "along" : 1.0,
+        "piece" : 3
       }
     },
     {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 4
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.0,
+        "piece" : 4
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 4
+      "side" : 1,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 6
       }
     },
     {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 5
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 6
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 5
-      }
-    },
-    {
-      "depth": 0.08,
-      "from": {
-        "along": 0,
-        "piece": 7
-      },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 7
+      "side" : 1,
+      "slope" : 1.4,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 0
       }
     }
   ],
-  "blurb": "Two giant bowl sweepers that lean you outward, split by a sudden right-left flick.",
-  "id": "outerbowl",
-  "islands": [],
-  "name": "Outer Bowl",
-  "pads": [
+  "blurb" : "Two giant bowl sweepers that lean you outward, split by a sudden right-left flick.",
+  "id" : "outerbowl",
+  "islands" : [],
+  "name" : "Outer Bowl",
+  "pads" : [
     {
-      "across": 0,
-      "angle": 0,
-      "at": {
-        "along": 0.5,
-        "piece": 0
+      "across" : 0,
+      "angle" : 0,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 0
       },
-      "depth": 1.5,
-      "length": 0.9,
-      "width": 0.8
+      "depth" : 1.5,
+      "length" : 0.828,
+      "width" : 0.8
     }
   ],
-  "pieces": [
+  "pieces" : [
     {
-      "halfWidth": 0.5,
-      "raised": false,
-      "shape": {
-        "flex": {}
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
       }
     },
     {
-      "halfWidth": 0.5,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 120,
-          "radius": 2.0
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 120,
+          "radius" : 1.84
         }
       }
     },
     {
-      "halfWidth": 0.45,
-      "raised": false,
-      "shape": {
-        "straight": {
-          "_0": 1.0
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.92
         }
       }
     },
     {
-      "halfWidth": 0.4,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": -60,
-          "radius": 0.7
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -60,
+          "radius" : 0.644
         }
       }
     },
     {
-      "halfWidth": 0.4,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 60,
-          "radius": 0.7
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 60,
+          "radius" : 0.644
         }
       }
     },
     {
-      "halfWidth": 0.5,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 120,
-          "radius": 2.0
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 120,
+          "radius" : 1.84
         }
       }
     },
     {
-      "halfWidth": 0.5,
-      "raised": false,
-      "shape": {
-        "flex": {}
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
       }
     },
     {
-      "halfWidth": 0.45,
-      "raised": false,
-      "shape": {
-        "arc": {
-          "degrees": 120,
-          "radius": 1.2
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 120,
+          "radius" : 1.104
         }
       }
     }
   ],
-  "rhythms": [],
-  "slopes": [
+  "rhythms" : [],
+  "slopes" : [
     {
-      "angle": -90,
-      "depth": 1.0,
-      "from": {
-        "along": 0,
-        "piece": 1
+      "angle" : -90,
+      "depth" : 1.0,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 1
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
       }
     },
     {
-      "angle": -90,
-      "depth": 1.0,
-      "from": {
-        "along": 0,
-        "piece": 5
+      "angle" : -90,
+      "depth" : 1.0,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
       },
-      "side": 1,
-      "to": {
-        "along": 1,
-        "piece": 5
+      "side" : 1,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
       }
     }
   ]

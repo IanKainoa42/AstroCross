@@ -1686,10 +1686,12 @@ struct AutoLapsTests {
             return tuning.racedLaps
         }
         #expect(laps("oval") == 10)
-        #expect(laps("wedge") == 8)
-        #expect(laps("lasso") == 5)
-        #expect(laps("wetzel") == 4)
-        for id in ["floopfinity", "bozo", "serpent", "omega", "warble"] { #expect(laps(id) == 3, "\(id)") }
+        // Shortened Dec 2026: the mid tracks pick up a lap to keep the distance.
+        #expect(laps("wedge") == 9)
+        #expect(laps("lasso") == 6)
+        #expect(laps("wetzel") == 5)
+        for id in ["floopfinity", "bozo"] { #expect(laps(id) == 4, "\(id)") }
+        for id in ["serpent", "omega", "warble", "itzakadoozie"] { #expect(laps(id) == 3, "\(id)") }
         // Halfway between counts takes the extra lap.
         #expect(TrackCatalog.laps(forLength: TrackCatalog.autoLapDistance / 4.5) == 5)
         var picked = TrackTuningSnapshot.defaults
