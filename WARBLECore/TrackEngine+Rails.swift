@@ -297,32 +297,11 @@ extension TrackEngine {
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
-        // A wall holds a ship riding it -- a berm up to `bermHold`, a plain
-        // rail harder, up to `railHold` -- drawing the hull back onto itself
-        // without costing it speed. The outside wall of a bend already holds
-        // a ship by the turn alone, so the hold only makes up what the turn
-        // does not: whatever the corner, a burn aimed off the wall harder
-        // than the hold peels the ship away.
-        let grip = wallGrip(car, track: track, configuration: configuration, deformation: deformation)
-        if grip > 0 {
-            let wallSide: RailSide = placement.offset >= 0 ? .left : .right
-            let toward = placement.normal * wallSide.sign
-            let b = track.berm(wallSide, at: placement.sampleIndex)
-            let bermHoldScale = track.bermHoldScale(wallSide, at: placement.sampleIndex)
-            let along = simd_dot(car.velocity, placement.tangent)
-            let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
-            let onHill = hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track).height
-            let hold = max(0, configuration.bermHold * b * bermHoldScale + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
-            let approach = simd_dot(car.velocity, toward)
+        if let pull = railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) {
             let speed = car.speed
-            // Only reseat while gliding along the rail, scaled to forward speed so a
-            // slow or bumped ship never has its velocity rotated straight into the wall.
-            let reseat = min(Self.reseatSpeed, abs(along) * 0.08)
-            if abs(along) > 0.12, hold > 0, approach < reseat, speed > 1e-9 {
-                car.velocity += toward * min(reseat - approach, hold * grip * configuration.stepDuration)
-                let kept = simd_length(car.velocity)
-                if kept > 1e-9 { car.velocity *= speed / kept }
-            }
+            car.velocity += pull
+            let kept = simd_length(car.velocity)
+            if kept > 1e-9 { car.velocity *= speed / kept }
         }
 
         // Where the ship sits across the road, for the inside line.
@@ -611,19 +590,71 @@ extension TrackEngine {
         return max(0.2, configuration.terminalSpeed, design)
     }
 
+    // A wall holds a ship riding it -- a berm up to `bermHold`, a plain
+    // rail harder, up to `railHold` -- drawing the hull back onto itself
+    // without costing it speed. The outside wall of a bend already holds
+    // a ship by the turn alone, so the hold only makes up what the turn
+    // does not: whatever the corner, a burn aimed off the wall harder
+    // than the hold peels the ship away.
+    private static func railPull(_ car: CarState, placement: TrackGeometry.Placement, track: TrackGeometry,
+                                 configuration: TrackConfiguration, deformation: RailDeformation) -> SIMD2<Double>? {
+        let grip = wallGrip(car, track: track, configuration: configuration, deformation: deformation)
+        if grip > 0 {
+            let wallSide: RailSide = placement.offset >= 0 ? .left : .right
+            let toward = placement.normal * wallSide.sign
+            let b = track.berm(wallSide, at: placement.sampleIndex)
+            let bermHoldScale = track.bermHoldScale(wallSide, at: placement.sampleIndex)
+            let along = simd_dot(car.velocity, placement.tangent)
+            let bend = max(0, -track.curvature[placement.sampleIndex] * wallSide.sign)
+            let onHill = hillHeight(offset: placement.offset, index: placement.sampleIndex, track: track).height
+            let hold = max(0, configuration.bermHold * b * bermHoldScale + configuration.railHold * (1 - b) - along * along * bend) * (1 - onHill)
+            let approach = simd_dot(car.velocity, toward)
+            let reseat = min(Self.reseatSpeed, abs(along) * 0.08)
+            if abs(along) > 0.12, hold > 0, approach < reseat, car.speed > 1e-9 {
+                return toward * min(reseat - approach, hold * grip * configuration.stepDuration)
+            }
+        }
+        return nil
+    }
+
+    /// Available lip assistance, before speed and approach angle are known.
+    public static func bermAssist(side: RailSide, index: Int, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        guard track.jumpZone(side, at: index) == .clear, !track.rideOpens(side, at: index) else { return 0 }
+        return max(0, configuration.bermHold * track.berm(side, at: index) * track.bermHoldScale(side, at: index))
+    }
+
+    /// Test the displayed pose against the same pull as settle. Mere contact
+    /// (or a corner pinning the ship by itself) is not active assistance.
+    public static func bermPullActive(_ car: CarState, track: TrackGeometry, configuration: TrackConfiguration,
+                                      deformation: RailDeformation) -> Bool {
+        let side: RailSide = car.railOffset >= 0 ? .left : .right
+        guard !car.wrecked, track.samples.indices.contains(car.sampleIndex),
+              bermAssist(side: side, index: car.sampleIndex, track: track, configuration: configuration) > 0,
+              wallGrip(car, track: track, configuration: configuration, deformation: deformation) > 0 else { return false }
+        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        return railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) != nil
+    }
+
+    /// Fraction of the climb where the cushion begins, shared with the painted ribs.
+    public static func squishStart(_ configuration: TrackConfiguration) -> Double {
+        1 - min(1, max(0.05, configuration.bermSquishZone))
+    }
+
     /// How deep in the soft top of the face a ship is, 0...squish.
     static func squishDepth(height: Double, berm: Double, configuration: TrackConfiguration) -> Double {
         let squish = max(0, min(1, configuration.bermSquish.isFinite ? configuration.bermSquish : 0)) * berm
-        let zone = min(1, max(0.05, configuration.bermSquishZone))
         guard squish > 0 else { return 0 }
-        return squish * TrackGeometry.smoothstep(1 - zone, 1, height)
+        return squish * TrackGeometry.smoothstep(squishStart(configuration), 1, height)
     }
 
     /// How squashed a ship is in the soft top of its bowl, 0...1, for the
     /// renderer: deeper in the soft zone and driving harder into it, more.
-    public static func bowlSquish(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
-        let index = min(max(0, car.sampleIndex), track.samples.count - 1)
-        guard let riding = ridingBowl(offset: car.railOffset, index: index, track: track, configuration: configuration, width: { $0 == .left ? track.leftWidth[index] : track.rightWidth[index] }) else { return 0 }
+    public static func bowlSquish(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration, deformation: RailDeformation? = nil) -> Double {
+        guard !car.wrecked, track.samples.indices.contains(car.sampleIndex) else { return 0 }
+        let index = car.sampleIndex
+        guard track.jumpZone(car.railOffset >= 0 ? .left : .right, at: index) == .clear,
+              let riding = ridingBowl(offset: car.railOffset, index: index, track: track, configuration: configuration,
+                                      width: { track.halfWidth($0, index: index, deformation: deformation) }) else { return 0 }
         let height = riding.height
         let side = riding.side
         let soft = squishDepth(height: height, berm: min(1, track.berm(side, at: index)), configuration: configuration)

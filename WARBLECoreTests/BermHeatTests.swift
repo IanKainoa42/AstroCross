@@ -41,6 +41,11 @@ import simd
     func labels() {
         let b = TrackBlueprint.BermStretch(side: .left, from: RailFeelTests.straightBerm.from, to: RailFeelTests.straightBerm.to, squish: 0.35, slope: 1.2, bowl: 1.4)
         #expect(BermHeat.label(b) == "Slope 120% · W 70% · Squish 35%")
+        let glide = TrackTuningSnapshot(glideMode: .float).configuration
+        #expect(BermHeat.label(b, configuration: glide).hasSuffix("Squish 8%"))
+        var flat = b
+        flat.slope = 0
+        #expect(BermHeat.label(flat, configuration: glide).hasSuffix("Squish 35%"))
         let stock = TrackBlueprint.BermStretch(side: .left, from: RailFeelTests.straightBerm.from, to: RailFeelTests.straightBerm.to)
         #expect(BermHeat.label(stock) == "Slope 100% · W 50% · Squish 0%")
     }

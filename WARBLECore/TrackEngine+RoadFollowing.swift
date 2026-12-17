@@ -76,7 +76,7 @@ extension TrackEngine {
         var lookahead = 0.10 + 0.28 * (wanted / max(topSpeed, 1e-6))
         // Without drift grip, aim further down the road. Chasing a point
         // just ahead makes a gliding ship burn across the track repeatedly.
-        if glide { lookahead += 0.45 * min(car.speed, terminal) }
+        if glide { lookahead += 0.60 * min(car.speed, terminal) }
         var sharpest = 0.0
         var narrowest = track.minimumHalfWidth(at: placement.sampleIndex)
         index = placement.sampleIndex

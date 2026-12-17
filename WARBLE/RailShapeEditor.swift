@@ -32,7 +32,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     var hint: String {
         switch self {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
-        case .berms: "Two taps: berm · tap berm: hold & squish · drag ends · hold: remove"
+        case .berms: "Tap twice to add · Tap to tune · Drag ends · Long press to remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
         case .jumps: "Move pins or aim throws: pick the mode top-left"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
@@ -639,10 +639,18 @@ struct RailShapeEditor: View {
             slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
             slider("Width", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
-            slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-            Text("Slope sets how steep the bowl climbs (100% = stock, 0% = flat rail). Width is how far the face reaches in from the rail. Hold is how much the lip hugs you at the very top (0% = slide straight back down). Squish here only matters with Slope at 0% (a flat berm): a spring off the rail. Bowl squish and steepness are set for every berm in Race Tuning.")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
+            if (live()?.feltSlope ?? 1) == 0 || configuration.bermBowlSlope == 0 {
+                slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
+                Text("Amber teeth spring you back when you hit this flat rail.")
+                    .foregroundStyle(.orange).font(.caption2)
+            } else {
+                Text("Amber ribs soften the last \(Int(((1 - TrackEngine.squishStart(configuration)) * 100).rounded()))% of the climb. Squish \(Int((configuration.bermSquish * 100).rounded()))% · Race Tuning")
+                    .foregroundStyle(.orange).font(.caption2)
+            }
+            Text(configuration.bermHold > 0
+                 ? "Mint groove marks where Hold can pull you toward the lip. Steer away to release."
+                 : "Lip pull is off. Hold still affects grip on contact.")
+                .foregroundStyle(Color.mint).font(.caption2)
             Button(role: .destructive) {
                 blueprint.berms.remove(at: index)
                 selectedBerm = nil

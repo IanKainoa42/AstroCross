@@ -20,7 +20,7 @@ import simd
             race.step(input: .idle(tick: race.state.tick))
             ticks += 1
         }
-        #expect(race.state.cars[1].lapsCompleted == 1)
+        #expect(race.state.cars[1].lapsCompleted == 1, "progress \(race.state.cars[1].lapProgress)")
         #expect(race.state.cars[1].damage < 0.1)
     }
 
@@ -115,7 +115,10 @@ import simd
         }
         #expect(highest > 0.65 && highest < 0.9)
         #expect(simd_dot(car.velocity, sample.normal) > entry * 0.65)
-        #expect(abs(simd_dot(car.velocity, sample.tangent) - 0.25) < 0.03)
+        let exit = simd_dot(car.velocity, sample.tangent)
+        #expect(exit > 0.25)
+        // The pump redirects the drop without manufacturing energy.
+        #expect(car.speed <= hypot(0.25, entry) + 0.001)
     }
 
     @Test func islandStopsCastBeforeShip() throws {

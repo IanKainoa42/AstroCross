@@ -6,6 +6,49 @@ import simd
 /// Stage A (sim 98): the berm pump, the doubled bowl width and the berm
 /// drive that finally pays.
 @Suite("Berm pump and width") struct BermPumpWidthTests {
+    @Test func higherGlideDescentsGiveMoreForwardSpeed() {
+        for mode in GlideMode.allCases {
+            var tuning = TrackTuningSnapshot.defaults
+            tuning.glideMode = mode
+            let c = tuning.configuration
+            #expect(c.bermPump == tuning.bermPump)
+            let low = Self.descend(from: 0.45, lateral: 0.25, configuration: c)
+            let high = Self.descend(from: 0.95, lateral: 0.25, configuration: c)
+            #expect(low.forward > 0 && high.forward > low.forward)
+            #expect(high.forward <= high.climb * c.bermPump * c.bermBowlReturn)
+        }
+    }
+
+    @Test func softFaceAndActiveHoldAreSeparate() throws {
+        let track = RailFeelTests.lab([RailFeelTests.straightBerm])
+        let span = track.pieceSpans[RailFeelTests.straight]
+        let i = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
+        let sample = track.samples[i]
+        var c = TrackTuningSnapshot.defaults.configuration
+        c.bermHold = 0.5
+        c.bermSquish = 0.8
+        let face = try #require(TrackEngine.bowlProfile(side: .right, index: i, track: track, configuration: c))
+        let wear = TrackEngine(track: track, configuration: c, laps: 1).state.deformation
+        var car = CarState(position: sample.point, heading: 0, sampleIndex: i)
+        car.velocity = sample.tangent * 0.5
+        func at(_ h: Double) -> (Double, Bool) {
+            car.railOffset = -(face.foot + face.depth * h)
+            car.position = sample.point + sample.normal * car.railOffset
+            return (TrackEngine.bowlSquish(of: car, track: track, configuration: c),
+                    TrackEngine.bermPullActive(car, track: track, configuration: c, deformation: wear))
+        }
+        #expect(at(0.5).0 == 0)
+        let soft = at(0.75)
+        #expect(soft.0 > 0 && !soft.1)
+        #expect(at(1).1)
+        car.strikeCooldown = 1
+        #expect(!at(1).1)
+        car.strikeCooldown = 0
+        GlideMode.float.apply(to: &c, start: 1, buildup: 1)
+        let floating = at(1)
+        #expect(floating.0 > 0 && !floating.1)
+    }
+
     static func config(_ tweak: (inout TrackConfiguration) -> Void = { _ in }) -> TrackConfiguration {
         var c = TrackTuningSnapshot.defaults.configuration
         c.rivalCount = 0

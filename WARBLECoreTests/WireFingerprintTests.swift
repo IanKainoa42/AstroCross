@@ -114,6 +114,8 @@ import simd
         105: sharedFlightFingerprint,
         // 106: the wire fixtures cover `.loaded(race:)` (wire 89). Physics, tracks and flight are unchanged.
         106: loadGateFingerprint,
+        // 107: glide modes use the full pump setting. The pinned flight uses standard handling.
+        107: glidePumpFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -124,8 +126,10 @@ import simd
     private static let sharedFlightFingerprint = "4febb7a7d2446e9e"
     #endif
     #if DEBUG
+    private static let glidePumpFingerprint = "9e0ab34baec0f311"
     private static let loadGateFingerprint = "5bf4f9463b126a82"
     #else
+    private static let glidePumpFingerprint = "332124c0754a0fd0"
     private static let loadGateFingerprint = "3078d8e1c4eb06c5"
     #endif
 
@@ -187,6 +191,12 @@ import simd
         physicsTuning.onlineFrameRate = race.onlineFrameRate
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
         let physics = Data(String(describing: physicsTuning.configuration).utf8)
+        // Standard flight alone cannot detect changes to glide acceleration or pump.
+        let glide = GlideMode.allCases.map { mode in
+            var tuning = physicsTuning
+            tuning.glideMode = mode
+            return String(describing: tuning.configuration)
+        }.joined(separator: "\n")
         let onlineIDs = Set(TrackCatalog.onlineTracks.map(\.id))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -196,6 +206,7 @@ import simd
         return [
             ("wire", hash(wire)),
             ("physics", hash(physics)),
+            ("glide", hash(glide)),
             ("tracks", hash(tracks)),
             ("flight", hash(flight(tuning: base))),
             ("snapshots", hash(snapshots)),

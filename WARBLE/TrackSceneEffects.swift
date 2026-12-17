@@ -96,6 +96,20 @@ extension TrackScene {
             )
             ship.bodyScale = scale
             shapeFlame(ship, hull: hull(forCar: car))
+            if car == 0 {
+                let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+                label.fontSize = 10
+                label.verticalAlignmentMode = .center
+                label.position.y = -13
+                label.isHidden = true
+                let backing = SKShapeNode(rectOf: CGSize(width: 54, height: 13), cornerRadius: 5)
+                backing.fillColor = .black.withAlphaComponent(0.8)
+                backing.strokeColor = .clear
+                backing.zPosition = -1
+                label.addChild(backing)
+                tag.addChild(label)
+                ship.bermLabel = label
+            }
             ships.append(ship)
         }
     }

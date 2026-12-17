@@ -960,9 +960,12 @@ extension TrackScene {
         chunk.hairpinMound.path = hairpinMoundPath
         chunk.bankLip.path = bankLipPath
         chunk.bankMound.path = bankMoundPath
-        chunk.rails.bermWall = wallQuads.isEmpty ? nil : Self.bermWallWash(
+        let guides = Self.lipGuides(track: track, configuration: configuration, deformation: deformation,
+                                    range: start ..< end, unit: pointsPerUnit)
+        chunk.rails.bermWall = wallQuads.isEmpty && guides.isEmpty ? nil : Self.bermWallWash(
             wallQuads, road: chunk.tarmac.fillColor, configuration: configuration,
             pointsPerUnit: pointsPerUnit, shadow: bridgeShadowFall)
+        chunk.rails.bermWall?.guides = guides
 
         // Gravity slopes: the pull is the same across the whole road, so the
         // glow always covers it edge to edge. Strength shows as intensity:
@@ -1193,6 +1196,7 @@ extension TrackScene {
                 context.strokePath()
             }
         }
+        if let wall { paintGuides(wall, in: context) }
         return context.makeImage()
     }
 
@@ -1604,6 +1608,96 @@ extension TrackScene {
         return quads
     }
 
+    /// All distances are ship-centre positions. The rail itself is a hull
+    /// radius farther out than the top of the climb.
+    struct LipGuide: Sendable {
+        var tier: Int
+        var lip: CGPoint
+        var end: CGPoint
+        var inner: CGPoint
+        var innerEnd: CGPoint
+        var softness: CGFloat
+        var hold: CGFloat
+        var rib: Bool
+        var flat: Bool
+    }
+
+    nonisolated static func lipGuides(track: TrackGeometry, configuration c: TrackConfiguration,
+                                     deformation: RailDeformation?, range: Range<Int>, unit: CGFloat) -> [LipGuide] {
+        var guides: [LipGuide] = []
+        for side in RailSide.allCases {
+            func section(_ i: Int) -> (lip: CGPoint, inner: CGPoint, soft: CGFloat, hold: CGFloat, flat: Bool)? {
+                let amount = track.berm(side, at: i)
+                guard amount > 0, track.jumpZone(side, at: i) == .clear, !track.rideOpens(side, at: i) else { return nil }
+                let face = TrackEngine.bowlProfile(side: side, index: i, track: track, configuration: c, deformation: deformation)
+                let hold = TrackEngine.bermAssist(side: side, index: i, track: track, configuration: c)
+                let soft = min(1, amount) * (face == nil ? track.bermSquish(side, at: i) : c.bermSquish)
+                guard soft > 0 || hold > 0 else { return nil }
+                let sample = track.samples[i]
+                let limit = track.halfWidth(side, index: i, deformation: deformation) - c.shipRadius
+                let inner = face.map { max($0.visibleFoot, $0.foot + $0.depth * TrackEngine.squishStart(c)) }
+                    ?? (limit - c.shipRadius)
+                func point(_ offset: Double) -> CGPoint {
+                    let p = sample.point + sample.normal * (offset * side.sign)
+                    return CGPoint(x: p.x * unit, y: p.y * unit)
+                }
+                return (point(limit), point(inner), CGFloat(soft), CGFloat(hold), face == nil)
+            }
+            guard let first = range.first else { continue }
+            var previous = section(first)
+            for i in range {
+                let next = section((i + 1) % track.samples.count)
+                defer { previous = next }
+                guard let a = previous, let b = next, a.flat == b.flat else { continue }
+                let start = track.samples[i].arcLength
+                let rib = floor(start / 0.09) != floor((start + track.segmentLength[i]) / 0.09)
+                guides.append(LipGuide(tier: track.tier(i), lip: a.lip, end: b.lip, inner: a.inner, innerEnd: b.inner,
+                                       softness: a.soft, hold: a.hold, rib: rib, flat: a.flat))
+            }
+        }
+        return guides
+    }
+
+    nonisolated static func paintGuides(_ wall: BermWallWash, in context: CGContext) {
+        let radius = wall.radius * wall.unit
+        context.setLineCap(.round)
+        for g in wall.guides {
+            let soft = min(1, g.softness).squareRoot()
+            if soft > 0 {
+                // A cushion has transverse ribs. A flat spring has separate
+                // teeth instead of a continuous soft face.
+                if !g.flat {
+                    context.setFillColor(red: 1, green: 0.53, blue: 0.08, alpha: 0.32 * soft)
+                    context.addLines(between: [g.lip, g.end, g.innerEnd, g.inner])
+                    context.fillPath()
+                }
+                if g.rib {
+                    context.setStrokeColor(red: 1, green: 0.72, blue: 0.24, alpha: 0.32 + 0.65 * soft)
+                    context.setLineWidth(max(0.8, radius * (0.1 + 0.22 * soft)))
+                    context.strokeLineSegments(between: [g.lip, g.inner])
+                }
+            }
+            if g.hold > 0 {
+                // Dark channel with a mint edge. Its inner boundary sits
+                // one radius inside the lip, where wallGrip starts.
+                let strength = g.hold / (g.hold + 0.25)
+                let dx = g.end.x - g.lip.x, dy = g.end.y - g.lip.y
+                let length = hypot(dx, dy)
+                guard length > 0 else { continue }
+                let sign: CGFloat = dx * (g.inner.y - g.lip.y) - dy * (g.inner.x - g.lip.x) > 0 ? 1 : -1
+                let inset = sign * radius / length
+                let a = CGPoint(x: g.lip.x - dy * inset, y: g.lip.y + dx * inset)
+                let b = CGPoint(x: g.end.x - dy * inset, y: g.end.y + dx * inset)
+                context.setFillColor(red: 0.01, green: 0.09, blue: 0.10, alpha: 0.38 + 0.38 * strength)
+                context.addLines(between: [g.lip, g.end, b, a])
+                context.fillPath()
+                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: 0.55 + 0.45 * strength)
+                context.setLineWidth(max(0.85, radius * (0.13 + 0.34 * strength)))
+                context.strokeLineSegments(between: [a, b])
+            }
+        }
+    }
+
     /// Two physical cross sections with the projected ground footprint.
     struct BermFaceQuad: Sendable {
         var tier: Int
@@ -1624,6 +1718,8 @@ extension TrackScene {
     /// across the face and no seams where one chunk meets the next.
     struct BermWallWash: @unchecked Sendable {
         var quads: [BermFaceQuad]
+        var guides: [LipGuide] = []
+        var unit: CGFloat
         /// Premultiplied RGBA, 0...1: the face at its foot and at its lip.
         var foot: SIMD4<Float>
         var lip: SIMD4<Float>
@@ -1641,6 +1737,11 @@ extension TrackScene {
 
         var bounds: CGRect {
             var rect = CGRect.null
+            for g in guides {
+                for p in [g.lip, g.end, g.inner, g.innerEnd] {
+                    rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
+                }
+            }
             for quad in quads {
                 for p in [quad.railA, quad.railB, quad.footA, quad.footB] {
                     rect = rect.union(CGRect(x: p.x, y: p.y, width: 0, height: 0))
@@ -1667,7 +1768,7 @@ extension TrackScene {
             return SIMD4(Float(r * a), Float(g * a), Float(b * a), Float(a))
         }
         return BermWallWash(
-            quads: quads,
+            quads: quads, unit: pointsPerUnit,
             foot: rgba(road),
             lip: rgba(Self.blend(road, .white, 0.45)),
             dropReach: 0.09,

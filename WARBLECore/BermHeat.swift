@@ -35,10 +35,11 @@ public enum BermHeat {
 
     /// The builder's tag for a painted berm: slope, width (as Race Tuning
     /// shows it, half the share) and squish, in percent.
-    public static func label(_ stretch: TrackBlueprint.BermStretch, defaultWidth: Double = TrackTuningSnapshot.defaults.bermBowlWidth) -> String {
+    public static func label(_ stretch: TrackBlueprint.BermStretch, defaultWidth: Double = TrackTuningSnapshot.defaults.bermBowlWidth, configuration: TrackConfiguration? = nil) -> String {
         let slope = Int((stretch.feltSlope * 100).rounded())
         let width = Int(((stretch.bowl ?? defaultWidth) * 50).rounded())
-        let squish = Int((stretch.feltSquish * 100).rounded())
+        let soft = configuration.map { stretch.feltSlope > 0 && $0.bermBowlSlope > 0 ? $0.bermSquish : stretch.feltSquish } ?? stretch.feltSquish
+        let squish = Int((soft * 100).rounded())
         return "Slope \(slope)% · W \(width)% · Squish \(squish)%"
     }
 }

@@ -429,10 +429,13 @@ extension RailShapeEditor {
             var layers: [Int: BermLayer] = [:]
             let quads = TrackScene.bermQuads(track: track, configuration: configuration, deformation: nil,
                                              range: track.samples.indices, pointsPerUnit: unit)
-            for (tier, faces) in Dictionary(grouping: quads, by: \.tier) {
+            let guides = TrackScene.lipGuides(track: track, configuration: configuration, deformation: nil,
+                                              range: track.samples.indices, unit: unit)
+            for tier in styles.indices {
                 guard !Task.isCancelled, styles.indices.contains(tier) else { continue }
                 var wall = styles[tier]
-                wall.quads = faces
+                wall.quads = quads.filter { $0.tier == tier }
+                wall.guides = guides.filter { $0.tier == tier }
                 let frame = wall.bounds.insetBy(dx: -5, dy: -5).integral.intersection(request.viewport)
                 guard !frame.isEmpty, let image = TrackScene.paint([], in: frame, scale: request.scale, wall: wall) else { continue }
                 let world = CGRect(x: frame.minX / unit, y: frame.minY / unit,
@@ -459,7 +462,7 @@ extension RailShapeEditor {
         guard track.jumpZone(stretch.side, at: index) == .clear else { return }
         let inward = -track.samples[index].normal * stretch.side.sign
         let at = view.screen(track.railPoint(stretch.side, index: index) + inward * (track.halfWidth(stretch.side, index: index) * 0.5))
-        let text = Text(BermHeat.label(stretch, defaultWidth: configuration.bermBowlWidth)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
+        let text = Text(BermHeat.label(stretch, defaultWidth: configuration.bermBowlWidth, configuration: configuration)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
         let resolved = context.resolve(text)
         let size = resolved.measure(in: CGSize(width: 400, height: 40))
         let box = CGRect(x: at.x - size.width / 2 - 5, y: at.y - size.height / 2 - 3, width: size.width + 10, height: size.height + 6)

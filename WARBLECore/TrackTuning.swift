@@ -29,7 +29,8 @@ public enum GlideMode: String, CaseIterable, Codable, Sendable {
         // it or diverting it down the track. Keep the tuning dials live.
         configuration.bermBowlCarve *= 0.025
         configuration.bermBowlReturn = 0.8 + 0.2 * configuration.bermBowlReturn
-        configuration.bermPump *= 0.1
+        // The slope already scales with cruise speed. Keep the selected
+        // fraction of downhill work going forward in every flight mode.
         configuration.bermSquish *= 0.1
         configuration.bermBowlNoseCarry = 0
         configuration.bermHold = 0
