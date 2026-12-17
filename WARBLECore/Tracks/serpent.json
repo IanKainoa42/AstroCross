@@ -3,157 +3,92 @@
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 1
+        "along" : 0.82,
+        "piece" : 0
       },
       "side" : 1,
+      "slope" : 0.65,
       "to" : {
-        "along" : 1,
-        "piece" : 1
+        "along" : 0.22,
+        "piece" : 2
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 3
+        "along" : 0.82,
+        "piece" : 2
       },
       "side" : 1,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
-        "piece" : 3
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 6
-      },
-      "side" : 0,
-      "to" : {
-        "along" : 1,
-        "piece" : 6
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 9
-      },
-      "side" : 1,
-      "to" : {
-        "along" : 1,
-        "piece" : 9
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 11
-      },
-      "side" : 0,
-      "to" : {
-        "along" : 1,
-        "piece" : 11
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 14
-      },
-      "side" : 1,
-      "to" : {
-        "along" : 1,
-        "piece" : 14
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 15
-      },
-      "side" : 0,
-      "to" : {
-        "along" : 1,
-        "piece" : 15
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 4
-      },
-      "side" : 1,
-      "to" : {
-        "along" : 1,
+        "along" : 1.0,
         "piece" : 4
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
+        "along" : 0.0,
         "piece" : 5
       },
       "side" : 0,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
-        "piece" : 5
+        "along" : 0.22,
+        "piece" : 7
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 8
+        "along" : 0.82,
+        "piece" : 7
       },
       "side" : 1,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
-        "piece" : 8
+        "along" : 0.22,
+        "piece" : 10
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 12
+        "along" : 0.82,
+        "piece" : 10
       },
       "side" : 0,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
+        "along" : 1.0,
         "piece" : 12
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
+        "along" : 0.0,
         "piece" : 13
       },
       "side" : 1,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
-        "piece" : 13
+        "along" : 1.0,
+        "piece" : 14
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 16
+        "along" : 0.0,
+        "piece" : 15
       },
       "side" : 0,
+      "slope" : 0.8,
       "to" : {
-        "along" : 1,
-        "piece" : 16
+        "along" : 0.22,
+        "piece" : 17
       }
     }
   ],
@@ -164,8 +99,8 @@
         "along" : 0.5,
         "piece" : 15
       },
-      "offset" : -0.158,
-      "reach" : 0.9,
+      "offset" : -0.134,
+      "reach" : 0.648,
       "side" : 1
     },
     {
@@ -173,8 +108,8 @@
         "along" : 0.5,
         "piece" : 9
       },
-      "offset" : -0.158,
-      "reach" : 0.9,
+      "offset" : -0.134,
+      "reach" : 0.648,
       "side" : 0
     }
   ],
@@ -339,57 +274,57 @@
   ],
   "islands" : [
     {
-      "across" : 0.3,
+      "across" : 0.255,
       "at" : {
         "along" : 0.55,
         "piece" : 12
       },
-      "length" : 0.6,
-      "width" : 0.14
+      "length" : 0.432,
+      "width" : 0.119
     },
     {
-      "across" : -0.3,
+      "across" : -0.255,
       "at" : {
         "along" : 0.55,
         "piece" : 6
       },
-      "length" : 0.6,
-      "width" : 0.14
+      "length" : 0.432,
+      "width" : 0.119
     }
   ],
   "name" : "Superpent",
   "pieces" : [
     {
-      "halfWidth" : 0.72,
+      "halfWidth" : 0.611,
       "raised" : true,
       "shape" : {
         "flex" : {}
       }
     },
     {
-      "halfWidth" : 0.68,
+      "halfWidth" : 0.577,
       "raised" : true,
       "shape" : {
         "arc" : {
           "degrees" : 40,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.46,
+      "halfWidth" : 0.391,
       "raised" : true,
       "shape" : {
         "flex" : {}
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 155,
-          "radius" : 3
+          "radius" : 2.16
         }
       },
       "warble" : {
@@ -400,139 +335,139 @@
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 135,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -120,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -145,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "straight" : {
-          "_0" : 2.45
+          "_0" : 1.764
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 100,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 140,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "straight" : {
-          "_0" : 2.9
+          "_0" : 2.088
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -80,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.46,
+      "halfWidth" : 0.391,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -180,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 150,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 135,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -170,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.45,
+      "halfWidth" : 0.382,
       "raised" : true,
       "shape" : {
         "arc" : {
           "degrees" : -160,
-          "radius" : 3
+          "radius" : 2.16
         }
       }
     },
     {
-      "halfWidth" : 0.62,
+      "halfWidth" : 0.526,
       "raised" : true,
       "shape" : {
         "straight" : {
-          "_0" : 3.5
+          "_0" : 2.52
         }
       }
     }

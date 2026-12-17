@@ -116,6 +116,8 @@ import simd
         106: loadGateFingerprint,
         // 107: glide modes use the full pump setting. The pinned flight uses standard handling.
         107: glidePumpFingerprint,
+        // 108: every built-in shortened and re-bermed (Dec 2026). Physics and flight are unchanged.
+        108: shorterTracksFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -128,9 +130,11 @@ import simd
     #if DEBUG
     private static let glidePumpFingerprint = "9e0ab34baec0f311"
     private static let loadGateFingerprint = "5bf4f9463b126a82"
+    private static let shorterTracksFingerprint = "979003134dfbe748"
     #else
     private static let glidePumpFingerprint = "332124c0754a0fd0"
     private static let loadGateFingerprint = "3078d8e1c4eb06c5"
+    private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {

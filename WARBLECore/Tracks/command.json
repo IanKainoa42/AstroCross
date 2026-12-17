@@ -3,97 +3,79 @@
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 1
+        "along" : 0.82,
+        "piece" : 0
       },
       "side" : 1,
+      "slope" : 1.25,
       "to" : {
-        "along" : 1,
-        "piece" : 1
+        "along" : 0.22,
+        "piece" : 2
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 3
+        "along" : 0.82,
+        "piece" : 2
       },
       "side" : 1,
+      "slope" : 1.25,
       "to" : {
-        "along" : 1,
-        "piece" : 3
+        "along" : 0.22,
+        "piece" : 4
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 5
+        "along" : 0.82,
+        "piece" : 4
       },
       "side" : 1,
+      "slope" : 1.25,
       "to" : {
-        "along" : 1,
-        "piece" : 5
+        "along" : 0.22,
+        "piece" : 6
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 7
+        "along" : 0.82,
+        "piece" : 6
       },
       "side" : 1,
+      "slope" : 1.4,
       "to" : {
-        "along" : 1,
-        "piece" : 7
+        "along" : 0.22,
+        "piece" : 9
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 8
-      },
-      "side" : 1,
-      "to" : {
-        "along" : 1,
-        "piece" : 8
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
+        "along" : 0.0,
         "piece" : 11
       },
       "side" : 1,
+      "slope" : 1.25,
       "to" : {
-        "along" : 1,
-        "piece" : 11
+        "along" : 0.22,
+        "piece" : 12
       }
     },
     {
       "depth" : 0.08,
       "from" : {
-        "along" : 0,
-        "piece" : 13
+        "along" : 0.82,
+        "piece" : 12
       },
       "side" : 1,
+      "slope" : 1.4,
       "to" : {
-        "along" : 1,
-        "piece" : 13
-      }
-    },
-    {
-      "depth" : 0.08,
-      "from" : {
-        "along" : 0,
-        "piece" : 14
-      },
-      "side" : 1,
-      "to" : {
-        "along" : 1,
-        "piece" : 14
+        "along" : 0.22,
+        "piece" : 0
       }
     }
   ],
@@ -114,6 +96,7 @@
         "piece" : 10
       },
       "offset" : -0.385,
+      "reach" : 1.2,
       "side" : 1
     },
     {
@@ -857,9 +840,7 @@
       "halfWidth" : 0.38,
       "raised" : false,
       "shape" : {
-        "flex" : {
-
-        }
+        "flex" : {}
       }
     },
     {
@@ -876,9 +857,7 @@
       "halfWidth" : 0.45,
       "raised" : false,
       "shape" : {
-        "flex" : {
-
-        }
+        "flex" : {}
       }
     },
     {
