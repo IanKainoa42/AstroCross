@@ -241,6 +241,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 89: `.loaded(race:)`, each guest's word that its track has painted;
     /// the host starts the lights only once every board has said it. An
     /// older peer cannot decode the new case.
+    /// 90: a shared course's blueprint can carry bunker tooth styles, time
+    /// warp bunkers, berm thickness/flare and jump takeoff/landing walls.
+    /// An older peer would decode it without them and fly a different track.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }

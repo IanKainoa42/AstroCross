@@ -132,6 +132,7 @@ extension TrackScene {
         railDrawnAt = [:]
         buildPullArrow()
         addIslands()
+        addWarpPockets()
         addStartLine()
         addSprintZones()
         buildShips()
@@ -489,7 +490,7 @@ extension TrackScene {
             if case .teeth = warble { isTeeth = true }
             let length = span.upperBound - span.lowerBound
             for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
-                let kick = TrackGeometry.kick(warble, at: track.samples[index].arcLength - span.lowerBound, along: length)
+                let kick = TrackGeometry.kick(warble, style: piece.toothStyle, at: track.samples[index].arcLength - span.lowerBound, along: length)
                 if kick.left > 0.006 {
                     if isTeeth { teeth[RailSide.left.rawValue][index] = true } else { bumps[RailSide.left.rawValue][index] = true }
                 }
@@ -803,7 +804,8 @@ extension TrackScene {
                     let index = wrap(i)
                     let along = track.insideBermDirection(lane: lane, at: index)
                     let across = SIMD2(-along.y, along.x)
-                    return point(track.insideBermPoint(lane: lane, at: index) + across * (sign * 0.1 * strength[index]))
+                    let thick = min(2.5, max(0.2, track.insideLanes[lane].thickness(at: index)))
+                    return point(track.insideBermPoint(lane: lane, at: index) + across * (sign * 0.1 * strength[index] * thick))
                 }
                 moundPath.addLines(between: stretch.map { side($0, 1) } + stretch.reversed().map { side($0, -1) })
                 moundPath.closeSubpath()
@@ -998,8 +1000,8 @@ extension TrackScene {
             slopeBands[0].addLines(between: stretch.map { rail(.right, $0) } + stretch.reversed().map { rail(.left, $0) })
             slopeBands[0].closeSubpath()
         }
-        // A pad is a faint patch under its marks.
-        for pad in track.pads.indices {
+        // A pad is a faint patch under its marks. (A time warp draws its own pocket.)
+        for pad in track.pads.indices where !track.isWarp(pad) {
             for i in start ..< end {
                 guard let a = track.padEdges(pad, at: wrap(i)), let b = track.padEdges(pad, at: wrap(i + 1)) else { continue }
                 slopeBands[0].addLines(between: [point(a.right), point(a.left), point(b.left), point(b.right)])
@@ -1262,7 +1264,7 @@ extension TrackScene {
             if felt > Self.slopeMarkFloor {
                 row(right: track.railPoint(.right, index: at), left: track.railPoint(.left, index: at), pointing: pull / felt, felt: felt)
             }
-            for pad in track.pads.indices {
+            for pad in track.pads.indices where !track.isWarp(pad) {
                 guard let edges = track.padEdges(pad, at: at) else { continue }
                 row(right: edges.right, left: edges.left, pointing: track.padDirection(pad, at: at), felt: track.pads[pad].depth)
             }

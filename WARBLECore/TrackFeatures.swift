@@ -12,6 +12,8 @@ extension TrackGeometry {
         public var depth: Double
         /// Set when the pad pulls one fixed way, in world axes.
         public var world: SIMD2<Double>?
+        /// A time warp bunker's strength, 0...1; zero on a slope pad.
+        public var warp: Double = 0
     }
 
     /// One inside berm laid on the samples: how strong it is at each, and
@@ -19,6 +21,14 @@ extension TrackGeometry {
     public struct InsideLane: Equatable, Sendable {
         public var strength: [Double]
         public var offset: [Double]
+        /// How thick the berm's rut is at each sample, a share of the stock
+        /// `0.35` of the half width. Empty: stock everywhere.
+        public var thickness: [Double] = []
+
+        /// Thickness share at a sample, 1 where it is stock.
+        public func thickness(at index: Int) -> Double {
+            thickness.indices.contains(index) ? thickness[index] : 1
+        }
     }
 
     public struct RhythmPocket: Equatable, Sendable {
@@ -121,7 +131,7 @@ extension TrackGeometry {
         guard !pads.isEmpty, samples.indices.contains(index) else { return pull }
         let across = self.across(offset: offset, at: index)
         let sample = samples[index]
-        for pad in pads {
+        for pad in pads where pad.warp == 0 {
             let along = pad.weights[index]
             guard along > 0 else { continue }
             let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(across - pad.across))
@@ -130,6 +140,36 @@ extension TrackGeometry {
             pull += (pad.world ?? sample.normal * sin(pad.radians) + sample.tangent * cos(pad.radians)) * felt
         }
         return pull
+    }
+
+    /// How hard the time warp bunkers under a ship at `offset` from the
+    /// centreline of sample `index` hold it, 0...1: the strongest pocket
+    /// it is in, easing off over the pocket's soft edge.
+    public func warp(at index: Int, offset: Double) -> Double {
+        guard !pads.isEmpty, samples.indices.contains(index) else { return 0 }
+        var felt = 0.0
+        var across: Double?
+        for pad in pads where pad.warp > 0 {
+            let along = pad.weights[index]
+            guard along > 0 else { continue }
+            let here = across ?? self.across(offset: offset, at: index)
+            across = here
+            let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(here - pad.across))
+            felt = max(felt, along * side * min(1, pad.warp))
+        }
+        return felt
+    }
+
+    /// Whether pad `pad` is a time warp bunker.
+    public func isWarp(_ pad: Int) -> Bool {
+        pads.indices.contains(pad) && pads[pad].warp > 0
+    }
+
+    /// How fully an outside berm has formed at a sample, 0...1: below 1
+    /// only toward the ends of a berm given a flare.
+    public func bermForm(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermFormLeft : bermFormRight
+        return values.indices.contains(index) ? values[index] : 1
     }
 
     public func berm(_ side: RailSide, at index: Int) -> Double {
@@ -361,7 +401,8 @@ extension TrackGeometry {
 
     /// How far a warble presses each rail in, `u` along a piece `span` long.
     /// Both ends ease in over half a wavelength, so a kicker never starts on a step.
-    public static func kick(_ warble: TrackBlueprint.Warble, at u: Double, along span: Double) -> (left: Double, right: Double) {
+    /// `style` shapes bunker teeth; nil is the classic zigzag.
+    public static func kick(_ warble: TrackBlueprint.Warble, style: TrackBlueprint.ToothStyle? = nil, at u: Double, along span: Double) -> (left: Double, right: Double) {
         switch warble {
         case .berm:
             // A berm holds, it never presses: its line is the rail's.
@@ -376,14 +417,53 @@ extension TrackGeometry {
             return (pinch, pinch)
         case let .teeth(side, spacing, depth):
             guard spacing > 0 else { return (0, 0) }
-            let phase = (u / spacing).truncatingRemainder(dividingBy: 1)
-            // The face takes `toothFace` along, steep enough to hit nose first
-            // but never a single-sample cliff a fast ship could tunnel past.
-            let face = min(0.5, toothFace / spacing)
-            let shape = phase < face ? phase / face : (1 - phase) / (1 - face)
+            let shape = toothShape(style ?? .zigzag, at: max(0, u), spacing: spacing)
             // The last tooth fades so the piece never ends on a step.
             let inset = depth * shape * smoothstep(0, spacing, span - u)
             return side == .left ? (inset, 0) : (0, inset)
+        }
+    }
+
+    /// One bunker's tooth profile at `u` along its piece, as a share of the
+    /// warble's depth. Every face takes at least `toothFace` along, steep
+    /// enough to hit nose first but never a single-sample cliff a fast
+    /// ship could tunnel past.
+    static func toothShape(_ style: TrackBlueprint.ToothStyle, at u: Double, spacing: Double) -> Double {
+        let phase = (u / spacing).truncatingRemainder(dividingBy: 1)
+        let face = min(0.5, toothFace / spacing)
+        switch style {
+        case .zigzag:
+            return phase < face ? phase / face : (1 - phase) / (1 - face)
+        case .spikes:
+            // A thin, even spike, then flat road to the next.
+            let width = min(1, max(2.2 * face, 0.42))
+            guard phase < width else { return 0 }
+            let t = phase / width
+            return 1.3 * (1 - abs(2 * t - 1))
+        case .claws:
+            // A quick, rounded strike, then a long tail that curls back in.
+            let strike = min(0.5, max(face, 0.14))
+            if phase < strike { return 1.15 * sin(.pi / 2 * phase / strike) }
+            return 1.15 * pow((1 - phase) / (1 - strike), 2.4)
+        case .saw:
+            // Twice the teeth, shallower; each still keeps a full face.
+            let half = spacing / 2
+            let sub = (u / half).truncatingRemainder(dividingBy: 1)
+            let sawFace = min(0.5, toothFace / half)
+            return 0.65 * (sub < sawFace ? sub / sawFace : (1 - sub) / (1 - sawFace))
+        case .crystals:
+            // Faceted gems, a big one then a small one.
+            let rise = min(0.3, max(face, 0.16))
+            let facets: [(Double, Double)] = [(0, 0), (rise, 0.72), (rise + 0.14, 1), (0.52, 0.78), (0.76, 0.3), (1, 0)]
+            var value = 0.0
+            for index in 1 ..< facets.count where phase <= facets[index].0 || index == facets.count - 1 {
+                let (x0, y0) = facets[index - 1], (x1, y1) = facets[index]
+                let t = x1 > x0 ? min(1, max(0, (phase - x0) / (x1 - x0))) : 1
+                value = y0 + (y1 - y0) * t
+                break
+            }
+            let big = Int((u / spacing).rounded(.down)).isMultiple(of: 2)
+            return value * (big ? 1.15 : 0.7)
         }
     }
 
@@ -404,9 +484,9 @@ extension TrackGeometry {
     /// A painted inside berm's rise: the same Silk swell over the whole
     /// painted span, untrimmed, since painting copies the drawn berm's whole
     /// swell -- so a painted copy is the drawn one, not a plateau.
-    static func paintedBermEnvelope(at u: Double, along span: Double) -> Double {
+    static func paintedBermEnvelope(at u: Double, along span: Double, flare: Double = 0) -> Double {
         guard span > 0, u >= 0, u <= span else { return 0 }
-        let ramp = span * 0.47
+        let ramp = span * (flare > 0 ? flare : 0.47)
         return smootherstep(0, ramp, u) * smootherstep(0, ramp, span - u)
     }
 
@@ -416,9 +496,25 @@ extension TrackGeometry {
         let span = run.end - run.start
         var felt = 0.0
         for u in [s - length, s, s + length] where u >= run.start && u <= run.end {
-            felt = max(felt, paintedBermEnvelope(at: u - run.start, along: span))
+            felt = max(felt, paintedBermEnvelope(at: u - run.start, along: span, flare: run.flare))
         }
         return felt
+    }
+
+    /// How fully an outside berm run with a flare has formed at `s`: a
+    /// smootherstep up over `flare` of its length from each end. 1 on a
+    /// run without one, nil where the run is not.
+    static func bermForm(_ run: BermRun, at s: Double, length: Double) -> Double? {
+        guard run.flare > 0 else { return nil }
+        if run.ring { return 1 }
+        let span = run.end - run.start
+        let reach = max(1e-6, run.flare * span)
+        var form: Double?
+        for u in [s - length, s, s + length] where u >= run.start - bermLead && u <= run.end + bermLead {
+            let f = smootherstep(0, reach, u - run.start) * smootherstep(0, reach, run.end - u)
+            form = max(form ?? 0, f)
+        }
+        return form
     }
 
     static func smootherstep(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {
@@ -473,6 +569,8 @@ extension TrackGeometry {
         var slope = 1.0
         /// Bowl face width share of the half width; below zero, the tuning's.
         var bowl = -1.0
+        /// Share of the run each end takes to form; zero is stock.
+        var flare = 0.0
         /// All the way round.
         var ring = false
     }
@@ -490,7 +588,7 @@ extension TrackGeometry {
                 if start >= length { start -= length }
                 if end >= length { end -= length }
                 if end <= start { end += length }
-                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1)
+                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1, flare: max(0, min(0.5, stretch.flare ?? 0)))
             }
             spans.sort { $0.start < $1.start }
             var merged: [BermRun] = []
@@ -502,6 +600,7 @@ extension TrackGeometry {
                     last.squish = max(last.squish, span.squish)
                     last.slope = max(last.slope, span.slope)
                     last.bowl = max(last.bowl, span.bowl)
+                    last.flare = max(last.flare, span.flare)
                     merged[merged.count - 1] = last
                 } else {
                     merged.append(span)
@@ -515,6 +614,7 @@ extension TrackGeometry {
                 merged[merged.count - 1].squish = max(last.squish, first.squish)
                 merged[merged.count - 1].slope = max(last.slope, first.slope)
                 merged[merged.count - 1].bowl = max(last.bowl, first.bowl)
+                merged[merged.count - 1].flare = max(last.flare, first.flare)
                 merged.removeFirst()
             }
             for index in merged.indices where merged[index].end - merged[index].start >= length - bermJoin {
@@ -548,15 +648,18 @@ extension TrackGeometry {
     /// handle ahead, each easing out over its own reach or the gap between
     /// them, whichever is shorter -- so close handles blend into one line
     /// and far ones each leave a bump. `marks` is sorted, in laid units.
-    typealias Mark = (at: Double, offset: Double, reach: Double)
+    /// `reach` is how far a mark eases back before it (the way a ship
+    /// comes in), `exit` how far after it (the way a ship leaves); the two
+    /// differ only on a jump given its own takeoff or landing steepness.
+    typealias Mark = (at: Double, offset: Double, reach: Double, exit: Double)
 
     static func railShape(_ marks: [Mark], at s: Double, length: Double) -> Double {
         guard let first = marks.first, let last = marks.last else { return 0 }
-        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.reach)
-        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.reach)
+        let ahead = marks.first { $0.at >= s } ?? (first.at + length, first.offset, first.reach, first.exit)
+        let behind = marks.last { $0.at < s } ?? (last.at - length, last.offset, last.reach, last.exit)
         let gap = ahead.at - behind.at
         guard gap > 1e-9 else { return ahead.offset }
-        return behind.offset * (1 - smoothstep(0, min(gap, behind.reach), s - behind.at))
+        return behind.offset * (1 - smoothstep(0, min(gap, behind.exit), s - behind.at))
             + ahead.offset * (1 - smoothstep(0, min(gap, ahead.reach), ahead.at - s))
     }
 
@@ -642,6 +745,9 @@ extension TrackGeometry {
             var blend: Double
         }
         var handles: [TrackBlueprint.RailHandle] = []
+        /// Each handle's landing (in) and takeoff (out) reach scales, one
+        /// per handle: 1 is the stock symmetric pocket.
+        var walls: [(landing: Double, takeoff: Double)] = []
         var chicanes: [(side: RailSide, at: Double, offset: Double, reach: Double)] = []
         var pockets: [Pocket] = []
     }
@@ -686,6 +792,8 @@ extension TrackGeometry {
                     reach = min(reach, max(0.5, half * 4))
                 }
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
+                // A steeper wall is a shorter one.
+                laid.walls.append((landing: 1 / working.landingSteepness, takeoff: 1 / working.takeoffSteepness))
                 laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half, blend: working.landingBlend(for: pocket.pocket)))
                 if working.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
@@ -1006,7 +1114,8 @@ extension TrackGeometry {
                 half: max(0.05, min(1, pad.width / 2)),
                 radians: radians,
                 depth: pad.depth,
-                world: pad.fixed == true ? samples[centre].normal * sin(radians) + samples[centre].tangent * cos(radians) : nil
+                world: pad.fixed == true ? samples[centre].normal * sin(radians) + samples[centre].tangent * cos(radians) : nil,
+                warp: pad.warp.map { max(0.05, min(1, $0)) } ?? 0
             ))
         }
         return fields

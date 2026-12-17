@@ -77,6 +77,19 @@ extension RailShapeEditor {
             guard let arc = nearestCentre(to: point, view) else {
                 notice = insideStart == nil ? "Draw along the road, or tap its middle twice" : "Inside berm cancelled"
                 insideStart = nil
+                selectedInside = nil
+                return
+            }
+            // A tap on a painted inside berm opens its thickness and flare;
+            // a tap anywhere else starts painting a new one.
+            if insideStart == nil, selectedInside == nil,
+               let hit = blueprint.insideBerms?.lastIndex(where: { covers($0, arc) }) {
+                selectedInside = hit
+                notice = "Inside berm \(hit + 1) · tap clear road to paint another"
+                return
+            }
+            if selectedInside != nil {
+                selectedInside = nil
                 return
             }
             guard let start = insideStart else {
@@ -202,21 +215,24 @@ extension RailShapeEditor {
                 across: (across * 50).rounded() / 50
             ))
             selectedIsland = blueprint.islands.count - 1
-        case .pads:
+        case .pads, .warps:
             if let pad = padUnder(point, view) {
                 selectedPad = selectedPad == pad ? nil : pad
                 return
             }
             guard let placement = roadPlacement(point, view) else {
-                if selectedPad == nil { notice = "Tap on the road to set a pad there" }
+                if selectedPad == nil { notice = tool == .warps ? "Tap on the road to set a time warp there" : "Tap on the road to set a pad there" }
                 selectedPad = nil
                 return
             }
             let across = track.across(offset: placement.offset, at: placement.sampleIndex)
-            blueprint.pads.append(.init(
-                at: track.spot(atArcLength: placement.progress * track.totalLength),
-                across: (across * 50).rounded() / 50
-            ))
+            let spot = track.spot(atArcLength: placement.progress * track.totalLength)
+            if tool == .warps {
+                // A time warp bunker: a roomy, sticky pocket, no pull.
+                blueprint.pads.append(.init(at: spot, across: (across * 50).rounded() / 50, length: 1.0, width: 1.0, angle: 0, depth: 0, warp: TrackBlueprint.SlopePad.warpDefault))
+            } else {
+                blueprint.pads.append(.init(at: spot, across: (across * 50).rounded() / 50))
+            }
             selectedPad = blueprint.pads.count - 1
         case .scenery:
             if let landmark = nearestLandmark(to: point, view) {
@@ -306,6 +322,7 @@ extension RailShapeEditor {
                 blueprint = blueprint.paintingInsideBerms(from: track)
             }
             let before = blueprint.insideBerms?.count ?? 0
+            selectedInside = nil
             if let hit = blueprint.insideBerms?.lastIndex(where: { covers($0, arc) }) {
                 blueprint.insideBerms?.remove(at: hit)
             }
@@ -351,9 +368,9 @@ extension RailShapeEditor {
             blueprint.islands.remove(at: island)
             selectedIsland = nil
             FeedbackCenter.shared.controlPressed()
-        case .pads:
+        case .pads, .warps:
             guard let pad = padUnder(point, view) else {
-                notice = "No pad there to remove"
+                notice = tool == .warps ? "No time warp there to remove" : "No pad there to remove"
                 return
             }
             blueprint.pads.remove(at: pad)
@@ -587,7 +604,7 @@ extension RailShapeEditor {
             return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
         case .slopes:
             return nil
-        case .pads:
+        case .pads, .warps:
             guard let pad = padUnder(start, view) else { return nil }
             selectedPad = pad
             let centre = track.pads[pad].centre
@@ -1139,6 +1156,16 @@ extension RailShapeEditor {
 
         // Where each painted inside berm starts and ends.
         if tool == .inside {
+            if let chosen = selectedInside, let berms = blueprint.insideBerms, berms.indices.contains(chosen) {
+                let lit = track.samples.indices.filter { covers(berms[chosen], track.samples[$0].arcLength) }
+                var band = Path()
+                for (number, index) in lit.enumerated() {
+                    let at = view.screen(track.insideBermPoint(lane: 0, at: index))
+                    if number == 0 || lit[number - 1] != index - 1 { band.move(to: at) } else { band.addLine(to: at) }
+                }
+                context.stroke(band, with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                context.stroke(band, with: .color(Self.insideBlue), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            }
             for stretch in blueprint.insideBerms ?? [] {
                 for spot in [stretch.from, stretch.to] {
                     guard let arc = track.arcLength(of: spot) else { continue }
@@ -1193,12 +1220,17 @@ extension RailShapeEditor {
         }
 
         // Slope pads: a soft green patch with a chevron pointing the pull.
+        // Time warps: a violet pocket with rings drawn in toward its heart.
         for index in track.pads.indices {
             let outline = track.padOutline(index)
             guard outline.count > 2 else { continue }
             var patch = Path()
             patch.addLines(outline.map { view.screen($0) })
             patch.closeSubpath()
+            if track.isWarp(index) {
+                drawWarp(index, outline: outline, patch: patch, in: &context, view: view)
+                continue
+            }
             let chosen = tool == .pads && selectedPad == index
             let grabbed = drag == .pad(index)
             context.fill(patch, with: .color(Self.slopeGreen.opacity(tool == .pads ? 0.45 : 0.25)))
@@ -1452,5 +1484,36 @@ final class MapGestureView: UIView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         let pair = [recognizer, other]
         return pair.contains { $0 is UIPinchGestureRecognizer } && pair.contains { $0.allowedTouchTypes.isEmpty }
+    }
+}
+
+// MARK: - Time warp bunkers on the map
+
+extension RailShapeEditor {
+    static let warpViolet = Color(red: 0.62, green: 0.36, blue: 1.0)
+    static let warpGlow = Color(red: 0.4, green: 0.95, blue: 1.0)
+
+    /// A time warp bunker on the builder's map: a violet pocket, rings
+    /// closing in toward its heart, and an hourglass at the middle, so it
+    /// reads at a glance as "this slows you", not as a slope.
+    func drawWarp(_ index: Int, outline: [SIMD2<Double>], patch: Path, in context: inout GraphicsContext, view: MapView) {
+        let chosen = tool == .warps && selectedPad == index
+        let grabbed = drag == .pad(index)
+        let strength = track.pads[index].warp
+        let centre = outline.reduce(SIMD2<Double>(0, 0), +) / Double(outline.count)
+        context.fill(patch, with: .color(Self.warpViolet.opacity((tool == .warps ? 0.30 : 0.18) + 0.25 * strength)))
+        for ring in 1 ... 3 {
+            let scale = 1 - Double(ring) * 0.24
+            var path = Path()
+            path.addLines(outline.map { view.screen(centre + ($0 - centre) * scale) })
+            path.closeSubpath()
+            context.stroke(path, with: .color(Self.warpGlow.opacity(0.22 + 0.12 * Double(ring))), style: StrokeStyle(lineWidth: 1, lineJoin: .round, dash: [3, 3]))
+        }
+        context.stroke(patch, with: .color(chosen || grabbed ? .white : Self.warpGlow.opacity(0.9)), style: StrokeStyle(lineWidth: chosen || grabbed ? 2.5 : 1.4, lineJoin: .round))
+        let middle = view.screen(centre)
+        context.draw(
+            Text(Image(systemName: "hourglass")).font(.system(size: 12, weight: .bold)).foregroundColor(.white.opacity(0.9)),
+            at: middle
+        )
     }
 }

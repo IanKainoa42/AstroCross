@@ -114,7 +114,7 @@ extension TrackBuilderView {
                                     .background(Capsule().fill(Color.yellow.opacity(0.3)))
                                     .foregroundStyle(.yellow)
                             case let .teeth(side, _, _):
-                                Text("BUNKER \(side == .left ? "L" : "R")")
+                                Text("BUNKER \(side == .left ? "L" : "R")\((piece.toothStyle ?? .zigzag) == .zigzag ? "" : " · \((piece.toothStyle ?? .zigzag).title.uppercased())")")
                                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 2)
@@ -344,6 +344,10 @@ extension TrackBuilderView {
             }
             .font(.system(size: 11))
 
+            if case let .teeth(side, spacing, depth) = piece.warble {
+                bunkerControls(piece: piece, side: side, spacing: spacing, depth: depth)
+            }
+
             rhythmControls(piece: piece)
 
             // Bridge Toggle
@@ -364,6 +368,56 @@ extension TrackBuilderView {
                 .foregroundStyle(.white.opacity(0.8))
                 .lineLimit(1)
         }
+    }
+
+    // MARK: - Bunker teeth
+
+    /// A bunker's teeth: which shape (zigzag, spikes, claws, saw,
+    /// crystals), how far they bite into the road, and how far apart.
+    func bunkerControls(piece: TrackBlueprint.Piece, side: RailSide, spacing: Double, depth: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Teeth:")
+                    .font(.system(size: 12))
+                    .frame(width: 70, alignment: .leading)
+                Picker("Teeth", selection: Binding(
+                    get: { piece.toothStyle ?? .zigzag },
+                    set: { style in update(piece.id) { $0.toothStyle = style == .zigzag ? nil : style } }
+                )) {
+                    ForEach(TrackBlueprint.ToothStyle.allCases) { style in
+                        Text(style.title).tag(style)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            HStack {
+                Text("Bite:")
+                    .font(.system(size: 12))
+                    .frame(width: 70, alignment: .leading)
+                Slider(value: Binding(
+                    get: { depth },
+                    set: { value in update(piece.id) { $0.warble = .teeth(side: side, spacing: spacing, depth: (value * 200).rounded() / 200) } }
+                ), in: 0.02 ... 0.16)
+                Text(String(format: "%.3f", depth))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(width: 44)
+            }
+            HStack {
+                Text("Gap:")
+                    .font(.system(size: 12))
+                    .frame(width: 70, alignment: .leading)
+                Slider(value: Binding(
+                    get: { spacing },
+                    set: { value in update(piece.id) { $0.warble = .teeth(side: side, spacing: (value * 100).rounded() / 100, depth: depth) } }
+                ), in: 0.2 ... 0.9)
+                Text(String(format: "%.2f", spacing))
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(width: 44)
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.10)))
     }
 
     // MARK: - Rhythm (doubles and triples)

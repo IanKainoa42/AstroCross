@@ -12,6 +12,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case islands = "Islands"
     case slopes = "Slopes"
     case pads = "Pads"
+    case warps = "Warps"
     case scenery = "Scenery"
 
     var id: Self { self }
@@ -25,6 +26,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .islands: "capsule.fill"
         case .slopes: "triangle.bottomhalf.filled"
         case .pads: "square.dashed.inset.filled"
+        case .warps: "hourglass"
         case .scenery: "moon.stars.fill"
         }
     }
@@ -38,6 +40,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
+        case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
         }
     }
@@ -118,6 +121,8 @@ struct RailShapeEditor: View {
     @State var selectedBerm: Int?
     /// The first tap of an inside berm being painted, in arc length.
     @State var insideStart: Double?
+    /// The painted inside berm whose thickness and flare sliders are up.
+    @State var selectedInside: Int?
     /// The handle whose push and reach sliders are up.
     @State var selected: Int?
     @State var selectedPocket: Int?
@@ -233,35 +238,7 @@ struct RailShapeEditor: View {
                     .padding(.top, 52)
             }
             .overlay(alignment: panelAlignment(view)) {
-                Group {
-                if tool == .rails, let index = selected, blueprint.handles.indices.contains(index) {
-                    handlePanel(index)
-                        .padding(10)
-                } else if tool == .jumps, let index = focusedRhythm, blueprint.rhythms.indices.contains(index) {
-                    rhythmPanel(index)
-                        .padding(10)
-                } else if tool == .berms, let index = selectedBerm, blueprint.berms.indices.contains(index) {
-                    bermPanel(index)
-                        .padding(10)
-                        .padding(.top, 52)
-                        .padding(.bottom, 82)
-                } else if tool == .islands, let index = selectedIsland, blueprint.islands.indices.contains(index) {
-                    islandPanel(index)
-                        .padding(10)
-                } else if tool == .slopes, let index = selectedSlope, blueprint.slopes.indices.contains(index) {
-                    slopePanel(index, view)
-                        .padding(10)
-                } else if tool == .pads, let index = selectedPad, blueprint.pads.indices.contains(index) {
-                    padPanel(index, view)
-                        .padding(10)
-                } else if tool == .scenery, let index = selectedLandmark, scenery.landmarks.indices.contains(index) {
-                    landmarkPanel(index)
-                        .padding(10)
-                } else if tool == .scenery, tuningSky {
-                    skyPanel
-                        .padding(10)
-                }
-                }
+                toolPanel(view)
                 // Out of the way while a finger drags on the map, so the
                 // thing being dragged is never under the panel.
                 .opacity(drag == nil ? 1 : 0.15)
@@ -349,16 +326,50 @@ struct RailShapeEditor: View {
         }
     }
 
+    /// The open tool's slider panel, if any.
+    @ViewBuilder
+    private func toolPanel(_ view: MapView?) -> some View {
+        switch tool {
+        case .rails:
+            if let index = selected, blueprint.handles.indices.contains(index) { handlePanel(index).padding(10) }
+        case .inside:
+            if let index = selectedInside, (blueprint.insideBerms ?? []).indices.contains(index) { insidePanel(index).padding(10) }
+        case .jumps:
+            if let index = focusedRhythm, blueprint.rhythms.indices.contains(index) { rhythmPanel(index).padding(10) }
+        case .berms:
+            if let index = selectedBerm, blueprint.berms.indices.contains(index) {
+                bermPanel(index)
+                    .padding(10)
+                    .padding(.top, 52)
+                    .padding(.bottom, 82)
+            }
+        case .islands:
+            if let index = selectedIsland, blueprint.islands.indices.contains(index) { islandPanel(index).padding(10) }
+        case .slopes:
+            if let index = selectedSlope, blueprint.slopes.indices.contains(index) { slopePanel(index, view).padding(10) }
+        case .pads:
+            if let index = selectedPad, blueprint.pads.indices.contains(index) { padPanel(index, view).padding(10) }
+        case .warps:
+            if let index = selectedPad, blueprint.pads.indices.contains(index) { warpPanel(index).padding(10) }
+        case .scenery:
+            if let index = selectedLandmark, scenery.landmarks.indices.contains(index) {
+                landmarkPanel(index).padding(10)
+            } else if tuningSky {
+                skyPanel.padding(10)
+            }
+        }
+    }
+
     private var panelOpen: Bool {
         switch tool {
         case .rails: selected.map(blueprint.handles.indices.contains) ?? false
         case .jumps: focusedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
-        case .pads: selectedPad.map(blueprint.pads.indices.contains) ?? false
+        case .pads, .warps: selectedPad.map(blueprint.pads.indices.contains) ?? false
         case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
         case .berms: selectedBerm.map(blueprint.berms.indices.contains) ?? false
-        case .inside: false
+        case .inside: selectedInside.map((blueprint.insideBerms ?? []).indices.contains) ?? false
         }
     }
 
@@ -399,6 +410,7 @@ struct RailShapeEditor: View {
         selectedIsland = nil
         selectedSlope = nil
         selectedPad = nil
+        selectedInside = nil
         selectedLandmark = nil
         tuningSky = false
         stroke = []
@@ -606,6 +618,7 @@ struct RailShapeEditor: View {
                 slider("Width", value: Binding(get: { rhythm.width }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.3 ... 4, format: "%.2f")
                 slider("Toss", value: Binding(get: { rhythm.toss }, set: { value in update { $0.toss = (value * 20).rounded() / 20 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
             }
+            jumpWallControls(index)
             Text("Landing lean · straight to forward")
                 .font(.caption2).foregroundStyle(.secondary)
             ForEach(pins.indices, id: \.self) { position in
@@ -637,7 +650,10 @@ struct RailShapeEditor: View {
         let number = (order.firstIndex(of: index) ?? index) + 1
         return panel("Berm \(number) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
             slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
-            slider("Width", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
+            slider("Thickness", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
+            slider("Flare", value: Binding(get: { live()?.flare ?? 0 }, set: { value in update { $0.flare = value < 0.01 ? nil : (value * 100).rounded() / 100 } }), in: 0 ... 0.5, format: "%.0f%%", scale: 100)
+            Text("Flare: how gradually the berm forms from each end. 0% runs full thickness to its ends; 50% swells all the way to the middle.")
+                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
             slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
             if (live()?.feltSlope ?? 1) == 0 || configuration.bermBowlSlope == 0 {
                 slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
@@ -787,6 +803,8 @@ struct RailShapeEditor: View {
     func padUnder(_ point: CGPoint, _ view: MapView) -> Int? {
         let world = view.world(point)
         for index in track.pads.indices.reversed() {
+            // Each tool picks only its own: slope pads or time warps.
+            guard track.isWarp(index) == (tool == .warps) else { continue }
             let outline = track.padOutline(index)
             guard outline.count > 2 else { continue }
             var inside = false
@@ -853,6 +871,113 @@ struct RailShapeEditor: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.black.opacity(0.78)))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.cyan.opacity(0.5), lineWidth: 1))
         .foregroundStyle(.white)
+    }
+
+    /// A jump's walls: how steep the takeoff (the side a ship leaves each
+    /// pocket by) and the landing (the side it comes in over) are. Each
+    /// reads as the wall's angle off the rail, from the pocket's own size.
+    private func jumpWallControls(_ index: Int) -> some View {
+        func live() -> TrackBlueprint.Rhythm? {
+            blueprint.rhythms.indices.contains(index) ? blueprint.rhythms[index] : nil
+        }
+        func update(_ change: (inout TrackBlueprint.Rhythm) -> Void) {
+            guard blueprint.rhythms.indices.contains(index) else { return }
+            change(&blueprint.rhythms[index])
+        }
+        func degrees(_ steepness: Double) -> Int {
+            guard let rhythm = live() else { return 0 }
+            let shape = rhythm.pocketShape(atLapOrder: 0)
+            let reach = max(0.05, shape.width / 2) / max(0.1, steepness)
+            // A handle never leans its rail steeper than `handleLean`.
+            let lean = min(TrackGeometry.handleLean, 1.5 * shape.depth / reach)
+            return Int((atan(lean) * 180 / .pi).rounded())
+        }
+        func store(_ value: Double) -> Double? {
+            let snapped = (value * 20).rounded() / 20
+            return abs(snapped - 1) < 0.001 ? nil : snapped
+        }
+        let range = TrackBlueprint.Rhythm.steepnessRange
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Pocket walls · gentle ramp to steep lip")
+                .font(.caption2).foregroundStyle(.secondary)
+            slider("Takeoff \(degrees(live()?.takeoffSteepness ?? 1))°", value: Binding(
+                get: { live()?.takeoffSteepness ?? 1 },
+                set: { value in update { $0.takeoff = store(value) } }
+            ), in: range, format: "%.0f%%", scale: 100)
+            slider("Landing \(degrees(live()?.landingSteepness ?? 1))°", value: Binding(
+                get: { live()?.landingSteepness ?? 1 },
+                set: { value in update { $0.landing = store(value) } }
+            ), in: range, format: "%.0f%%", scale: 100)
+        }
+    }
+
+    /// A painted inside berm: how thick its rut is and how gradually it
+    /// swells up out of the road and settles back.
+    private func insidePanel(_ index: Int) -> some View {
+        func live() -> TrackBlueprint.BermStretch? {
+            guard let berms = blueprint.insideBerms, berms.indices.contains(index) else { return nil }
+            return berms[index]
+        }
+        func update(_ change: (inout TrackBlueprint.BermStretch) -> Void) {
+            guard let berms = blueprint.insideBerms, berms.indices.contains(index) else { return }
+            change(&blueprint.insideBerms![index])
+        }
+        return panel("Inside berm \(index + 1)", close: { selectedInside = nil }, accent: Self.insideBlue) {
+            slider("Thickness", value: Binding(get: { live()?.bowl ?? 1 }, set: { value in
+                let snapped = (value * 20).rounded() / 20
+                update { $0.bowl = abs(snapped - 1) < 0.001 ? nil : snapped }
+            }), in: 0.3 ... 2.5, format: "%.0f%%", scale: 100)
+            slider("Flare", value: Binding(get: { live()?.flare ?? 0.47 }, set: { value in
+                let snapped = (value * 100).rounded() / 100
+                update { $0.flare = abs(snapped - 0.47) < 0.001 ? nil : snapped }
+            }), in: 0.05 ... 0.5, format: "%.0f%%", scale: 100)
+            Text("Thickness: how wide the rut grabs (100% is stock). Flare: how long it takes to swell up and settle at each end -- low is a quick, steep rise, 50% swells the whole way.")
+                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
+            Button(role: .destructive) {
+                blueprint.insideBerms?.remove(at: index)
+                selectedInside = nil
+            } label: {
+                Label("Remove inside berm", systemImage: "trash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        }
+    }
+
+    /// A time warp bunker: how big a pocket, where across the road, and
+    /// how hard it drags a ship down toward a crawl.
+    private func warpPanel(_ index: Int) -> some View {
+        func live() -> TrackBlueprint.SlopePad? {
+            blueprint.pads.indices.contains(index) ? blueprint.pads[index] : nil
+        }
+        func update(_ change: (inout TrackBlueprint.SlopePad) -> Void) {
+            guard blueprint.pads.indices.contains(index) else { return }
+            change(&blueprint.pads[index])
+        }
+        let strength = live()?.warp ?? TrackBlueprint.SlopePad.warpDefault
+        let crawl = Int(((1 - (1 - TrackEngine.warpCrawl) * strength) * 100).rounded())
+        return panel("Time warp \(index + 1)", close: { selectedPad = nil }, accent: Self.warpViolet) {
+            slider("Slow", value: Binding(get: { live()?.warp ?? TrackBlueprint.SlopePad.warpDefault }, set: { value in update { $0.warp = (value * 20).rounded() / 20 } }), in: 0.1 ... 1, format: "%.0f%%", scale: 100)
+            Text("Inside, ships bleed speed down to about \(crawl)% of top speed and their spin is soaked.")
+                .foregroundStyle(.white.opacity(0.6)).font(.caption2)
+            slider("Length", value: Binding(get: { live()?.length ?? 1 }, set: { value in update { $0.length = (value * 20).rounded() / 20 } }), in: 0.2 ... 4, format: "%.2f")
+            slider("Width", value: Binding(get: { live()?.width ?? 1 }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
+            slider("Across", value: Binding(get: { live()?.across ?? 0 }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")
+            Button(role: .destructive) {
+                blueprint.pads.remove(at: index)
+                selectedPad = nil
+            } label: {
+                Label("Remove time warp", systemImage: "trash")
+                    .font(.system(size: 11, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        }
     }
 
     private func slider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, format: String, scale: Double = 1) -> some View {
