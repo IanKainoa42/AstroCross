@@ -382,6 +382,14 @@ extension TrackEngine {
             }
         }
 
+        // A time warp bunker is a sticky pocket: inside it a ship's speed
+        // bleeds toward a crawl and its spin is soaked, however hard it
+        // burns -- bots and guests alike, so it rides the same on every board.
+        let warp = track.warp(at: placement.sampleIndex, offset: placement.offset)
+        if warp > 0, !car.wrecked {
+            Self.warpDrag(&car, warp: warp, configuration: configuration)
+        }
+
         // The inside (cyan) berm is a rut down its line: see `rut`.
         if !car.railContact, let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
             rut(&car, lane: lane, placement: placement, halfWidth: halfWidth, track: track, configuration: configuration)
@@ -477,7 +485,8 @@ extension TrackEngine {
         let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
         // Past the centreline it may reach as far as the other rail's limit.
         let across = limit + (side == .left ? track.rightWidth[index] : track.leftWidth[index]) - configuration.shipRadius
-        let depth = max(configuration.shipRadius, min(max(limit, reach ?? across), share * width))
+        // A flared berm's face grows out of the rail toward its middle.
+        let depth = max(configuration.shipRadius, min(max(limit, reach ?? across), share * width * track.bermForm(side, at: index)))
         let stock = max(configuration.shipRadius, min(limit, TrackConfiguration.bermBowlStockWidth * width))
         return (slope, limit - depth, depth, min(1, b), stock)
     }
@@ -794,6 +803,26 @@ extension TrackEngine {
     /// it all the way through. The nose is drawn along the rut, and the rut
     /// adds a little drive on the line. Pointing the nose out of the groove,
     /// or moving out of it fast, lets go cleanly: that is popping out.
+    /// How fast a full-strength time warp bunker bleeds off the speed
+    /// above its crawl, per second.
+    public static let warpBleed = 7.0
+    /// The crawl a full-strength warp drags a ship down to, a share of
+    /// terminal speed; weaker warps let more through.
+    public static let warpCrawl = 0.22
+
+    /// A time warp bunker's drag, `warp` 0...1 deep in it.
+    static func warpDrag(_ car: inout CarState, warp: Double, configuration: TrackConfiguration) {
+        let dt = configuration.stepDuration
+        let strength = min(1, max(0, warp))
+        let speed = car.speed
+        let crawl = max(0.05, configuration.terminalSpeed) * (1 - (1 - warpCrawl) * strength)
+        if speed > crawl, speed > 1e-9 {
+            let kept = speed - (speed - crawl) * min(1, warpBleed * strength * dt)
+            car.velocity *= kept / speed
+        }
+        car.spin *= 1 - min(1, 4 * strength * dt)
+    }
+
     static func rut(
         _ car: inout CarState,
         lane: (lane: Int, strength: Double, offset: Double),
@@ -805,7 +834,7 @@ extension TrackEngine {
         let cb = min(1, lane.strength)
         guard cb > 0.05, !car.wrecked else { return }
         let dt = configuration.stepDuration
-        let reach = 0.35 * halfWidth
+        let reach = 0.35 * halfWidth * min(2.5, max(0.2, track.insideLanes[lane.lane].thickness(at: placement.sampleIndex)))
         let across = placement.offset - lane.offset
         guard abs(across) < reach else { return }
         let speed = car.speed

@@ -35,6 +35,8 @@ import Testing
         88: "307ee6eea78fdbd8",
         // 89: `.loaded(race:)`, each guest's word that its track has painted (the load gate).
         89: "6d03d2fc58f35a16",
+        // 90: shared courses may carry bunker tooth styles, time warps, berm flare and jump walls (blueprint only; fixtures unchanged).
+        90: "6d03d2fc58f35a16",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -49,6 +51,7 @@ import Testing
         87: "aff931b06674e1e5",
         88: "aff931b06674e1e5",
         89: "aff931b06674e1e5",
+        90: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -65,6 +68,8 @@ import Testing
         87: "da8e68886a9371f5",
         88: "39c872a7452659af",
         89: "509fcb51b05ef377",
+        // 90: same fixtures as 89; the bump keeps builds that can't read the new course fields apart.
+        90: "509fcb51b05ef377",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

@@ -70,6 +70,11 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bermSlopeRight: [Double]
     public let bermBowlLeft: [Double]
     public let bermBowlRight: [Double]
+    /// How fully each rail's berm has formed at each sample (1 but toward
+    /// the flared ends of a berm given a flare): the bowl's face thickness
+    /// is scaled by it, so a flared berm grows out of the rail.
+    public let bermFormLeft: [Double]
+    public let bermFormRight: [Double]
     /// Cross-road bank strength of each outside berm.
     public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
@@ -390,13 +395,17 @@ public struct TrackGeometry: Equatable, Sendable {
         // pulled in opposite it.
         let rhythm = Self.layRhythms(blueprint.rhythms, arc: laidArc, length: laid.length) { Self.baseWidth(at: $0, keys: keys, length: laid.length) }
         let allHandles = blueprint.handles + rhythm.handles
+        // The pilot's handles are symmetric; a jump's pocket may have its
+        // own landing and takeoff walls.
+        let walls = blueprint.handles.map { _ in (landing: 1.0, takeoff: 1.0) } + rhythm.walls
         let marks = RailSide.allCases.map { side in
-            (allHandles
-                .filter { $0.side == side }
-                .compactMap { handle in
-                    laidArc(handle.at).map { (at: $0, offset: handle.offset, reach: Self.handleReach(for: handle.offset, asked: handle.reach)) }
+            (zip(allHandles, walls)
+                .filter { $0.0.side == side }
+                .compactMap { handle, wall -> Mark? in
+                    let reach = Self.handleReach(for: handle.offset, asked: handle.reach)
+                    return laidArc(handle.at).map { (at: $0, offset: handle.offset, reach: reach * wall.landing, exit: reach * wall.takeoff) }
                 }
-                + rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach) })
+                + rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach, exit: $0.reach) })
                 .sorted { $0.at < $1.at }
         }
         let stretches = Self.bermRuns(blueprint.migratingPieceBerms().berms, arc: laidArc, length: laid.length)
@@ -420,7 +429,7 @@ public struct TrackGeometry: Equatable, Sendable {
             }
             return (runs: Self.bermRuns([stretch], arc: laidArc, length: laid.length), radians: radians, world: world)
         }
-        let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1) }, arc: laidArc, length: laid.length) }
+        let insideRuns = blueprint.insideBerms.map { Self.bermRuns($0.map { TrackBlueprint.BermStretch(side: .left, from: $0.from, to: $0.to, depth: 1, bowl: $0.bowl, flare: $0.flare) }, arc: laidArc, length: laid.length) }
         // What each rail's handles ask for, and what they get to lean.
         let asked = marks.map { marks in
             samples.map { Self.railShape(marks, at: $0.arcLength / running * laid.length, length: laid.length) }
@@ -428,7 +437,7 @@ public struct TrackGeometry: Equatable, Sendable {
         let pulled = asked.map { Self.leaningAtMost($0, segments: segments) }
         // Where a chicane pulls a rail, it may come in past `pinchFloor`.
         let floors = RailSide.allCases.map { side in
-            let chicanes = rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach) }.sorted { $0.at < $1.at }
+            let chicanes = rhythm.chicanes.filter { $0.side == side }.map { (at: $0.at, offset: $0.offset, reach: $0.reach, exit: $0.reach) }.sorted { $0.at < $1.at }
             return samples.map { sample in
                 Self.railShape(chicanes, at: sample.arcLength / running * laid.length, length: laid.length) < -1e-6 ? Self.chicaneFloor : Self.pinchFloor
             }
@@ -450,6 +459,9 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermSlopeRight = bermHoldLeft
         var bermBowlLeft = bermHoldLeft
         var bermBowlRight = bermHoldLeft
+        var bermFormLeft = Array(repeating: 1.0, count: count)
+        var bermFormRight = bermFormLeft
+        var insideThickness = bermFormLeft
         var bermBank = bermLeft
         var centerBerm = bermLeft
         var slopeAcross = bermLeft
@@ -474,7 +486,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 if case .berm = warble {
                     // Read as a painted stretch, below.
                 } else {
-                    (inLeft, inRight) = Self.kick(warble, at: s - bounds.start, along: bounds.end - bounds.start)
+                    (inLeft, inRight) = Self.kick(warble, style: pieces[slot].toothStyle, at: s - bounds.start, along: bounds.end - bounds.start)
                 }
             }
             let shapedLeft = pulled[RailSide.left.rawValue][index]
@@ -484,6 +496,9 @@ public struct TrackGeometry: Equatable, Sendable {
             naturalLeft.append(max(Self.pinchFloor, base - inLeft))
             naturalRight.append(max(Self.pinchFloor, base - inRight))
             for run in stretches {
+                if let form = Self.bermForm(run, at: s, length: laid.length) {
+                    if run.side == .left { bermFormLeft[index] = form } else { bermFormRight[index] = form }
+                }
                 let felt = Self.bermRun(run, at: s, length: laid.length)
                 if run.side == .left {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
@@ -525,7 +540,9 @@ public struct TrackGeometry: Equatable, Sendable {
                 // Painting copies the drawn Silk berm's whole swell, so a
                 // painted run swells Silk over its span (Ian 2026-12-06: the
                 // painted ones were still flat-topped plateaus).
-                centerBerm[index] = max(centerBerm[index], Self.paintedBerm(run, at: s, length: laid.length))
+                let felt = Self.paintedBerm(run, at: s, length: laid.length)
+                if felt > 0, run.bowl > 0, felt >= centerBerm[index] { insideThickness[index] = run.bowl }
+                centerBerm[index] = max(centerBerm[index], felt)
                 paintedLane[index] = centerBerm[index]
             }
             for (number, line) in lines.enumerated() {
@@ -739,7 +756,7 @@ public struct TrackGeometry: Equatable, Sendable {
         self.uncutLeft = uncutLeft
         self.uncutRight = uncutRight
         centerOffset = offsets(centerAcross)
-        insideLanes = [InsideLane(strength: paintedLane, offset: Array(repeating: 0, count: count))]
+        insideLanes = [InsideLane(strength: paintedLane, offset: Array(repeating: 0, count: count), thickness: insideThickness.contains(where: { $0 != 1 }) ? insideThickness : [])]
             + zip(lineStrength, lineAcross).map { InsideLane(strength: $0, offset: offsets($1)) }
         var tosses = Self.layTosses(
             pockets: rhythm.pockets,
@@ -777,6 +794,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermSlopeRight = bermSlopeRight
         self.bermBowlLeft = bermBowlLeft
         self.bermBowlRight = bermBowlRight
+        self.bermFormLeft = bermFormLeft
+        self.bermFormRight = bermFormRight
         self.bermBank = bermBank
         self.centerBerm = centerBerm
         rideCutouts = ridden.cutouts

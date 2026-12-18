@@ -56,6 +56,33 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         case berm(side: RailSide, depth: Double)
     }
 
+    /// The shape of a bunker's teeth (a `.teeth` warble). Nil on a piece is
+    /// the classic zigzag, so every track saved before styles reads the same.
+    public enum ToothStyle: String, Codable, CaseIterable, Sendable, Identifiable {
+        /// Right triangles: a square face toward oncoming ships, a ramp out.
+        case zigzag
+        /// Tall, thin, even spikes with flat road between them.
+        case spikes
+        /// Hooked claws: a sharp face that curls back into a long, curved tail.
+        case claws
+        /// A saw blade: twice as many teeth, shallower and quicker.
+        case saw
+        /// Faceted crystals, big and small in turn.
+        case crystals
+
+        public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .zigzag: "Zigzag"
+            case .spikes: "Spikes"
+            case .claws: "Claws"
+            case .saw: "Saw"
+            case .crystals: "Crystals"
+            }
+        }
+    }
+
     public struct Piece: Codable, Equatable, Sendable, Identifiable {
         public var id: UUID = UUID()
         public var shape: Shape
@@ -64,16 +91,21 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// Width where the piece ends; the lane tapers smoothly between. Nil keeps it even.
         public var endHalfWidth: Double?
         public var warble: Warble?
+        /// The shape of this piece's bunker teeth when `warble` is `.teeth`.
+        /// Nil: the classic zigzag.
+        public var toothStyle: ToothStyle?
         /// Up on a bridge. A run of raised pieces ramps up at its start and
         /// down at its end, and may cross over road on the ground.
         public var raised: Bool
 
         private enum CodingKeys: String, CodingKey {
             case shape, halfWidth, endHalfWidth, warble, raised
+            case toothStyle = "tooth"
         }
 
-        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil, raised: Bool = false) {
+        public init(shape: Shape, halfWidth: Double, endHalfWidth: Double? = nil, warble: Warble? = nil, raised: Bool = false, toothStyle: ToothStyle? = nil) {
             self.id = UUID()
+            self.toothStyle = toothStyle
             self.shape = shape
             self.halfWidth = halfWidth
             self.endHalfWidth = endHalfWidth
@@ -86,6 +118,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             lhs.halfWidth == rhs.halfWidth &&
             lhs.endHalfWidth == rhs.endHalfWidth &&
             lhs.warble == rhs.warble &&
+            lhs.toothStyle == rhs.toothStyle &&
             lhs.raised == rhs.raised
         }
 
@@ -215,6 +248,17 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var toss: Double
         /// One aim per consecutive pair in lap order. Nil: legacy depth/width/toss.
         public var throwAims: [ThrowAim]?
+        /// How steep each pocket's takeoff wall is -- the side a ship leaves
+        /// it by, down the lap -- as a share of the stock wall: above 1 is
+        /// steeper and shorter, below 1 a long, gentle ramp. Nil: stock.
+        public var takeoff: Double?
+        /// How steep each pocket's landing wall is -- the side a ship comes
+        /// in over -- the same way. Nil: stock.
+        public var landing: Double?
+        /// Takeoff and landing steepness with stock defaults, kept sane.
+        public var takeoffSteepness: Double { min(Self.steepnessRange.upperBound, max(Self.steepnessRange.lowerBound, takeoff ?? 1)) }
+        public var landingSteepness: Double { min(Self.steepnessRange.upperBound, max(Self.steepnessRange.lowerBound, landing ?? 1)) }
+        public static let steepnessRange: ClosedRange<Double> = 0.4 ... 2.5
 
         /// Forward lean on the incoming half of each divot, indexed by pin.
         private var landingBlends: [Double]?
@@ -349,6 +393,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             case pockets, piece, count, startSide, oneWall, depth, width, bermed, chicane, toss
             case landingBlends
             case throwAims = "throws"
+            case takeoff, landing
         }
 
         /// A rhythm saved before pockets were pins carries its piece and
@@ -371,6 +416,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             toss = try container.decodeIfPresent(Double.self, forKey: .toss) ?? 0
             landingBlends = try container.decodeIfPresent([Double].self, forKey: .landingBlends)
             throwAims = try container.decodeIfPresent([ThrowAim].self, forKey: .throwAims)
+            takeoff = try container.decodeIfPresent(Double.self, forKey: .takeoff)
+            landing = try container.decodeIfPresent(Double.self, forKey: .landing)
         }
 
         public func encode(to encoder: Encoder) throws {
@@ -387,6 +434,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             if throwAims == nil, toss > 0 { try container.encode(toss, forKey: .toss) }
             try container.encodeIfPresent(landingBlends, forKey: .landingBlends)
             if let throwAims, !throwAims.isEmpty { try container.encode(throwAims, forKey: .throwAims) }
+            try container.encodeIfPresent(takeoff, forKey: .takeoff)
+            try container.encodeIfPresent(landing, forKey: .landing)
         }
     }
 
@@ -525,9 +574,19 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// Pull one fixed way over the whole pad, the way `angle` points at
         /// its middle, instead of turning with the road.
         public var fixed: Bool?
+        /// Set, the pad is a time warp bunker instead of a slope: a sticky
+        /// pocket that drags every ship inside it down toward a crawl, this
+        /// hard (0...1). It pulls no way at all. Nil: a slope pad.
+        public var warp: Double?
 
-        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0, fixed: Bool? = nil) {
+        /// A time warp bunker's stock strength.
+        public static let warpDefault = 0.6
+
+        public var isWarp: Bool { warp != nil }
+
+        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.8, angle: Double = 0, depth: Double = 2.0, fixed: Bool? = nil, warp: Double? = nil) {
             self.fixed = fixed
+            self.warp = warp
             self.at = at
             self.across = across
             self.length = length
@@ -565,6 +624,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// How far the bowl's face reaches in from the rail, as a share of
         /// the road's half width. Nil: the race tuning's `bermBowlWidth`.
         public var bowl: Double?
+        /// How gradually the berm forms at each end: the share of its length
+        /// (each end) over which an outside berm's face grows from a sliver
+        /// at the rail to full thickness, on a smootherstep; on an inside
+        /// berm, the share its swell takes to rise and to settle. Nil:
+        /// stock -- an outside berm's face runs full thickness to its ends,
+        /// an inside berm swells over 47% each way.
+        public var flare: Double?
 
         public init(
             side: RailSide,
@@ -576,8 +642,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             hold: Double? = nil,
             squish: Double? = nil,
             slope: Double? = nil,
-            bowl: Double? = nil
+            bowl: Double? = nil,
+            flare: Double? = nil
         ) {
+            self.flare = flare
             self.side = side
             self.from = from
             self.to = to
@@ -588,6 +656,14 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             self.squish = squish
             self.slope = slope
             self.bowl = bowl
+        }
+
+        /// The same berm, from and to other spots, every setting kept.
+        public func spanning(_ from: Spot, _ to: Spot) -> BermStretch {
+            var copy = self
+            copy.from = from
+            copy.to = to
+            return copy
         }
 
         /// Hold and squish for physics, with stock defaults.
@@ -854,7 +930,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                 // The piece after the removed one now sits at `index`.
                 if fromGone { from = Spot(piece: index % count, along: 0) }
                 if toGone { to = Spot(piece: (index - 1 + count) % count, along: 1) }
-                return [BermStretch(side: stretch.side, from: from, to: to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)]
+                return [stretch.spanning(from, to)]
             }
         )
     }
@@ -869,7 +945,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
         remapMarks(
             spot: { shift($0) },
-            stretch: { [BermStretch(side: $0.side, from: shift($0.from), to: shift($0.to), depth: $0.depth, angle: $0.angle, fixed: $0.fixed, hold: $0.hold, squish: $0.squish, slope: $0.slope, bowl: $0.bowl)] }
+            stretch: { [$0.spanning(shift($0.from), shift($0.to))] }
         )
     }
 
@@ -897,13 +973,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
                       newIndex.indices.contains(stretch.from.piece),
                       newIndex.indices.contains(stretch.to.piece)
                 else {
-                    return [BermStretch(side: stretch.side, from: remap(stretch.from), to: remap(stretch.to), depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)]
+                    return [stretch.spanning(remap(stretch.from), remap(stretch.to))]
                 }
                 let shares = Self.shares(of: stretch, count: count).map {
                     Share(piece: newIndex[$0.piece], from: $0.from, to: $0.to)
                 }
                 return Self.joined(shares, count: count).map {
-                    BermStretch(side: stretch.side, from: $0.from, to: $0.to, depth: stretch.depth, angle: stretch.angle, fixed: stretch.fixed, hold: stretch.hold, squish: stretch.squish, slope: stretch.slope, bowl: stretch.bowl)
+                    stretch.spanning($0.from, $0.to)
                 }
             }
         )
