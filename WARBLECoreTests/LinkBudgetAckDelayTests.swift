@@ -53,6 +53,9 @@ struct LinkBudgetAckDelayTests {
         var wrong = 0
         var applied = 0
         var maximumBaseAge = 0
+        var skipped = 0
+        /// Snapshots in the first second, before any ack could have landed.
+        var firstSecondKeyframes = 0
 
         var kilobytesPerSecond: Double { bytesPerSecond / 1024 }
     }
@@ -73,7 +76,7 @@ struct LinkBudgetAckDelayTests {
 
     /// `roundTrip` is host-to-guest-and-back: half each way. `loss` drops that
     /// share of every packet in both directions.
-    private func fly(roundTripMilliseconds: Double, loss: Double = 0) throws -> Result {
+    private func fly(roundTripMilliseconds: Double, loss: Double = 0, paced: Bool = true) throws -> Result {
         let codec = WireCodec()
         let oneWay = roundTripMilliseconds / 2000
         let interval = 1 / Self.snapshotsPerSecond
@@ -129,15 +132,19 @@ struct LinkBudgetAckDelayTests {
             try deliver(upTo: now)
             truth[snapshot.tick] = snapshot
             result.cars = snapshot.carCount
-            switch stream.next(from: snapshot) {
-            case .keyframe(let frame):
+            let packet = paced ? stream.nextWithinBudget(from: snapshot) : stream.next(from: snapshot)
+            switch packet {
+            case nil:
+                result.skipped += 1
+            case .keyframe(let frame)?:
                 let encoded = try codec.encodeUnreliableSnapshot(sequence: UInt64(index), frame)
                 result.keyframes += 1
+                if now < 1 { result.firstSecondKeyframes += 1 }
                 result.keyframeBytes += encoded.data.count
                 wire += encoded.data.count
                 keyTicks.append(frame.tick)
                 if !coin.lost(loss) { post(.toGuest(encoded.data, isKeyframe: true), at: now + oneWay) }
-            case .delta(let delta):
+            case .delta(let delta)?:
                 let data = try codec.encode(WireEnvelope(sequence: UInt64(index), payload: .snapshotDelta(delta)))
                 result.deltas += 1
                 result.deltaBytes += data.count
@@ -206,10 +213,42 @@ struct LinkBudgetAckDelayTests {
         }
     }
 
+    /// Build 150, race 9 (SHARKBAIT): the guest's acks took longer than the
+    /// ring's 16 snapshots (about 530 ms) to come back, so the keyframe being
+    /// acked had always been replaced and every snapshot went out as a
+    /// keyframe: KEY 150 DELTA 0, OUT 13-20 KB/s on a 16 KB/s link.
+    @Test("A link slower than the ring used to flood with keyframes; the paced host stays in budget and recovers to deltas",
+          arguments: [600.0, 1000.0, 1500.0, 2000.0])
+    func slowAcksNeverFlood(roundTrip: Double) throws {
+        let flood = try fly(roundTripMilliseconds: roundTrip, paced: false)
+        report("UNPACED rtt \(Int(roundTrip))ms", flood)
+        #expect(flood.deltas == 0, "build 150 never got a delta based at \(roundTrip) ms")
+        #expect(flood.bytesPerSecond > Double(LinkBudget.bytesPerSecond), "the old policy floods the link")
+
+        let r = try fly(roundTripMilliseconds: roundTrip)
+        report("PACED rtt \(Int(roundTrip))ms", r)
+        #expect(r.bytesPerSecond <= Double(LinkBudget.bytesPerSecond), "OUT \(r.bytesPerSecond) B/s at \(roundTrip) ms")
+        #expect(r.firstSecondKeyframes <= Int(Self.snapshotsPerSecond) / SnapshotStream.minimumKeyframeGap + 1,
+                "\(r.firstSecondKeyframes) keyframes in the first second")
+        #expect(r.deltas > r.keyframes, "once the first ack lands the stream is deltas, not keyframes")
+        #expect(r.unbased == 0 && r.wrong == 0)
+    }
+
+    @Test("A lossy slow link stays in budget and never strands a delta")
+    func slowLossyLinkStaysInBudget() throws {
+        for roundTrip in [800.0, 1500.0] {
+            let r = try fly(roundTripMilliseconds: roundTrip, loss: 0.1)
+            report("PACED rtt \(Int(roundTrip))ms loss 10%", r)
+            #expect(r.bytesPerSecond <= Double(LinkBudget.bytesPerSecond), "OUT \(r.bytesPerSecond) B/s")
+            #expect(r.unbased == 0 && r.wrong == 0)
+        }
+    }
+
     @Test("With no acks at all the stream is keyframes only, the old worst case")
     func noAcksMeansKeyframes() throws {
         var stream = SnapshotStream()
         for snapshot in Self.field.prefix(40) {
+            // The unpaced policy; the host's own is `nextWithinBudget`.
             guard case .keyframe = stream.next(from: snapshot) else {
                 Issue.record("nothing was acked, so every packet must be a keyframe"); return
             }
