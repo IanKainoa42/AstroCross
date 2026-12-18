@@ -24,17 +24,7 @@ public enum GuestInputWindow {
         for value in values {
             latest[value.tick] = value
         }
-        let ticks = latest.keys.sorted()
-        guard !ticks.isEmpty else { return [] }
-        var start = ticks.count - 1
-        while start > 0, ticks[start] == ticks[start - 1] &+ 1 {
-            start -= 1
-        }
-        var run = ticks[start...].compactMap { latest[$0] }
-        if run.count > LinkBudget.inputWindowTicks {
-            run.removeFirst(run.count - LinkBudget.inputWindowTicks)
-        }
-        return run
+        return trailingRun(in: latest)
     }
 
     /// Window the guest should put on the wire: drop ticks the host has
