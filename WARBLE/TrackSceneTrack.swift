@@ -1711,21 +1711,62 @@ extension TrackScene {
                 }
             }
             if g.hold > 0 {
-                // Dark channel with a mint edge. Its inner boundary sits
-                // one radius inside the lip, where wallGrip starts.
-                let strength = g.hold / (g.hold + 0.25)
+                // Hold is a flat ledge along the side of the rail that a
+                // ship locks into. How thick the ledge is, how far it
+                // reaches in from the lip across the track, follows the
+                // hold: stock hold (stretch Hold 100%) is one ship radius
+                // thick, and it grows or shrinks in proportion, up to three
+                // radii. Its top is nearly flat, tipped a little down away
+                // from the wall, so it reads as a shelf, not a groove: lit
+                // along the wall, easing darker toward the road, with a
+                // shaded front and a mint lip line where it drops to the
+                // road. Only the look changes; the hold itself is untouched.
+                let stockAssist: CGFloat = 0.1
+                let thickness = radius * min(3, g.hold / stockAssist)
                 let dx = g.end.x - g.lip.x, dy = g.end.y - g.lip.y
                 let length = hypot(dx, dy)
-                guard length > 0 else { continue }
+                guard length > 0, thickness > 0.05 else { continue }
                 let sign: CGFloat = dx * (g.inner.y - g.lip.y) - dy * (g.inner.x - g.lip.x) > 0 ? 1 : -1
-                let inset = sign * radius / length
-                let a = CGPoint(x: g.lip.x - dy * inset, y: g.lip.y + dx * inset)
-                let b = CGPoint(x: g.end.x - dy * inset, y: g.end.y + dx * inset)
-                context.setFillColor(red: 0.01, green: 0.09, blue: 0.10, alpha: (0.38 + 0.38 * strength) * fade)
-                context.addLines(between: [g.lip, g.end, b, a])
-                context.fillPath()
-                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: (0.55 + 0.45 * strength) * fade)
-                context.setLineWidth(max(0.85, radius * (0.13 + 0.34 * strength)))
+                func offset(_ p: CGPoint, _ d: CGFloat) -> CGPoint {
+                    let k = sign * d / length
+                    return CGPoint(x: p.x - dy * k, y: p.y + dx * k)
+                }
+                let a = offset(g.lip, thickness), b = offset(g.end, thickness)
+                let lipMid = lip
+                let edgeMid = mid(a, b)
+                // Slight slope away from the wall: brightest at the wall,
+                // a little darker at the inner lip.
+                let shelf: [CGFloat] = [
+                    0.60, 0.66, 0.68, 0.92 * fade,
+                    0.50, 0.56, 0.59, 0.90 * fade,
+                    0.40, 0.46, 0.50, 0.88 * fade,
+                ]
+                if let top = CGGradient(colorSpace: space, colorComponents: shelf, locations: [0, 0.55, 1], count: 3) {
+                    context.saveGState()
+                    context.addLines(between: [g.lip, g.end, b, a])
+                    context.closePath()
+                    context.clip()
+                    context.drawLinearGradient(top, start: lipMid, end: edgeMid, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.restoreGState()
+                }
+                // The ledge's front: a shaded face just inside the lip line,
+                // so the shelf stands a little above the road.
+                let drop = min(thickness * 0.35, max(1.2, radius * 0.28))
+                let fa = offset(g.lip, thickness + drop), fb = offset(g.end, thickness + drop)
+                let front: [CGFloat] = [0.0, 0.0, 0.0, 0.55 * fade, 0.0, 0.0, 0.0, 0]
+                if let shade = CGGradient(colorSpace: space, colorComponents: front, locations: [0, 1], count: 2) {
+                    context.saveGState()
+                    context.addLines(between: [a, b, fb, fa])
+                    context.closePath()
+                    context.clip()
+                    context.drawLinearGradient(shade, start: edgeMid, end: mid(fa, fb), options: [])
+                    context.restoreGState()
+                }
+                // Mint lip of the ledge, clearly visible at race zoom.
+                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: 0.98 * fade)
+                // Never wider than the ledge itself, so a thin low-hold
+                // ledge still shows its top beside the lip line.
+                context.setLineWidth(min(max(1.6, radius * 0.36), max(1.2, thickness * 0.6)))
                 context.strokeLineSegments(between: [a, b])
             }
         }
@@ -1791,6 +1832,11 @@ extension TrackScene {
                     let far = CGPoint(x: rail.x + out.x * dropReach * 1.2, y: rail.y + out.y * dropReach * 1.2)
                     rect = rect.union(CGRect(x: far.x, y: far.y, width: 0, height: 0))
                 }
+            }
+            // The hold ledge can reach up to three ship radii in from the
+            // lip, past the guides' inner points, plus its shaded front.
+            if guides.contains(where: { $0.hold > 0 }) {
+                rect = rect.insetBy(dx: -radius * unit * 3.6, dy: -radius * unit * 3.6)
             }
             return rect
         }
