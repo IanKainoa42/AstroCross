@@ -118,6 +118,8 @@ import simd
         107: glidePumpFingerprint,
         // 108: every built-in shortened and re-bermed (Dec 2026). Physics and flight are unchanged.
         108: shorterTracksFingerprint,
+        // 109: new built-in berby medo (bunker tooth styles, time warps, berm flare).
+        109: berbyMedoFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -135,6 +137,11 @@ import simd
     private static let glidePumpFingerprint = "332124c0754a0fd0"
     private static let loadGateFingerprint = "3078d8e1c4eb06c5"
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
+    #endif
+    #if DEBUG
+    private static let berbyMedoFingerprint = "599d9d799bcd1b06"
+    #else
+    private static let berbyMedoFingerprint = "df616629b96f5503"
     #endif
 
     @Test func theSimulationFingerprintIsPinnedToTheCurrentSimulationVersion() throws {
