@@ -118,6 +118,8 @@ import simd
         107: glidePumpFingerprint,
         // 108: every built-in shortened and re-bermed (Dec 2026). Physics and flight are unchanged.
         108: shorterTracksFingerprint,
+        // 109: release on loss of outgoing face contact.
+        109: outgoingFaceFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -130,10 +132,12 @@ import simd
     #if DEBUG
     private static let glidePumpFingerprint = "9e0ab34baec0f311"
     private static let loadGateFingerprint = "5bf4f9463b126a82"
+    private static let outgoingFaceFingerprint = "05ade9dc2ca1f33f"
     private static let shorterTracksFingerprint = "979003134dfbe748"
     #else
     private static let glidePumpFingerprint = "332124c0754a0fd0"
     private static let loadGateFingerprint = "3078d8e1c4eb06c5"
+    private static let outgoingFaceFingerprint = "6e82d746f690e20b"
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
 

@@ -83,6 +83,7 @@ extension TrackEngine {
             lapsToWin: state.lapsToWin,
             elapsed: state.elapsed
         )
+        if index == 0 { lastTakeoff = settled.takeoff }
         events += settled.events
         if settled.finished {
             state.finishOrder.append(index)
@@ -121,6 +122,7 @@ extension TrackEngine {
     struct SettledShip: Sendable {
         var car: CarState
         var events: [TrackEvent] = []
+        var takeoff: RailSide?
         var bend: RailBend?
         var wear: RutWear?
         /// Took the flag this tick: the host seats it in the finish order.
@@ -171,6 +173,19 @@ extension TrackEngine {
         bermCap = max(bermCap, car.speed)
         if !bowled {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
+        }
+        // Soften a square arrival over the last hull radius. Display
+        // extrapolation would otherwise run through the wall for a frame.
+        // Only brake the incoming normal speed. A tangent ride is untouched.
+        let clearance = limit - abs(placement.offset)
+        if jump == .pad, clearance > 0, clearance < configuration.shipRadius {
+            let outward = track.railOutward(side, at: placement, deformation: deformation)
+            let into = simd_dot(car.velocity, outward)
+            if into > 0 {
+                let headOn = TrackGeometry.smoothstep(0.75, 1, into / max(1e-9, car.speed))
+                let load = 1 - clearance / configuration.shipRadius
+                car.velocity -= outward * (into * headOn * load * min(1, configuration.bermCushionRate * configuration.stepDuration))
+            }
         }
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
@@ -255,43 +270,41 @@ extension TrackEngine {
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         }
 
-        // A thin strip just inside the lip repels away from the rail,
-        // sweeping up to 18 degrees forward. Only the lip triggers a throw.
-        if let lean = jump.lean, phase == .racing, !car.wrecked, car.lapProgress >= 0 {
+        // Cushion an incoming landing only. Pushing across the road at the
+        // bottom (or on the climb) peels the hull off before it rides the face.
+        if case .landing(let blend, _) = jump, phase == .racing, !car.wrecked, car.lapProgress >= 0,
+           side.sign * simd_dot(car.velocity, placement.normal) > 0 {
             let gap = limit - side.sign * placement.offset
             let load = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius * 0.85, gap)
-            let angle = lean * .pi / 10
+            let angle = blend * .pi / 10
             let direction = placement.tangent * sin(angle) - placement.normal * (side.sign * cos(angle))
-            let push = configuration.availableThrust(at: car.speed) * (0.12 + jump.drive * (0.88 + 2 * configuration.bermPocketReturn))
-            car.velocity += direction * (load * push * configuration.stepDuration)
+            car.velocity += direction * (load * configuration.availableThrust(at: car.speed) * 0.12 * configuration.stepDuration)
             bermCap = max(bermCap, car.speed)
         }
 
-        // Leaving a rhythm pocket throws the ship off its lip, at
-        // the lip's pitch, as hard as the rhythm's toss asks, and a little
-        // faster (`tossBoost`). Nothing
-        // here reads the pilot, so bots and guests are thrown the same.
-        // Leaving is the tick the ship comes half a hull off the rail it rode.
-        // Only a ship moving off it counts: a rail that falls away into the
-        // pocket under a ship flying straight has not been left.
-        if let toss = track.toss(at: placement.sampleIndex), toss.side.sign * placement.offset > 0,
-           -toss.side.sign * simd_dot(car.velocity, placement.normal) > 0.05 * car.speed,
-           track.previousRailGap(of: ship, side: toss.side, snapped: toss.ride, deformation: deformation)
-               < configuration.shipRadius * 1.5,
-           (toss.ride
-               ? track.halfWidth(toss.side, index: placement.sampleIndex, deformation: deformation)
-               : track.halfWidth(toss.side, at: placement, deformation: deformation)) - toss.side.sign * placement.offset
-               >= configuration.shipRadius * 1.5 {
-            let speed = car.speed
-            if toss.ride {
-                // A cutout boosts, never steers: lined up, a shove toward the
-                // next one; off line, your own line, barely faster.
-                car.velocity = Self.rideThrow(toss, velocity: car.velocity, tangent: placement.tangent, normal: placement.normal)
-                bermCap = max(bermCap, car.speed)
-            } else if speed > 1e-6, let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
-                car.velocity = heading * speed * (1 + Self.tossBoost * toss.strength)
-                // Still over the berm it left: its cap must not take the boost back.
-                bermCap = max(bermCap, car.speed)
+        // Release at loss of face contact. Use the last touching segment,
+        // even when a fast tick crosses the end of the ramp. The small
+        // clearance filters roundoff along a straight rail segment.
+        var takeoff: RailSide?
+        if track.jumpZone(side, at: ship.sampleIndex) == .pad,
+           ship.railOffset * side.sign > 0, !car.railContact,
+           simd_dot(car.velocity, placement.tangent) > 0,
+           -side.sign * simd_dot(car.velocity, placement.normal) > 0.01 * car.speed {
+            let contact = configuration.shipRadius + 1e-5
+            let before = track.previousRailGap(of: ship, side: side, deformation: deformation)
+            let after = track.halfWidth(side, at: placement, deformation: deformation) - side.sign * placement.offset
+            if before <= contact, after > contact {
+                takeoff = side
+                if let toss = track.toss(at: ship.sampleIndex), toss.side == side, !toss.ride,
+                   let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
+                    // Never turn a shallow aim back into the face and fire
+                    // again. The tangent is the minimum clearance direction.
+                    let outward = track.railOutward(side, at: placement, deformation: deformation)
+                    let direction = simd_dot(heading, outward) > 0 ? simd_normalize(car.velocity) : heading
+                    let gain = Self.tossBoost * toss.strength * (2 * configuration.bermPocketReturn)
+                    car.velocity = direction * car.speed * (1 + gain)
+                    bermCap = max(bermCap, car.speed)
+                }
             }
         }
         car.sampleIndex = placement.sampleIndex
@@ -428,7 +441,7 @@ extension TrackEngine {
             car.velocity *= bermCap / car.speed
         }
         selfRepair(&car, configuration: configuration)
-        return SettledShip(car: car, events: events, finished: finished)
+        return SettledShip(car: car, events: events, takeoff: takeoff, finished: finished)
     }
 
     /// A hull that has gone `selfRepairDelay` seconds without a scratch
@@ -1000,6 +1013,12 @@ extension TrackEngine {
         // Impact soak: a hard, square hit soaks part of what it drove in.
         let soak = impactSoak(into: into, sine: angle, configuration: configuration)
         restitution *= 1 - soak
+        // A jump face absorbs the normal component instead of bouncing
+        // the hull off at first contact. The tangent carries it up until
+        // the wall rolls away. Keep normal impact damage on hard entries.
+        if forward && track.jumpZone(side, at: placement.sampleIndex) == .pad {
+            restitution = 0
+        }
         let grab = configuration.bermGrab * holdScale * (1 - squish * 0.75)
         restitution *= 1 - b * grab
         // Squish is dirt-berm spring back onto the track (-outward), independent

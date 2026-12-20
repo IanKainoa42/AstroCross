@@ -847,8 +847,6 @@ public struct TrackGeometry: Equatable, Sendable {
     public static let rideJumpFloor = 0.03
     /// How far ahead the next cutout may sit and still be the landing.
     public static let rideJumpReach = 2.0
-    /// How far past a cutout its throw still fires.
-    public static let rideJumpTail = 0.2
 
     /// Every cutout a ride line opens is a jump (Ian, 2026-12-05: "those
     /// cutout pieces should be the jumps"): a ship riding its rail is
@@ -914,14 +912,11 @@ public struct TrackGeometry: Equatable, Sendable {
             let dig = min(1, cutout.depth / max(uncut[cutout.peak], 0.05))
             let toss = Toss(side: cutout.side, landing: landing, landingSide: landingSide,
                             strength: min(1, 0.35 + 0.65 * dig), pitch: min(maxTossPitch, pitch), ride: true)
-            // Off the way out: from a third of the way down the exit face,
-            // through `rideJumpTail` past the cutout, where the closing rail
-            // stops pushing a ship riding it and it comes away.
-            let lip = ahead(cutout.peak, cutout.end) * 0.35
-            let through = ahead(cutout.peak, cutout.end) + rideJumpTail
+            // The whole closing face is available, including short, steep cutouts.
+            let through = ahead(cutout.peak, cutout.end)
             index = cutout.peak
             while ahead(cutout.peak, index) <= through {
-                if ahead(cutout.peak, index) >= lip, tosses[index] == nil { tosses[index] = toss }
+                if tosses[index] == nil { tosses[index] = toss }
                 index = (index + 1) % count
                 if index == cutout.peak { break }
             }
@@ -1114,11 +1109,11 @@ public struct TrackGeometry: Equatable, Sendable {
 
     /// Reconstruct the last settled width with the same interpolation as
     /// the current tick. Snapping only one end can skip the lip crossing.
-    func previousRailGap(of ship: CarState, side: RailSide, snapped: Bool, deformation: RailDeformation) -> Double {
+    func previousRailGap(of ship: CarState, side: RailSide, deformation: RailDeformation) -> Double {
         let i = ship.sampleIndex
         let width = halfWidth(side, index: i, deformation: deformation)
         let gap = width - side.sign * ship.railOffset
-        guard !snapped, segmentLength[i] > 0 else { return gap }
+        guard segmentLength[i] > 0 else { return gap }
         let t = min(1, max(0, (ship.lastProgress * totalLength - samples[i].arcLength) / segmentLength[i]))
         let next = halfWidth(side, index: (i + 1) % samples.count, deformation: deformation)
         return gap + (next - width) * t

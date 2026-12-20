@@ -1,12 +1,8 @@
 import Foundation
 import simd
 
-/// The one curve a jump flies: a cubic Hermite from where a ship leaves one
-/// lip, on the heading that lip throws it, to where the next jump takes over
-/// -- its own launch point and heading, so back-to-back jumps meet with the
-/// same tangent and read as one smooth line instead of straight legs and
-/// corners. The builder draws this exact curve; `TrackEngine.guideThrow`
-/// (Race Tuning "Jump guidance"; 0 = off, a design guide only) steers a ship along it in the air. Nothing else decides a flight's shape.
+/// Optional steering reference between outgoing faces. The builder's
+/// prediction comes from stepping the race, including any enabled guidance.
 public struct TossCurve: Equatable, Sendable {
     /// Evenly spaced along the Hermite, first = launch, last = `end`.
     public let points: [SIMD2<Double>]
@@ -50,7 +46,7 @@ public struct TossCurve: Equatable, Sendable {
             let u1 = Self.unit(h1, fallback: p1 - p0)
             let m0 = u0 * chord * Self.tangentScale
             let m1 = u1 * chord * Self.tangentScale
-            let steps = max(6, Int((chord / Self.spacing).rounded(.up)))
+            let steps = max(8, Int((chord / Self.spacing).rounded(.up)))
             if k == landing { landingIndex = points.count }
             for step in 0 ... steps {
                 // The join's point belongs to the segment before it.
@@ -113,7 +109,7 @@ public struct TossCurve: Equatable, Sendable {
 extension TrackEngine {
     /// The unit heading a jump's curve leaves its lip on: the aim's full
     /// angle off the road, away from the rail the ship rode -- the heading
-    /// the builder's arrow shows. (`toss.strength` is how firmly the lip
+    /// used by optional guidance. (`toss.strength` is how firmly the lip
     /// commits the ship to that arc, not how far round the arc starts.)
     public static func launchHeading(
         _ toss: TrackGeometry.Toss,
@@ -124,9 +120,7 @@ extension TrackEngine {
         return TossCurve.unit(desired, fallback: tangent)
     }
 
-    /// Where a ship rides off a lip: on its rail at `index`, the last sample
-    /// of the toss slab (`throwRampSamples`' exit) -- the engine throws a
-    /// ship somewhere in the slab, never past it.
+    /// Hull centre while touching the rail at a given sample.
     static func launchPoint(on track: TrackGeometry, side: RailSide, index: Int, radius: Double = TrackConfiguration().shipRadius) -> SIMD2<Double> {
         let sample = track.samples[index]
         return sample.point + sample.normal * (side.sign * (track.halfWidth(side, index: index) - radius))
@@ -185,15 +179,14 @@ extension TrackEngine {
             for link in 0 ..< pockets.count - 1 {
                 let from = pockets[link], to = pockets[link + 1]
                 guard let ramp = throwRampSamples(on: track, from: from, to: to) else { continue }
-                // The line leaves the face, short of the crest, at cruise:
-                // that is the parallel touch a ship riding the face makes.
-                let exit = faceLaunchIndex(on: track, pocket: from, speed: TrackConfiguration().cruiseSpeed)
+                // Guidance is optional. The builder traces a real race separately.
+                let exit = guidanceIndex(on: track, pocket: from)
                 let start = launchPoint(on: track, side: from.side, index: exit)
                 let sample = track.samples[exit]
                 let heading = launchHeading(ramp.toss, tangent: sample.tangent, normal: sample.normal)
                 var onward: (point: SIMD2<Double>, heading: SIMD2<Double>, exit: Int)?
                 if link + 2 < pockets.count, let next = throwRampSamples(on: track, from: to, to: pockets[link + 2]) {
-                    let nextExit = faceLaunchIndex(on: track, pocket: to, speed: TrackConfiguration().cruiseSpeed)
+                    let nextExit = guidanceIndex(on: track, pocket: to)
                     let at = track.samples[nextExit]
                     onward = (launchPoint(on: track, side: to.side, index: nextExit), launchHeading(next.toss, tangent: at.tangent, normal: at.normal), nextExit)
                 }

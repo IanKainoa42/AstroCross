@@ -5,6 +5,8 @@ public struct TrackEngine: Sendable {
     public let track: TrackGeometry
     public internal(set) var configuration: TrackConfiguration
     public internal(set) var state: TrackState
+    // Output of the most recent player tick, never an input to prediction.
+    var lastTakeoff: RailSide?
     public private(set) var lastEvents: [TrackEvent] = []
     private var countdownRemaining: Double
     var triggers: [Trigger] = []
@@ -184,6 +186,7 @@ public struct TrackEngine: Sendable {
     }
 
     public mutating func step(inputs: [Int: PlayerInput]) {
+        lastTakeoff = nil
         let dt = configuration.stepDuration
         if state.phase == .countdown {
             var events: [TrackEvent] = []

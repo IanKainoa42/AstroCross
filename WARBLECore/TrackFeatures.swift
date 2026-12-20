@@ -321,16 +321,14 @@ extension TrackGeometry {
             for i in samples.indices {
                 var gap = samples[i].arcLength - pocket.at * scale
                 gap -= length * (gap / length).rounded()
-                if gap >= -half - 0.3 && gap <= half + bermLead * scale {
-                    // Keep the buffer clear of berms, then sweep continuously
-                    // from the landing angle into the forward brush.
-                    if abs(gap) > half {
+                if gap >= -half - 0.3 && gap <= (pocket.exitReach + bermLead) * scale {
+                    // Keep the landing cushion on the incoming side of the pin.
+                    if gap < -half || gap > pocket.exitReach * scale {
                         reserve(pocket.side, i, .approach)
-                    } else if gap >= half * 0.35 {
+                    } else if gap > 1e-8 {
                         reserve(pocket.side, i, .pad)
                     } else {
-                        let turn = smoothstep(0, 0.35, gap / half)
-                        reserve(pocket.side, i, .landing(pocket.blend, turn: turn))
+                        reserve(pocket.side, i, .landing(pocket.blend, turn: 0))
                     }
                 }
             }
@@ -742,6 +740,7 @@ extension TrackGeometry {
             var side: RailSide
             var at: Double
             var halfWidth: Double
+            var exitReach: Double
             var blend: Double
         }
         var handles: [TrackBlueprint.RailHandle] = []
@@ -794,7 +793,9 @@ extension TrackGeometry {
                 laid.handles.append(TrackBlueprint.RailHandle(side: side, at: spot, offset: depth, reach: reach))
                 // A steeper wall is a shorter one.
                 laid.walls.append((landing: 1 / working.landingSteepness, takeoff: 1 / working.takeoffSteepness))
-                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half, blend: working.landingBlend(for: pocket.pocket)))
+                laid.pockets.append(.init(rhythm: number, pocket: pocket.pocket, side: side, at: pocket.at, halfWidth: half,
+                                            exitReach: handleReach(for: depth, asked: reach) / working.takeoffSteepness,
+                                            blend: working.landingBlend(for: pocket.pocket)))
                 if working.chicane > 0 {
                     // A share of the way from the rail's own line to `chicaneFloor`.
                     let at = pocket.at.truncatingRemainder(dividingBy: length)
@@ -1013,8 +1014,6 @@ extension TrackGeometry {
             let rhythm = rhythms[from.rhythm]
             let linkIndex = link[from.rhythm, default: 0]
             link[from.rhythm] = linkIndex + 1
-            let launchShape = rhythm.pocketShape(atLapOrder: linkIndex)
-            let half = max(0.05, launchShape.width / 2)
             let rail = from.side == .left ? left : right
             var pitch = 0.0
             var strength = rhythm.toss
@@ -1024,7 +1023,7 @@ extension TrackGeometry {
                 strength = aim.strength
             } else {
                 var index = sampleAtLaid(from.at)
-                let lip = sampleAtLaid(from.at + half + bermLead)
+                let lip = sampleAtLaid(from.at + from.exitReach)
                 while index != lip {
                     let next = (index + 1) % count
                     var run = samples[next].arcLength - samples[index].arcLength
@@ -1035,10 +1034,9 @@ extension TrackGeometry {
             }
             guard strength > 0 else { continue }
             let landing = sampleAtLaid(to.at)
-            // The toss lives on the exit face, not the trough. The line
-            // leaves that face short of the crest (`faceLaunchIndex`).
-            let lipFrom = from.at + half * 0.35
-            let lipTo = from.at + half + bermLead
+            // Use the same outgoing reach as the rail handle, including wall steepness.
+            let lipFrom = from.at + 1e-8
+            let lipTo = from.at + from.exitReach
             for index in 0 ..< count {
                 let s = samples[index].arcLength / scale
                 for u in [s - laidLength, s, s + laidLength] where u >= lipFrom && u <= lipTo {

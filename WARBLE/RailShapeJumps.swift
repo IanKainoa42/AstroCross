@@ -17,7 +17,7 @@ extension RailShapeEditor {
     var jumpHint: String {
         switch jumpMode {
         case .move: "Move: drag a pin along its rail · tap a pin to nudge it · hold a pin: remove · tap a rail: new double"
-        case .aim: "Aim: drag an arrow's knob to turn it, pull it out for power · tap an arrow to fine-tune"
+        case .aim: "Drag to aim · pull for power · dashed line shows a coast at the selected entry speed"
         case .ride: "Ride lines are a sketch of where a jump goes, never a push on a ship · each stroke adds a line · drag a point to move it · drag a square handle to bend that side · Scissors cut a stretch out · Delete removes a point"
         }
     }
@@ -47,6 +47,31 @@ extension RailShapeEditor {
         .padding(3)
         .background(Capsule().fill(Color.black.opacity(0.7)))
         .overlay(Capsule().stroke(Self.mint.opacity(0.45), lineWidth: 1))
+    }
+
+    var jumpSpeedBar: some View {
+        HStack(spacing: 2) {
+            Text("Entry").padding(.horizontal, 6)
+            ForEach([1, 2, 4], id: \.self) { speed in
+                Button {
+                    jumpSpeed = speed
+                } label: {
+                    Text(speed == 1 ? "Cruise" : "\(speed)×")
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 40, minHeight: 34)
+                        .contentShape(Capsule())
+                        .background(Capsule().fill(jumpSpeed == speed ? Self.mint : .clear))
+                        .foregroundStyle(jumpSpeed == speed ? .black : .white)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(jumpSpeed == speed ? .isSelected : [])
+            }
+            if jumpPreview?.request != jumpRequest { ProgressView().controlSize(.small).padding(.horizontal, 5) }
+        }
+        .font(.system(size: 12, weight: .bold, design: .rounded))
+        .foregroundStyle(.white)
+        .padding(3)
+        .background(Capsule().fill(.black.opacity(0.75)))
     }
 
     // MARK: - Hit testing
@@ -183,6 +208,7 @@ extension RailShapeEditor {
         let alpha = aiming ? 1.0 : jumping ? 0.4 : 0.45
         for mapped in mappedTossFlightsForDraw() {
             let flight = mapped.flight
+            if flight.path.isEmpty && !aiming { continue }
             let toss = flight.toss
             let chosen = aiming && focusedRhythm == mapped.rhythm && selectedThrowLink == mapped.link
             let dragging = drag == .throwAim(rhythm: mapped.rhythm, link: mapped.link)
@@ -221,8 +247,9 @@ extension RailShapeEditor {
             glyph.shading = .color(.black)
             context.draw(glyph, in: CGRect(x: tip.x - knob * 0.6, y: tip.y - knob * 0.6, width: knob * 1.2, height: knob * 1.2))
             let label = CGPoint(x: tip.x + (knob + 16) * cos(angle), y: tip.y + (knob + 16) * sin(angle))
+            let setting = toss.strength == 0 ? "Coast" : "\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°"
             context.draw(
-                Text("\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°")
+                Text(flight.path.isEmpty && !dragging ? "No release" : setting)
                     .font(.system(size: 10, weight: active ? .heavy : .semibold, design: .rounded))
                     .foregroundStyle(.white.opacity(active ? 1 : 0.85)),
                 at: label

@@ -138,14 +138,14 @@ struct ObstacleTests {
         // A point exactly at the start of a segment can belong to the
         // previous segment. Sample inside the strip.
         let lip = first + 2
-        #expect(track.jumpZone(side, at: pin).lean ?? 1 < 0.01)
+        #expect(track.jumpZone(side, at: pin - 1).lean ?? 1 < 0.01)
         #expect(track.jumpZone(side, at: lip) == .pad)
         #expect(track.overlapsJump(side, from: track.samples[pin].arcLength, to: track.samples[lip].arcLength))
         #expect(track.samples.indices.allSatisfy { track.jumpZone(side, at: $0) == .clear || track.berm(side, at: $0) == 0 })
         #expect(track.berm(side, at: ShapingTests.index(track, piece: Self.straight, along: 0.65)) > 0.9)
 
         let config = TrackTuningSnapshot(glideMode: .flow).configuration
-        func impulse(at i: Int, gap: Double) -> SIMD2<Double> {
+        func impulse(at i: Int, gap: Double, closing: Double = 0) -> SIMD2<Double> {
             var race = Self.flying(track, along: 0.25, offset: 0, speed: 1)
             race.updateConfiguration(config)
             let sample = track.samples[i]
@@ -153,19 +153,19 @@ struct ObstacleTests {
             race.state.cars[0].position = sample.point + sample.normal * offset
             race.state.cars[0].sampleIndex = i
             race.state.cars[0].railOffset = offset
-            race.state.cars[0].velocity = sample.tangent
+            let velocity = sample.tangent + sample.normal * (closing * side.sign)
+            race.state.cars[0].velocity = velocity
             var events: [TrackEvent] = []
             race.settle(car: 0, events: &events)
-            return race.state.player.velocity - sample.tangent
+            return race.state.player.velocity - velocity
         }
-        let landing = impulse(at: pin - 2, gap: 0.01)
+        let landing = impulse(at: pin - 2, gap: 0.01, closing: 0.1)
         #expect(-side.sign * simd_dot(landing, track.samples[pin - 2].normal) > 0)
         #expect(abs(simd_dot(landing, track.samples[pin - 2].tangent)) < 1e-9)
         #expect(simd_length(impulse(at: lip, gap: 0.12)) < 1e-9)
-        let push = impulse(at: lip, gap: 0.01)
-        let forward = simd_dot(push, track.samples[lip].tangent)
-        let away = -side.sign * simd_dot(push, track.samples[lip].normal)
-        #expect(away > forward && forward > 0)
+        // No repulsion at the bottom or on the face before actual contact.
+        #expect(simd_length(impulse(at: pin, gap: 0.01)) < 1e-9)
+        #expect(simd_length(impulse(at: lip, gap: 0.01)) < 1e-9)
     }
 
     @Test("A full toss throws a ship off a pocket's lip at the lip's pitch and a tenth faster; none leaves it to the pilot")
@@ -194,14 +194,13 @@ struct ObstacleTests {
             }
             guard let lip = lipToss else { return (-1, 0) }
             #expect(lip.pitch > 0.05)
-            // Steer off the rail until it is half a hull clear.
-            // The throw is the tick the ship comes clear.
+            // Measure the release tick, before the hull drifts half a radius away.
             var gain = 0.0
             for _ in 0 ..< 240 {
                 let before = race.state.player.speed
                 race.step(input: PlayerInput(tick: 0, torque: RailFeelTests.noseOff(race) < 0.5 ? 1 : 0, thrust: true))
                 gain = race.state.player.speed / before
-                if RailFeelTests.gap(race) >= 0.5 {
+                if RailFeelTests.gap(race) * race.configuration.shipRadius > 1e-5 {
                     let car = race.state.player
                     let sample = track.samples[car.sampleIndex]
                     let way = sample.tangent * cos(lip.pitch) - sample.normal * (lip.side.sign * sin(lip.pitch))
