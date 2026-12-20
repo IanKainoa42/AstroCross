@@ -676,8 +676,8 @@ struct RailShapeEditor: View {
                     .foregroundStyle(.orange).font(.caption2)
             }
             Text(configuration.bermHold > 0
-                 ? "Mint groove marks where Hold can pull you toward the lip. Steer away to release."
-                 : "Lip pull is off. Hold still affects grip on contact.")
+                 ? "The mint-edged ledge is Hold: the thicker it is, the harder it pulls you toward the lip. Steer away to release."
+                 : "Lip pull is off in this mode. The mint-edged ledge shows Hold's grip on contact.")
                 .foregroundStyle(Color.mint).font(.caption2)
             Button(role: .destructive) {
                 blueprint.berms.remove(at: index)
@@ -1495,6 +1495,29 @@ struct RailShapeEditor: View {
         FeedbackCenter.shared.controlPressed()
     }
 
+    /// How wide a drawn inside line's rut grabs (Ian, 2026-12-20: "I
+    /// would like to be able to control how wide"). 100% is stock.
+    private func insideLineWidth(_ active: Int) -> some View {
+        let range = TrackBlueprint.InsideLine.widthRange
+        let current = blueprint.insideLines.indices.contains(active) ? blueprint.insideLines[active].width ?? 1 : 1
+        return HStack(spacing: 4) {
+            Text("Width").foregroundStyle(.white.opacity(0.8))
+            Slider(value: Binding(get: {
+                blueprint.insideLines.indices.contains(active) ? blueprint.insideLines[active].width ?? 1 : 1
+            }, set: { value in
+                guard blueprint.insideLines.indices.contains(active) else { return }
+                let snapped = (value * 20).rounded() / 20
+                blueprint.insideLines[active].width = abs(snapped - 1) < 0.001 ? nil : snapped
+            }), in: range)
+            .frame(width: 110)
+            .tint(Self.insideBlue)
+            Text(String(format: "%.0f%%", 100 * current))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.8))
+                .frame(width: 40, alignment: .trailing)
+        }
+    }
+
     private func insideLineBar(_ active: Int) -> some View {
         let count = blueprint.insideLines.count
         return HStack(spacing: 6) {
@@ -1511,6 +1534,7 @@ struct RailShapeEditor: View {
                 Label("Delete line", systemImage: "trash")
             }
             .keyboardShortcut(.delete, modifiers: [])
+            insideLineWidth(active)
             if let focus = rideFocus, let line = rideLine, line.points.count > 2, line.points.indices.contains(focus) {
                 Button("Delete point") { deleteRideAnchor(focus) }
             }
@@ -1528,7 +1552,7 @@ struct RailShapeEditor: View {
             for spot in line.points {
                 guard let arc = track.arcLength(of: spot.at) else { continue }
                 let index = track.sampleIndex(atArcLength: arc)
-                let at = track.samples[index].point + track.samples[index].normal * track.offset(across: spot.across, at: index)
+                let at = track.samples[index].point + track.samples[index].normal * track.insideLineOffset(across: spot.across, at: index)
                 let distance = point.distance(to: view.screen(at))
                 if distance < Self.reach, distance < (best?.distance ?? .infinity) {
                     best = (number, distance)

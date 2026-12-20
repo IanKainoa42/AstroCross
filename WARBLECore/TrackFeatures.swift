@@ -919,7 +919,7 @@ extension TrackGeometry {
             let back = arm(arms[i + 1].back, arms[i + 1].backRise, gap: gap)
             let c1 = (at: a.at + out.0, across: a.across + out.1)
             let c2 = (at: b.at - back.0, across: b.across + back.1)
-            let count = max(8, Int((gap / lineStep * 6).rounded(.up)))
+            let count = max(8, Int((gap / curveStep * 3).rounded(.up)))
             for step in 1 ... count {
                 let t = Double(step) / Double(count), u = 1 - t
                 let w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t
@@ -927,7 +927,7 @@ extension TrackGeometry {
                               w0 * a.across + w1 * c1.across + w2 * c2.across + w3 * b.across))
             }
         }
-        let steps = max(2, Int(((last.at - first.at) / lineStep).rounded(.up)))
+        let steps = max(2, Int(((last.at - first.at) / curveStep).rounded(.up)))
         var next = 1
         return (0 ... steps).map { step in
             let at = first.at + (last.at - first.at) * Double(step) / Double(steps)
@@ -940,6 +940,12 @@ extension TrackGeometry {
 
     /// Spacing a drawn line is resampled at before it is smoothed.
     static let lineStep = 0.04
+    /// Spacing an anchored (Bezier) line is resampled at: finer than the
+    /// track's own samples (about 0.016), so the curve the lap reads back
+    /// never shows the straight chords between resampled points (Ian,
+    /// 2026-12-20: "I still want the Bezier curves to be smoother"). Was
+    /// `lineStep` (0.04).
+    static let curveStep = 0.008
     /// How far either way each smoothing pass averages a drawn line.
     static let lineSmoothing = 0.3
 
@@ -982,8 +988,13 @@ extension TrackGeometry {
             guard strength > 0 else { continue }
             if u <= first.at { return (strength, first.across) }
             if u >= last.at { return (strength, last.across) }
-            let next = line.points.firstIndex { $0.at >= u } ?? line.points.count - 1
-            let a = line.points[next - 1], b = line.points[next]
+            // First point at or past u (a curved line has thousands).
+            var lo = 1, hi = line.points.count - 1
+            while lo < hi {
+                let mid = (lo + hi) / 2
+                if line.points[mid].at >= u { hi = mid } else { lo = mid + 1 }
+            }
+            let a = line.points[lo - 1], b = line.points[lo]
             let t = (u - a.at) / max(b.at - a.at, 1e-9)
             return (strength, a.across + (b.across - a.across) * t)
         }

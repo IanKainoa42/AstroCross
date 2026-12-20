@@ -81,6 +81,38 @@ import simd
         }
     }
 
+    /// Ian, 2026-12-20: "We should start way further back. There should be
+    /// 2 to 3 times more distance between each racer", with the bigger gaps
+    /// at the back, where the last race's winner starts.
+    @Test func theGridStartsWellBackWithGapsThatOpenTowardTheBack() {
+        let track = TrackCatalog.track(id: "warble")
+        let radius = TrackConfiguration().shipRadius
+        let backs = (0 ... TrackEngine.maximumRivals).map { slot in
+            track.totalLength - track.samples[track.gridSlot(slot, shipRadius: radius).sampleIndex].arcLength
+        }
+        // Pole sits well back of the line (was 0.16).
+        #expect(backs[0] > 0.5)
+        // The old grid put a ship every 0.25 along the lap.
+        let gaps = zip(backs.dropFirst(), backs).map { $0 - $1 }
+        for gap in gaps {
+            #expect(gap > 2 * 0.25 && gap < 3 * 0.25 + 0.03, "gap \(gap)")
+        }
+        // Each gap at least as long as the one in front, to a sample.
+        for (front, behind) in zip(gaps, gaps.dropFirst()) {
+            #expect(behind > front - 0.02)
+        }
+        #expect(gaps.last! > gaps.first! * 1.25)
+    }
+
+    @Test(arguments: ["snapback", "soggygram", "oval"])
+    func aShortLapPacksTheGridIn(trackID: String) {
+        let track = TrackCatalog.track(id: trackID)
+        let radius = TrackConfiguration().shipRadius
+        let last = track.gridSlot(TrackEngine.maximumRivals, shipRadius: radius)
+        let back = track.totalLength - track.samples[last.sampleIndex].arcLength
+        #expect(back <= TrackGeometry.gridLapShare * track.totalLength + 0.05)
+    }
+
     @Test func aPilotQualifiesOnTheirForm() {
         #expect(StartingGrid.order(field: 5, pilots: 1, form: 0) == [0, 1, 2, 3, 4])
         #expect(StartingGrid.order(field: 5, pilots: 1, form: 0.5) == [1, 2, 0, 3, 4])

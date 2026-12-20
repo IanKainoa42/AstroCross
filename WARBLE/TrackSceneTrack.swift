@@ -1638,7 +1638,13 @@ extension TrackScene {
                 let amount = track.berm(side, at: i)
                 guard amount > 0, track.jumpZone(side, at: i) == .clear, !track.rideOpens(side, at: i) else { return nil }
                 let face = TrackEngine.bowlProfile(side: side, index: i, track: track, configuration: c, deformation: deformation)
-                let hold = TrackEngine.bermAssist(side: side, index: i, track: track, configuration: c)
+                // With lip pull off (Float, Flow and Surge, or Race Tuning's
+                // berm hold at 0) a stretch's Hold still sets how hard the
+                // wall grips a ship on contact, so the ledge shows that,
+                // sized as at stock pull, instead of vanishing.
+                let hold = c.bermHold > 0
+                    ? TrackEngine.bermAssist(side: side, index: i, track: track, configuration: c)
+                    : Double(Self.ledgeStockHold) * min(1, amount) * max(0, track.bermHoldScale(side, at: i))
                 let soft = min(1, amount) * (face == nil ? track.bermSquish(side, at: i) : c.bermSquish)
                 guard soft > 0 || hold > 0 else { return nil }
                 let sample = track.samples[i]
@@ -1669,6 +1675,10 @@ extension TrackScene {
         return guides
     }
 
+    /// The berm hold drawn as a ledge one ship radius thick: stock Race
+    /// Tuning berm hold with a stretch at Hold 100%.
+    nonisolated static let ledgeStockHold: CGFloat = 0.1
+
     nonisolated static func paintGuides(_ wall: BermWallWash, in context: CGContext) {
         let radius = wall.radius * wall.unit
         context.setLineCap(.round)
@@ -1681,6 +1691,22 @@ extension TrackScene {
             return CGGradient(colorSpace: space, colorComponents: components, locations: stops, count: stops.count)
         }
         func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+        var mint: [(a: CGPoint, b: CGPoint, width: CGFloat, fade: CGFloat)] = []
+        defer {
+            // Butt ends: the segments meet end to end, and round caps would
+            // bead where the ledge fades in and out.
+            context.setLineCap(.butt)
+            for segment in mint {
+                context.setStrokeColor(red: 0, green: 0, blue: 0, alpha: 0.6 * segment.fade)
+                context.setLineWidth(segment.width + 2)
+                context.strokeLineSegments(between: [segment.a, segment.b])
+            }
+            for segment in mint {
+                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: segment.fade)
+                context.setLineWidth(segment.width)
+                context.strokeLineSegments(between: [segment.a, segment.b])
+            }
+        }
         for g in wall.guides {
             let soft = min(1, g.softness).squareRoot()
             // The berm's front and back ease in from the road.
@@ -1721,8 +1747,9 @@ extension TrackScene {
                 // along the wall, easing darker toward the road, with a
                 // shaded front and a mint lip line where it drops to the
                 // road. Only the look changes; the hold itself is untouched.
-                let stockAssist: CGFloat = 0.1
-                let thickness = radius * min(3, g.hold / stockAssist)
+                // Never thinner than about a third of a radius, so a low
+                // hold still reads as a ledge with a mint lip.
+                let thickness = radius * min(3, max(0.35, g.hold / Self.ledgeStockHold))
                 let dx = g.end.x - g.lip.x, dy = g.end.y - g.lip.y
                 let length = hypot(dx, dy)
                 guard length > 0, thickness > 0.05 else { continue }
@@ -1762,12 +1789,12 @@ extension TrackScene {
                     context.drawLinearGradient(shade, start: edgeMid, end: mid(fa, fb), options: [])
                     context.restoreGState()
                 }
-                // Mint lip of the ledge, clearly visible at race zoom.
-                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: 0.98 * fade)
-                // Never wider than the ledge itself, so a thin low-hold
-                // ledge still shows its top beside the lip line.
-                context.setLineWidth(min(max(1.6, radius * 0.36), max(1.2, thickness * 0.6)))
-                context.strokeLineSegments(between: [a, b])
+                // Mint lip of the ledge, clearly visible at race zoom, over
+                // a dark keyline so it stands off the amber ribs and the
+                // pale shelf alike. Never wider than most of the ledge, so a
+                // thin low-hold ledge still shows its top. Stroked after
+                // every guide, keylines first, so the line runs unbroken.
+                mint.append((a, b, max(2, min(max(2, radius * 0.4), thickness * 0.7)), fade))
             }
         }
     }

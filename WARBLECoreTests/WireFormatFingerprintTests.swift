@@ -37,6 +37,8 @@ import Testing
         89: "6d03d2fc58f35a16",
         // 90: shared courses may carry bunker tooth styles, time warps, berm flare and jump walls (blueprint only; fixtures unchanged).
         90: "6d03d2fc58f35a16",
+        // 91: a drawn inside berm may carry its own width (blueprint only; fixtures unchanged).
+        91: "6d03d2fc58f35a16",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -52,6 +54,7 @@ import Testing
         88: "aff931b06674e1e5",
         89: "aff931b06674e1e5",
         90: "aff931b06674e1e5",
+        91: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -70,6 +73,8 @@ import Testing
         89: "509fcb51b05ef377",
         // 90: same fixtures as 89; the bump keeps builds that can't read the new course fields apart.
         90: "509fcb51b05ef377",
+        // 91: same fixtures as 90; the bump keeps builds that can't read an inside berm's width apart.
+        91: "509fcb51b05ef377",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
