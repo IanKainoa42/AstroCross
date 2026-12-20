@@ -762,7 +762,7 @@ extension RailShapeEditor {
         // is smooth, and editable like a ride line. Across is on the uncut
         // road, the scale the lanes are laid on.
         let points = stroke.map { point in
-            (arc: point.arc, across: track.uncutAcross(offset: track.offset(across: point.across, at: point.sampleIndex), at: point.sampleIndex))
+            (arc: point.arc, across: track.insideLineAcross(offset: track.offset(across: point.across, at: point.sampleIndex), at: point.sampleIndex))
         }
         let anchored = anchoredRideLine(points, pull: 0, cut: false)
         blueprint.insideLines.append(.init(points: anchored.points, curve: true))
@@ -774,6 +774,8 @@ extension RailShapeEditor {
     /// Across the uncut road for the ride stroke, allowed well past the rail:
     /// wherever it goes out, the rail opens to take it.
     private func rideAcross(_ placement: TrackGeometry.Placement) -> Double {
+        // An inside line is laid on the road's own width, not its rails.
+        if editingInside { return track.insideLineAcross(offset: placement.offset, at: placement.sampleIndex) }
         let width = placement.offset >= 0 ? track.uncutLeft[placement.sampleIndex] : track.uncutRight[placement.sampleIndex]
         guard width > 1e-9 else { return 0 }
         let limit = TrackBlueprint.rideOvershoot
@@ -927,6 +929,28 @@ extension RailShapeEditor {
             arrows.addLine(to: CGPoint(x: back.x + direction.dy * size * 0.8, y: back.y - direction.dx * size * 0.8))
         }
         context.stroke(arrows, with: .color(Self.slopeGreen.opacity(0.95 * alpha)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+    }
+
+    /// A smooth curve through every point: a Catmull-Rom spline as cubic
+    /// Beziers, so a line through the track's samples shows no chords.
+    static func addSmoothCurve(_ path: inout Path, _ points: [CGPoint], move: Bool) {
+        guard let first = points.first else { return }
+        if move { path.move(to: first) } else { path.addLine(to: first) }
+        guard points.count > 1 else { return }
+        for i in 0 ..< points.count - 1 {
+            let p0 = points[max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[min(points.count - 1, i + 2)]
+            path.addCurve(to: p2,
+                          control1: CGPoint(x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6),
+                          control2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
+        }
+    }
+
+    /// A closed smooth band: out along one edge, back along the other.
+    static func addSmoothRibbon(_ path: inout Path, _ edge: [CGPoint], _ other: [CGPoint]) {
+        guard edge.count >= 2, other.count == edge.count else { return }
+        addSmoothCurve(&path, edge, move: true)
+        addSmoothCurve(&path, other.reversed(), move: false)
+        path.closeSubpath()
     }
 
     /// The ride line in green over the road, and the road it cut away as a
@@ -1106,31 +1130,65 @@ extension RailShapeEditor {
             context.stroke(hairpin, with: .color(Self.hairpinAmber), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             context.stroke(bank, with: .color(Self.bankGold), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
             // Inside berms where they hold: down the middle, or wherever
-            // across the road a line was drawn. Each is a lens as wide as it
-            // is strong, so its Silk swell shows here as in the race (Ian
-            // 2026-12-06: a constant-width line read as unchanged).
+            // across the road a line was drawn. Each is a lens that swells
+            // with its strength, so its Silk swell shows here as in the race
+            // (Ian 2026-12-06: a constant-width line read as unchanged). The
+            // lens is as wide as the rut holds at full strength, with a faint
+            // band out to where it lets go, so Width and Thickness show
+            // (Ian 2026-12-20: "I would like to be able to control how
+            // wide"). Each run is one smooth ribbon through its samples, not
+            // a quad per sample (Ian 2026-12-20: "I still want the Bezier
+            // curves to be smoother than this").
             var inside = Path()
             var swell = Path()
-            let widest = CGFloat(tool == .inside ? 8 : 6) / CGFloat(max(view.perUnit, 1e-6))
+            var grab = Path()
+            let least = 3 / max(Double(view.perUnit), 1e-6)
             for lane in track.insideLanes.indices {
                 let strength = track.insideLanes[lane].strength
-                for (slot, index) in indices.enumerated() where track.tier(index) == level {
-                    let next = indices[(slot + 1) % indices.count]
-                    guard strength[index] > 0.02 || strength[next] > 0.02 else { continue }
-                    let a = track.insideBermPoint(lane: lane, at: index), b = track.insideBermPoint(lane: lane, at: next)
-                    let na = track.samples[index].normal * Double(widest) * strength[index]
-                    let nb = track.samples[next].normal * Double(widest) * strength[next]
-                    var quad = Path()
-                    quad.addLines([view.screen(a + na), view.screen(b + nb), view.screen(b - nb), view.screen(a - na)])
-                    quad.closeSubpath()
-                    swell.addPath(quad)
-                    guard strength[index] > 0.05, strength[next] > 0.05 else { continue }
-                    inside.move(to: view.screen(a))
-                    inside.addLine(to: view.screen(b))
+                var run: [Int] = []
+                func flush() {
+                    defer { run = [] }
+                    guard run.count >= 2 else { return }
+                    var centre: [CGPoint] = [], coreOut: [CGPoint] = [], coreIn: [CGPoint] = [], reachOut: [CGPoint] = [], reachIn: [CGPoint] = []
+                    for (number, index) in run.enumerated() {
+                        let at = track.insideBermPoint(lane: lane, at: index)
+                        let screen = view.screen(at)
+                        // Thin to a point every couple of screen points so the
+                        // spline through them is smooth, keeping both ends.
+                        if number > 0, number < run.count - 1, let last = centre.last,
+                           hypot(screen.x - last.x, screen.y - last.y) < 2 { continue }
+                        let sample = track.samples[index]
+                        let width = track.lineWidth.indices.contains(index) ? track.lineWidth[index] : 0
+                        let reach = 0.35 * width * min(2.5, max(0.2, track.insideLanes[lane].thickness(at: index))) * strength[index]
+                        let core = max(least * strength[index], 0.55 * reach)
+                        // On the road only: a band never spills past a rail.
+                        let offset = track.insideLanes[lane].offset[index]
+                        let leftRail = track.halfWidth(.left, index: index), rightRail = -track.halfWidth(.right, index: index)
+                        func edge(_ by: Double) -> CGPoint {
+                            view.screen(sample.point + sample.normal * min(leftRail, max(rightRail, offset + by)))
+                        }
+                        centre.append(screen)
+                        coreOut.append(edge(core))
+                        coreIn.append(edge(-core))
+                        reachOut.append(edge(reach))
+                        reachIn.append(edge(-reach))
+                    }
+                    Self.addSmoothRibbon(&swell, coreOut, coreIn)
+                    Self.addSmoothRibbon(&grab, reachOut, reachIn)
+                    Self.addSmoothCurve(&inside, centre, move: true)
                 }
+                for index in indices {
+                    if track.tier(index) == level, strength.indices.contains(index), strength[index] > 0.02 {
+                        run.append(index)
+                    } else {
+                        flush()
+                    }
+                }
+                flush()
             }
-            context.fill(swell, with: .color(Self.insideBlue.opacity(tool == .inside ? 0.55 : 0.4)))
-            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            context.fill(grab, with: .color(Self.insideBlue.opacity(tool == .inside ? 0.12 : 0.07)))
+            context.fill(swell, with: .color(Self.insideBlue.opacity(tool == .inside ? 0.38 : 0.26)))
+            context.stroke(inside, with: .color(Self.insideBlue.opacity(tool == .inside ? 1 : 0.7)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
 
         // Preview the same continuous strip and bristle angles as the race.
@@ -1181,7 +1239,7 @@ extension RailShapeEditor {
                 for spot in [line.points.first, line.points.last].compactMap({ $0 }) {
                     guard let arc = track.arcLength(of: spot.at) else { continue }
                     let index = track.sampleIndex(atArcLength: arc)
-                    let point = view.screen(track.samples[index].point + track.samples[index].normal * track.offset(across: spot.across, at: index))
+                    let point = view.screen(track.samples[index].point + track.samples[index].normal * track.insideLineOffset(across: spot.across, at: index))
                     context.fill(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(.white))
                     context.stroke(Path(ellipseIn: CGRect(x: point.x - 4, y: point.y - 4, width: 8, height: 8)), with: .color(Self.insideBlue), lineWidth: 2)
                 }

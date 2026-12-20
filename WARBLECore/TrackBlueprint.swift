@@ -463,11 +463,19 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// One Bezier handle per anchor, as a ride line's. Nil (or out of
         /// step): the automatic Catmull-Rom handles.
         public var handles: [RideLine.Handle]?
+        /// How wide its rut grabs, a share of the stock width (1). Nil is
+        /// stock. Set with the Width slider in the builder (Ian,
+        /// 2026-12-20: "I would like to be able to control how wide").
+        public var width: Double?
 
-        public init(points: [Point], curve: Bool? = nil, handles: [RideLine.Handle]? = nil) {
+        /// The range the builder's Width slider covers.
+        public static let widthRange = 0.3 ... 2.5
+
+        public init(points: [Point], curve: Bool? = nil, handles: [RideLine.Handle]? = nil, width: Double? = nil) {
             self.points = points
             self.curve = curve
             self.handles = handles
+            self.width = width
         }
     }
 

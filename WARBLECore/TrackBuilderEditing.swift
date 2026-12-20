@@ -185,7 +185,8 @@ public extension TrackBlueprint {
         copy.rhythms = rhythms.map(\.mirrored)
         copy.insideLines = insideLines.map { line in
             InsideLine(points: line.points.map { .init(at: $0.at, across: -$0.across) }, curve: line.curve,
-                       handles: line.handles?.map { .init(along: $0.along, across: -$0.across, back: $0.back, backAcross: $0.backAcross.map { -$0 }) })
+                       handles: line.handles?.map { .init(along: $0.along, across: -$0.across, back: $0.back, backAcross: $0.backAcross.map { -$0 }) },
+                       width: line.width)
         }
         copy.islands = islands.map { island in
             var flipped = island

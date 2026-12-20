@@ -70,7 +70,9 @@ extension RailShapeEditor {
                     return
                 }
                 if let newValue {
-                    blueprint.insideLines[active] = .init(points: newValue.points, curve: newValue.curve, handles: newValue.handles)
+                    // Keep the line's Width: the ride-line view of it has none.
+                    blueprint.insideLines[active] = .init(points: newValue.points, curve: newValue.curve, handles: newValue.handles,
+                                                          width: blueprint.insideLines[active].width)
                 } else {
                     blueprint.insideLines.remove(at: active)
                     insideLineIndex = max(0, active - 1)
@@ -90,6 +92,18 @@ extension RailShapeEditor {
                 rideFocus = nil
             }
         }
+    }
+
+    /// Where an anchor set `across` sits off the centreline: on the road an
+    /// inside line is laid across (`TrackGeometry.lineWidth`), or the uncut
+    /// road a ride line is laid on.
+    func anchorOffset(across: Double, at index: Int) -> Double {
+        editingInside ? track.insideLineOffset(across: across, at: index) : track.uncutOffset(across: across, at: index)
+    }
+
+    /// The inverse of `anchorOffset`.
+    func anchorAcross(offset: Double, at index: Int) -> Double {
+        editingInside ? track.insideLineAcross(offset: offset, at: index) : track.uncutAcross(offset: offset, at: index)
     }
 
     /// The drawn line a press lands on, the edited one first. nil off every line.
@@ -125,7 +139,7 @@ extension RailShapeEditor {
             let index = track.sampleIndex(atArcLength: arc)
             let sample = track.samples[index]
             return RideAnchor(index: number, arc: arc, sampleIndex: index,
-                              world: sample.point + sample.normal * track.uncutOffset(across: point.across, at: index))
+                              world: sample.point + sample.normal * anchorOffset(across: point.across, at: index))
         }
     }
 
@@ -221,7 +235,7 @@ extension RailShapeEditor {
         guard let slot = arcs.indices.dropFirst().first(where: { forward(start, arcs[$0]) > along }),
               forward(arcs[slot - 1], arc) >= Self.rideAnchorGap, forward(arc, arcs[slot]) >= Self.rideAnchorGap else { return false }
         guard let offset = lineOffset(active, at: index) else { return false }
-        let across = track.uncutAcross(offset: offset, at: index)
+        let across = anchorAcross(offset: offset, at: index)
         line.points.insert(.init(at: track.spot(atArcLength: arc), across: (across * 100).rounded() / 100), at: slot)
         if line.handles != nil {
             // The new anchor takes the automatic arm; the others keep theirs.
@@ -279,7 +293,7 @@ extension RailShapeEditor {
                 if arc < 0 { arc += track.totalLength }
                 let index = track.sampleIndex(atArcLength: arc)
                 let sample = track.samples[index]
-                ends.append(RideArm(anchor: focus, forward: forward, world: sample.point + sample.normal * track.uncutOffset(across: across, at: index), sampleIndex: index))
+                ends.append(RideArm(anchor: focus, forward: forward, world: sample.point + sample.normal * anchorOffset(across: across, at: index), sampleIndex: index))
             }
         }
         return ends

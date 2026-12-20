@@ -122,6 +122,8 @@ import simd
         109: berbyMedoFingerprint,
         // 110: release on loss of outgoing face contact, including build 172's track.
         110: outgoingFaceFingerprint,
+        // 111: a deeper start grid (pole 0.6 back, gaps 0.55 opening 4% a slot, packed in on short laps); inside berms laid on the piece's plain width with their own width, smoother curves (0.008 resample) and a pinch more drive (x1.3, cap +5%). Wire 91.
+        111: bermsGridFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -135,11 +137,13 @@ import simd
     private static let glidePumpFingerprint = "9e0ab34baec0f311"
     private static let loadGateFingerprint = "5bf4f9463b126a82"
     private static let outgoingFaceFingerprint = "cf1f721a4f946028"
+    private static let bermsGridFingerprint = "7e0a5c44514bd122"
     private static let shorterTracksFingerprint = "979003134dfbe748"
     #else
     private static let glidePumpFingerprint = "332124c0754a0fd0"
     private static let loadGateFingerprint = "3078d8e1c4eb06c5"
     private static let outgoingFaceFingerprint = "be287c1544728f75"
+    private static let bermsGridFingerprint = "946fa3055324bbf8"
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
     #if DEBUG

@@ -405,7 +405,10 @@ extension TrackEngine {
 
         // The inside (cyan) berm is a rut down its line: see `rut`.
         if !car.railContact, let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
-            rut(&car, lane: lane, placement: placement, halfWidth: halfWidth, track: track, configuration: configuration)
+            // Its rut is as wide as the road it was laid on, not the rail
+            // beside it, so bunker teeth never pinch it.
+            let laidWidth = track.lineWidth.indices.contains(placement.sampleIndex) ? track.lineWidth[placement.sampleIndex] : halfWidth
+            rut(&car, lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track, configuration: configuration)
         }
 
         // Laps off the distance actually flown, wrapped short, so drifting
@@ -836,6 +839,13 @@ extension TrackEngine {
         car.spin *= 1 - min(1, 4 * strength * dt)
     }
 
+    /// How much harder the inside berm drives along its line than
+    /// `insideBermDrive` alone, and how far past the berms' speed cap it may
+    /// carry a ship, as a share of `burnTopSpeed` (Ian, 2026-12-20: "the
+    /// inside berm should give us a pinch more speed"). Were 1 and 0.
+    static let insideBermPinch = 1.3
+    static let insideBermCapPinch = 0.05
+
     static func rut(
         _ car: inout CarState,
         lane: (lane: Int, strength: Double, offset: Double),
@@ -895,10 +905,11 @@ extension TrackEngine {
             car.heading += error * min(1, configuration.insideBermSteer * hold * dt)
         }
 
-        // Pin it: a little drive along the line, up to the berm's cap.
-        let cap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap)
+        // Pin it: a little drive along the line, up to the berm's cap, and
+        // a pinch more than an outside berm gives (`insideBermPinch`).
+        let cap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap + Self.insideBermCapPinch)
         if car.speed < cap {
-            let boost = configuration.insideBermDrive * hold * configuration.thrustAcceleration * dt * 0.85
+            let boost = configuration.insideBermDrive * Self.insideBermPinch * hold * configuration.thrustAcceleration * dt * 0.85
             let newSpeed = min(cap, car.speed + boost)
             car.velocity *= newSpeed / car.speed
         }

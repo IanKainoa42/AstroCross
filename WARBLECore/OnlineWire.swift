@@ -152,7 +152,8 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 56: a finished counter-turn flip is held (`counterBurnHeld`) until the
     /// pilot's next fresh gas press instead of firing at once.
     /// 57: `stunSeconds` rides the laps word; bolts stun and kill head-on.
-    /// 58: the starting grid is spread further back (`gridRowSpacing` 1.0).
+    /// 58: the starting grid is spread further back (row spacing 1.0; since
+    ///     sim 111 `TrackGeometry.gridBack`).
     /// 59: counter-turn needs 270 degrees; burst 0.9 s, kick 1.2, ramps in.
     /// 60: Whoop Yard, Gate Pick and Outer Bowl join the built-ins.
     /// 61: a gear rides the pads (`PlayerInput.gear`; 0 is direct drive).
@@ -244,6 +245,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 90: a shared course's blueprint can carry bunker tooth styles, time
     /// warp bunkers, berm thickness/flare and jump takeoff/landing walls.
     /// An older peer would decode it without them and fly a different track.
+    /// 91: a drawn inside berm can carry its own width (`InsideLine.width`),
+    /// laid on the piece's plain width so bunker teeth don't bend it. An
+    /// older peer would decode it without the width and fly a different line.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }

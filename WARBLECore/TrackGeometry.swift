@@ -102,6 +102,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Where the cyan inside berm runs across the road at each sample,
     /// signed like `Placement.offset`: 0 down the middle.
     public let centerOffset: [Double]
+    /// The half width an inside berm is laid across and grabs over at each
+    /// sample: the pieces' own widths, before bunker teeth, kickers, rail
+    /// handles or pinched inside walls, so neither its line nor its rut
+    /// follows the rail's shape.
+    public let lineWidth: [Double]
     /// Every inside berm on its own, so two can run side by side: the
     /// painted one down the middle first, then each drawn line.
     /// `centerBerm`/`centerOffset` are the strongest of them at a sample.
@@ -168,6 +173,18 @@ public struct TrackGeometry: Equatable, Sendable {
     public func uncutAcross(offset: Double, at index: Int) -> Double {
         let width = offset >= 0 ? uncutLeft[index] : uncutRight[index]
         return width > 1e-9 ? max(-1, min(1, offset / width)) : 0
+    }
+
+    /// Where a spot sits across the road a drawn inside line is laid on
+    /// (`lineWidth`), -1...1.
+    public func insideLineAcross(offset: Double, at index: Int) -> Double {
+        let width = lineWidth.indices.contains(index) ? lineWidth[index] : 0
+        return width > 1e-9 ? max(-1, min(1, offset / width)) : 0
+    }
+
+    /// The offset from the centreline of a drawn inside line's `across`.
+    public func insideLineOffset(across: Double, at index: Int) -> Double {
+        across * (lineWidth.indices.contains(index) ? lineWidth[index] : 0)
     }
 
     /// The offset of a place set `across` the uncut road.
@@ -469,7 +486,15 @@ public struct TrackGeometry: Equatable, Sendable {
         var slopeFelt = bermLeft
         // Across the road, -1...1, for drawn lines; widths are known later.
         var centerAcross = bermLeft
-        let lines = blueprint.insideLines.compactMap { Self.layLine($0, arc: laidArc, length: laid.length, curve: $0.curve == true, handles: $0.handles) }
+        let laidLines = blueprint.insideLines.compactMap { line in
+            Self.layLine(line, arc: laidArc, length: laid.length, curve: line.curve == true, handles: line.handles).map { (laid: $0, width: line.width) }
+        }
+        let lines = laidLines.map(\.laid)
+        // The road a drawn line is laid across: the pieces' own widths,
+        // before bunker teeth, kickers, rail handles or pinched inside
+        // walls, so a line keeps its own shape beside them (Ian,
+        // 2026-12-20: inside berms "should definitely be independent").
+        var lineBase = Array(repeating: 0.0, count: count)
         var paintedLane = bermLeft
         var lineStrength = lines.map { _ in bermLeft }
         var lineAcross = lineStrength
@@ -478,6 +503,7 @@ public struct TrackGeometry: Equatable, Sendable {
         for (index, sample) in samples.enumerated() {
             let s = sample.arcLength / running * laid.length
             let base = Self.baseWidth(at: s, keys: keys, length: laid.length)
+            lineBase[index] = base
             var inLeft = 0.0
             var inRight = 0.0
             if let slot = laid.bounds.firstIndex(where: { s >= $0.start && s < $0.end }),
@@ -649,7 +675,7 @@ public struct TrackGeometry: Equatable, Sendable {
         var openedLeft: [Double] = []
         var openedRight: [Double] = []
         if !blueprint.rideLines.isEmpty {
-            let spare = 0.16 + Self.gridRowSpacing * Double((TrackEngine.maximumRivals + Self.gridColumns) / Self.gridColumns)
+            let spare = Self.gridBack(TrackEngine.maximumRivals) * Self.gridScale(length: running) + 0.25
             var openLeft = Array(repeating: 0.0, count: count)
             var openRight = openLeft
             for ride in blueprint.rideLines {
@@ -746,8 +772,15 @@ public struct TrackGeometry: Equatable, Sendable {
         rhythmPockets = rhythm.pockets.map {
             RhythmPocket(rhythm: $0.rhythm, pocket: $0.pocket, side: $0.side, sampleIndex: sample(atLaid: $0.at))
         }
+        // A drawn line is laid across `lineBase`, not the rails, so teeth,
+        // kickers and handles never bend it. It only gives way where a
+        // wall actually stands across it.
         func offsets(_ across: [Double]) -> [Double] {
-            (0 ..< count).map { across[$0] * (across[$0] >= 0 ? uncutLeft[$0] : uncutRight[$0]) }
+            (0 ..< count).map { index in
+                let a = across[index]
+                let want = a * lineBase[index]
+                return a >= 0 ? min(want, uncutLeft[index]) : max(want, -uncutRight[index])
+            }
         }
         self.rideStrengths = rideStrengths
         self.rideOffsets = rideOffsets
@@ -755,9 +788,13 @@ public struct TrackGeometry: Equatable, Sendable {
         rideOpenRight = openedRight
         self.uncutLeft = uncutLeft
         self.uncutRight = uncutRight
+        lineWidth = lineBase
         centerOffset = offsets(centerAcross)
         insideLanes = [InsideLane(strength: paintedLane, offset: Array(repeating: 0, count: count), thickness: insideThickness.contains(where: { $0 != 1 }) ? insideThickness : [])]
-            + zip(lineStrength, lineAcross).map { InsideLane(strength: $0, offset: offsets($1)) }
+            + zip(zip(lineStrength, lineAcross), laidLines).map { pair, line in
+                let width = line.width.map { min(TrackBlueprint.InsideLine.widthRange.upperBound, max(TrackBlueprint.InsideLine.widthRange.lowerBound, $0)) }
+                return InsideLane(strength: pair.0, offset: offsets(pair.1), thickness: width.map { Array(repeating: $0, count: count) } ?? [])
+            }
         var tosses = Self.layTosses(
             pockets: rhythm.pockets,
             rhythms: blueprint.rhythms,
@@ -1263,12 +1300,46 @@ public struct TrackGeometry: Equatable, Sendable {
         (railPoint(.left, index: 0), railPoint(.right, index: 0))
     }
 
-    /// Track units between one grid row and the next. Was 0.34 two abreast
-    /// (0.24 before the start lights); four abreast at 0.68 keeps a full
-    /// field as long as it was, with each ship a sixth of a unit clear.
-    public static let gridRowSpacing = 1.0
     /// Ships per grid row.
     public static let gridColumns = 4
+    /// Track units from the start line back to pole. Was 0.16 (Ian,
+    /// 2026-12-20: "We should start way further back").
+    public static let gridSetback = 0.6
+    /// Track units from one ship on the grid to the next one behind it, at
+    /// the front. The old grid put a ship every 0.25 (a quarter of its 1.0
+    /// row); this is 2.2 times that, so the field starts strung out
+    /// instead of crammed.
+    public static let gridGap = 0.55
+    /// How much longer each gap is than the one in front of it, as a share
+    /// of `gridGap`: the gaps open up toward the back, where the last
+    /// race's winner starts, from 2.2x the old gap at the front to 3x
+    /// behind a full field (Ian, 2026-12-20: "The winner, who should be in
+    /// the back, should have bigger gaps ... There should be 2 to 3 times
+    /// more distance between each racer").
+    public static let gridGapGrowth = 0.04
+    /// The most of a lap a full grid may take up. A short track packs the
+    /// whole grid in proportionally so the back of it never wraps round
+    /// toward the first corner.
+    public static let gridLapShare = 0.4
+
+    /// How far behind the line `slot` sits on a lap long enough not to
+    /// squeeze the grid.
+    public static func gridBack(_ slot: Int) -> Double {
+        let k = Double(max(0, slot))
+        return gridSetback + gridGap * (k + gridGapGrowth * k * (k - 1) / 2)
+    }
+
+    /// The share of the full grid spacing a lap `length` long has room for:
+    /// 1 on all but the shortest tracks.
+    static func gridScale(length: Double) -> Double {
+        let full = gridBack(TrackEngine.maximumRivals)
+        return full > 0 ? min(1, gridLapShare * length / full) : 1
+    }
+
+    /// How far behind the line `slot` sits on this track.
+    public func gridDistance(_ slot: Int) -> Double {
+        Self.gridBack(slot) * Self.gridScale(length: totalLength)
+    }
 
     public struct GridSlot: Equatable, Sendable {
         public var position: SIMD2<Double>
@@ -1276,17 +1347,16 @@ public struct TrackGeometry: Equatable, Sendable {
         public var sampleIndex: Int
     }
 
-    /// Four abreast behind the line, front row first, in echelon: each
-    /// column a quarter row behind the one to its left, so every ship has
-    /// clear road off its nose and the order off the line is never a tie.
+    /// Four abreast behind the line, front row first, in echelon: every
+    /// slot its own gap further back than the one before (`gridBack`), so
+    /// every ship has clear road off its nose and the order off the line is
+    /// never a tie.
     /// The lanes spread across most of the road (Ian, 2026-10-28: "more
     /// space to start") and pinch in where a road is narrow.
     public func gridSlot(_ slot: Int, shipRadius: Double) -> GridSlot {
         let columns = Self.gridColumns
-        let row = slot / columns
         let column = slot % columns
-        let back = 0.16 + Self.gridRowSpacing * (Double(row) + Double(column) / Double(columns))
-        let index = index(from: 0, advancing: -back)
+        let index = index(from: 0, advancing: -gridDistance(slot))
         let sample = samples[index]
         let room = max(0, minimumHalfWidth(at: index) - shipRadius - 0.012)
         // Lanes evenly across ±spread, left to right: 0.75, 0.25, -0.25, -0.75.
