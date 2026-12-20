@@ -155,7 +155,12 @@ extension TrackEngine {
         let reach = simd_length(toward)
         toward = reach > 1e-9 ? toward / reach : placement.tangent
         if glide {
-            toward = simd_normalize(toward * 0.65 + targetSample.tangent * 0.35)
+            // Carry momentum down the road through a jump. Chasing the
+            // widening lane too far sideways leaves a gliding bot pointed
+            // into the closing wall when the pocket narrows again.
+            let jump = track.jumpZone(.left, at: targetIndex) != .clear || track.jumpZone(.right, at: targetIndex) != .clear
+            let lead = jump ? 0.5 : 0.35
+            toward = simd_normalize(toward * (1 - lead) + targetSample.tangent * lead)
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         // Under the speed it wants, ask for more than that. Asking for

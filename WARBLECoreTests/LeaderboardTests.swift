@@ -15,6 +15,7 @@ import simd
             "astrocross.bestlap.oval.v2",
             "astrocross.bestlap.wedge.v2",
             "astrocross.bestlap.claw",
+            "astrocross.bestlap.berbymedo",
             "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler.v2",
             "astrocross.bestlap.command",
