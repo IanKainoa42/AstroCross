@@ -151,6 +151,7 @@ import simd
         var pace = Pace()
         var shown: [SIMD2<Double>] = []
         var inBerm: [Bool] = []
+        var hurt: [Double] = []
         while race.state.finishOrder.isEmpty, !race.state.player.wrecked, race.state.elapsed < 120 {
             pace.frames += 1
             let advance = (1 / fps) * race.state.timeScale
@@ -171,6 +172,7 @@ import simd
             let car = race.state.player
             shown.append(car.position + car.velocity * accumulator)
             inBerm.append(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration) > 0)
+            hurt.append(car.damage)
         }
         // Every tick the clock paid for was flown, none twice.
         pace.lostTicks = abs(Int(race.state.tick) - Int((gameTime / step).rounded(.down)))
@@ -178,7 +180,10 @@ import simd
             let d1 = shown[k - 1] - shown[k - 2], d2 = shown[k] - shown[k - 1]
             let length = max(simd_length(d1), simd_length(d2))
             guard length > 1e-6 else { continue }
-            if simd_dot(d1, d2) < 0 { pace.backwards += 1 }
+            // A real hit (the hull took damage across these frames) can
+            // throw the ship back; that is the flight, not the frame pacing.
+            let hit = hurt[k] > hurt[k - 2]
+            if simd_dot(d1, d2) < 0, !hit { pace.backwards += 1 }
             let jerk = simd_length(d2 - d1) / length
             if jerk > 0.25 { pace.hitches += 1; if inBerm[k] { pace.bermHitches += 1 } }
         }

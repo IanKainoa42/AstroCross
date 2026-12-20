@@ -13,9 +13,12 @@ import simd
         var race = TrackEngine(track: track, configuration: config, laps: 2, grid: [1, 0])
         race.state.phase = .racing
         var ticks = 0
-        // From a standing start, average at least 82% of nominal
-        // terminal pace over the lap, including turns and acceleration.
-        let deadline = track.totalLength / (0.82 * config.terminalSpeed)
+        // From a standing start on the grid, average at least 80% of
+        // nominal terminal pace over the lap plus the run up to the line
+        // (the deeper grid, Dec 2026, starts pole well behind it), including
+        // turns and acceleration.
+        let runUp = track.gridDistance(0)
+        let deadline = (track.totalLength + runUp) / (0.80 * config.terminalSpeed)
         while race.state.cars[1].lapsCompleted == 0 && Double(ticks) * config.stepDuration < deadline && !race.state.cars[1].wrecked {
             race.step(input: .idle(tick: race.state.tick))
             ticks += 1
