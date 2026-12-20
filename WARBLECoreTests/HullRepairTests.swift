@@ -134,6 +134,11 @@ import Testing
                 arms: &arms, weaponsCold: false, field: engine.state.cars)
             engine.step(input: input)
             ship = stepped.car
+            // The pace pilot can clip a hazard every lap and, from 60% down,
+            // wreck late in the run (the deeper grid, Dec 2026, shifted its
+            // line on oval). A wreck is the host's to resolve, outside
+            // stepShip, so parity is checked up to it.
+            if engine.state.cars[0].wrecked { break }
             #expect(ship == engine.state.cars[0], "the guest's hull left the host's at tick \(tick)")
             if ship != engine.state.cars[0] { return }
             if ship.lapsCompleted >= 1 { mended = true }
