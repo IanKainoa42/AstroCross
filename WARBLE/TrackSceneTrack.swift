@@ -65,6 +65,7 @@ extension TrackScene {
         chunkBounds = []
         chunkShown = []
         ships = []
+        resetEngineSmoke()
 
         let deformation = snapshot?.deformation ?? RailDeformation(sampleCount: track.samples.count)
         buildDeformation = deformation
