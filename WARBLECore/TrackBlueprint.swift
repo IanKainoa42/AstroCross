@@ -639,6 +639,15 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// stock -- an outside berm's face runs full thickness to its ends,
         /// an inside berm swells over 47% each way.
         public var flare: Double?
+        /// The flat top deck's width, as the Hold slider's share (0...1.5;
+        /// 1.5 = the widest deck, `TrackEngine.bermDeckMaxRadii` ship radii
+        /// of ship-centre travel in from the rail's limit). Nil on a berm
+        /// saved before decks: no deck, the curved ramp runs to the lip.
+        public var deck: Double?
+        /// Whether this berm's rail pulls a ship riding it in (binary).
+        /// Nil on a berm saved before the toggle: its old Hold still scales
+        /// the pull, as it always did.
+        public var pull: Bool?
 
         public init(
             side: RailSide,
@@ -651,8 +660,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             squish: Double? = nil,
             slope: Double? = nil,
             bowl: Double? = nil,
-            flare: Double? = nil
+            flare: Double? = nil,
+            deck: Double? = nil,
+            pull: Bool? = nil
         ) {
+            self.deck = deck
+            self.pull = pull
             self.flare = flare
             self.side = side
             self.from = from
@@ -679,6 +692,13 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var feltSquish: Double { squish ?? 0 }
         /// Bowl steepness for physics, 1 = the race tuning's stock slope.
         public var feltSlope: Double { slope ?? 1 }
+        /// The Hold slider's deck share, 0 (no deck) ... 1.5 (widest).
+        public var feltDeck: Double { min(1.5, max(0, (deck ?? 0).isFinite ? (deck ?? 0) : 0)) }
+        /// Rail pull for physics: 1 or 0 once the toggle is set; before
+        /// that, the old per-berm Hold scale.
+        public var feltPull: Double { pull.map { $0 ? 1 : 0 } ?? feltHold }
+        /// Whether the rail pulls, for the builder's toggle.
+        public var pullOn: Bool { feltPull > 0 }
 
         /// The way a slope pulls, in degrees (see `angle`).
         public var pullAngle: Double { angle ?? (side == .left ? 90 : -90) }

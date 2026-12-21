@@ -39,6 +39,7 @@ import Testing
         90: "6d03d2fc58f35a16",
         // 91: a drawn inside berm may carry its own width (blueprint only; fixtures unchanged).
         91: "6d03d2fc58f35a16",
+        92: "6d03d2fc58f35a16",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -55,6 +56,7 @@ import Testing
         89: "aff931b06674e1e5",
         90: "aff931b06674e1e5",
         91: "aff931b06674e1e5",
+        92: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -75,6 +77,8 @@ import Testing
         90: "509fcb51b05ef377",
         // 91: same fixtures as 90; the bump keeps builds that can't read an inside berm's width apart.
         91: "509fcb51b05ef377",
+        // 92: same fixtures as 91; the bump keeps builds that can't read a berm's top deck or rail pull apart.
+        92: "509fcb51b05ef377",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

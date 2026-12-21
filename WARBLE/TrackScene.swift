@@ -89,6 +89,13 @@ final class TrackScene: SKScene {
     let trackLayer = SKNode()
     let actorLayer = SKNode()
     let effectLayer = SKNode()
+    /// Engine launch smoke, between the track (0) and the ships (20), so
+    /// hulls and flames draw over it (TrackSceneEngineSmoke.swift).
+    let engineSmokeLayer = SKNode()
+    var engineSmokeNodes: [SKSpriteNode] = []
+    var engineSmokePuffs: [EngineSmokePuff] = []
+    var engineSmokeNext = 0
+    var engineSmokeShips: [EngineSmokeShip] = []
     /// Slow motion (`TrackSceneSlowMotion.swift`).
     var slowDepth = 0.0
     /// How slow this pilot's own road feels (`LocalClock`), client-side only.
@@ -660,6 +667,7 @@ final class TrackScene: SKScene {
         chunkBounds = []
         chunkShown = []
         ships = []
+        resetEngineSmoke()
         heatPool = []
         kickerFlashes = []
         ghosts = []
@@ -696,6 +704,7 @@ final class TrackScene: SKScene {
         effectLayer.addChild(impactMeter)
         pullArrow.isHidden = true
         effectLayer.addChild(pullArrow)
+        resetEngineSmoke()
         snapshot = state
     }
 
@@ -1024,6 +1033,7 @@ final class TrackScene: SKScene {
         }
         if let pilot = snapshot.cars.first { showPull(under: pilot) }
         phases?.end()
+        updateEngineSmoke(dt: dt, snapshot: snapshot)
         updateShake(dt: dt)
     }
 

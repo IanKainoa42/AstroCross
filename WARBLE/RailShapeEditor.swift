@@ -666,7 +666,13 @@ struct RailShapeEditor: View {
             slider("Flare", value: Binding(get: { live()?.flare ?? 0 }, set: { value in update { $0.flare = value < 0.01 ? nil : (value * 100).rounded() / 100 } }), in: 0 ... 0.5, format: "%.0f%%", scale: 100)
             Text("Flare: how gradually the berm forms from each end. 0% runs full thickness to its ends; 50% swells all the way to the middle.")
                 .foregroundStyle(.white.opacity(0.55)).font(.caption2)
-            slider("Hold", value: Binding(get: { live()?.feltHold ?? 1 }, set: { value in update { $0.hold = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
+            slider("Hold", value: Binding(get: { live()?.feltDeck ?? 0 }, set: { value in update { $0.deck = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
+            Text("Hold is the flat top deck: how far the flat platform reaches in from the rail. 0% is no deck; 150% is half a ship diameter wide, so a ship slots into the square corner against the rail.")
+                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
+            Toggle("Rail pull", isOn: Binding(get: { live()?.pullOn ?? true }, set: { on in update { $0.pull = on } }))
+                .font(.system(size: 11, weight: .semibold))
+                .toggleStyle(.switch)
+                .tint(.mint)
             if (live()?.feltSlope ?? 1) == 0 || configuration.bermBowlSlope == 0 {
                 slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
                 Text("Amber teeth spring you back when you hit this flat rail.")
@@ -676,8 +682,8 @@ struct RailShapeEditor: View {
                     .foregroundStyle(.orange).font(.caption2)
             }
             Text(configuration.bermHold > 0
-                 ? "The mint-edged ledge is Hold: the thicker it is, the harder it pulls you toward the lip. Steer away to release."
-                 : "Lip pull is off in this mode. The mint-edged ledge shows Hold's grip on contact.")
+                 ? "Rail pull on: the rail pulls a ship riding it in toward the lip. Steer away to release. The mint line on the rail marks a flat top deck."
+                 : "Lip pull is off in this mode. Rail pull only acts on contact grip here.")
                 .foregroundStyle(Color.mint).font(.caption2)
             Button(role: .destructive) {
                 blueprint.berms.remove(at: index)

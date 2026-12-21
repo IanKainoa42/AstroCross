@@ -248,6 +248,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 91: a drawn inside berm can carry its own width (`InsideLine.width`),
     /// laid on the piece's plain width so bunker teeth don't bend it. An
     /// older peer would decode it without the width and fly a different line.
+    /// 92: a berm can carry a flat top deck (`BermStretch.deck`, the builder's
+    /// Hold) and a binary rail pull (`BermStretch.pull`). An older peer
+    /// would decode it without them and fly a different berm.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
