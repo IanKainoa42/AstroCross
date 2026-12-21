@@ -1628,13 +1628,21 @@ extension TrackScene {
         /// The berm's end fade at the guide's start and end.
         var fade: CGFloat = 1
         var fadeEnd: CGFloat = 1
+        /// The flat top deck's inner edge (where the curved ramp meets
+        /// the deck) and the outer rail, at the guide's start and end.
+        var deckInner: CGPoint = .zero
+        var deckInnerEnd: CGPoint = .zero
+        var rail: CGPoint = .zero
+        var railEnd: CGPoint = .zero
+        /// Flat top deck width, ship-centre travel in from the limit; 0 none.
+        var deck: CGFloat = 0
     }
 
     nonisolated static func lipGuides(track: TrackGeometry, configuration c: TrackConfiguration,
                                      deformation: RailDeformation?, range: Range<Int>, unit: CGFloat) -> [LipGuide] {
         var guides: [LipGuide] = []
         for side in RailSide.allCases {
-            func section(_ i: Int) -> (lip: CGPoint, inner: CGPoint, soft: CGFloat, hold: CGFloat, flat: Bool)? {
+            func section(_ i: Int) -> (lip: CGPoint, inner: CGPoint, soft: CGFloat, hold: CGFloat, flat: Bool, deckInner: CGPoint, rail: CGPoint, deck: CGFloat)? {
                 let amount = track.berm(side, at: i)
                 guard amount > 0, track.jumpZone(side, at: i) == .clear, !track.rideOpens(side, at: i) else { return nil }
                 let face = TrackEngine.bowlProfile(side: side, index: i, track: track, configuration: c, deformation: deformation)
@@ -1646,7 +1654,8 @@ extension TrackScene {
                     ? TrackEngine.bermAssist(side: side, index: i, track: track, configuration: c)
                     : Double(Self.ledgeStockHold) * min(1, amount) * max(0, track.bermHoldScale(side, at: i))
                 let soft = min(1, amount) * (face == nil ? track.bermSquish(side, at: i) : c.bermSquish)
-                guard soft > 0 || hold > 0 else { return nil }
+                let deck = CGFloat(face?.deck ?? 0)
+                guard soft > 0 || hold > 0 || deck > 0 else { return nil }
                 let sample = track.samples[i]
                 let limit = track.halfWidth(side, index: i, deformation: deformation) - c.shipRadius
                 let inner = face.map { max($0.visibleFoot, $0.foot + $0.depth * TrackEngine.squishStart(c)) }
@@ -1655,7 +1664,9 @@ extension TrackScene {
                     let p = sample.point + sample.normal * (offset * side.sign)
                     return CGPoint(x: p.x * unit, y: p.y * unit)
                 }
-                return (point(limit), point(inner), CGFloat(soft), CGFloat(hold), face == nil)
+                let deckInner = limit - Double(deck)
+                return (point(limit), point(inner), CGFloat(soft), CGFloat(hold), face == nil,
+                        point(deckInner), point(limit + c.shipRadius), deck)
             }
             guard let first = range.first else { continue }
             let fades = BermQuarterPipe.endFades(range: range.lowerBound ..< range.upperBound + 1, count: track.samples.count,
@@ -1669,7 +1680,9 @@ extension TrackScene {
                 let rib = floor(start / 0.09) != floor((start + track.segmentLength[i]) / 0.09)
                 guides.append(LipGuide(tier: track.tier(i), lip: a.lip, end: b.lip, inner: a.inner, innerEnd: b.inner,
                                        softness: a.soft, hold: a.hold, rib: rib, flat: a.flat,
-                                       fade: CGFloat(fades[i - first]), fadeEnd: CGFloat(fades[i - first + 1])))
+                                       fade: CGFloat(fades[i - first]), fadeEnd: CGFloat(fades[i - first + 1]),
+                                       deckInner: a.deckInner, deckInnerEnd: b.deckInner, rail: a.rail, railEnd: b.rail,
+                                       deck: min(a.deck, b.deck)))
             }
         }
         return guides
@@ -1692,6 +1705,7 @@ extension TrackScene {
         }
         func mid(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
         var mint: [(a: CGPoint, b: CGPoint, width: CGFloat, fade: CGFloat)] = []
+        var railMint: [(a: CGPoint, b: CGPoint, width: CGFloat, fade: CGFloat)] = []
         defer {
             // Butt ends: the segments meet end to end, and round caps would
             // bead where the ledge fades in and out.
@@ -1706,95 +1720,75 @@ extension TrackScene {
                 context.setLineWidth(segment.width)
                 context.strokeLineSegments(between: [segment.a, segment.b])
             }
+            for segment in railMint {
+                context.setStrokeColor(red: 0, green: 0, blue: 0, alpha: 0.55 * segment.fade)
+                context.setLineWidth(segment.width + 1.5)
+                context.strokeLineSegments(between: [segment.a, segment.b])
+            }
+            for segment in railMint {
+                context.setStrokeColor(red: 0.33, green: 1, blue: 0.74, alpha: segment.fade)
+                context.setLineWidth(segment.width)
+                context.strokeLineSegments(between: [segment.a, segment.b])
+            }
         }
         for g in wall.guides {
             let soft = min(1, g.softness).squareRoot()
             // The berm's front and back ease in from the road.
             let fade = (g.fade + g.fadeEnd) / 2
             guard fade > 0.002 else { continue }
-            let inner = mid(g.inner, g.innerEnd), lip = mid(g.lip, g.end)
+            let inner = mid(g.inner, g.innerEnd)
+            // With a flat top deck the cushion ends at the deck's inner
+            // edge, where the curved ramp meets the deck.
+            let decked = g.deck > 0
+            let top = decked ? g.deckInner : g.lip
+            let topEnd = decked ? g.deckInnerEnd : g.end
+            let topMid = mid(top, topEnd)
             if soft > 0 {
                 // A cushion has transverse ribs. A flat spring has separate
                 // teeth instead of a continuous soft face. Both come up out
                 // of the face toward the lip instead of starting at a line.
                 if !g.flat, let wash = rising(1, 0.53, 0.08, 0.32 * soft * fade) {
                     context.saveGState()
-                    context.addLines(between: [g.lip, g.end, g.innerEnd, g.inner])
+                    context.addLines(between: [top, topEnd, g.innerEnd, g.inner])
                     context.closePath()
                     context.clip()
-                    context.drawLinearGradient(wash, start: inner, end: lip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.drawLinearGradient(wash, start: inner, end: topMid, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
                     context.restoreGState()
                 }
                 if g.rib, let ink = rising(1, 0.72, 0.24, (0.32 + 0.65 * soft) * fade) {
                     context.saveGState()
                     context.setLineWidth(max(0.8, radius * (0.1 + 0.22 * soft)))
                     context.move(to: g.inner)
-                    context.addLine(to: g.lip)
+                    context.addLine(to: top)
                     context.replacePathWithStrokedPath()
                     context.clip()
-                    context.drawLinearGradient(ink, start: g.inner, end: g.lip, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.drawLinearGradient(ink, start: g.inner, end: topMid, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
                     context.restoreGState()
                 }
             }
-            if g.hold > 0 {
-                // Hold is a flat ledge along the side of the rail that a
-                // ship locks into. How thick the ledge is, how far it
-                // reaches in from the lip across the track, follows the
-                // hold: stock hold (stretch Hold 100%) is one ship radius
-                // thick, and it grows or shrinks in proportion, up to three
-                // radii. Its top is nearly flat, tipped a little down away
-                // from the wall, so it reads as a shelf, not a groove: lit
-                // along the wall, easing darker toward the road, with a
-                // shaded front and a mint lip line where it drops to the
-                // road. Only the look changes; the hold itself is untouched.
-                // Never thinner than about a third of a radius, so a low
-                // hold still reads as a ledge with a mint lip.
-                let thickness = radius * min(3, max(0.35, g.hold / Self.ledgeStockHold))
-                let dx = g.end.x - g.lip.x, dy = g.end.y - g.lip.y
-                let length = hypot(dx, dy)
-                guard length > 0, thickness > 0.05 else { continue }
-                let sign: CGFloat = dx * (g.inner.y - g.lip.y) - dy * (g.inner.x - g.lip.x) > 0 ? 1 : -1
-                func offset(_ p: CGPoint, _ d: CGFloat) -> CGPoint {
-                    let k = sign * d / length
-                    return CGPoint(x: p.x - dy * k, y: p.y + dx * k)
-                }
-                let a = offset(g.lip, thickness), b = offset(g.end, thickness)
-                let lipMid = lip
-                let edgeMid = mid(a, b)
-                // Slight slope away from the wall: brightest at the wall,
-                // a little darker at the inner lip.
-                let shelf: [CGFloat] = [
-                    0.60, 0.66, 0.68, 0.92 * fade,
-                    0.50, 0.56, 0.59, 0.90 * fade,
-                    0.40, 0.46, 0.50, 0.88 * fade,
+            if decked {
+                // The flat top deck: a level band from the fixed outer
+                // rail (the coping) in to the deck's inner edge, where the
+                // curved ramp meets it square. Flat across, so it is lit
+                // evenly, a touch brighter toward the rail, with a crisp
+                // lip line at the inner edge.
+                let deck: [CGFloat] = [
+                    0.66, 0.71, 0.73, 0.95 * fade,
+                    0.62, 0.67, 0.70, 0.95 * fade,
+                    0.57, 0.62, 0.65, 0.95 * fade,
                 ]
-                if let top = CGGradient(colorSpace: space, colorComponents: shelf, locations: [0, 0.55, 1], count: 3) {
+                if let topFill = CGGradient(colorSpace: space, colorComponents: deck, locations: [0, 0.5, 1], count: 3) {
                     context.saveGState()
-                    context.addLines(between: [g.lip, g.end, b, a])
+                    context.addLines(between: [g.rail, g.railEnd, g.deckInnerEnd, g.deckInner])
                     context.closePath()
                     context.clip()
-                    context.drawLinearGradient(top, start: lipMid, end: edgeMid, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    context.drawLinearGradient(topFill, start: mid(g.rail, g.railEnd), end: topMid, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
                     context.restoreGState()
                 }
-                // The ledge's front: a shaded face just inside the lip line,
-                // so the shelf stands a little above the road.
-                let drop = min(thickness * 0.35, max(1.2, radius * 0.28))
-                let fa = offset(g.lip, thickness + drop), fb = offset(g.end, thickness + drop)
-                let front: [CGFloat] = [0.0, 0.0, 0.0, 0.55 * fade, 0.0, 0.0, 0.0, 0]
-                if let shade = CGGradient(colorSpace: space, colorComponents: front, locations: [0, 1], count: 2) {
-                    context.saveGState()
-                    context.addLines(between: [a, b, fb, fa])
-                    context.closePath()
-                    context.clip()
-                    context.drawLinearGradient(shade, start: edgeMid, end: mid(fa, fb), options: [])
-                    context.restoreGState()
-                }
-                // Mint lip of the ledge, clearly visible at race zoom, over
-                // a dark keyline so it stands off the amber ribs and the
-                // pale shelf alike. Never wider than most of the ledge, so a
-                // thin low-hold ledge still shows its top. Stroked after
-                // every guide, keylines first, so the line runs unbroken.
-                mint.append((a, b, max(2, min(max(2, radius * 0.4), thickness * 0.7)), fade))
+                // Crisp lip where the deck drops to the curved ramp.
+                mint.append((g.deckInner, g.deckInnerEnd, max(1.5, radius * 0.22), fade))
+                // The fixed coping line on the outer rail.
+                railMint.append((g.rail, g.railEnd, max(2, radius * 0.3), fade))
             }
         }
     }
@@ -1927,12 +1921,14 @@ extension TrackScene {
             let a = quad.footA, b = quad.footB, c = quad.railB, d = quad.railA
             let liftA = quad.a.climbWork(at: 1) / wall.gravity
             let liftB = quad.b.climbWork(at: 1) / wall.gravity
-            let widthA = quad.a.foot + quad.a.depth + wall.radius - quad.a.visibleFoot
-            let widthB = quad.b.foot + quad.b.depth + wall.radius - quad.b.visibleFoot
+            // foot + depth is the top of the curve: the rail's limit, or
+            // the flat top deck's inner edge when the berm has a deck.
+            let widthA = quad.a.foot + quad.a.depth + quad.a.deck + wall.radius - quad.a.visibleFoot
+            let widthB = quad.b.foot + quad.b.depth + quad.b.deck + wall.radius - quad.b.visibleFoot
             // Distance over the curved surface from the foot, at both cross
             // sections, for laying the hatch at equal steps on the bowl
             // itself: wide on the near-flat transition, packed at the lip.
-            let reachA = quad.a.depth + wall.radius, reachB = quad.b.depth + wall.radius
+            let reachA = quad.a.depth + quad.a.deck + wall.radius, reachB = quad.b.depth + quad.b.deck + wall.radius
             let surfaceA = BermQuarterPipe.surfaceTable(lipGrade: quad.a.lipPull / wall.gravity * wall.contourScale,
                                                         exponent: quad.a.exponent, depth: quad.a.depth, reach: reachA)
             let surfaceB = BermQuarterPipe.surfaceTable(lipGrade: quad.b.lipPull / wall.gravity * wall.contourScale,
@@ -1990,12 +1986,16 @@ extension TrackScene {
                         // radius before the rail. Keep the rolled rim lit.
                         let width = widthA + (widthB - widthA) * s
                         let depth = quad.a.depth + (quad.b.depth - quad.a.depth) * s
-                        let distance = depth + wall.radius - (1 - u) * width
+                        let deckWidth = quad.a.deck + (quad.b.deck - quad.a.deck) * s
+                        let distance = depth + deckWidth + wall.radius - (1 - u) * width
                         let height = clamp01(distance / depth)
+                        // On a flat top deck the surface past the curve's
+                        // top is level, out to the rail.
+                        let onDeck = deckWidth > 0 && distance > depth
                         let surface = quad.a.surface(toward: quad.b, fraction: s, height: height)
-                        let grade = surface.pull / wall.gravity
+                        let grade = onDeck ? 0 : surface.pull / wall.gravity
                         let normalZ = 1 / (1 + grade * grade).squareRoot()
-                        let diffuse = (0.72 + 0.69 * facing * grade) * normalZ
+                        let diffuse = onDeck ? 0.9 : (0.72 + 0.69 * facing * grade) * normalZ
                         let steep = grade * normalZ
                         let light = Float(clamp01(0.38 * steep + 0.85 * (diffuse - 0.72)))
                         var colour = wall.foot + (wall.lip - wall.foot) * light

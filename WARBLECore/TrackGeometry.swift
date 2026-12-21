@@ -75,6 +75,10 @@ public struct TrackGeometry: Equatable, Sendable {
     /// is scaled by it, so a flared berm grows out of the rail.
     public let bermFormLeft: [Double]
     public let bermFormRight: [Double]
+    /// Builder-set flat top deck (the Hold slider's share, 0...1.5) on
+    /// painted berms, per sample; 0 or below where there is no deck.
+    public let bermDeckLeft: [Double]
+    public let bermDeckRight: [Double]
     /// Cross-road bank strength of each outside berm.
     public let bermBank: [Double]
     /// Raised center berm ridge strength along the inside line of corners.
@@ -478,6 +482,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermBowlRight = bermHoldLeft
         var bermFormLeft = Array(repeating: 1.0, count: count)
         var bermFormRight = bermFormLeft
+        var bermDeckLeft = bermLeft
+        var bermDeckRight = bermLeft
         var insideThickness = bermFormLeft
         var bermBank = bermLeft
         var centerBerm = bermLeft
@@ -533,6 +539,7 @@ public struct TrackGeometry: Equatable, Sendable {
                         bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * max(0, run.squish))
                         bermSlopeLeft[index] = max(bermSlopeLeft[index], run.slope)
                         bermBowlLeft[index] = max(bermBowlLeft[index], run.bowl)
+                        bermDeckLeft[index] = max(bermDeckLeft[index], run.deck)
                     }
                 } else {
                     bermRight[index] = max(bermRight[index], felt.strength)
@@ -541,6 +548,7 @@ public struct TrackGeometry: Equatable, Sendable {
                         bermSquishRight[index] = max(bermSquishRight[index], felt.strength * max(0, run.squish))
                         bermSlopeRight[index] = max(bermSlopeRight[index], run.slope)
                         bermBowlRight[index] = max(bermBowlRight[index], run.bowl)
+                        bermDeckRight[index] = max(bermDeckRight[index], run.deck)
                     }
                 }
                 if insideRuns == nil {
@@ -833,6 +841,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermBowlRight = bermBowlRight
         self.bermFormLeft = bermFormLeft
         self.bermFormRight = bermFormRight
+        self.bermDeckLeft = bermDeckLeft
+        self.bermDeckRight = bermDeckRight
         self.bermBank = bermBank
         self.centerBerm = centerBerm
         rideCutouts = ridden.cutouts

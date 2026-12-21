@@ -190,6 +190,14 @@ extension TrackGeometry {
         return values[index]
     }
 
+    /// A painted berm's flat top deck share (the Hold slider, 0...1.5) at
+    /// a sample; 0 where there is no deck.
+    public func bermDeck(_ side: RailSide, at index: Int) -> Double {
+        let values = side == .left ? bermDeckLeft : bermDeckRight
+        guard values.indices.contains(index), berm(side, at: index) > 0 else { return 0 }
+        return max(0, values[index])
+    }
+
     /// A painted berm's bowl width share at a sample, nil for the tuning's.
     public func bermBowlWidth(_ side: RailSide, at index: Int) -> Double? {
         let values = side == .left ? bermBowlLeft : bermBowlRight
@@ -569,6 +577,8 @@ extension TrackGeometry {
         var bowl = -1.0
         /// Share of the run each end takes to form; zero is stock.
         var flare = 0.0
+        /// Top deck share (the Hold slider), 0 = no deck.
+        var deck = 0.0
         /// All the way round.
         var ring = false
     }
@@ -586,7 +596,7 @@ extension TrackGeometry {
                 if start >= length { start -= length }
                 if end >= length { end -= length }
                 if end <= start { end += length }
-                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltHold, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1, flare: max(0, min(0.5, stretch.flare ?? 0)))
+                return BermRun(side: side, start: start, end: end, depth: stretch.depth, hold: stretch.feltPull, squish: stretch.feltSquish, slope: max(0, stretch.feltSlope), bowl: stretch.bowl ?? -1, flare: max(0, min(0.5, stretch.flare ?? 0)), deck: stretch.feltDeck)
             }
             spans.sort { $0.start < $1.start }
             var merged: [BermRun] = []
@@ -599,6 +609,7 @@ extension TrackGeometry {
                     last.slope = max(last.slope, span.slope)
                     last.bowl = max(last.bowl, span.bowl)
                     last.flare = max(last.flare, span.flare)
+                    last.deck = max(last.deck, span.deck)
                     merged[merged.count - 1] = last
                 } else {
                     merged.append(span)
@@ -613,6 +624,7 @@ extension TrackGeometry {
                 merged[merged.count - 1].slope = max(last.slope, first.slope)
                 merged[merged.count - 1].bowl = max(last.bowl, first.bowl)
                 merged[merged.count - 1].flare = max(last.flare, first.flare)
+                merged[merged.count - 1].deck = max(last.deck, first.deck)
                 merged.removeFirst()
             }
             for index in merged.indices where merged[index].end - merged[index].start >= length - bermJoin {

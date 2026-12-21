@@ -481,7 +481,23 @@ extension TrackEngine {
     /// slope, foot (offset from the centre on this side where the face
     /// starts; negative is past the centreline), depth, berm, and the stock
     /// depth (bermBowlStockWidth of the half width) the lip's push is sized on.
-    typealias BowlFace = (slope: Double, foot: Double, depth: Double, berm: Double, stock: Double)
+    typealias BowlFace = (slope: Double, foot: Double, depth: Double, berm: Double, stock: Double, deck: Double)
+
+    /// The widest flat top deck, in ship radii of ship-centre travel in
+    /// from the rail's limit (`limit` = rail - shipRadius): at Hold 150%
+    /// the deck is half a ship diameter (one ship radius) wide.
+    /// Hold 100% is two thirds of that.
+    public static let bermDeckMaxRadii = 1.0
+    /// The Hold slider's top.
+    public static let bermDeckMaxHold = 1.5
+
+    /// A berm's flat top deck width at a sample, in track units of
+    /// ship-centre travel in from `limit`: 0 at Hold 0, growing in
+    /// proportion to `bermDeckMaxRadii` ship radii at Hold 150%.
+    public static func bermDeckWidth(side: RailSide, index: Int, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        let share = min(bermDeckMaxHold, track.bermDeck(side, at: index)) / bermDeckMaxHold
+        return share * bermDeckMaxRadii * configuration.shipRadius
+    }
 
     static func bowlFace(
         side: RailSide,
@@ -502,9 +518,23 @@ extension TrackEngine {
         // Past the centreline it may reach as far as the other rail's limit.
         let across = limit + (side == .left ? track.rightWidth[index] : track.leftWidth[index]) - configuration.shipRadius
         // A flared berm's face grows out of the rail toward its middle.
-        let depth = max(configuration.shipRadius, min(max(limit, reach ?? across), share * width * track.bermForm(side, at: index)))
+        var depth = max(configuration.shipRadius, min(max(limit, reach ?? across), share * width * track.bermForm(side, at: index)))
         let stock = max(configuration.shipRadius, min(limit, TrackConfiguration.bermBowlStockWidth * width))
-        return (slope, limit - depth, depth, min(1, b), stock)
+        // A flat top deck (Hold) lies in from the rail's limit: the curved
+        // face keeps its depth and shifts in by the deck's width, never
+        // past where it could already reach, so it ends at the deck's
+        // inner edge, `limit - deck`.
+        let deck = min(bermDeckWidth(side: side, index: index, track: track, configuration: configuration), max(0, limit))
+        var foot = limit - depth
+        if deck > 0 {
+            // Shift the curve in by the deck, but never past where the
+            // face could already reach; then it runs from its foot up to
+            // the deck's inner edge.
+            let floor = limit - max(limit, reach ?? across)
+            foot = max(floor, foot - deck)
+            depth = max(1e-6, (limit - deck) - foot)
+        }
+        return (slope, foot, depth, min(1, b), stock, deck)
     }
 
     /// A cross section of the static climb. Work per unit mass is a
@@ -516,6 +546,8 @@ extension TrackEngine {
         public let lipPull: Double
         public let exponent: Double
         public let visibleFoot: Double
+        /// The flat top deck's width in from the rail's limit (0: none).
+        public let deck: Double
 
         fileprivate static func pull(lip: Double, height: Double, exponent: Double) -> Double {
             lip * pow(height, exponent)
@@ -554,7 +586,7 @@ extension TrackEngine {
         }
         if track.jumpZone(other, at: index) != .clear { start = max(0, start) }
         return BowlProfile(foot: face.foot, depth: face.depth, lipPull: lipPull(face, configuration: configuration),
-                           exponent: curve(configuration), visibleFoot: start)
+                           exponent: curve(configuration), visibleFoot: start, deck: face.deck)
     }
 
     /// The face a ship at this offset rides: of the two sides' faces that
@@ -565,16 +597,19 @@ extension TrackEngine {
         track: TrackGeometry,
         configuration: TrackConfiguration,
         width: (RailSide) -> Double
-    ) -> (side: RailSide, width: Double, limit: Double, reach: Double, height: Double)? {
-        var best: (side: RailSide, width: Double, limit: Double, reach: Double, height: Double)?
+    ) -> (side: RailSide, width: Double, limit: Double, reach: Double, height: Double, onDeck: Bool)? {
+        var best: (side: RailSide, width: Double, limit: Double, reach: Double, height: Double, onDeck: Bool)?
         for side in [RailSide.left, .right] {
             let here = width(side)
             let limit = here - configuration.shipRadius
             let reach = here + width(side == .left ? .right : .left) - 2 * configuration.shipRadius
             guard let face = bowlFace(side: side, index: index, width: here, limit: limit, reach: reach, track: track, configuration: configuration) else { continue }
-            let height = (side.sign * offset - face.foot) / face.depth
+            var height = (side.sign * offset - face.foot) / face.depth
+            // On the flat deck the ship rides the top, level.
+            let onDeck = face.deck > 0 && side.sign * offset >= limit - face.deck
+            if onDeck { height = max(height, 1) }
             guard height > 0 else { continue }
-            if best == nil || height > best!.height { best = (side, here, limit, reach, min(1, height)) }
+            if best == nil || height > best!.height { best = (side, here, limit, reach, min(1, height), onDeck) }
         }
         return best
     }
@@ -680,6 +715,8 @@ extension TrackEngine {
         guard track.jumpZone(car.railOffset >= 0 ? .left : .right, at: index) == .clear,
               let riding = ridingBowl(offset: car.railOffset, index: index, track: track, configuration: configuration,
                                       width: { track.halfWidth($0, index: index, deformation: deformation) }) else { return 0 }
+        // The flat top deck is level: nothing squashes a ship there.
+        guard !riding.onDeck else { return 0 }
         let height = riding.height
         let side = riding.side
         let soft = squishDepth(height: height, berm: min(1, track.berm(side, at: index)), configuration: configuration)
@@ -728,6 +765,10 @@ extension TrackEngine {
         guard !car.wrecked,
               let face = bowlFace(side: side, index: placement.sampleIndex, width: width, limit: limit, reach: reach, track: track, configuration: configuration)
         else { return false }
+        // On the flat top deck the face is level: no pull down, no squish,
+        // so a ship that crests the curve rides flat into the corner
+        // against the rail. The curve meets the deck at full lip grade.
+        if face.deck > 0, side.sign * placement.offset >= limit - face.deck { return true }
         let height = min(1, max(0, (side.sign * placement.offset - face.foot) / face.depth))
         guard height > 0 else { return true }
         let lip = lipPull(face, configuration: configuration)
