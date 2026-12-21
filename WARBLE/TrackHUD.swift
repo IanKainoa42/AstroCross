@@ -496,3 +496,53 @@ struct LaunchCallout: View {
         }
     }
 }
+
+/// The pilot's fuel tank, shown only while Limited fuel is on: a crisp
+/// horizontal bar with a FUEL label and a percent readout. Cyan when full,
+/// green through the middle, amber under 45%, and pulsing red under 20%.
+struct FuelGauge: View {
+    let fuel: Double
+    @State private var pulse = false
+
+    var body: some View {
+        let level = max(0, min(1, fuel))
+        let low = level < 0.2
+        let color: Color = level <= 0 ? .red : low ? .red : level < 0.45 ? .orange : level < 0.75 ? .green : .cyan
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(level <= 0 ? "FUEL EMPTY" : "FUEL")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .tracking(1.2)
+                Spacer(minLength: 0)
+                Text("\(Int((level * 100).rounded()))%")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(low ? color : .white.opacity(0.9))
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.black.opacity(0.55))
+                    Capsule()
+                        .fill(LinearGradient(colors: [color.opacity(0.75), color], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(level > 0 ? 6 : 0, geo.size.width * level))
+                        .shadow(color: color.opacity(0.8), radius: low ? 6 : 3)
+                    Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1)
+                }
+            }
+            .frame(height: 8)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .frame(width: 132)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.black.opacity(0.35)))
+        .opacity(low ? (pulse ? 0.55 : 1) : 1)
+        .animation(low ? .easeInOut(duration: 0.45).repeatForever(autoreverses: true) : .easeOut(duration: 0.2), value: pulse)
+        .animation(.linear(duration: 0.1), value: level)
+        .onAppear { pulse = low }
+        .onChange(of: low) { _, now in pulse = now }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Fuel")
+        .accessibilityValue("\(Int((level * 100).rounded())) percent")
+        .accessibilityIdentifier("fuel-gauge")
+    }
+}

@@ -78,7 +78,7 @@ struct BotWeaponPlan: Sendable {
             held = since
             let roll = (Int(since / c.configuration.stepDuration) &+ c.carIndex &* 7) % 5
             let reaction = 0.35 + 0.05 * Double(c.carIndex % 5)
-            input.fire = roll >= 2 && c.weaponCooldownTicks == 0 && c.state.elapsed - since >= reaction
+            input.fire = roll >= 2 && c.weaponCooldownTicks == 0 && c.state.elapsed - since >= reaction && c.car.boltAmmo > 0
             return input
         }
         held = nil
@@ -103,7 +103,10 @@ struct BotWeaponPlan: Sendable {
         if pullTicks > 0 {
             input.torque = pullTorque
             pullTicks -= 1
-            if pullTicks == 0 { input.fire = true; maneuver = .laser }
+            if pullTicks == 0 {
+                // Out of bolts: the pulled shot is dropped, not waited on.
+                if c.car.boltAmmo > 0 { input.fire = true; maneuver = .laser }
+            }
             return input
         }
         if let wanted = target {
@@ -172,15 +175,17 @@ struct BotWeaponPlan: Sendable {
             return input
         }
         guard c.weaponCooldownTicks == 0, c.state.elapsed >= nextAction else { return input }
+        // Nothing left to throw: race on instead of lining up a dead weapon.
+        guard c.car.boltAmmo > 0 || c.car.lassoAmmo > 0 else { return input }
         let cast = TrackEngine.castRope(from: c.carIndex, charge: 1, state: c.state, track: c.track, configuration: c.configuration)
-        if let anchor = route?.anchor, route?.maneuver == .wallSwing {
+        if let anchor = route?.anchor, route?.maneuver == .wallSwing, c.car.lassoAmmo > 0 {
             target = .wall(anchor); began = c.state.elapsed
             return apply(to: input, route: route, context: c)
         } else if case .car(let index) = cast.target {
             let distance = simd_distance(c.car.position, c.state.cars[index].position)
             // Alternate available attacks; neither is exclusive to a profile.
             let window = Int(c.state.elapsed / 1.1)
-            if (window + c.carIndex) % 2 == 0 && distance > 0.25 {
+            if (window + c.carIndex) % 2 == 0 && distance > 0.25 && c.car.lassoAmmo > 0 {
                 // Two lasso chances in five are let go: bots roped about
                 // 40% too often (Ian, 2026-10-07). The pause is as long as
                 // a held rope ties the bot up (`ropeSeconds` + the 1 s
@@ -193,7 +198,7 @@ struct BotWeaponPlan: Sendable {
                 began = c.state.elapsed
                 aimBias = Self.lassoBias(car: c.carIndex, window: window)
                 return apply(to: input, route: route, context: c)
-            } else if distance < 1.2 {
+            } else if distance < 1.2 && c.car.boltAmmo > 0 {
                 // The cast above means dead on, so a bot that fired on it
                 // never missed. Two shots in five yank the nose off first,
                 // 4 to 8 ticks of full lock (Ian, 2026-11-08).

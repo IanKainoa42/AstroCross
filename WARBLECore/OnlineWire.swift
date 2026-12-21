@@ -251,6 +251,11 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 92: a berm can carry a flat top deck (`BermStretch.deck`, the builder's
     /// Hold) and a binary rail pull (`BermStretch.pull`). An older peer
     /// would decode it without them and fly a different berm.
+    /// 93: every ship has five bolts and five lassos a race, snapshots carry
+    /// each ship's ammo and fuel as a 17th word, the race tuning carries the
+    /// experimental fuel rules (limitedFuel, fuelCoastRegen, fuelLapTopUp),
+    /// and a bolt hit shoves less and spins more. An older peer cannot decode
+    /// the tuning or read the wider car.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
@@ -481,7 +486,7 @@ extension WireCodec.SnapshotWireTrim {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 16
+    static let fieldsPerCar = 17
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -563,6 +568,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 predicted ? Float(car.counterTurnRadians) : 0,
                 // Every ship's: the renderer stretches the flame on it.
                 Float(car.counterTurnBoostSeconds),
+                // Ammo and fuel (wire 93): bolts left (0-7), lassos left
+                // (0-7, << 3) and fuel in hundredths (0-100, << 6), so a
+                // guest's HUD shows the same counts and tank as the host.
+                Float(min(7, max(0, car.boltAmmo)) + 8 * min(7, max(0, car.lassoAmmo))
+                    + 64 * Int((min(1, max(0, car.fuel)) * 100).rounded())),
             ]
         }
     }
@@ -680,6 +690,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.railOffset = Double(f[13])
             car.counterTurnRadians = Double(f[14])
             car.counterTurnBoostSeconds = Double(f[15])
+            let stores = Int(f[16])
+            car.boltAmmo = stores & 7
+            car.lassoAmmo = (stores >> 3) & 7
+            car.fuel = Double(min(100, stores >> 6)) / 100
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

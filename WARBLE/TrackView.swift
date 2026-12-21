@@ -97,6 +97,8 @@ struct TrackView: View {
                         loadout: .racer,
                         weaponsLocked: session.weaponsLocked,
                         ropeAttached: session.ropeAttached,
+                        boltAmmo: session.boltAmmo,
+                        lassoAmmo: session.lassoAmmo,
                         online: session.isOnline
                     )
                     // Out of the race, the glass is the spectator's to drag.
@@ -134,6 +136,15 @@ struct TrackView: View {
                             .transition(.move(edge: .leading).combined(with: .opacity))
                             .allowsHitTesting(false)
                     }
+                }
+
+                if session.limitedFuel {
+                    FuelGauge(fuel: session.playerFuel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.trailing, 18)
+                        .padding(.top, hudBottom + 10)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
 
                 FlipMeter(charge: session.flipCharge, ready: session.flipReady)

@@ -124,6 +124,8 @@ import simd
         110: outgoingFaceFingerprint,
         // 111: a deeper start grid (pole 0.6 back, gaps 0.55 opening 4% a slot, packed in on short laps); inside berms laid on the piece's plain width with their own width, smoother curves (0.008 resample) and a pinch more drive (x1.3, cap +5%). Wire 91.
         111: bermsGridFingerprint,
+        // 112: five bolts and five lassos a race (ammo rides the snapshot), the experimental fuel rules in the tuning (off by default), and bolt hits shove 65% less and spin 3x harder (dead-centre floor 0.3 -> 0.6). Wire 93.
+        112: resourceLimitsFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -146,6 +148,7 @@ import simd
     private static let bermsGridFingerprint = "946fa3055324bbf8"
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
+    private static let resourceLimitsFingerprint = "901b25640048d45d"
     #if DEBUG
     private static let berbyMedoFingerprint = "599d9d799bcd1b06"
     #else

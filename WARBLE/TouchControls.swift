@@ -39,6 +39,10 @@ struct TouchControls: View {
     var weaponsLocked = false
     /// The beam has hold of something: the pad stays lit while held.
     var ropeAttached = false
+    /// Bolts and lasso casts the pilot has left this race (five each), shown
+    /// as a small count badge on each weapon pad.
+    var boltAmmo = CarState.raceAmmo
+    var lassoAmmo = CarState.raceAmmo
     /// Online the pad always burns while held (OnlineInputRules).
     var online = false
     private var coasts: Bool { autoThrust && !online }
@@ -564,8 +568,15 @@ struct TouchControls: View {
             chrome: chrome, bottomPadding: bottomPadding,
             pressChanged: left ? setFirePressed : setTractorPressed
         )
-        .opacity(weaponsLocked ? 0.45 : 1)
+        .overlay(alignment: .topTrailing) {
+            if loadout == .racer {
+                AmmoBadge(count: left ? boltAmmo : lassoAmmo, tint: left ? .yellow : .purple, face: min(chrome.width, chrome.height) * 0.86)
+                    .allowsHitTesting(false)
+            }
+        }
+        .opacity(weaponsLocked || (left ? boltAmmo : lassoAmmo) <= 0 ? 0.45 : 1)
         .animation(.easeOut(duration: 0.25), value: weaponsLocked)
+        .accessibilityValue("\(left ? boltAmmo : lassoAmmo) left")
     }
 
     private func tractorPad(chrome: CGSize) -> some View {
@@ -1015,5 +1026,29 @@ private final class PressCaptureView: UIView {
         guard window == nil else { return }
         pressTracker.cancelAll()
         pressChanged?(false)
+    }
+}
+
+/// The count of bolts or lassos left, pinned to the top-right of the weapon
+/// pad: a dark pill with a tinted rim, greyed out with a dash-free "0" when
+/// the rack is empty.
+private struct AmmoBadge: View {
+    let count: Int
+    let tint: Color
+    let face: CGFloat
+
+    var body: some View {
+        let empty = count <= 0
+        let size = max(18, face * 0.34)
+        Text("\(max(0, count))")
+            .font(.system(size: size * 0.62, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(empty ? Color.white.opacity(0.55) : Color.white)
+            .frame(minWidth: size, minHeight: size)
+            .background(Capsule().fill(Color.black.opacity(0.72)))
+            .overlay(Capsule().stroke(empty ? Color.gray.opacity(0.7) : tint.opacity(0.95), lineWidth: 1.5))
+            .shadow(color: empty ? .clear : tint.opacity(0.6), radius: 4)
+            .offset(x: size * 0.15, y: -size * 0.1)
+            .animation(.easeOut(duration: 0.15), value: count)
     }
 }

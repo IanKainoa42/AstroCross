@@ -71,6 +71,14 @@ public struct CarState: Equatable, Sendable {
     /// Seconds the pilot has no steering left: a bolt hit, a whiplash, or
     /// an engine zapped dead. The hull shakes, and a crash comes sooner.
     public var stunSeconds = 0.0
+    /// Bolts left this race (Ian 2026-12-20: five bolts and five lassos a
+    /// race, so weapons are precious). Spent by each bolt fired or zap, never
+    /// refilled by a wreck; back to `raceAmmo` only when the race is built.
+    public var boltAmmo = CarState.raceAmmo
+    /// Lasso casts left this race; spent once when the beam switches on.
+    public var lassoAmmo = CarState.raceAmmo
+    /// Fuel left, 1 full to 0 empty. Only matters with `limitedFuel` on.
+    public var fuel = 1.0
 
     public init(
         position: SIMD2<Double>,
@@ -88,6 +96,8 @@ public struct CarState: Equatable, Sendable {
         self.lastProgress = lastProgress
     }
 
+    /// Bolts and lassos each ship starts a race with.
+    public static let raceAmmo = 5
     public var speed: Double { simd_length(velocity) }
 }
 
@@ -293,6 +303,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// It bleeds off at `spinDecay`, so the nose ends about
     /// `boltSpin / spinDecay` radians off line.
     public var boltSpin = 20.0
+    /// Bolt hit retune (Ian 2026-12-20: "more spin, less shove"). Share of
+    /// the bolt's momentum handed to the struck ship as linear knockback.
+    public var boltHitShove = 0.35
+    /// Multiplier on the spin a bolt hit imparts.
+    public var boltHitSpinScale = 3.0
     /// Steering lost to a bolt hit, so the spin it left plays out.
     public var boltStunSeconds = 0.6
     /// Radians per second of shake while stunned.
@@ -631,6 +646,20 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// without taking damage.
     public var selfRepairRate = 0.0
     public var selfRepairDelay = 4.0
+    /// Experimental fuel rules (Ian 2026-12-20). All off by default.
+    /// A per-race fuel tank: thrusting burns `fuelBurnRate` a second, and an
+    /// empty tank cuts the engine until fuel is back.
+    public var limitedFuel = false
+    /// With limited fuel: coasting off the gas while moving refills `fuelCoastRegen` a second.
+    public var fuelCoastRegen = false
+    /// With limited fuel: each lap finished at the start line adds `fuelLapTopUp`.
+    public var fuelLapTopUp = false
+    /// Share of a full tank burned per second of thrust: ~22 s of nonstop burn.
+    public var fuelBurnRate = 0.045
+    /// Share of a full tank regained per second of coasting.
+    public var fuelCoastRegenRate = 0.028
+    /// Share of a full tank added at each lap.
+    public var fuelLapTopUpAmount = 0.10
     public var powerAtWreck = 0.5
     /// Damage barely slows the steering (it read as slow and heavy, Ian
     /// 2026-11-05): a wrecked-to-be hull still turns at this share. It
