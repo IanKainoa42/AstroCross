@@ -168,7 +168,10 @@ extension TrackEngine {
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let gear = Gearbox.scales(for: control.gear)
         var acceleration = SIMD2<Double>(0, 0)
-        if control.thrust {
+        // Limited fuel: an empty tank cuts the engine, so the burn acts as
+        // if the gas were up (no thrust, no flame, no thrust grip).
+        let burning = control.thrust && !(configuration.limitedFuel && car.fuel <= 0)
+        if burning {
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
             if configuration.glideEnabled {
                 // Speed carries the ramp through short lifts. Ease into the
@@ -209,7 +212,7 @@ extension TrackEngine {
         }
         // A fresh press (gas down now, up last tick) spends the charge. Gas
         // already held when the flip finishes must be let go and pressed again.
-        if car.counterBurnHeld, control.thrust, !ship.thrusting {
+        if car.counterBurnHeld, burning, !ship.thrusting {
             car.counterBurnHeld = false
             car.counterTurnBoostSeconds = configuration.counterTurnBoostDuration
         }
@@ -235,10 +238,19 @@ extension TrackEngine {
             // Coasting still bleeds only past today's terminal. A taller gear
             // holds its extra speed while the burn is on; lifting does not
             // start dragging until the ship is already past full-burn terminal.
-            let limit = control.thrust ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
+            let limit = burning ? cruise : cruise + configuration.thrustAcceleration * power / configuration.dragRate
             if speed > limit {
                 acceleration -= car.velocity / speed * ((speed - limit) * configuration.dragRate)
             }
+        }
+        if configuration.limitedFuel {
+            if burning {
+                car.fuel = max(0, car.fuel - configuration.fuelBurnRate * dt)
+            } else if configuration.fuelCoastRegen, !control.thrust, simd_length(car.velocity) > 0.05 {
+                car.fuel = min(1, car.fuel + configuration.fuelCoastRegenRate * dt)
+            }
+        } else if car.fuel != 1 {
+            car.fuel = 1
         }
         car.velocity += acceleration * dt
         // Limit only engine gains. A faster exit from a kicker stays fast.
@@ -247,7 +259,7 @@ extension TrackEngine {
         }
         let travelSpeed = simd_length(car.velocity)
         // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
-        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor, control.thrust {
+        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor, burning {
             let travel = atan2(car.velocity.y, car.velocity.x)
             var slip = car.heading - travel
             slip = atan2(sin(slip), cos(slip))
@@ -263,7 +275,7 @@ extension TrackEngine {
             }
         }
         car.position += car.velocity * dt
-        car.thrusting = control.thrust
+        car.thrusting = burning
         car.retroing = control.tractor
         return car
     }

@@ -184,6 +184,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var lapRepair: Double
     /// Restored per second after `TrackConfiguration.selfRepairDelay` clean seconds.
     public var selfRepairRate: Double
+    /// Experimental fuel rules (Ian 2026-12-20), all off by default.
+    public var limitedFuel: Bool
+    public var fuelCoastRegen: Bool
+    public var fuelLapTopUp: Bool
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -253,7 +257,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         repairPerRace: Double = TrackTuningSnapshot.defaultRepairPerRace,
         startHealthFloor: Double = TrackTuningSnapshot.defaultStartHealthFloor,
         lapRepair: Double = TrackTuningSnapshot.defaultLapRepair,
-        selfRepairRate: Double = TrackTuningSnapshot.defaultSelfRepairRate
+        selfRepairRate: Double = TrackTuningSnapshot.defaultSelfRepairRate,
+        limitedFuel: Bool = false,
+        fuelCoastRegen: Bool = false,
+        fuelLapTopUp: Bool = false
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -317,6 +324,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.startHealthFloor = Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor)
         self.lapRepair = Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair)
         self.selfRepairRate = Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate)
+        self.limitedFuel = limitedFuel
+        self.fuelCoastRegen = fuelCoastRegen
+        self.fuelLapTopUp = fuelLapTopUp
     }
 
     /// Hull repair defaults. Ian (2026-12-14, later the same day): "I don't
@@ -502,6 +512,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.startHealthFloor = hullDamage ? Self.clamped(startHealthFloor, to: Self.startHealthFloorRange, fallback: Self.defaultStartHealthFloor) : 0
         configuration.lapRepair = hullDamage ? Self.clamped(lapRepair, to: Self.lapRepairRange, fallback: Self.defaultLapRepair) : 0
         configuration.selfRepairRate = hullDamage ? Self.clamped(selfRepairRate, to: Self.selfRepairRateRange, fallback: Self.defaultSelfRepairRate) : 0
+        configuration.limitedFuel = limitedFuel
+        configuration.fuelCoastRegen = fuelCoastRegen
+        configuration.fuelLapTopUp = fuelLapTopUp
         glideMode?.apply(
             to: &configuration,
             start: Self.clamped(glideStart ?? 1, to: GlideMode.startRange, fallback: 1),
@@ -579,6 +592,9 @@ public final class TrackTuningStore {
     public var startHealthFloor: Double { didSet { defaults.set(startHealthFloor, forKey: Keys.startHealthFloor) } }
     public var lapRepair: Double { didSet { defaults.set(lapRepair, forKey: Keys.lapRepair) } }
     public var selfRepairRate: Double { didSet { defaults.set(selfRepairRate, forKey: Keys.selfRepairRate) } }
+    public var limitedFuel: Bool { didSet { defaults.set(limitedFuel, forKey: Keys.limitedFuel) } }
+    public var fuelCoastRegen: Bool { didSet { defaults.set(fuelCoastRegen, forKey: Keys.fuelCoastRegen) } }
+    public var fuelLapTopUp: Bool { didSet { defaults.set(fuelLapTopUp, forKey: Keys.fuelLapTopUp) } }
 
     private enum Keys {
         static let trackID = "warble.trackID"
@@ -646,6 +662,9 @@ public final class TrackTuningStore {
         static let startHealthFloor = "warble.startHealthFloor2"
         static let lapRepair = "warble.lapRepair2"
         static let selfRepairRate = "warble.selfRepairRate2"
+        static let limitedFuel = "warble.limitedFuel1"
+        static let fuelCoastRegen = "warble.fuelCoastRegen1"
+        static let fuelLapTopUp = "warble.fuelLapTopUp1"
     }
 
     public init(defaults: UserDefaults = .standard) {
@@ -717,6 +736,9 @@ public final class TrackTuningStore {
         startHealthFloor = TrackTuningSnapshot.clamped(read(Keys.startHealthFloor, fallback.startHealthFloor), to: TrackTuningSnapshot.startHealthFloorRange, fallback: fallback.startHealthFloor)
         lapRepair = TrackTuningSnapshot.clamped(read(Keys.lapRepair, fallback.lapRepair), to: TrackTuningSnapshot.lapRepairRange, fallback: fallback.lapRepair)
         selfRepairRate = TrackTuningSnapshot.clamped(read(Keys.selfRepairRate, fallback.selfRepairRate), to: TrackTuningSnapshot.selfRepairRateRange, fallback: fallback.selfRepairRate)
+        limitedFuel = defaults.object(forKey: Keys.limitedFuel) as? Bool ?? fallback.limitedFuel
+        fuelCoastRegen = defaults.object(forKey: Keys.fuelCoastRegen) as? Bool ?? fallback.fuelCoastRegen
+        fuelLapTopUp = defaults.object(forKey: Keys.fuelLapTopUp) as? Bool ?? fallback.fuelLapTopUp
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -782,7 +804,10 @@ public final class TrackTuningStore {
             repairPerRace: repairPerRace,
             startHealthFloor: startHealthFloor,
             lapRepair: lapRepair,
-            selfRepairRate: selfRepairRate
+            selfRepairRate: selfRepairRate,
+            limitedFuel: limitedFuel,
+            fuelCoastRegen: fuelCoastRegen,
+            fuelLapTopUp: fuelLapTopUp
         )
     }
 
@@ -850,5 +875,8 @@ public final class TrackTuningStore {
         startHealthFloor = fallback.startHealthFloor
         lapRepair = fallback.lapRepair
         selfRepairRate = fallback.selfRepairRate
+        limitedFuel = fallback.limitedFuel
+        fuelCoastRegen = fallback.fuelCoastRegen
+        fuelLapTopUp = fallback.fuelLapTopUp
     }
 }

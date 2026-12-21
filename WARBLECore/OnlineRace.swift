@@ -166,6 +166,11 @@ public enum OnlineSeating {
         // are the same on every board.
         race.laps = tuning.laps
         race.races = tuning.races
+        // The experimental fuel rules are the match's rules too: the host's
+        // picks ride seating and GO so every board burns the same tank.
+        race.limitedFuel = tuning.limitedFuel
+        race.fuelCoastRegen = tuning.fuelCoastRegen
+        race.fuelLapTopUp = tuning.fuelLapTopUp
         return race
     }
 

@@ -435,6 +435,10 @@ extension TrackEngine {
             if car.lapsCompleted < lapsToWin, car.finishSeconds == nil, configuration.lapRepair > 0 {
                 car.damage = max(0, car.damage - configuration.lapRepair)
             }
+            // Lap top-up: the line adds a tenth of a tank.
+            if configuration.limitedFuel, configuration.fuelLapTopUp {
+                car.fuel = min(1, car.fuel + configuration.fuelLapTopUpAmount)
+            }
         }
         if car.finishSeconds == nil, car.lapsCompleted >= lapsToWin {
             car.finishSeconds = elapsed

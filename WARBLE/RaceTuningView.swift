@@ -320,6 +320,28 @@ struct RaceTuningView: View {
                     }
                     .disabled(!tuning.hullDamage)
                 }
+                GroupBox("Fuel (experimental)") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle("Limited fuel: one tank a race", isOn: $tuning.limitedFuel)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("limited-fuel-toggle")
+                        Text("A full tank lasts about 22 seconds of nonstop thrust. At empty the engine cuts out (no thrust, no flame) until fuel is back.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Toggle("Coast regen: refill while coasting", isOn: $tuning.fuelCoastRegen)
+                            .tint(.green)
+                            .accessibilityIdentifier("fuel-coast-regen-toggle")
+                        Text("Off the gas and still moving, the tank refills about 2.8% a second. Needs Limited fuel.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Toggle("Lap top-up: +10% at the start line", isOn: $tuning.fuelLapTopUp)
+                            .tint(.orange)
+                            .accessibilityIdentifier("fuel-lap-top-up-toggle")
+                        Text("Each lap finished adds a tenth of a tank. Needs Limited fuel.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
                 GroupBox("Slow motion") {
                     VStack(spacing: 14) {
                         TuningSlider(

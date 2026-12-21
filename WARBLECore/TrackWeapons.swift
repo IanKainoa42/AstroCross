@@ -199,6 +199,8 @@ extension TrackEngine {
         // a cast: the bolt costs its usual recoil and goes down the line,
         // the beam pad flings the ship along its nose.
         if held, !cooling, control.fire, !trigger.fireHeld {
+            guard car.boltAmmo > 0 else { return .none }
+            car.boltAmmo -= 1
             car.velocity -= nose * configuration.boltRecoil
             trigger.cooldown = refire
             return .counter(zap: true)
@@ -208,6 +210,9 @@ extension TrackEngine {
             return .counter(zap: false)
         }
         if !cooling, control.fire, !trigger.fireHeld {
+            // Five bolts a race: an empty rack does nothing, no recoil, no delay.
+            guard car.boltAmmo > 0 else { return .none }
+            car.boltAmmo -= 1
             let velocity = car.velocity + nose * configuration.boltSpeed
             car.velocity -= nose * configuration.boltRecoil
             trigger.cooldown = refire
@@ -215,6 +220,9 @@ extension TrackEngine {
         } else if !cooling, control.rope, !trigger.beaming {
             // A pad held through the refire delay switches on the moment
             // it ends. Switching on is what costs speed; the sweep is free.
+            // Five lasso casts a race, charged once when the beam switches on.
+            guard car.lassoAmmo > 0 else { return .none }
+            car.lassoAmmo -= 1
             car.velocity -= nose * configuration.ropeRecoil
             trigger.cooldown = refire
             trigger.beaming = true
@@ -450,7 +458,7 @@ extension TrackEngine {
                 let gap = from + flight * along - seen
                 guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
                 let relative = bolt.velocity - car.velocity
-                state.cars[index].velocity += relative * configuration.boltMass
+                state.cars[index].velocity += relative * configuration.boltMass * configuration.boltHitShove
                 let speed = simd_length(relative)
                 // A hit costs hull on the ship-contact curve, scored on the
                 // shove the target takes.
@@ -460,8 +468,11 @@ extension TrackEngine {
                 if speed > 1e-9 {
                     // How far off the hull's middle the blow landed, -1 to 1.
                     let lever = (gap.x * relative.y - gap.y * relative.x) / (speed * reach)
-                    let turn = abs(lever) < 0.3 ? (lever < 0 ? -0.3 : 0.3) : lever
-                    state.cars[index].spin += configuration.boltSpin * max(-1, min(1, turn))
+                    // More spin, less shove (Ian 2026-12-20): the floor off
+                    // the middle is 0.6, not 0.3, so even a dead-centre rear
+                    // hit whips the ship round.
+                    let turn = abs(lever) < 0.6 ? (lever < 0 ? -0.6 : 0.6) : lever
+                    state.cars[index].spin += configuration.boltSpin * configuration.boltHitSpinScale * max(-1, min(1, turn))
                 }
                 state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds)
                 events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))

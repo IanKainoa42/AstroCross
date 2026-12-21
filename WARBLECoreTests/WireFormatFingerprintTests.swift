@@ -40,6 +40,8 @@ import Testing
         // 91: a drawn inside berm may carry its own width (blueprint only; fixtures unchanged).
         91: "6d03d2fc58f35a16",
         92: "6d03d2fc58f35a16",
+        // 93: the race tuning carries the experimental fuel rules, and snapshots carry each ship's ammo and fuel.
+        93: "f5342292adc45bf0",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -57,6 +59,7 @@ import Testing
         90: "aff931b06674e1e5",
         91: "aff931b06674e1e5",
         92: "aff931b06674e1e5",
+        93: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -79,6 +82,8 @@ import Testing
         91: "509fcb51b05ef377",
         // 92: same fixtures as 91; the bump keeps builds that can't read a berm's top deck or rail pull apart.
         92: "509fcb51b05ef377",
+        // 93: five bolts and five lassos a race, ammo and fuel on the snapshot, the fuel rules in the tuning.
+        93: "526ef0866800a139",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

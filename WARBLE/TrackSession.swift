@@ -31,6 +31,12 @@ final class TrackSession {
     /// Weapons held cold until the leader starts lap two.
     private(set) var weaponsColdFirstLap = false
     private(set) var ropeAttached = false
+    /// The pilot's bolts and lasso casts left this race.
+    private(set) var boltAmmo = CarState.raceAmmo
+    private(set) var lassoAmmo = CarState.raceAmmo
+    /// The pilot's fuel (1 full), and whether this race limits fuel.
+    private(set) var playerFuel = 1.0
+    private(set) var limitedFuel = false
     private(set) var playerDamage = 0.0
     /// What the pit stop before this race did for the pilot's hull, for the
     /// "REPAIRED" readout; nil when nothing was carried in or nothing mended.
@@ -459,6 +465,12 @@ final class TrackSession {
         if weaponsColdSecondsRemaining != quantizedCold { weaponsColdSecondsRemaining = quantizedCold }
         let attached = state.ropes.contains { $0.owner == 0 }
         if ropeAttached != attached { ropeAttached = attached }
+        if boltAmmo != state.player.boltAmmo { boltAmmo = state.player.boltAmmo }
+        if lassoAmmo != state.player.lassoAmmo { lassoAmmo = state.player.lassoAmmo }
+        let fuelOn = engine.configuration.limitedFuel
+        if limitedFuel != fuelOn { limitedFuel = fuelOn }
+        let quantizedFuel = (state.player.fuel * 200).rounded() / 200
+        if playerFuel != quantizedFuel { playerFuel = quantizedFuel }
         if TrackHUD.statsBehindTrack { showBackdropStats() }
         let quantizedDamage = (state.player.damage * 100).rounded() / 100
         if playerDamage != quantizedDamage { playerDamage = quantizedDamage }
