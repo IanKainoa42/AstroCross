@@ -1,5 +1,4 @@
 import Foundation
-import simd
 
 // MARK: - The guest's point of view
 
