@@ -130,6 +130,8 @@ import simd
         113: playtestTuningFingerprint,
         // 114: snowboard-style carve edge and sideways scrub (steering alone controls speed; retro braking removed), bermPump default 0.35. Wire 94.
         114: snowboardCarveFingerprint,
+        // 115: carveEdge rides the snapshot in thousandths (was hundredths) so a guest predicts the host's carve; wire 95.
+        115: carveEdgePrecisionFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -155,6 +157,11 @@ import simd
     private static let resourceLimitsFingerprint = "901b25640048d45d"
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
+    #if DEBUG
+    private static let carveEdgePrecisionFingerprint = "3fff72037e26b5e8"
+    #else
+    private static let carveEdgePrecisionFingerprint = "71bacaa6fff2cf88"
+    #endif
     #if DEBUG
     private static let berbyMedoFingerprint = "599d9d799bcd1b06"
     #else

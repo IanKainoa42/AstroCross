@@ -181,7 +181,11 @@ extension TrackEngine {
             let perpLeft = SIMD2(-travelDir.y, travelDir.x)
             let carveSide: Double = simd_dot(toward, perpLeft) >= 0 ? 1 : -1
             let carveDir = perpLeft * carveSide
-            wantHeading = atan2(carveDir.y, carveDir.x)
+            // Carve at 60 degrees across travel rather than a full 90-degree
+            // hockey stop, so a pace ship checks speed without stalling.
+            let carveAngle = 60.0 * .pi / 180
+            let dir = travelDir * cos(carveAngle) + carveDir * sin(carveAngle)
+            wantHeading = atan2(dir.y, dir.x)
         }
         var headingError = wantHeading - car.heading
         headingError = atan2(sin(headingError), cos(headingError))

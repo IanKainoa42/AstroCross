@@ -570,10 +570,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.counterTurnBoostSeconds),
                 // Ammo, fuel, and carve edge (wire 94): bolts (0-7), lassos
                 // (0-7, << 3), fuel in hundredths (0-100, << 6), and signed
-                // carveEdge in hundredths + 100 (0-200, << 13).
+                // carveEdge in thousandths + 1000 (0-2000, << 13).
                 Float(min(7, max(0, car.boltAmmo)) + 8 * min(7, max(0, car.lassoAmmo))
                     + 64 * Int((min(1, max(0, car.fuel)) * 100).rounded())
-                    + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 100).rounded()) + 100)),
+                    + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 1000).rounded()) + 1000)),
             ]
         }
     }
@@ -695,7 +695,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.boltAmmo = stores & 7
             car.lassoAmmo = (stores >> 3) & 7
             car.fuel = Double(min(100, (stores >> 6) & 127)) / 100
-            car.carveEdge = Double(min(200, max(0, stores >> 13)) - 100) / 100
+            car.carveEdge = Double(min(2000, max(0, stores >> 13)) - 1000) / 1000
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)
