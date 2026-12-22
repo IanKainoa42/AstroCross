@@ -117,7 +117,9 @@ import simd
             _ = TrackEngine.bowl(&car, side: .right, placement: at, width: width, limit: limit, track: track, configuration: config)
         }
         #expect(highest > 0.65 && highest < 0.9)
-        #expect(simd_dot(car.velocity, sample.normal) > entry * 0.65)
+        // Berm pump 0.35 (was 0.25) sends more of the drop along the road, so
+        // float comes back down the face a little slower (0.63 of entry).
+        #expect(simd_dot(car.velocity, sample.normal) > entry * 0.60)
         let exit = simd_dot(car.velocity, sample.tangent)
         #expect(exit > 0.25)
         // The pump redirects the drop without manufacturing energy.

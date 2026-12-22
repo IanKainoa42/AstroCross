@@ -79,6 +79,9 @@ public struct CarState: Equatable, Sendable {
     public var lassoAmmo = CarState.raceAmmo
     /// Fuel left, 1 full to 0 empty. Only matters with `limitedFuel` on.
     public var fuel = 1.0
+    /// Signed snow/carve edge built up under the hull (-1...1) while held
+    /// across its direction of travel. Positive when nose is left of travel.
+    public var carveEdge = 0.0
 
     public init(
         position: SIMD2<Double>,
@@ -684,6 +687,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Drift grip lost at full damage when `damageLightens`.
     public var damageGripLoss = 0.4
     public var driftGrip = 0.40
+    /// How fast the snowboard-style carve edge packs under a sideways hull
+    /// (per second at full 90-degree angle). 0 keeps it feathery with no buildup.
+    public var carveEdgeBuild = TrackTuningSnapshot.defaultCarveEdgeBuild
+    /// How hard a sideways hull scrubs speed and bites into a carve.
+    /// Starts feathery (20%) and compounds to 100% as `carveEdge` builds.
+    public var carveScrub = TrackTuningSnapshot.defaultCarveScrub
     public var driftRate = 10.0
     public var tailSlip = 0.40
     public var noseSlip = 0.05

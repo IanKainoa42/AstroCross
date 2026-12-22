@@ -42,6 +42,10 @@ import Testing
         92: "6d03d2fc58f35a16",
         // 93: the race tuning carries the experimental fuel rules, and snapshots carry each ship's ammo and fuel.
         93: "f5342292adc45bf0",
+        // 94: snowboard carve tuning (carveEdgeBuild, carveScrub) and carveEdge on the snapshot.
+        94: "1109db1c2dd6da2b",
+        // 95: carveEdge on the snapshot in thousandths (0-2000, + 1000), so guest prediction follows the host's carve.
+        95: "d065c1ec89da2954",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -60,6 +64,8 @@ import Testing
         91: "aff931b06674e1e5",
         92: "aff931b06674e1e5",
         93: "aff931b06674e1e5",
+        94: "aff931b06674e1e5",
+        95: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -84,6 +90,10 @@ import Testing
         92: "509fcb51b05ef377",
         // 93: five bolts and five lassos a race, ammo and fuel on the snapshot, the fuel rules in the tuning.
         93: "526ef0866800a139",
+        // 94: snowboard carve edge & scrub tuning, carveEdge on the snapshot.
+        94: "6007f582fbffcc5c",
+        // 95: carveEdge on the snapshot in thousandths.
+        95: "d047f8311a4759f5",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

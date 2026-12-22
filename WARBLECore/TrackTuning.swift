@@ -74,6 +74,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// How hard the nose drags the ship's path round, 0 for pure ice. The
     /// tail may hang out further than the nose before grip catches it.
     public var drift: Double
+    /// How fast the snowboard-style carve edge packs under a sideways hull.
+    public var carveEdgeBuild: Double
+    /// How hard a sideways hull scrubs speed and bites into a carve.
+    public var carveScrub: Double
     public var glanceBounce: Double
     public var headOnBounce: Double
     /// Degrees off the rail a hit may come in at and still be a pure glance;
@@ -205,6 +209,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         friction: Double = 0.5,
         shipScale: Double = TrackTuningSnapshot.defaultShipScale,
         drift: Double = 0.15,
+        carveEdgeBuild: Double = TrackTuningSnapshot.defaultCarveEdgeBuild,
+        carveScrub: Double = TrackTuningSnapshot.defaultCarveScrub,
         glanceBounce: Double = 0.01,
         headOnBounce: Double = 0.05,
         glanceAngle: Double = 55,
@@ -277,6 +283,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.friction = friction
         self.shipScale = shipScale
         self.drift = drift
+        self.carveEdgeBuild = Self.clamped(carveEdgeBuild, to: Self.carveEdgeBuildRange, fallback: Self.defaultCarveEdgeBuild)
+        self.carveScrub = Self.clamped(carveScrub, to: Self.carveScrubRange, fallback: Self.defaultCarveScrub)
         self.glanceBounce = glanceBounce
         self.headOnBounce = headOnBounce
         self.glanceAngle = glanceAngle
@@ -393,8 +401,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// (faster takeoffs, more missed lips).
     public static let defaultBermPocketReturn = 0.5
     public static let bermPocketReturnRange: ClosedRange<Double> = 0 ... 1
-    /// Berm pump: 0.25 of the drop's work goes along the road.
-    public static let defaultBermPump = 0.25
+    /// Berm pump: 0.35 of the drop's work goes along the road.
+    public static let defaultBermPump = 0.35
+    /// Snowboard-style carving defaults: noticeable edge buildup and sideways
+    /// scrub that starts feathery and compounds as you hold an angle.
+    public static let defaultCarveEdgeBuild = 1.1
+    public static let carveEdgeBuildRange: ClosedRange<Double> = 0 ... 4.0
+    public static let defaultCarveScrub = 1.2
+    public static let carveScrubRange: ClosedRange<Double> = 0 ... 3.0
     /// Impact soak (since sim 99): the most of the speed into a rail, a jump
     /// face or a landing a hit soaks instead of bouncing back, reached by a
     /// hard square hit; a glance or a soft touch keeps it all.
@@ -462,6 +476,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.shipRadius = TrackConfiguration.unitShipRadius
             * Self.clamped(shipScale, to: Self.shipScaleRange, fallback: Self.defaultShipScale)
         configuration.driftGrip = drift
+        configuration.carveEdgeBuild = Self.clamped(carveEdgeBuild, to: Self.carveEdgeBuildRange, fallback: Self.defaultCarveEdgeBuild)
+        configuration.carveScrub = Self.clamped(carveScrub, to: Self.carveScrubRange, fallback: Self.defaultCarveScrub)
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
         configuration.glanceAngle = glanceAngle
@@ -553,6 +569,8 @@ public final class TrackTuningStore {
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
     public var shipScale: Double { didSet { defaults.set(shipScale, forKey: Keys.shipScale) } }
     public var drift: Double { didSet { defaults.set(drift, forKey: Keys.drift) } }
+    public var carveEdgeBuild: Double { didSet { defaults.set(carveEdgeBuild, forKey: Keys.carveEdgeBuild) } }
+    public var carveScrub: Double { didSet { defaults.set(carveScrub, forKey: Keys.carveScrub) } }
     public var glanceBounce: Double { didSet { defaults.set(glanceBounce, forKey: Keys.glanceBounce) } }
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
     public var glanceAngle: Double { didSet { defaults.set(glanceAngle, forKey: Keys.glanceAngle) } }
@@ -628,6 +646,8 @@ public final class TrackTuningStore {
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
         static let refireSeconds = "warble.refireSeconds2"
         static let drift = "warble.drift.v4"
+        static let carveEdgeBuild = "warble.carveEdgeBuild1"
+        static let carveScrub = "warble.carveScrub1"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"
@@ -655,7 +675,7 @@ public final class TrackTuningStore {
         static let bermBowlCarve = "warble.bermBowlCarve2"
         static let bermBowlReturn = "warble.bermBowlReturn1"
         static let bermPocketReturn = "warble.bermPocketReturn1"
-        static let bermPump = "warble.bermPump1"
+        static let bermPump = "warble.bermPump2"
         static let impactSoak = "warble.impactSoak1"
         static let impactSoft = "warble.impactSoft1"
         static let impactHard = "warble.impactHard1"
@@ -705,6 +725,8 @@ public final class TrackTuningStore {
         wreckAtFullDamage = defaults.object(forKey: Keys.wreckAtFullDamage) as? Bool ?? fallback.wreckAtFullDamage
         refireSeconds = read(Keys.refireSeconds, fallback.refireSeconds)
         drift = read(Keys.drift, fallback.drift)
+        carveEdgeBuild = TrackTuningSnapshot.clamped(read(Keys.carveEdgeBuild, fallback.carveEdgeBuild), to: TrackTuningSnapshot.carveEdgeBuildRange, fallback: fallback.carveEdgeBuild)
+        carveScrub = TrackTuningSnapshot.clamped(read(Keys.carveScrub, fallback.carveScrub), to: TrackTuningSnapshot.carveScrubRange, fallback: fallback.carveScrub)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
         glanceAngle = read(Keys.glanceAngle, fallback.glanceAngle)
@@ -768,6 +790,8 @@ public final class TrackTuningStore {
             friction: friction,
             shipScale: shipScale,
             drift: drift,
+            carveEdgeBuild: carveEdgeBuild,
+            carveScrub: carveScrub,
             glanceBounce: glanceBounce,
             headOnBounce: headOnBounce,
             glanceAngle: glanceAngle,
@@ -838,6 +862,8 @@ public final class TrackTuningStore {
         friction = fallback.friction
         shipScale = fallback.shipScale
         drift = fallback.drift
+        carveEdgeBuild = fallback.carveEdgeBuild
+        carveScrub = fallback.carveScrub
         glanceBounce = fallback.glanceBounce
         headOnBounce = fallback.headOnBounce
         glanceAngle = fallback.glanceAngle
