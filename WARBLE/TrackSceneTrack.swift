@@ -791,7 +791,8 @@ extension TrackScene {
             let strength = track.insideLanes[lane].strength
             for i in start ..< end {
                 let next = wrap(i + 1)
-                guard strength[i] > 0.05 else { continue }
+                // Both ends on the rut: past its end the offset is back at 0.
+                guard track.drawsInsideBermSegment(lane: lane, from: i, to: next) else { continue }
                 let p1 = point(track.insideBermPoint(lane: lane, at: i))
                 let p2 = point(track.insideBermPoint(lane: lane, at: next))
                 centerGlowPath.move(to: p1)
