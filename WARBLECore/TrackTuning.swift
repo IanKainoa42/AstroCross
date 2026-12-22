@@ -403,11 +403,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let bermPocketReturnRange: ClosedRange<Double> = 0 ... 1
     /// Berm pump: 0.35 of the drop's work goes along the road.
     public static let defaultBermPump = 0.35
-    /// Snowboard-style carving defaults: noticeable edge buildup and sideways
-    /// scrub that starts feathery and compounds as you hold an angle.
-    public static let defaultCarveEdgeBuild = 1.1
+    /// Snowboard-style carving defaults (Ian 2026-12-22: 0.1 is the vibe he
+    /// was going for): a light edge buildup and a light sideways scrub.
+    public static let defaultCarveEdgeBuild = 0.1
     public static let carveEdgeBuildRange: ClosedRange<Double> = 0 ... 4.0
-    public static let defaultCarveScrub = 1.2
+    public static let defaultCarveScrub = 0.1
     public static let carveScrubRange: ClosedRange<Double> = 0 ... 3.0
     /// Impact soak (since sim 99): the most of the speed into a rail, a jump
     /// face or a landing a hit soaks instead of bouncing back, reached by a
@@ -449,9 +449,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0
-    /// A new race is two laps (Ian 2026-12-21: with the slow motion, ten laps
-    /// took forever). Auto still picks by the track's length.
-    public static let defaultLaps = 2
+    /// A new race is on Auto (Ian 2026-12-22: he meant for the auto laps to be
+    /// brought down to a minimum of 2, and the rest accordingly), so each track
+    /// races its own count by length: two on long tracks up to seven on short
+    /// ones.
+    public static let defaultLaps = autoLaps
     /// Ship size 1.3: collision and drawing alike (Ian 2026-12-21).
     public static let defaultShipScale = 1.3
     public static let shipScaleRange: ClosedRange<Double> = 0.8 ... 2.0
@@ -626,9 +628,10 @@ public final class TrackTuningStore {
 
     private enum Keys {
         static let trackID = "warble.trackID"
-        // laps4 / shipScale5 (2026-12-21): the new two-lap default and the now
-        // physical ship size reach players who had the old values saved.
-        static let laps = "warble.laps4"
+        // laps5 (2026-12-22): the default goes back to Auto, now two to seven
+        // laps by length, for players who had the fixed two saved under laps4.
+        // shipScale5 (2026-12-21): the now physical ship size.
+        static let laps = "warble.laps5"
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
@@ -646,8 +649,10 @@ public final class TrackTuningStore {
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
         static let refireSeconds = "warble.refireSeconds2"
         static let drift = "warble.drift.v4"
-        static let carveEdgeBuild = "warble.carveEdgeBuild1"
-        static let carveScrub = "warble.carveScrub1"
+        // carveEdgeBuild2 / carveScrub2 (2026-12-22): the 0.1 carve defaults
+        // reach players who had 1.1 and 1.2 saved.
+        static let carveEdgeBuild = "warble.carveEdgeBuild2"
+        static let carveScrub = "warble.carveScrub2"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"
