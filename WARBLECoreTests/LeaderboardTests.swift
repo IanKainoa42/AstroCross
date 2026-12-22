@@ -19,6 +19,7 @@ import simd
             "astrocross.bestlap.bozo",
             "astrocross.bestlap.bristler.v2",
             "astrocross.bestlap.command",
+            "astrocross.bestlap.croikey",
             "astrocross.bestlap.floopfinity",
             "astrocross.bestlap.gatepick",
             "astrocross.bestlap.itzakadoozie",

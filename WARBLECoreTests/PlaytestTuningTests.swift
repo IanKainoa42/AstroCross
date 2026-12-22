@@ -44,13 +44,13 @@ struct PlaytestTuningTests {
         defaults.set(0, forKey: "warble.laps3")
         let store = TrackTuningStore(defaults: defaults)
         #expect(store.shipScale == 1.3)
-        #expect(store.laps == 2)
+        #expect(store.laps == TrackTuningSnapshot.autoLaps)
     }
 
-    @Test("New races are two laps; auto runs two to seven")
+    @Test("New races are on Auto; auto runs two to seven")
     func lapDefaults() {
-        #expect(TrackTuningSnapshot.defaults.laps == 2)
-        #expect(TrackTuningSnapshot.defaults.racedLaps == 2)
+        #expect(TrackTuningSnapshot.defaults.laps == TrackTuningSnapshot.autoLaps)
+        #expect(TrackTuningSnapshot.defaults.racedLaps == TrackCatalog.laps(forLength: TrackTuningSnapshot.defaults.track.totalLength))
         #expect(TrackCatalog.laps(forLength: 10_000) == 2)
         #expect(TrackCatalog.laps(forLength: 0.5) == 7)
         #expect(TrackCatalog.laps(forLength: 0) == 2)

@@ -132,6 +132,8 @@ import simd
         114: snowboardCarveFingerprint,
         // 115: carveEdge rides the snapshot in thousandths (was hundredths) so a guest predicts the host's carve; wire 95.
         115: carveEdgePrecisionFingerprint,
+        // 116: carve defaults 0.1, new races on Auto laps (2-7 by length), new built-in Croikey!. Wire 95.
+        116: croikeyDefaultsFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -157,6 +159,11 @@ import simd
     private static let resourceLimitsFingerprint = "901b25640048d45d"
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
+    #if DEBUG
+    private static let croikeyDefaultsFingerprint = "2fea65e36e498ba9"
+    #else
+    private static let croikeyDefaultsFingerprint = "10e35e8ed17c996f"
+    #endif
     #if DEBUG
     private static let carveEdgePrecisionFingerprint = "3fff72037e26b5e8"
     #else

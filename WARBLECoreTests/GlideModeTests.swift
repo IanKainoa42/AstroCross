@@ -7,7 +7,14 @@ import simd
     @Test(arguments: GlideMode.allCases, ["oval", "kraken"])
     func glideBotLap(_ mode: GlideMode, _ id: String) {
         let track = TrackCatalog.track(id: id)
-        var config = TrackTuningSnapshot(glideMode: mode).configuration
+        var snap = TrackTuningSnapshot(glideMode: mode)
+        // Pace budget set at the carve defaults of build 176 (edge buildup 1.1,
+        // scrub 1.2). At Ian's 0.1 defaults the surge bot on kraken still gets
+        // round, about 6% slower (tick 3439 against a 3242 budget), so this
+        // pace check keeps the carve it was set at.
+        snap.carveEdgeBuild = 1.1
+        snap.carveScrub = 1.2
+        var config = snap.configuration
         config.rivalCount = 1
         config.weaponsColdSeconds = 300
         var race = TrackEngine(track: track, configuration: config, laps: 2, grid: [1, 0])

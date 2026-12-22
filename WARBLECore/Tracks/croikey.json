@@ -1,0 +1,528 @@
+{
+  "berms" : [
+    {
+      "bowl" : 1.6,
+      "deck" : 0.7,
+      "depth" : 0.08,
+      "flare" : 0.28,
+      "from" : {
+        "along" : 0.9194272531876971,
+        "piece" : 12
+      },
+      "hold" : 0.25,
+      "pull" : true,
+      "side" : 1,
+      "slope" : 1.8,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 1,
+        "piece" : 0
+      }
+    },
+    {
+      "bowl" : 1.6,
+      "deck" : 0.5,
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 1
+      },
+      "hold" : 0.25,
+      "side" : 1,
+      "slope" : 1.75,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 1,
+        "piece" : 1
+      }
+    },
+    {
+      "deck" : 0.8,
+      "depth" : 0.08,
+      "flare" : 0.19,
+      "from" : {
+        "along" : 0.9778850783892364,
+        "piece" : 1
+      },
+      "hold" : 0.25,
+      "side" : 0,
+      "slope" : 1.5,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 0.685068720515194,
+        "piece" : 3
+      }
+    },
+    {
+      "bowl" : 1.7,
+      "depth" : 0.08,
+      "flare" : 0.31,
+      "from" : {
+        "along" : 0,
+        "piece" : 5
+      },
+      "hold" : 0.25,
+      "side" : 1,
+      "slope" : 2.35,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 1,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0,
+        "piece" : 7
+      },
+      "hold" : 0.25,
+      "side" : 0,
+      "slope" : 1.5,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 1,
+        "piece" : 7
+      }
+    },
+    {
+      "deck" : 0.3,
+      "depth" : 0.08,
+      "flare" : 0.21,
+      "from" : {
+        "along" : 0,
+        "piece" : 8
+      },
+      "hold" : 0.25,
+      "side" : 0,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 0.12955486246180165,
+        "piece" : 9
+      }
+    },
+    {
+      "bowl" : 2,
+      "deck" : 0.6,
+      "depth" : 0.08,
+      "flare" : 0.07,
+      "from" : {
+        "along" : 0.1159383759575201,
+        "piece" : 10
+      },
+      "hold" : 0.25,
+      "side" : 0,
+      "slope" : 1.25,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 0.996183344367188,
+        "piece" : 11
+      }
+    },
+    {
+      "bowl" : 1.5,
+      "deck" : 1.5,
+      "depth" : 0.08,
+      "flare" : 0.27,
+      "from" : {
+        "along" : 0.9901425658680462,
+        "piece" : 8
+      },
+      "hold" : 0.25,
+      "side" : 1,
+      "slope" : 0.6,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 0.132613466234399,
+        "piece" : 10
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.6630175789333141,
+        "piece" : 9
+      },
+      "hold" : 0.25,
+      "side" : 1,
+      "squish" : 0.35,
+      "to" : {
+        "along" : 0.8405560951123119,
+        "piece" : 9
+      }
+    }
+  ],
+  "blurb" : "Seven hairpins snaking wall to wall, then one long drag home.",
+  "handles" : [
+
+  ],
+  "id" : "croikey",
+  "insideBerms" : [
+
+  ],
+  "insideLines" : [
+    {
+      "curve" : true,
+      "handles" : [
+        {
+          "across" : -0.008,
+          "along" : 0.484,
+          "back" : 0.44473870666858417,
+          "backAcross" : -0.0033333333333332993
+        },
+        {
+          "across" : 0.046666666666666676,
+          "along" : 0.663575793566333,
+          "back" : 0.663575793566333
+        }
+      ],
+      "points" : [
+        {
+          "across" : -0.73,
+          "at" : {
+            "along" : 0.3696140830505954,
+            "piece" : 3
+          }
+        },
+        {
+          "across" : -0.54,
+          "at" : {
+            "along" : 0.8685922580974237,
+            "piece" : 3
+          }
+        }
+      ],
+      "width" : 0.5
+    },
+    {
+      "curve" : true,
+      "handles" : [
+        {
+          "across" : 0.104,
+          "along" : 0.405,
+          "back" : 0.6548518844434928,
+          "backAcross" : 0.07333333333333335
+        },
+        {
+          "across" : -0.07333333333333335,
+          "along" : 0.6548518844434928,
+          "back" : 0.331,
+          "backAcross" : 0.101
+        }
+      ],
+      "points" : [
+        {
+          "across" : 0.54,
+          "at" : {
+            "along" : 0.4153725307885429,
+            "piece" : 5
+          }
+        },
+        {
+          "across" : 0.32,
+          "at" : {
+            "along" : 0.07224350561299354,
+            "piece" : 6
+          }
+        }
+      ],
+      "width" : 0.55
+    }
+  ],
+  "name" : "Croikey!",
+  "pads" : [
+    {
+      "across" : 0.16,
+      "angle" : -15,
+      "at" : {
+        "along" : 0.010398755131416648,
+        "piece" : 10
+      },
+      "depth" : 2.35,
+      "fixed" : true,
+      "length" : 3,
+      "width" : 0.45
+    },
+    {
+      "across" : -0,
+      "angle" : 0,
+      "at" : {
+        "along" : 0.030236304805564586,
+        "piece" : 12
+      },
+      "depth" : 2,
+      "length" : 0.6,
+      "width" : 0.8
+    },
+    {
+      "across" : 0.26,
+      "angle" : 30,
+      "at" : {
+        "along" : 0.3985915649368322,
+        "piece" : 0
+      },
+      "depth" : 2.3,
+      "length" : 3,
+      "width" : 0.45
+    }
+  ],
+  "pieces" : [
+    {
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 150,
+          "radius" : 1.25
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.6,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 2.2
+        }
+      },
+      "tooth" : "saw",
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.16,
+          "side" : 0,
+          "spacing" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -100,
+          "radius" : 1.95
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -170,
+          "radius" : 2.05
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 95,
+          "radius" : 1.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.7
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -135,
+          "radius" : 2.15
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.42,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 1.75
+        }
+      },
+      "tooth" : "claws",
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.16,
+          "side" : 1,
+          "spacing" : 0.46
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.44,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 85,
+          "radius" : 3
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.64,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -165,
+          "radius" : 1.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -120,
+          "radius" : 1.95
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.6,
+      "raised" : false,
+      "shape" : {
+        "flex" : {
+
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "landing" : 1.1,
+      "landingBlends" : [
+        0.4483775794506073,
+        0.5438986420631409,
+        1
+      ],
+      "pockets" : [
+        {
+          "along" : 0.09096433582113012,
+          "piece" : 12
+        },
+        {
+          "along" : 0.4146930003519568,
+          "piece" : 12
+        },
+        {
+          "along" : 0.7621991659818153,
+          "piece" : 12
+        }
+      ],
+      "startSide" : 0,
+      "takeoff" : 1.6,
+      "throws" : [
+        {
+          "heading" : -60,
+          "strength" : 0.3
+        },
+        {
+          "heading" : -60,
+          "strength" : 0.3
+        }
+      ]
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.11,
+      "landingBlends" : [
+        0.37796589732170105,
+        0.3842076063156128
+      ],
+      "pockets" : [
+        {
+          "along" : 0.83617923045549,
+          "piece" : 3
+        },
+        {
+          "along" : 0.9576853865079055,
+          "piece" : 5
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 0.7,
+      "width" : 1.25
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.18,
+      "landing" : 0.75,
+      "landingBlends" : [
+        0.8816781640052795,
+        0.4595499634742737,
+        0.7768514752388
+      ],
+      "pockets" : [
+        {
+          "along" : 0.22050506111956725,
+          "piece" : 12
+        },
+        {
+          "along" : 0.5834176721363619,
+          "piece" : 12
+        },
+        {
+          "along" : 0.9278680202753484,
+          "piece" : 12
+        }
+      ],
+      "startSide" : 1,
+      "takeoff" : 2.5,
+      "toss" : 0.8,
+      "width" : 2.45
+    }
+  ],
+  "slopes" : [
+    {
+      "angle" : -0,
+      "depth" : 1.35,
+      "from" : {
+        "along" : 0.222153965873215,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.0801014168658563,
+        "piece" : 7
+      }
+    },
+    {
+      "angle" : 15,
+      "depth" : 1.25,
+      "from" : {
+        "along" : 0.8976111559327781,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.4305309027791296,
+        "piece" : 2
+      }
+    }
+  ]
+}
