@@ -66,8 +66,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var turnRate: Double
     /// How hard drag reels a ship back to cruise speed above it.
     public var friction: Double
-    /// Cosmetic hull size on screen. Purely visual — collision geometry
-    /// always uses `TrackConfiguration.shipRadius`, unaffected by this.
+    /// Ship size: the real size of every ship on the grid, as a multiple of
+    /// `TrackConfiguration.unitShipRadius`. Sets the collision radius, and the
+    /// hulls are drawn exactly that big (Ian 2026-12-21: "I want the ship size
+    /// to be the actual size of the ship").
     public var shipScale: Double
     /// How hard the nose drags the ship's path round, 0 for pure ice. The
     /// tail may hang out further than the nose before grip catches it.
@@ -191,7 +193,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public init(
         trackID: String = TrackCatalog.defaultID,
-        laps: Int = TrackTuningSnapshot.autoLaps,
+        laps: Int = TrackTuningSnapshot.defaultLaps,
         races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
@@ -201,7 +203,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
-        shipScale: Double = 1.85,
+        shipScale: Double = TrackTuningSnapshot.defaultShipScale,
         drift: Double = 0.15,
         glanceBounce: Double = 0.01,
         headOnBounce: Double = 0.05,
@@ -433,6 +435,12 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0
+    /// A new race is two laps (Ian 2026-12-21: with the slow motion, ten laps
+    /// took forever). Auto still picks by the track's length.
+    public static let defaultLaps = 2
+    /// Ship size 1.3: collision and drawing alike (Ian 2026-12-21).
+    public static let defaultShipScale = 1.3
+    public static let shipScaleRange: ClosedRange<Double> = 0.8 ... 2.0
     /// Full-burn top speed in the original units, where 1.0 was the long-standing
     /// default. 0.5 is half that speed; Race Tuning can set 0.1...3.0.
     public static let defaultTerminalSpeed = 0.5
@@ -451,6 +459,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.rivalCount = max(0, min(TrackEngine.maximumRivals, rivalCount))
         configuration.rivalPace = rivalPace
         configuration.terminalSpeed = Self.clampedTerminalSpeed(terminalSpeed)
+        configuration.shipRadius = TrackConfiguration.unitShipRadius
+            * Self.clamped(shipScale, to: Self.shipScaleRange, fallback: Self.defaultShipScale)
         configuration.driftGrip = drift
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
@@ -598,7 +608,9 @@ public final class TrackTuningStore {
 
     private enum Keys {
         static let trackID = "warble.trackID"
-        static let laps = "warble.laps3"
+        // laps4 / shipScale5 (2026-12-21): the new two-lap default and the now
+        // physical ship size reach players who had the old values saved.
+        static let laps = "warble.laps4"
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
@@ -608,7 +620,7 @@ public final class TrackTuningStore {
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
-        static let shipScale = "warble.shipScale4"
+        static let shipScale = "warble.shipScale5"
         static let hullDamage = "warble.hullDamage3"
         static let crashOutMode = "warble.crashOutMode1"
         static let crashOutWallSpeed = "warble.crashOutWallSpeed4"
@@ -685,7 +697,7 @@ public final class TrackTuningStore {
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
-        shipScale = read(Keys.shipScale, fallback.shipScale)
+        shipScale = TrackTuningSnapshot.clamped(read(Keys.shipScale, fallback.shipScale), to: TrackTuningSnapshot.shipScaleRange, fallback: fallback.shipScale)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
         crashOutMode = defaults.object(forKey: Keys.crashOutMode) as? Bool ?? fallback.crashOutMode
         crashOutWallSpeed = read(Keys.crashOutWallSpeed, fallback.crashOutWallSpeed)

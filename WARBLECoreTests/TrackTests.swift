@@ -1320,9 +1320,9 @@ struct TrackTuningTests {
     @Test("New races start at two laps and a rival pace of three")
     func newRaceDefaults() {
         let defaults = TrackTuningSnapshot.defaults
-        #expect(defaults.laps == TrackTuningSnapshot.autoLaps)
+        #expect(defaults.laps == 2)
         #expect(defaults.rivalPace == 3)
-        #expect(defaults.shipScale == 1.85)
+        #expect(defaults.shipScale == 1.3)
         #expect(defaults.terminalSpeed == 0.5)
         #expect(defaults.turnRate == 4.0)
         #expect(defaults.friction == 0.5)
@@ -1678,20 +1678,22 @@ struct SettleTests {
 }
 
 struct AutoLapsTests {
-    @Test("Auto laps race about the same distance: ten on Oval, three on the long tracks")
+    @Test("Auto laps race about the same distance: seven on Oval, two on the long tracks")
     func autoLapsFollowTheTrack() {
         func laps(_ id: String) -> Int {
             var tuning = TrackTuningSnapshot.defaults
             tuning.trackID = id
+            tuning.laps = TrackTuningSnapshot.autoLaps
             return tuning.racedLaps
         }
-        #expect(laps("oval") == 10)
-        // Shortened Dec 2026: the mid tracks pick up a lap to keep the distance.
-        #expect(laps("wedge") == 9)
-        #expect(laps("lasso") == 6)
-        #expect(laps("wetzel") == 5)
-        for id in ["floopfinity", "bozo"] { #expect(laps(id) == 4, "\(id)") }
-        for id in ["serpent", "omega", "warble", "itzakadoozie"] { #expect(laps(id) == 3, "\(id)") }
+        // Two thirds of the old distance (Ian 2026-12-21: ten laps took forever).
+        #expect(laps("oval") == 7)
+        #expect(laps("wedge") == 6)
+        #expect(laps("lasso") == 4)
+        #expect(laps("wetzel") == 4)
+        #expect(laps("floopfinity") == 3)
+        #expect(laps("bozo") == 2)
+        for id in ["serpent", "omega", "warble", "itzakadoozie"] { #expect(laps(id) == 2, "\(id)") }
         // Halfway between counts takes the extra lap.
         #expect(TrackCatalog.laps(forLength: TrackCatalog.autoLapDistance / 4.5) == 5)
         var picked = TrackTuningSnapshot.defaults

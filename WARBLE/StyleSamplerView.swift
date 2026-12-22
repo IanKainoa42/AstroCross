@@ -19,20 +19,17 @@ struct StyleSamplerView: View {
     @State private var watched = 0
     @State private var overview = false
     private let configuration: TrackConfiguration
-    private let shipScale: Double
 
     init(tuning: TrackTuningStore, close: @escaping () -> Void) {
         self.close = close
         let snapshot = tuning.snapshot
         configuration = snapshot.configuration
-        shipScale = snapshot.shipScale
         let engine = Self.engine(track: TrackCatalog.samplerTrack, configuration: snapshot.configuration)
         _engine = State(initialValue: engine)
         let scene = TrackScene(
             track: TrackCatalog.samplerTrack,
             configuration: snapshot.configuration,
-            fieldSize: engine.state.cars.count,
-            shipScale: snapshot.shipScale
+            fieldSize: engine.state.cars.count
         )
         scene.snapshot = engine.state
         scene.spectating = true
@@ -101,7 +98,7 @@ struct StyleSamplerView: View {
         if let sky { blueprint.scenery = Scenery(theme: sky) }
         let track = TrackGeometry(blueprint: blueprint)
         engine = Self.engine(track: track, configuration: configuration)
-        scene.reset(track: track, configuration: configuration, state: engine.state, shipScale: shipScale)
+        scene.reset(track: track, configuration: configuration, state: engine.state)
         scene.spectating = true
         overview = false
     }

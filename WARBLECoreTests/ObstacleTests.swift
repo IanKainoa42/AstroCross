@@ -15,8 +15,10 @@ struct ObstacleTests {
     }
 
     /// A ship at `along` the straight, `offset` across it, flying down it.
-    static func flying(_ track: TrackGeometry, along: Double, offset: Double, speed: Double) -> TrackEngine {
-        let configuration = RailFeelTests.configuration()
+    static func flying(
+        _ track: TrackGeometry, along: Double, offset: Double, speed: Double,
+        configuration: TrackConfiguration = RailFeelTests.configuration()
+    ) -> TrackEngine {
         var race = TrackEngine(track: track, configuration: configuration, laps: 3)
         let index = ShapingTests.index(track, piece: straight, along: along)
         let sample = track.samples[index]
@@ -300,11 +302,14 @@ struct ObstacleTests {
         (piece: 4, along: 0.5, across: -0.7),
     ])
     func paceShipsRoundHardIslands(spot: (piece: Int, along: Double, across: Double)) {
+        // Authored at collision radius 0.048; since 2026-12-21 the default ship is 1.3x that,
+        // and with the 180 degree counter-turn the rail-side graze then leaves 0.0026 damage.
+        let authored = RailFeelTests.configuration { $0.shipRadius = TrackConfiguration.unitShipRadius }
         let track = Self.track {
             $0.islands = [.init(at: .init(piece: spot.piece, along: spot.along), across: spot.across, length: 0.6, width: 0.14)]
         }
         let block = track.blocks[0]
-        var race = Self.flying(track, along: 0.1, offset: 0, speed: 1.0)
+        var race = Self.flying(track, along: 0.1, offset: 0, speed: 1.0, configuration: authored)
         var closest = Double.infinity
         let start = race.state.player.lapProgress
         for _ in 0 ..< 2400 {

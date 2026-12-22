@@ -126,6 +126,8 @@ import simd
         111: bermsGridFingerprint,
         // 112: five bolts and five lassos a race (ammo rides the snapshot), the experimental fuel rules in the tuning (off by default), and bolt hits shove 65% less and spin 3x harder (dead-centre floor 0.3 -> 0.6). Wire 93.
         112: resourceLimitsFingerprint,
+        // 113: Ian's 2026-12-21 playtest pass: ship size is physical (collision radius 0.048 x 1.3 = 0.0624 on the stock and online grid), the counter-turn charges at 180 degrees (was 270), new races are two laps and auto laps run 2-7 (was 3-10). Wire 93.
+        113: playtestTuningFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -149,6 +151,7 @@ import simd
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
     private static let resourceLimitsFingerprint = "901b25640048d45d"
+    private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     #if DEBUG
     private static let berbyMedoFingerprint = "599d9d799bcd1b06"
     #else

@@ -166,7 +166,7 @@ extension TrackScene {
         if engineSmokeShips.count != count {
             engineSmokeShips = Array(repeating: EngineSmokeShip(), count: count)
         }
-        let baseRadius = CGFloat(configuration.shipRadius) * pointsPerUnit * shipScale
+        let baseRadius = CGFloat(configuration.shipRadius) * pointsPerUnit
         let terminal = max(0.2, configuration.terminalSpeed)
 
         // Spawning.

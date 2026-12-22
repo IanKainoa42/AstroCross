@@ -19,6 +19,9 @@ struct BotRoutePlannerTests {
     }
     @Test func blockedRoadOffersPassingLines() {
         var engine = CloseRacingFixtures.engine()
+        // Authored at collision radius 0.048; since 2026-12-21 the default ship is 1.3x that,
+        // and at 1.3 the planner still offers both passes but scores holding the line higher.
+        engine.configuration.shipRadius = TrackConfiguration.unitShipRadius
         CloseRacingFixtures.place(&engine, car: 1, arc: CloseRacingFixtures.straight, speed: 1)
         CloseRacingFixtures.place(&engine, car: 0, arc: CloseRacingFixtures.straight + 0.2, speed: 0.2)
         let candidates = BotRoutePlanner.candidates(CloseRacingFixtures.context(engine))

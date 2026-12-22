@@ -413,7 +413,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75
     public var dragRate = 5.0
-    public var shipRadius = 0.048
+    /// Collision radius. Race setups set it from the Ship size dial
+    /// (`TrackTuningSnapshot.shipScale` x `unitShipRadius`), and the renderer
+    /// draws every hull exactly this big, so what you see is what collides.
+    public var shipRadius = TrackConfiguration.unitShipRadius
+    /// The collision radius at Ship size 1.0.
+    public static let unitShipRadius = 0.048
     /// The three red lights come on across this many seconds, one a
     /// second; then they hold for the engine's random `startHold` and go
     /// green.
@@ -442,8 +447,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var counterBurnKick = 1.2
     /// Duration of the automatic drive burst after a 180°+ turn-in.
     public var counterTurnBoostDuration = 0.9
-    /// Nose rotation that charges a burst: 270° (was 180°, Ian 2026-11-09).
-    public var counterTurnRadians = 1.5 * Double.pi
+    /// Nose rotation that charges a burst: 180° (270° from 2026-11-09 until
+    /// Ian 2026-12-21: "you have to turn way too much").
+    public var counterTurnRadians = Double.pi
     /// How fast an unfinished flip's wind-up fades once the pilot stops
     /// steering (time constant, seconds). 0.5 s: a pause of a second keeps
     /// ~14% of it.
