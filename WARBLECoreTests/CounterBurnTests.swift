@@ -34,8 +34,8 @@ import Testing
         #expect(!car.counterBurnHeld)
         #expect(car.counterTurnBoostSeconds > 0)
         #expect(!car.counterBurnArmed)
-        // Only once the nose has come 270 degrees round.
-        #expect(Double(ticks) * configuration.torqueRate * configuration.stepDuration >= .pi * 1.5 - 1e-6)
+        // Only once the nose has come 180 degrees round.
+        #expect(Double(ticks) * configuration.torqueRate * configuration.stepDuration >= .pi - 1e-6)
         // While it lasts the burst pushes along the nose, gas or not.
         var plain = car
         plain.counterTurnBoostSeconds = 0

@@ -292,8 +292,7 @@ final class TrackSession {
         scene = TrackScene(
             track: tuning.track,
             configuration: tuning.configuration,
-            fieldSize: engine.state.cars.count,
-            shipScale: tuning.shipScale
+            fieldSize: engine.state.cars.count
         )
         scene.colorSeat = seat
         scene.phases = phaseClock
@@ -678,7 +677,7 @@ final class TrackSession {
         } else {
             tuning = newTuning
             engine.updateConfiguration(newTuning.configuration)
-            scene.updateConfiguration(newTuning.configuration, shipScale: newTuning.shipScale)
+            scene.updateConfiguration(newTuning.configuration)
             resume()
         }
     }
@@ -698,7 +697,7 @@ final class TrackSession {
         scores = LeaderboardTracker()
         state = engine.state
         syncViewState()
-        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
+        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state)
         accumulator = 0
         pacer.reset()
         paintWait = 0

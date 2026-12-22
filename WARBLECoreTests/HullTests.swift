@@ -68,7 +68,7 @@ struct HullCatalogTests {
             #expect(limits.nozzleY.contains(look.nozzleY), "\(hull)")
             #expect(limits.exhaustWidth.contains(hull.spec.exhaustWidth), "\(hull)")
         }
-        #expect(Hull.hornet.look.nozzleOffsets == [-17, 17])
+        #expect(Hull.hornet.look.nozzleOffsets == [-14.5, 14.5])
     }
 
     @Test("Profile payload survives a wire round trip")

@@ -466,13 +466,16 @@ public enum TrackCatalog {
 private final class TrackBundleToken {}
 
 public extension TrackCatalog {
-    /// Auto laps race about the same distance everywhere: ten laps of Oval.
-    static let autoLapDistance = 240.0
+    /// Auto laps race about the same distance everywhere: seven laps of Oval
+    /// (two thirds of the old ten, Ian 2026-12-21).
+    static let autoLapDistance = 160.0
+    static let autoLapRange = 2 ... 7
 
-    /// Three laps on the long tracks, up to ten on short ones like Oval; a
+    /// Two laps on the long tracks, up to seven on short ones like Oval; a
     /// track sitting halfway between two counts gets the extra lap.
     static func laps(forLength length: Double) -> Int {
-        guard length > 0 else { return 3 }
-        return min(10, max(3, Int((autoLapDistance / length).rounded(.toNearestOrAwayFromZero))))
+        guard length > 0 else { return autoLapRange.lowerBound }
+        let count = Int((autoLapDistance / length).rounded(.toNearestOrAwayFromZero))
+        return min(autoLapRange.upperBound, max(autoLapRange.lowerBound, count))
     }
 }
