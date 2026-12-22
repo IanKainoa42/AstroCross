@@ -231,8 +231,12 @@ enum BotTraffic {
             let miss = simd_length(gap - relative * approach)
             if miss < c.configuration.shipRadius * 2.5 {
                 input.thrust = false
-                let nose = SIMD2(cos(c.car.heading),sin(c.car.heading))
-                input.tractor = simd_dot(nose,c.car.velocity) > c.car.speed * 0.8
+                input.tractor = false
+                if c.car.speed > 0.1 {
+                    let travelDir = c.car.velocity / c.car.speed
+                    let cross = travelDir.x * gap.y - travelDir.y * gap.x
+                    input.torque = cross >= 0 ? -1 : 1
+                }
                 return input
             }
         }

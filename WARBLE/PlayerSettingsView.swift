@@ -372,7 +372,6 @@ struct ControlLayoutEditor: View {
     @AppStorage("leftHanded") private var leftHanded = false
     @State private var torque = 0.0
     @State private var thrust = false
-    @State private var brake = false
     @State private var fire = false
     @State private var rope = false
 
@@ -396,7 +395,6 @@ struct ControlLayoutEditor: View {
                     TouchControls(
                         torque: $torque,
                         thrust: $thrust,
-                        brake: $brake,
                         fire: $fire,
                         rope: $rope,
                         largeControls: largeControls,

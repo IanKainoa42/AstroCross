@@ -568,11 +568,12 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 predicted ? Float(car.counterTurnRadians) : 0,
                 // Every ship's: the renderer stretches the flame on it.
                 Float(car.counterTurnBoostSeconds),
-                // Ammo and fuel (wire 93): bolts left (0-7), lassos left
-                // (0-7, << 3) and fuel in hundredths (0-100, << 6), so a
-                // guest's HUD shows the same counts and tank as the host.
+                // Ammo, fuel, and carve edge (wire 94): bolts (0-7), lassos
+                // (0-7, << 3), fuel in hundredths (0-100, << 6), and signed
+                // carveEdge in hundredths + 100 (0-200, << 13).
                 Float(min(7, max(0, car.boltAmmo)) + 8 * min(7, max(0, car.lassoAmmo))
-                    + 64 * Int((min(1, max(0, car.fuel)) * 100).rounded())),
+                    + 64 * Int((min(1, max(0, car.fuel)) * 100).rounded())
+                    + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 100).rounded()) + 100)),
             ]
         }
     }
@@ -693,7 +694,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             let stores = Int(f[16])
             car.boltAmmo = stores & 7
             car.lassoAmmo = (stores >> 3) & 7
-            car.fuel = Double(min(100, stores >> 6)) / 100
+            car.fuel = Double(min(100, (stores >> 6) & 127)) / 100
+            car.carveEdge = Double(min(200, max(0, stores >> 13)) - 100) / 100
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

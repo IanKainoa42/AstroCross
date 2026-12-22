@@ -128,6 +128,8 @@ import simd
         112: resourceLimitsFingerprint,
         // 113: Ian's 2026-12-21 playtest pass: ship size is physical (collision radius 0.048 x 1.3 = 0.0624 on the stock and online grid), the counter-turn charges at 180 degrees (was 270), new races are two laps and auto laps run 2-7 (was 3-10). Wire 93.
         113: playtestTuningFingerprint,
+        // 114: snowboard-style carve edge and sideways scrub (steering alone controls speed; retro braking removed), bermPump default 0.35. Wire 94.
+        114: snowboardCarveFingerprint,
     ]
 
     // The scripted flight differs under optimization (also reproduced
@@ -152,6 +154,7 @@ import simd
     #endif
     private static let resourceLimitsFingerprint = "901b25640048d45d"
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
+    private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
     #if DEBUG
     private static let berbyMedoFingerprint = "599d9d799bcd1b06"
     #else

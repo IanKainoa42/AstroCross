@@ -147,6 +147,7 @@ extension TrackEngine {
             car.thrusting = false
             car.retroing = false
             car.counterBurnHeld = false
+            car.carveEdge = 0
             return car
         }
         let power = configuration.power(damage: car.damage)
@@ -224,9 +225,6 @@ extension TrackEngine {
             acceleration += nose * (configuration.counterBurnKick * ramp * power)
             car.counterTurnBoostSeconds = max(0, car.counterTurnBoostSeconds - dt)
         }
-        if control.tractor {
-            acceleration -= nose * (configuration.retroAcceleration * power)
-        }
         let speed = simd_length(car.velocity)
         if configuration.dragRate > 0 {
             // Drag is the burn's limit, not a brake: off the gas a ship coasts
@@ -259,7 +257,7 @@ extension TrackEngine {
         }
         let travelSpeed = simd_length(car.velocity)
         // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
-        if configuration.driftGrip > 0, travelSpeed > 0.05, !control.tractor, burning {
+        if configuration.driftGrip > 0, travelSpeed > 0.05, burning {
             let travel = atan2(car.velocity.y, car.velocity.x)
             var slip = car.heading - travel
             slip = atan2(sin(slip), cos(slip))
@@ -274,9 +272,67 @@ extension TrackEngine {
                 }
             }
         }
+        // Snowboard-style carving: steering alone controls speed and edge.
+        // Pointing along travel glides freely; turning the hull across its path
+        // starts a feathery scrub that compounds as the edge packs up, and at
+        // forward-angled carve lines bends the travel vector toward the nose.
+        let carveSpeed = simd_length(car.velocity)
+        if configuration.carveScrub > 0, carveSpeed > 0.05 {
+            let travelDir = car.velocity / carveSpeed
+            let cross = travelDir.x * nose.y - travelDir.y * nose.x
+            let along = simd_dot(nose, travelDir)
+            let sideways = abs(cross)
+            let gripFactor = 1 - min(1, wallGrip)
+            let engagement = TrackGeometry.smoothstep(0.18, 0.95, sideways) * gripFactor
+
+            if engagement > 0 {
+                let edgeSign = cross >= 0 ? 1.0 : -1.0
+                let buildRate = max(0, configuration.carveEdgeBuild)
+                let target = edgeSign * engagement
+                if car.carveEdge * edgeSign >= 0 {
+                    let delta = target - car.carveEdge
+                    if abs(target) > abs(car.carveEdge) {
+                        if buildRate > 0 {
+                            let step = buildRate * engagement * dt
+                            car.carveEdge += delta > 0 ? min(delta, step) : max(delta, -step)
+                        }
+                    } else {
+                        let decay = max(1.5, buildRate * 1.5) * dt
+                        car.carveEdge += delta > 0 ? min(delta, decay) : max(delta, -decay)
+                    }
+                } else {
+                    let switchRate = (buildRate * 1.5 + 1.8) * dt
+                    let delta = target - car.carveEdge
+                    car.carveEdge += delta > 0 ? min(delta, switchRate) : max(delta, -switchRate)
+                }
+
+                let edge = min(1, abs(car.carveEdge))
+                let scrubStrength = configuration.carveScrub * engagement * (0.2 + 0.8 * edge)
+                car.velocity *= max(0, 1 - scrubStrength * dt)
+
+                let postScrubSpeed = simd_length(car.velocity)
+                if edge > 0.01, postScrubSpeed > 0.05 {
+                    let carveForward = TrackGeometry.smoothstep(0.05, 0.55, along)
+                    if carveForward > 0 {
+                        let travel = atan2(car.velocity.y, car.velocity.x)
+                        var slip = car.heading - travel
+                        slip = atan2(sin(slip), cos(slip))
+                        let maxSwing = configuration.carveScrub * 0.75 * edge * engagement * carveForward * dt
+                        let swing = min(abs(slip), maxSwing)
+                        let turned = travel + (slip > 0 ? swing : -swing)
+                        car.velocity = SIMD2(cos(turned), sin(turned)) * postScrubSpeed
+                    }
+                }
+            } else if car.carveEdge != 0 {
+                car.carveEdge *= exp(-dt / 0.35)
+                if abs(car.carveEdge) < 0.005 { car.carveEdge = 0 }
+            }
+        } else if car.carveEdge != 0 {
+            car.carveEdge = 0
+        }
         car.position += car.velocity * dt
         car.thrusting = burning
-        car.retroing = control.tractor
+        car.retroing = false
         return car
     }
 }

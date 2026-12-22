@@ -6,7 +6,6 @@ public enum FlightControlAction: String, Codable, Hashable, Sendable {
     case left
     case right
     case thrust
-    case brake
     case fire
     case rope
 }
@@ -52,7 +51,6 @@ public enum KeyboardControlMapping {
         case keyA, leftArrow: .left
         case keyD, rightArrow: .right
         case keyW, upArrow: .thrust
-        case keyS, downArrow: .brake
         case spacebar, keyQ: .fire
         case keyE: .rope
         default: nil
@@ -83,7 +81,6 @@ public enum KeyboardControlMapping {
         case .left: [keyA, leftArrow]
         case .right: [keyD, rightArrow]
         case .thrust: [keyW, upArrow]
-        case .brake: [keyS, downArrow]
         case .fire: [spacebar, keyQ]
         case .rope: [keyE]
         }
@@ -99,7 +96,6 @@ public enum KeyboardControlMapping {
             rightPressed: held.contains(.right),
             thrustPressed: held.contains(.thrust),
             firePressed: held.contains(.fire),
-            brakePressed: held.contains(.brake),
             ropePressed: held.contains(.rope)
         )
     }

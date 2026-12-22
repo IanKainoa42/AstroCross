@@ -126,6 +126,8 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Ship size", value: $tuning.shipScale, range: TrackTuningSnapshot.shipScaleRange, step: 0.05, detail: "How big every ship really is: the size it collides at, and the size it is drawn.")
                         TuningSlider(title: "Drift grip", value: $tuning.drift, range: 0 ... 1, step: 0.05, detail: "How hard your path follows your nose round a turn. 0 is pure ice; higher is grippier.")
                             .disabled(tuning.glideMode != nil)
+                        TuningSlider(title: "Carve edge buildup", value: $tuning.carveEdgeBuild, range: TrackTuningSnapshot.carveEdgeBuildRange, step: 0.05, detail: "How fast the carving edge packs under your hull when held across your path. Higher builds an edge sooner; 0 keeps it feathery with no buildup.")
+                        TuningSlider(title: "Carve scrub bite", value: $tuning.carveScrub, range: TrackTuningSnapshot.carveScrubRange, step: 0.05, detail: "How hard a sideways hull checks speed and bites into a carve. Pointing along your path still glides freely.")
                         TuningSlider(title: "Ship weight", value: $tuning.shipWeight, range: 0.4 ... 3, step: 0.05, detail: "How heavy ships are in a bump. Light touches are a lean: you push the other ship off its line without anyone spinning or bouncing. Only hard hits, or a knock on a rear corner, spin a ship. Heavier takes a harder hit to spin and moves slower when leaned on.")
                     }
                 }

@@ -8,7 +8,6 @@ import UIKit
 struct KeyboardControls: UIViewRepresentable {
     @Binding var torque: Double
     @Binding var thrust: Bool
-    @Binding var brake: Bool
     @Binding var fire: Bool
     @Binding var rope: Bool
     /// Match commands (pause, confirm). Nil while a sheet is up, so the keys
@@ -33,7 +32,6 @@ struct KeyboardControls: UIViewRepresentable {
         // keys alike.
         torque = input.torque
         thrust = input.thrust
-        brake = input.tractor
         fire = input.fire
         rope = input.rope
     }
