@@ -174,19 +174,6 @@ extension TrackEngine {
         if !bowled {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
-        // Soften a square arrival over the last hull radius. Display
-        // extrapolation would otherwise run through the wall for a frame.
-        // Only brake the incoming normal speed. A tangent ride is untouched.
-        let clearance = limit - abs(placement.offset)
-        if jump == .pad, clearance > 0, clearance < configuration.shipRadius {
-            let outward = track.railOutward(side, at: placement, deformation: deformation)
-            let into = simd_dot(car.velocity, outward)
-            if into > 0 {
-                let headOn = TrackGeometry.smoothstep(0.75, 1, into / max(1e-9, car.speed))
-                let load = 1 - clearance / configuration.shipRadius
-                car.velocity -= outward * (into * headOn * load * min(1, configuration.bermCushionRate * configuration.stepDuration))
-            }
-        }
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
@@ -270,15 +257,18 @@ extension TrackEngine {
             placement = track.placement(of: car.position, near: placement.sampleIndex)
         }
 
-        // Cushion an incoming landing only. Pushing across the road at the
-        // bottom (or on the climb) peels the hull off before it rides the face.
-        if case .landing(let blend, _) = jump, phase == .racing, !car.wrecked, car.lapProgress >= 0,
-           side.sign * simd_dot(car.velocity, placement.normal) > 0 {
+        // The jump bristles (landing brushes and the forward exit pad) repel
+        // a hull near the strip, away from the rail and up to 18 degrees
+        // forward, whether it is arriving or riding out. Restored from before
+        // build 173 (Ian, 2026-12-23: the bristles "shouldnt slow me down but
+        // help facilitate forward"). The push only ever adds velocity.
+        if let lean = jump.lean, phase == .racing, !car.wrecked, car.lapProgress >= 0 {
             let gap = limit - side.sign * placement.offset
             let load = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius * 0.85, gap)
-            let angle = blend * .pi / 10
+            let angle = lean * .pi / 10
             let direction = placement.tangent * sin(angle) - placement.normal * (side.sign * cos(angle))
-            car.velocity += direction * (load * configuration.availableThrust(at: car.speed) * 0.12 * configuration.stepDuration)
+            let push = configuration.availableThrust(at: car.speed) * (0.12 + jump.drive * (0.88 + 2 * configuration.bermPocketReturn))
+            car.velocity += direction * (load * push * configuration.stepDuration)
             bermCap = max(bermCap, car.speed)
         }
 
@@ -290,12 +280,26 @@ extension TrackEngine {
            ship.railOffset * side.sign > 0, !car.railContact,
            simd_dot(car.velocity, placement.tangent) > 0,
            -side.sign * simd_dot(car.velocity, placement.normal) > 0.01 * car.speed {
-            let contact = configuration.shipRadius + 1e-5
+            let lip = configuration.shipRadius * 1.5
+            let leftPad = track.jumpZone(side, at: placement.sampleIndex) != .pad
             let before = track.previousRailGap(of: ship, side: side, deformation: deformation)
             let after = track.halfWidth(side, at: placement, deformation: deformation) - side.sign * placement.offset
-            if before <= contact, after > contact {
+            // The builder's preview starts at the takeoff. The restored
+            // bristles can lift a hull a hair off the face and let it settle
+            // back, so loss of contact alone marked a takeoff at the bottom
+            // and the preview stopped at the next touch. Mark the lip
+            // release instead, where the throw happens.
+            if before < lip, after >= lip || leftPad {
                 takeoff = side
-                if let toss = track.toss(at: ship.sampleIndex), toss.side == side, !toss.ride,
+            }
+            // Leaving the lip, as before build 173: the tick the ship comes
+            // half a hull off the rail it rode, or the tick the pad ends
+            // under a ship still within half a hull and moving off it. The
+            // restored bristles lift a near pass off the face before it
+            // touches, so a release only at loss of contact missed it and
+            // the pass left the jump without its throw.
+            if before < lip, after >= lip || leftPad,
+               let toss = track.toss(at: ship.sampleIndex), toss.side == side, !toss.ride,
                    let heading = Self.tossHeading(toss, travel: car.velocity, tangent: placement.tangent, normal: placement.normal) {
                     // Never turn a shallow aim back into the face and fire
                     // again. The tangent is the minimum clearance direction.
@@ -305,7 +309,6 @@ extension TrackEngine {
                     car.velocity = direction * car.speed * (1 + gain)
                     bermCap = max(bermCap, car.speed)
                 }
-            }
         }
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset

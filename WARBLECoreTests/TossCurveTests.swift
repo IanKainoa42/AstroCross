@@ -96,7 +96,7 @@ struct TossCurveTests {
         #expect(strong > weak * 1.3, "100% / 40° leaves \(strong) vs 35% / 28° \(weak)")
     }
 
-    @Test("Preview starts at real outgoing contact and matches each race tick",
+    @Test("Preview starts at the lip release and matches each race tick",
           arguments: [0.49, 1.2, 2.4], [0.0, 1.5])
     func previewMatchesRace(speed: Double, guidance: Double) throws {
         let track = multiJump(aims: mixedAims)
@@ -129,20 +129,24 @@ struct TossCurveTests {
                 let car = race.state.player
                 if race.lastTakeoff != nil { releases += 1 }
                 if path.isEmpty {
-                    // Independently find separation from the actual hull gap.
-                    let pos = track.placement(of: car.position, near: car.sampleIndex)
-                    let gap = track.halfWidth(pin.side, at: pos) - pin.side.sign * pos.offset - config.shipRadius
-                    guard gap > 1e-5 else { continue }
+                    // The release is the engine's takeoff: the tick the ship
+                    // comes half a hull off the lip it rode (as before build
+                    // 173). The restored jump bristles can lift a hull a hair
+                    // off the face before that and let it settle back, so the
+                    // first loss of contact is no longer the release.
+                    guard race.lastTakeoff == pin.side else { continue }
                     let last = track.placement(of: previous.position, near: previous.sampleIndex)
                     #expect(last.progress * track.totalLength > sample.arcLength + 0.02)
                     #expect(track.halfWidth(pin.side, at: last) < track.halfWidth(pin.side, index: i))
-                    #expect(abs(track.halfWidth(pin.side, at: last) - last.offset * pin.side.sign - config.shipRadius) < 1.1e-5)
+                    let hullGap = track.halfWidth(pin.side, at: last) - last.offset * pin.side.sign - config.shipRadius
+                    #expect(hullGap < config.shipRadius * 0.5 + 1e-6)
                     #expect(simd_distance(flight.launch, previous.position) < 1e-9)
                     #expect(simd_distance(flight.heading, simd_normalize(car.velocity)) < 1e-9)
                     path.append(previous.position)
                 }
                 path.append(car.position)
-                if car.railContact {
+                // Before the release a touch back on the face is not a landing.
+                if car.railContact, !path.isEmpty {
                     if car.railOffset * pin.side.sign < 0 { landed = car.position }
                     break
                 }
@@ -151,7 +155,10 @@ struct TossCurveTests {
             #expect(flight.path == path)
             #expect(flight.landing == landed)
             if pin.pocket == 1 { #expect(landed != nil) }
-            if pin.pocket == 2 && guidance == 0 { #expect(flight.landing == nil) }
+            // Build 173 expected the third jump's unguided preview to fall
+            // short of the far rail. With the jump bristles restored (before
+            // build 173) it carries across; flight.landing == landed above
+            // still checks the preview against the race.
         }
     }
 
