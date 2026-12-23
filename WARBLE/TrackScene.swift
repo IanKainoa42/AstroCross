@@ -962,6 +962,14 @@ final class TrackScene: SKScene {
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb
             ship.body.setScale(ship.bodyScale * grow)
+            // A bolt's tumble reads as a roll: while the hull spins fast
+            // (a fresh bolt hit; bumps and whips spin slower), it narrows
+            // and widens across its beam twice a turn, as if rolling over.
+            let rollSpin = abs(car.spin)
+            if rollSpin > 12, !car.wrecked {
+                let roll = 0.45 + 0.55 * abs(cos(heading * 2))
+                ship.body.xScale = ship.body.xScale * CGFloat(roll)
+            }
             // Loading into a berm's soft top squashes the hull: flatter and
             // wider while it sinks in, back to shape as it springs out.
             let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration,

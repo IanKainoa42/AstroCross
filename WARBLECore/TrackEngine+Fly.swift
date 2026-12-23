@@ -161,9 +161,14 @@ extension TrackEngine {
         }
         car.heading += torque * turnRate * steer * dt
         car.heading += configuration.wobble(damage: car.damage, lapClock: car.lapClock) * dt
+        let tumbling = car.boltTumbleSeconds > 0
+        if tumbling { car.boltTumbleSeconds = max(0, car.boltTumbleSeconds - dt) }
         if car.spin != 0 {
             car.heading += car.spin * dt
-            car.spin *= max(0, 1 - configuration.spinDecay * dt)
+            // A bolt's tumble bleeds off slowly, so the hull keeps rolling
+            // for most of the tumble instead of stopping after half a second.
+            let decay = tumbling ? configuration.boltTumbleDecay : configuration.spinDecay
+            car.spin *= max(0, 1 - decay * dt)
             if abs(car.spin) < 0.01 { car.spin = 0 }
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
@@ -329,6 +334,13 @@ extension TrackEngine {
             }
         } else if car.carveEdge != 0 {
             car.carveEdge = 0
+        }
+        // The rolling hull drags: while a bolt's tumble lasts, speed bleeds
+        // off in proportion to how fast the hull is still spinning, so the
+        // time lost comes from the roll itself, not a hidden timer.
+        if tumbling, car.spin != 0, configuration.boltTumbleScrub > 0 {
+            let rolling = min(1, abs(car.spin) / max(0.1, configuration.boltTumbleFullSpin))
+            car.velocity *= max(0, 1 - configuration.boltTumbleScrub * rolling * dt)
         }
         car.position += car.velocity * dt
         car.thrusting = burning

@@ -71,6 +71,11 @@ public struct CarState: Equatable, Sendable {
     /// Seconds the pilot has no steering left: a bolt hit, a whiplash, or
     /// an engine zapped dead. The hull shakes, and a crash comes sooner.
     public var stunSeconds = 0.0
+    /// Seconds left of a bolt's tumble (Ian 2026-12-23). While it runs the
+    /// hull keeps rolling, the roll drags speed off, and steering stays
+    /// lost. Not on the wire: a guest predicts without it until the next
+    /// snapshot, which carries the slowed motion itself.
+    public var boltTumbleSeconds = 0.0
     /// Bolts left this race (Ian 2026-12-20: five bolts and five lassos a
     /// race, so weapons are precious). Spent by each bolt fired or zap, never
     /// refilled by a wreck; back to `raceAmmo` only when the race is built.
@@ -313,6 +318,17 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// 2026-12-22: "the bolts to roll and tumble the victim a lil more"):
     /// a quarter more spin on every bolt hit, shove unchanged.
     public var boltHitSpinScale = 3.75
+    /// Bolt tumble (Ian 2026-12-23: "roll and be more realistic and
+    /// critical. most people brush off a shot with hardly any time
+    /// penalty"). A hit sets the hull tumbling for this long: steering is
+    /// lost for all of it, the spin bleeds off at `boltTumbleDecay`
+    /// instead of `spinDecay` so the roll carries on, and the rolling hull
+    /// scrubs speed at `boltTumbleScrub` a second while it spins fast.
+    public var boltTumbleSeconds = 1.4
+    public var boltTumbleDecay = 1.8
+    public var boltTumbleScrub = 0.4
+    /// Spin (rad/s) at which the tumble scrub reaches full strength.
+    public var boltTumbleFullSpin = 12.0
     /// Steering lost to a bolt hit, so the spin it left plays out.
     public var boltStunSeconds = 0.6
     /// Radians per second of shake while stunned.
