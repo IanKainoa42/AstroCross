@@ -458,7 +458,18 @@ extension TrackEngine {
                 let gap = from + flight * along - seen
                 guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
                 let relative = bolt.velocity - car.velocity
-                state.cars[index].velocity += relative * configuration.boltMass * configuration.boltHitShove
+                // A shot from behind used to shove the victim forward along
+                // its own path, so a rear hit cost it nothing. The shove now
+                // never speeds the target up along the way it is going; the
+                // sideways and slowing parts stay.
+                var kick = relative * configuration.boltMass * configuration.boltHitShove
+                let going = simd_length(car.velocity)
+                if going > 1e-6 {
+                    let dir = car.velocity / going
+                    let push = simd_dot(kick, dir)
+                    if push > 0 { kick -= dir * push }
+                }
+                state.cars[index].velocity += kick
                 let speed = simd_length(relative)
                 // A hit costs hull on the ship-contact curve, scored on the
                 // shove the target takes.
@@ -475,6 +486,8 @@ extension TrackEngine {
                     state.cars[index].spin += configuration.boltSpin * configuration.boltHitSpinScale * max(-1, min(1, turn))
                 }
                 state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds)
+                state.cars[index].boltTumbleSeconds = max(state.cars[index].boltTumbleSeconds, configuration.boltTumbleSeconds)
+                state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltTumbleSeconds)
                 events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))
                 // Flying nose-first into it, a bolt is a wall at closing speed.
                 if speed > 1e-9, Self.crashOutLive(configuration, phase: state.phase), car.finishSeconds == nil {

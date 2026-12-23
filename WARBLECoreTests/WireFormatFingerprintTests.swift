@@ -46,6 +46,8 @@ import Testing
         94: "1109db1c2dd6da2b",
         // 95: carveEdge on the snapshot in thousandths (0-2000, + 1000), so guest prediction follows the host's carve.
         95: "d065c1ec89da2954",
+        // 96: a bolt's tumble left rides the top four bits of the sample word (fixtures carry no tumble, so unchanged).
+        96: "d065c1ec89da2954",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -66,6 +68,7 @@ import Testing
         93: "aff931b06674e1e5",
         94: "aff931b06674e1e5",
         95: "aff931b06674e1e5",
+        96: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -94,6 +97,8 @@ import Testing
         94: "6007f582fbffcc5c",
         // 95: carveEdge on the snapshot in thousandths.
         95: "d047f8311a4759f5",
+        // 96: a bolt's tumble left rides the snapshot.
+        96: "d047f8311a4759f5",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

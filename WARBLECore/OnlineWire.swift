@@ -256,6 +256,9 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// experimental fuel rules (limitedFuel, fuelCoastRegen, fuelLapTopUp),
     /// and a bolt hit shoves less and spins more. An older peer cannot decode
     /// the tuning or read the wider car.
+    /// 96: a bolt's tumble left rides the top four bits of the sample word,
+    /// in tenths of a second, so a guest predicts the roll. An older peer
+    /// would read those bits as part of the sample index.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
@@ -551,8 +554,14 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(min(63, max(0, car.lapsCompleted))
                     + 64 * Int((min(1, max(0, car.damage)) * 1000).rounded())
                     + 65536 * min(255, Int((max(0, car.stunSeconds) * 50).rounded(.up)))),
+                // Bits 20-23 (wire 96): a bolt's tumble left, in tenths of a
+                // second rounded up (0-15), so a guest predicts the roll,
+                // its slow spin decay and its drag. Sample indices stay
+                // under 16384 (the longest built-in track has 7176).
                 Float(car.sampleIndex * 64 + (car.counterBurnHeld ? 32 : 0) + (car.thrusting ? 1 : 0) + (car.retroing ? 2 : 0)
-                    + (car.wrecked ? 4 : 0) + (car.counterBurnArmed ? 8 : 0) + (car.railContact ? 16 : 0)),
+                    + (car.wrecked ? 4 : 0) + (car.counterBurnArmed ? 8 : 0) + (car.railContact ? 16 : 0)
+                    + 1048576 * (car.boltTumbleSeconds > 0
+                        ? min(15, max(1, Int((car.boltTumbleSeconds * 10).rounded(.up)))) : 0)),
                 // What the next tick's physics reads besides the motion: the
                 // strike cooldown (under 16), the rut wobble left (under 64),
                 // whether the ship is in a rut and which way it wobbles, and
@@ -666,7 +675,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 position: SIMD2(Double(f[0]), Double(f[1])),
                 heading: Double(f[4]),
                 velocity: SIMD2(Double(f[2]), Double(f[3])),
-                sampleIndex: packed >> 6,
+                sampleIndex: (packed >> 6) & 16383,
                 lapProgress: Double(f[5])
             )
             let laps = Int(f[9])
@@ -682,6 +691,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.counterBurnArmed = packed & 8 != 0
             car.counterBurnHeld = packed & 32 != 0
             car.railContact = packed & 16 != 0
+            car.boltTumbleSeconds = Double(packed >> 20) / 10
             car.strikeCooldown = bookkeeping & 15
             car.rutWobbleTicks = (bookkeeping >> 4) & 63
             car.inRut = bookkeeping & 1024 != 0

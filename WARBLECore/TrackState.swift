@@ -71,6 +71,11 @@ public struct CarState: Equatable, Sendable {
     /// Seconds the pilot has no steering left: a bolt hit, a whiplash, or
     /// an engine zapped dead. The hull shakes, and a crash comes sooner.
     public var stunSeconds = 0.0
+    /// Seconds left of a bolt's tumble (Ian 2026-12-23). While it runs the
+    /// hull keeps rolling, the roll drags speed off, and steering stays
+    /// lost. On the wire in tenths of a second (wire 96), so a guest's
+    /// prediction keeps the roll after each snapshot.
+    public var boltTumbleSeconds = 0.0
     /// Bolts left this race (Ian 2026-12-20: five bolts and five lassos a
     /// race, so weapons are precious). Spent by each bolt fired or zap, never
     /// refilled by a wreck; back to `raceAmmo` only when the race is built.
@@ -309,8 +314,21 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Bolt hit retune (Ian 2026-12-20: "more spin, less shove"). Share of
     /// the bolt's momentum handed to the struck ship as linear knockback.
     public var boltHitShove = 0.35
-    /// Multiplier on the spin a bolt hit imparts.
-    public var boltHitSpinScale = 3.0
+    /// Multiplier on the spin a bolt hit imparts. 3.75, not 3 (Ian
+    /// 2026-12-22: "the bolts to roll and tumble the victim a lil more"):
+    /// a quarter more spin on every bolt hit, shove unchanged.
+    public var boltHitSpinScale = 3.75
+    /// Bolt tumble (Ian 2026-12-23: "roll and be more realistic and
+    /// critical. most people brush off a shot with hardly any time
+    /// penalty"). A hit sets the hull tumbling for this long: steering is
+    /// lost for all of it, the spin bleeds off at `boltTumbleDecay`
+    /// instead of `spinDecay` so the roll carries on, and the rolling hull
+    /// scrubs speed at `boltTumbleScrub` a second while it spins fast.
+    public var boltTumbleSeconds = 1.4
+    public var boltTumbleDecay = 1.8
+    public var boltTumbleScrub = 0.4
+    /// Spin (rad/s) at which the tumble scrub reaches full strength.
+    public var boltTumbleFullSpin = 12.0
     /// Steering lost to a bolt hit, so the spin it left plays out.
     public var boltStunSeconds = 0.6
     /// Radians per second of shake while stunned.
