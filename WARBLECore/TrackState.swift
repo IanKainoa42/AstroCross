@@ -309,8 +309,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Bolt hit retune (Ian 2026-12-20: "more spin, less shove"). Share of
     /// the bolt's momentum handed to the struck ship as linear knockback.
     public var boltHitShove = 0.35
-    /// Multiplier on the spin a bolt hit imparts.
-    public var boltHitSpinScale = 3.0
+    /// Multiplier on the spin a bolt hit imparts. 3.75, not 3 (Ian
+    /// 2026-12-22: "the bolts to roll and tumble the victim a lil more"):
+    /// a quarter more spin on every bolt hit, shove unchanged.
+    public var boltHitSpinScale = 3.75
     /// Steering lost to a bolt hit, so the spin it left plays out.
     public var boltStunSeconds = 0.6
     /// Radians per second of shake while stunned.
