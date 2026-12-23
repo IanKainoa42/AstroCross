@@ -73,8 +73,8 @@ public struct CarState: Equatable, Sendable {
     public var stunSeconds = 0.0
     /// Seconds left of a bolt's tumble (Ian 2026-12-23). While it runs the
     /// hull keeps rolling, the roll drags speed off, and steering stays
-    /// lost. Not on the wire: a guest predicts without it until the next
-    /// snapshot, which carries the slowed motion itself.
+    /// lost. On the wire in tenths of a second (wire 96), so a guest's
+    /// prediction keeps the roll after each snapshot.
     public var boltTumbleSeconds = 0.0
     /// Bolts left this race (Ian 2026-12-20: five bolts and five lassos a
     /// race, so weapons are precious). Spent by each bolt fired or zap, never

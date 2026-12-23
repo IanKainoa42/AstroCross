@@ -134,7 +134,15 @@ import simd
         115: carveEdgePrecisionFingerprint,
         // 116: carve defaults 0.1, new races on Auto laps (2-7 by length), new built-in Croikey!. Wire 95.
         116: croikeyDefaultsFingerprint,
+        // 117: bolt hits tumble the victim: no forward shove from behind, a quarter more spin, a 1.4 s roll with slow spin decay and roll drag. The tumble left rides the snapshot (wire 96).
+        117: boltTumbleFingerprint,
     ]
+
+    #if DEBUG
+    private static let boltTumbleFingerprint = "c9313687887f7d18"
+    #else
+    private static let boltTumbleFingerprint = "f7b7ffad35f40561"
+    #endif
 
     // The scripted flight differs under optimization (also reproduced
     // on v104). Keep an exact expectation for each build configuration.
