@@ -220,7 +220,13 @@ import simd
 
     @Test(arguments: [(0.1, LaunchGrade.perfect), (0.25, .good), (0.45, .late)])
     func aLaunchIsGradedOnTheReaction(reaction: Double, grade: LaunchGrade) {
-        var race = engine()
+        // The launch speeds were authored at collision radius 0.048; since 2026-12-21 the default
+        // ship is 1.3x that, and at 1.3 the late launch leaves a hair faster.
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 3
+        var configuration = tuning.configuration
+        configuration.shipRadius = TrackConfiguration.unitShipRadius
+        var race = TrackEngine(track: tuning.track, configuration: configuration, laps: 2)
         _ = toTheGreen(&race)
         let wait = Int((reaction / race.configuration.stepDuration).rounded())
         var events: [TrackEvent] = []

@@ -14,8 +14,9 @@ extension TrackScene {
             let path = hull(forCar: car).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scaleMultiplier: CGFloat = car == 0 ? 1.25 : 1.0
-            let scale = radius * shipScale * scaleMultiplier / extent
+            // Drawn exactly as big as it collides: the hull's furthest point
+            // (nose or tail) sits on the collision circle, player included.
+            let scale = radius / extent
 
             let body = SKShapeNode(path: path)
             body.setScale(scale)
@@ -131,9 +132,8 @@ extension TrackScene {
             guard ship.body.path != path else { continue }
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scaleMultiplier: CGFloat = car == 0 ? 1.25 : 1.0
             ship.body.path = path
-            ship.bodyScale = radius * shipScale * scaleMultiplier / extent
+            ship.bodyScale = radius / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
             shapeFlame(ship, hull: hull(forCar: car))
         }
@@ -146,8 +146,8 @@ extension TrackScene {
     func shapeFlame(_ ship: Ship, hull: Hull) {
         let look = hull.look
         let scale = ship.bodyScale
-        let length = 9 * CGFloat(look.flameLength) * scale
-        let halfWidth = 3.5 * CGFloat(hull.spec.exhaustWidth) / CGFloat(look.nozzles) * scale
+        let length = 9 * Self.cruiseFlameLength * CGFloat(look.flameLength) * scale
+        let halfWidth = 3.5 * Self.cruiseFlameWidth * CGFloat(hull.spec.exhaustWidth) / CGFloat(look.nozzles) * scale
         func plume(_ length: CGFloat, _ halfWidth: CGFloat, _ colour: SIMD3<Double>, alpha: CGFloat) -> SKShapeNode {
             let path = CGMutablePath()
             path.addLines(between: [CGPoint(x: 0, y: halfWidth), CGPoint(x: -length, y: 0), CGPoint(x: 0, y: -halfWidth)])
@@ -361,7 +361,7 @@ extension TrackScene {
             aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.5 * lit)
             aimNode.fillColor = Self.ropeColor.withAlphaComponent(0.16 * lit)
             aimMark.position = point(snapshot.cars[target].position)
-            aimMark.setScale(radius * shipScale * 1.6)
+            aimMark.setScale(radius * 1.6)
             aimMark.strokeColor = Self.ropeColor.withAlphaComponent(0.75)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
@@ -691,9 +691,16 @@ extension TrackScene {
     // MARK: Counter-burn
 
     static let counterBurnFlareSeconds = 0.35
-    /// How much longer the jet draws through a counter-burn (Ian 2026-11-06:
-    /// 2-3x, "just to illustrate that you got it").
-    static let counterBurnStretch: CGFloat = 2.8
+    /// The everyday jet, against the hull, is nearly as long as the old
+    /// counter-burn jet (Ian 2026-12-21: "almost like as big as it is when it
+    /// does the counter turn"): 2.3x the old cruise length, 1.2x as wide.
+    static let cruiseFlameLength: CGFloat = 2.3
+    static let cruiseFlameWidth: CGFloat = 1.2
+    /// How much longer the jet draws through a counter-burn, on top of the
+    /// bigger cruise jet: 2.3 x 1.3 = 3.0x the old cruise length, a touch past
+    /// the old 2.8x burst, so the burst still reads (with the ring and the
+    /// 1.35x width flare).
+    static let counterBurnStretch: CGFloat = 1.3
 
     /// A counter-burn's kick: a bright ring thrown off the tail as the
     /// flame doubles for a moment (the flame itself in `update`).

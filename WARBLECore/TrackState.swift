@@ -71,6 +71,11 @@ public struct CarState: Equatable, Sendable {
     /// Seconds the pilot has no steering left: a bolt hit, a whiplash, or
     /// an engine zapped dead. The hull shakes, and a crash comes sooner.
     public var stunSeconds = 0.0
+    /// Seconds left of a bolt's tumble (Ian 2026-12-23). While it runs the
+    /// hull keeps rolling, the roll drags speed off, and steering stays
+    /// lost. On the wire in tenths of a second (wire 96), so a guest's
+    /// prediction keeps the roll after each snapshot.
+    public var boltTumbleSeconds = 0.0
     /// Bolts left this race (Ian 2026-12-20: five bolts and five lassos a
     /// race, so weapons are precious). Spent by each bolt fired or zap, never
     /// refilled by a wreck; back to `raceAmmo` only when the race is built.
@@ -87,6 +92,9 @@ public struct CarState: Equatable, Sendable {
     public var forkBranch = 0
     /// Last tick's steer input, for grind balance (not on the wire).
     public var steerInput = 0.0
+    /// Signed snow/carve edge built up under the hull (-1...1) while held
+    /// across its direction of travel. Positive when nose is left of travel.
+    public var carveEdge = 0.0
 
     public init(
         position: SIMD2<Double>,
@@ -314,8 +322,21 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Bolt hit retune (Ian 2026-12-20: "more spin, less shove"). Share of
     /// the bolt's momentum handed to the struck ship as linear knockback.
     public var boltHitShove = 0.35
-    /// Multiplier on the spin a bolt hit imparts.
-    public var boltHitSpinScale = 3.0
+    /// Multiplier on the spin a bolt hit imparts. 3.75, not 3 (Ian
+    /// 2026-12-22: "the bolts to roll and tumble the victim a lil more"):
+    /// a quarter more spin on every bolt hit, shove unchanged.
+    public var boltHitSpinScale = 3.75
+    /// Bolt tumble (Ian 2026-12-23: "roll and be more realistic and
+    /// critical. most people brush off a shot with hardly any time
+    /// penalty"). A hit sets the hull tumbling for this long: steering is
+    /// lost for all of it, the spin bleeds off at `boltTumbleDecay`
+    /// instead of `spinDecay` so the roll carries on, and the rolling hull
+    /// scrubs speed at `boltTumbleScrub` a second while it spins fast.
+    public var boltTumbleSeconds = 1.4
+    public var boltTumbleDecay = 1.8
+    public var boltTumbleScrub = 0.4
+    /// Spin (rad/s) at which the tumble scrub reaches full strength.
+    public var boltTumbleFullSpin = 12.0
     /// Steering lost to a bolt hit, so the spin it left plays out.
     public var boltStunSeconds = 0.6
     /// Radians per second of shake while stunned.
@@ -421,7 +442,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// nothing slows a ship at all; above it drag grows with the excess.
     public var terminalSpeed = 1.75
     public var dragRate = 5.0
-    public var shipRadius = 0.048
+    /// Collision radius. Race setups set it from the Ship size dial
+    /// (`TrackTuningSnapshot.shipScale` x `unitShipRadius`), and the renderer
+    /// draws every hull exactly this big, so what you see is what collides.
+    public var shipRadius = TrackConfiguration.unitShipRadius
+    /// The collision radius at Ship size 1.0.
+    public static let unitShipRadius = 0.048
     /// The three red lights come on across this many seconds, one a
     /// second; then they hold for the engine's random `startHold` and go
     /// green.
@@ -450,8 +476,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var counterBurnKick = 1.2
     /// Duration of the automatic drive burst after a 180°+ turn-in.
     public var counterTurnBoostDuration = 0.9
-    /// Nose rotation that charges a burst: 270° (was 180°, Ian 2026-11-09).
-    public var counterTurnRadians = 1.5 * Double.pi
+    /// Nose rotation that charges a burst: 180° (270° from 2026-11-09 until
+    /// Ian 2026-12-21: "you have to turn way too much").
+    public var counterTurnRadians = Double.pi
     /// How fast an unfinished flip's wind-up fades once the pilot stops
     /// steering (time constant, seconds). 0.5 s: a pause of a second keeps
     /// ~14% of it.
@@ -686,6 +713,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Drift grip lost at full damage when `damageLightens`.
     public var damageGripLoss = 0.4
     public var driftGrip = 0.40
+    /// How fast the snowboard-style carve edge packs under a sideways hull
+    /// (per second at full 90-degree angle). 0 keeps it feathery with no buildup.
+    public var carveEdgeBuild = TrackTuningSnapshot.defaultCarveEdgeBuild
+    /// How hard a sideways hull scrubs speed and bites into a carve.
+    /// Starts feathery (20%) and compounds to 100% as `carveEdge` builds.
+    public var carveScrub = TrackTuningSnapshot.defaultCarveScrub
     public var driftRate = 10.0
     public var tailSlip = 0.40
     public var noseSlip = 0.05

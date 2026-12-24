@@ -49,8 +49,7 @@ final class TrackSession {
 
     @ObservationIgnored var torque = 0.0
     @ObservationIgnored var thrust = false
-    /// Retro burn is a dedicated brake, available alongside weapons.
-    @ObservationIgnored var brake = false
+
     /// The bump bolt and gravity rope pads.
     @ObservationIgnored var fire = false
     @ObservationIgnored var rope = false
@@ -292,8 +291,7 @@ final class TrackSession {
         scene = TrackScene(
             track: tuning.track,
             configuration: tuning.configuration,
-            fieldSize: engine.state.cars.count,
-            shipScale: tuning.shipScale
+            fieldSize: engine.state.cars.count
         )
         scene.colorSeat = seat
         scene.phases = phaseClock
@@ -678,7 +676,7 @@ final class TrackSession {
         } else {
             tuning = newTuning
             engine.updateConfiguration(newTuning.configuration)
-            scene.updateConfiguration(newTuning.configuration, shipScale: newTuning.shipScale)
+            scene.updateConfiguration(newTuning.configuration)
             resume()
         }
     }
@@ -698,7 +696,7 @@ final class TrackSession {
         scores = LeaderboardTracker()
         state = engine.state
         syncViewState()
-        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state, shipScale: tuning.shipScale)
+        scene.reset(track: tuning.track, configuration: tuning.configuration, state: engine.state)
         accumulator = 0
         pacer.reset()
         paintWait = 0
@@ -1229,7 +1227,7 @@ final class TrackSession {
         // a pilot never has to choose between the gas and the beam (Ian,
         // 2026-10-17). A pad any pilot could press, so still fair online.
         let beamBurn = rope && state.phase == .racing && !flooded
-        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning || beamBurn, fire: fire, tractor: brake, rope: rope)
+        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning || beamBurn, fire: fire, tractor: false, rope: rope)
     }
 
     /// A guest: pads out and into its own predicted ship at once, the host's

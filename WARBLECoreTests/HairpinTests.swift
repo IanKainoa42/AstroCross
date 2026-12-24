@@ -115,6 +115,9 @@ struct HairpinTests {
         #expect(bowl.allSatisfy { track.hairpinHill[$0] >= 0 })
         var configuration = TrackTuningSnapshot.defaults.configuration
         configuration.rivalCount = 0
+        // The 0.95 rail margin was authored at collision radius 0.048; since 2026-12-21 the default
+        // ship is 1.3x that, and at 1.3 the hardest push reaches 0.985 of the way to the rail.
+        configuration.shipRadius = TrackConfiguration.unitShipRadius
         var race = TrackEngine(track: track, configuration: configuration, laps: 3)
         let sample = track.samples[index]
         let start = sample.point - sample.normal * (track.rightWidth[index] * 0.4)

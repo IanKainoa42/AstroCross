@@ -10,7 +10,6 @@ struct TouchControls: View {
 
     @Binding var torque: Double
     @Binding var thrust: Bool
-    @Binding var brake: Bool
     @Binding var fire: Bool
     /// The tractor beam, on while held. `fire` is the bump bolt; on the circuit the two
     /// take the pads by thrust.
@@ -50,7 +49,6 @@ struct TouchControls: View {
     @State private var leftPressed = false
     @State private var rightPressed = false
     @State private var thrustPressed = false
-    @State private var brakePressed = false
     @State private var firePressed = false
     @State private var tractorPressed = false
     /// Ian places the pads himself: Settings → Arrange Touch Controls, or
@@ -201,11 +199,7 @@ struct TouchControls: View {
                         .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 }
                 .position(x: innerX, y: retroY)
-                placeable("brake", scale: .zero, grip: .station) {
-                    brakePad(chrome: retroSize)
-                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                }
-                .position(x: engineX, y: retroY - retroSize.height - 14)
+
             } else {
             ControlZone(
                 icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
@@ -277,7 +271,6 @@ struct TouchControls: View {
         let thrustTop = bottom - thrust.height
         var tractorY = thrustTop - gap - (fire.height + slop) / 2
         var fireY = thrustTop + 12 - (fire.height + slop) / 2
-        var brakeY = thrustY - thrust.height / 2 - gap - (fire.height + slop) / 2
 
         // The racer: the angled thrusters on the floor, one down and left of
         // thrust and one down and right, the way each one blows. Thrust sits
@@ -305,7 +298,6 @@ struct TouchControls: View {
             tractorY = veerY
             fireY = veerY
             thrustY = veerY - veer.height / 2 - 2 - thrust.height / 2
-            brakeY = thrustY - thrust.height / 2 - gap - (fire.height + slop) / 2
         }
 
         // Steering owns the screen's outer bottom corner, from the glass to the
@@ -365,13 +357,7 @@ struct TouchControls: View {
                 .frame(width: thrust.width + slop, height: thrust.height + slop + (loadout == .racer ? 0 : thrustFloor))
             }
             .position(x: thrustX, y: thrustY)
-            if loadout == .racer {
-                placeable("brake", scale: bakedScale) {
-                    brakePad(chrome: fire)
-                        .frame(width: fire.width + slop, height: fire.height + slop)
-                }
-                .position(x: thrustX, y: brakeY)
-            }
+
         }
     }
 
@@ -590,15 +576,7 @@ struct TouchControls: View {
         )
     }
 
-    /// A dedicated retro pad lets a pilot slow down while still lining up a
-    /// bolt or rope; it is never hidden behind a weapon action.
-    private func brakePad(chrome: CGSize) -> some View {
-        ControlZone(
-            icon: "arrow.down.to.line.compact", label: "Brake", identifier: "brake-control", tint: .red,
-            active: brakePressed, chrome: chrome, bottomPadding: 0,
-            pressChanged: setBrakePressed
-        )
-    }
+
 
     // MARK: Full-bleed fallback
 
@@ -676,7 +654,6 @@ struct TouchControls: View {
                     veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
                     veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
                 }
-                brakePad(chrome: fireChrome)
             } else {
                 tractorPad(chrome: fireChrome)
                 ControlZone(
@@ -762,13 +739,7 @@ struct TouchControls: View {
         thrust = pressed
     }
 
-    private func setBrakePressed(_ pressed: Bool) {
-        if pressed != brakePressed {
-            pressed ? FeedbackCenter.shared.controlPressed() : FeedbackCenter.shared.controlReleased()
-        }
-        brakePressed = pressed
-        brake = pressed
-    }
+
 
     private func setFirePressed(_ pressed: Bool) {
         if pressed != firePressed {
@@ -790,12 +761,10 @@ struct TouchControls: View {
         leftPressed = false
         rightPressed = false
         thrustPressed = false
-        brakePressed = false
         firePressed = false
         tractorPressed = false
         torque = 0
         thrust = false
-        brake = false
         fire = false
         rope = false
     }

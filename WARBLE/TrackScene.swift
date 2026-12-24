@@ -78,7 +78,6 @@ final class TrackScene: SKScene {
     var track: TrackGeometry
     var configuration: TrackConfiguration
     var fieldSize: Int
-    var shipScale: CGFloat
 
     let cameraNode = SKCameraNode()
     /// Position, lap, speed and clock, under the road.
@@ -617,13 +616,11 @@ final class TrackScene: SKScene {
         track: TrackGeometry,
         configuration: TrackConfiguration,
         fieldSize: Int,
-        shipScale: Double,
         size: CGSize = CGSize(width: 960, height: 540)
     ) {
         self.track = track
         self.configuration = configuration
         self.fieldSize = fieldSize
-        self.shipScale = CGFloat(shipScale)
         super.init(size: size)
         scaleMode = .resizeFill
         backgroundColor = SKColor(red: 0.015, green: 0.02, blue: 0.055, alpha: 1)
@@ -677,11 +674,10 @@ final class TrackScene: SKScene {
     /// A fresh grid: possibly a different track, a different field. The new
     /// state comes in with it, so the rails are never built from the old
     /// track's dents.
-    func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState, shipScale: Double) {
+    func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
         self.track = track
         self.configuration = configuration
         fieldSize = state.cars.count
-        self.shipScale = CGFloat(shipScale)
         isBuilt = false
         builtSinceReset = false
         buildProgress.reset()
@@ -709,7 +705,7 @@ final class TrackScene: SKScene {
     }
 
     /// Live update of physics configuration without tearing down the track.
-    func updateConfiguration(_ configuration: TrackConfiguration, shipScale: Double) {
+    func updateConfiguration(_ configuration: TrackConfiguration) {
         let old = self.configuration
         if old.bermBowlSlope != configuration.bermBowlSlope || old.bermBowlCurve != configuration.bermBowlCurve ||
            old.bermBowlWidth != configuration.bermBowlWidth || old.bermBowlSpeed != configuration.bermBowlSpeed ||
@@ -718,14 +714,12 @@ final class TrackScene: SKScene {
             railDirty.formUnion(chunks.indices)
         }
         self.configuration = configuration
-        self.shipScale = CGFloat(shipScale)
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         for (index, ship) in ships.enumerated() {
             let path = hull(forCar: index).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            let scaleMultiplier: CGFloat = index == 0 ? 1.25 : 1.0
-            ship.bodyScale = radius * CGFloat(shipScale) * scaleMultiplier / extent
+            ship.bodyScale = radius / extent
             shapeFlame(ship, hull: hull(forCar: index))
         }
     }
@@ -932,7 +926,7 @@ final class TrackScene: SKScene {
             if let name {
                 if ship.tag.text != name { ship.tag.text = name }
                 let turn = worldLayer.zRotation
-                let drop = radius * shipScale * 1.3 + 5
+                let drop = radius * 1.3 + 5
                 ship.tag.position = CGPoint(x: position.x - drop * sin(turn), y: position.y - drop * cos(turn))
                 ship.tag.zRotation = -turn
             }
@@ -972,6 +966,14 @@ final class TrackScene: SKScene {
             ship.body.zRotation = CGFloat(car.grind.tilt) * 0.42
             ship.body.setScale(ship.bodyScale * grow)
             ship.body.xScale *= narrow
+            // A bolt's tumble reads as a roll: while the hull spins fast
+            // (a fresh bolt hit; bumps and whips spin slower), it narrows
+            // and widens across its beam twice a turn, as if rolling over.
+            let rollSpin = abs(car.spin)
+            if rollSpin > 12, !car.wrecked {
+                let roll = 0.45 + 0.55 * abs(cos(heading * 2))
+                ship.body.xScale = ship.body.xScale * CGFloat(roll)
+            }
             // Loading into a berm's soft top squashes the hull: flatter and
             // wider while it sinks in, back to shape as it springs out.
             let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration,

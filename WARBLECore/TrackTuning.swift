@@ -66,12 +66,18 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var turnRate: Double
     /// How hard drag reels a ship back to cruise speed above it.
     public var friction: Double
-    /// Cosmetic hull size on screen. Purely visual — collision geometry
-    /// always uses `TrackConfiguration.shipRadius`, unaffected by this.
+    /// Ship size: the real size of every ship on the grid, as a multiple of
+    /// `TrackConfiguration.unitShipRadius`. Sets the collision radius, and the
+    /// hulls are drawn exactly that big (Ian 2026-12-21: "I want the ship size
+    /// to be the actual size of the ship").
     public var shipScale: Double
     /// How hard the nose drags the ship's path round, 0 for pure ice. The
     /// tail may hang out further than the nose before grip catches it.
     public var drift: Double
+    /// How fast the snowboard-style carve edge packs under a sideways hull.
+    public var carveEdgeBuild: Double
+    /// How hard a sideways hull scrubs speed and bites into a carve.
+    public var carveScrub: Double
     public var glanceBounce: Double
     public var headOnBounce: Double
     /// Degrees off the rail a hit may come in at and still be a pure glance;
@@ -191,7 +197,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     public init(
         trackID: String = TrackCatalog.defaultID,
-        laps: Int = TrackTuningSnapshot.autoLaps,
+        laps: Int = TrackTuningSnapshot.defaultLaps,
         races: Int = 10,
         rivalCount: Int = 9,
         rivalPace: Double = 3.0,
@@ -201,8 +207,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         terminalSpeed: Double = TrackTuningSnapshot.defaultTerminalSpeed,
         turnRate: Double = 4.0,
         friction: Double = 0.5,
-        shipScale: Double = 1.85,
+        shipScale: Double = TrackTuningSnapshot.defaultShipScale,
         drift: Double = 0.15,
+        carveEdgeBuild: Double = TrackTuningSnapshot.defaultCarveEdgeBuild,
+        carveScrub: Double = TrackTuningSnapshot.defaultCarveScrub,
         glanceBounce: Double = 0.01,
         headOnBounce: Double = 0.05,
         glanceAngle: Double = 55,
@@ -275,6 +283,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.friction = friction
         self.shipScale = shipScale
         self.drift = drift
+        self.carveEdgeBuild = Self.clamped(carveEdgeBuild, to: Self.carveEdgeBuildRange, fallback: Self.defaultCarveEdgeBuild)
+        self.carveScrub = Self.clamped(carveScrub, to: Self.carveScrubRange, fallback: Self.defaultCarveScrub)
         self.glanceBounce = glanceBounce
         self.headOnBounce = headOnBounce
         self.glanceAngle = glanceAngle
@@ -391,8 +401,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// (faster takeoffs, more missed lips).
     public static let defaultBermPocketReturn = 0.5
     public static let bermPocketReturnRange: ClosedRange<Double> = 0 ... 1
-    /// Berm pump: 0.25 of the drop's work goes along the road.
-    public static let defaultBermPump = 0.25
+    /// Berm pump: 0.35 of the drop's work goes along the road.
+    public static let defaultBermPump = 0.35
+    /// Snowboard-style carving defaults (Ian 2026-12-22: 0.1 is the vibe he
+    /// was going for): a light edge buildup and a light sideways scrub.
+    public static let defaultCarveEdgeBuild = 0.1
+    public static let carveEdgeBuildRange: ClosedRange<Double> = 0 ... 4.0
+    public static let defaultCarveScrub = 0.1
+    public static let carveScrubRange: ClosedRange<Double> = 0 ... 3.0
     /// Impact soak (since sim 99): the most of the speed into a rail, a jump
     /// face or a landing a hit soaks instead of bouncing back, reached by a
     /// hard square hit; a glance or a soft touch keeps it all.
@@ -433,6 +449,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// The laps setting that means "by the track's length".
     public static let autoLaps = 0
+    /// A new race is on Auto (Ian 2026-12-22: he meant for the auto laps to be
+    /// brought down to a minimum of 2, and the rest accordingly), so each track
+    /// races its own count by length: two on long tracks up to seven on short
+    /// ones.
+    public static let defaultLaps = autoLaps
+    /// Ship size 1.3: collision and drawing alike (Ian 2026-12-21).
+    public static let defaultShipScale = 1.3
+    public static let shipScaleRange: ClosedRange<Double> = 0.8 ... 2.0
     /// Full-burn top speed in the original units, where 1.0 was the long-standing
     /// default. 0.5 is half that speed; Race Tuning can set 0.1...3.0.
     public static let defaultTerminalSpeed = 0.5
@@ -451,7 +475,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.rivalCount = max(0, min(TrackEngine.maximumRivals, rivalCount))
         configuration.rivalPace = rivalPace
         configuration.terminalSpeed = Self.clampedTerminalSpeed(terminalSpeed)
+        configuration.shipRadius = TrackConfiguration.unitShipRadius
+            * Self.clamped(shipScale, to: Self.shipScaleRange, fallback: Self.defaultShipScale)
         configuration.driftGrip = drift
+        configuration.carveEdgeBuild = Self.clamped(carveEdgeBuild, to: Self.carveEdgeBuildRange, fallback: Self.defaultCarveEdgeBuild)
+        configuration.carveScrub = Self.clamped(carveScrub, to: Self.carveScrubRange, fallback: Self.defaultCarveScrub)
         configuration.glanceRestitution = glanceBounce
         configuration.headOnRestitution = headOnBounce
         configuration.glanceAngle = glanceAngle
@@ -543,6 +571,8 @@ public final class TrackTuningStore {
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
     public var shipScale: Double { didSet { defaults.set(shipScale, forKey: Keys.shipScale) } }
     public var drift: Double { didSet { defaults.set(drift, forKey: Keys.drift) } }
+    public var carveEdgeBuild: Double { didSet { defaults.set(carveEdgeBuild, forKey: Keys.carveEdgeBuild) } }
+    public var carveScrub: Double { didSet { defaults.set(carveScrub, forKey: Keys.carveScrub) } }
     public var glanceBounce: Double { didSet { defaults.set(glanceBounce, forKey: Keys.glanceBounce) } }
     public var headOnBounce: Double { didSet { defaults.set(headOnBounce, forKey: Keys.headOnBounce) } }
     public var glanceAngle: Double { didSet { defaults.set(glanceAngle, forKey: Keys.glanceAngle) } }
@@ -598,7 +628,10 @@ public final class TrackTuningStore {
 
     private enum Keys {
         static let trackID = "warble.trackID"
-        static let laps = "warble.laps3"
+        // laps5 (2026-12-22): the default goes back to Auto, now two to seven
+        // laps by length, for players who had the fixed two saved under laps4.
+        // shipScale5 (2026-12-21): the now physical ship size.
+        static let laps = "warble.laps5"
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
@@ -608,7 +641,7 @@ public final class TrackTuningStore {
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
-        static let shipScale = "warble.shipScale4"
+        static let shipScale = "warble.shipScale5"
         static let hullDamage = "warble.hullDamage3"
         static let crashOutMode = "warble.crashOutMode1"
         static let crashOutWallSpeed = "warble.crashOutWallSpeed4"
@@ -616,6 +649,10 @@ public final class TrackTuningStore {
         static let wreckAtFullDamage = "warble.wreckAtFullDamage2"
         static let refireSeconds = "warble.refireSeconds2"
         static let drift = "warble.drift.v4"
+        // carveEdgeBuild2 / carveScrub2 (2026-12-22): the 0.1 carve defaults
+        // reach players who had 1.1 and 1.2 saved.
+        static let carveEdgeBuild = "warble.carveEdgeBuild2"
+        static let carveScrub = "warble.carveScrub2"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"
@@ -643,7 +680,7 @@ public final class TrackTuningStore {
         static let bermBowlCarve = "warble.bermBowlCarve2"
         static let bermBowlReturn = "warble.bermBowlReturn1"
         static let bermPocketReturn = "warble.bermPocketReturn1"
-        static let bermPump = "warble.bermPump1"
+        static let bermPump = "warble.bermPump2"
         static let impactSoak = "warble.impactSoak1"
         static let impactSoft = "warble.impactSoft1"
         static let impactHard = "warble.impactHard1"
@@ -685,7 +722,7 @@ public final class TrackTuningStore {
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
-        shipScale = read(Keys.shipScale, fallback.shipScale)
+        shipScale = TrackTuningSnapshot.clamped(read(Keys.shipScale, fallback.shipScale), to: TrackTuningSnapshot.shipScaleRange, fallback: fallback.shipScale)
         hullDamage = defaults.object(forKey: Keys.hullDamage) as? Bool ?? fallback.hullDamage
         crashOutMode = defaults.object(forKey: Keys.crashOutMode) as? Bool ?? fallback.crashOutMode
         crashOutWallSpeed = read(Keys.crashOutWallSpeed, fallback.crashOutWallSpeed)
@@ -693,6 +730,8 @@ public final class TrackTuningStore {
         wreckAtFullDamage = defaults.object(forKey: Keys.wreckAtFullDamage) as? Bool ?? fallback.wreckAtFullDamage
         refireSeconds = read(Keys.refireSeconds, fallback.refireSeconds)
         drift = read(Keys.drift, fallback.drift)
+        carveEdgeBuild = TrackTuningSnapshot.clamped(read(Keys.carveEdgeBuild, fallback.carveEdgeBuild), to: TrackTuningSnapshot.carveEdgeBuildRange, fallback: fallback.carveEdgeBuild)
+        carveScrub = TrackTuningSnapshot.clamped(read(Keys.carveScrub, fallback.carveScrub), to: TrackTuningSnapshot.carveScrubRange, fallback: fallback.carveScrub)
         glanceBounce = read(Keys.glanceBounce, fallback.glanceBounce)
         headOnBounce = read(Keys.headOnBounce, fallback.headOnBounce)
         glanceAngle = read(Keys.glanceAngle, fallback.glanceAngle)
@@ -756,6 +795,8 @@ public final class TrackTuningStore {
             friction: friction,
             shipScale: shipScale,
             drift: drift,
+            carveEdgeBuild: carveEdgeBuild,
+            carveScrub: carveScrub,
             glanceBounce: glanceBounce,
             headOnBounce: headOnBounce,
             glanceAngle: glanceAngle,
@@ -826,6 +867,8 @@ public final class TrackTuningStore {
         friction = fallback.friction
         shipScale = fallback.shipScale
         drift = fallback.drift
+        carveEdgeBuild = fallback.carveEdgeBuild
+        carveScrub = fallback.carveScrub
         glanceBounce = fallback.glanceBounce
         headOnBounce = fallback.headOnBounce
         glanceAngle = fallback.glanceAngle

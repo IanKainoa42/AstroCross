@@ -126,9 +126,33 @@ import simd
         111: bermsGridFingerprint,
         // 112: five bolts and five lassos a race (ammo rides the snapshot), the experimental fuel rules in the tuning (off by default), and bolt hits shove 65% less and spin 3x harder (dead-centre floor 0.3 -> 0.6). Wire 93.
         112: resourceLimitsFingerprint,
-        // 113: quarter-pipe berms (squish removed), grind-only boost on rounded coping, center spine, extended Hold, optional track forks. Wire 93.
-        113: "b1dd24cfe155fe4e",
+        // 113: Ian's 2026-12-21 playtest pass: ship size is physical (collision radius 0.048 x 1.3 = 0.0624 on the stock and online grid), the counter-turn charges at 180 degrees (was 270), new races are two laps and auto laps run 2-7 (was 3-10). Wire 93.
+        113: playtestTuningFingerprint,
+        // 114: snowboard-style carve edge and sideways scrub (steering alone controls speed; retro braking removed), bermPump default 0.35. Wire 94.
+        114: snowboardCarveFingerprint,
+        // 115: carveEdge rides the snapshot in thousandths (was hundredths) so a guest predicts the host's carve; wire 95.
+        115: carveEdgePrecisionFingerprint,
+        // 116: carve defaults 0.1, new races on Auto laps (2-7 by length), new built-in Croikey!. Wire 95.
+        116: croikeyDefaultsFingerprint,
+        // 117: bolt hits tumble the victim: no forward shove from behind, a quarter more spin, a 1.4 s roll with slow spin decay and roll drag. The tumble left rides the snapshot (wire 96).
+        117: boltTumbleFingerprint,
+        // 118: jump bristles restored to before build 173: the pad no longer brakes a square arrival, the landing brushes and exit pad push a nearby hull away and forward whether it arrives or rides out, and the lip throw releases half a hull off the lip.
+        118: jumpBristleFingerprint,
+        // 119: quarter-pipe berms (squish removed), grind-only boost on rounded coping, center spine, extended Hold, optional track forks. Wire 96.
+        119: quarterPipeSpineForkFingerprint,
     ]
+
+    #if DEBUG
+    private static let jumpBristleFingerprint = "1524f0606b616bca"
+    #else
+    private static let jumpBristleFingerprint = "b96c100c77211e2e"
+    #endif
+
+    #if DEBUG
+    private static let boltTumbleFingerprint = "c9313687887f7d18"
+    #else
+    private static let boltTumbleFingerprint = "f7b7ffad35f40561"
+    #endif
 
     // The scripted flight differs under optimization (also reproduced
     // on v104). Keep an exact expectation for each build configuration.
@@ -151,6 +175,19 @@ import simd
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
     private static let resourceLimitsFingerprint = "901b25640048d45d"
+    private static let quarterPipeSpineForkFingerprint = "81f74a875bca5610"
+    private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
+    private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
+    #if DEBUG
+    private static let croikeyDefaultsFingerprint = "2fea65e36e498ba9"
+    #else
+    private static let croikeyDefaultsFingerprint = "10e35e8ed17c996f"
+    #endif
+    #if DEBUG
+    private static let carveEdgePrecisionFingerprint = "3fff72037e26b5e8"
+    #else
+    private static let carveEdgePrecisionFingerprint = "71bacaa6fff2cf88"
+    #endif
     #if DEBUG
     private static let berbyMedoFingerprint = "599d9d799bcd1b06"
     #else

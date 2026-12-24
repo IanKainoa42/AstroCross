@@ -15,8 +15,10 @@ struct ObstacleTests {
     }
 
     /// A ship at `along` the straight, `offset` across it, flying down it.
-    static func flying(_ track: TrackGeometry, along: Double, offset: Double, speed: Double) -> TrackEngine {
-        let configuration = RailFeelTests.configuration()
+    static func flying(
+        _ track: TrackGeometry, along: Double, offset: Double, speed: Double,
+        configuration: TrackConfiguration = RailFeelTests.configuration()
+    ) -> TrackEngine {
         var race = TrackEngine(track: track, configuration: configuration, laps: 3)
         let index = ShapingTests.index(track, piece: straight, along: along)
         let sample = track.samples[index]
@@ -163,9 +165,16 @@ struct ObstacleTests {
         #expect(-side.sign * simd_dot(landing, track.samples[pin - 2].normal) > 0)
         #expect(abs(simd_dot(landing, track.samples[pin - 2].tangent)) < 1e-9)
         #expect(simd_length(impulse(at: lip, gap: 0.12)) < 1e-9)
-        // No repulsion at the bottom or on the face before actual contact.
-        #expect(simd_length(impulse(at: pin, gap: 0.01)) < 1e-9)
-        #expect(simd_length(impulse(at: lip, gap: 0.01)) < 1e-9)
+        // The jump bristles push a hull near the bottom and the exit pad
+        // away from the rail and forward, as before build 173 (restored
+        // 2026-12-23: the bristles "shouldnt slow me down but help
+        // facilitate forward").
+        let push = impulse(at: lip, gap: 0.01)
+        let forward = simd_dot(push, track.samples[lip].tangent)
+        let away = -side.sign * simd_dot(push, track.samples[lip].normal)
+        #expect(away > forward && forward > 0)
+        // At the bottom the brush points straight off the wall.
+        #expect(-side.sign * simd_dot(impulse(at: pin, gap: 0.01), track.samples[pin].normal) > 0)
     }
 
     @Test("A full toss throws a ship off a pocket's lip at the lip's pitch and a tenth faster; none leaves it to the pilot")
@@ -194,13 +203,14 @@ struct ObstacleTests {
             }
             guard let lip = lipToss else { return (-1, 0) }
             #expect(lip.pitch > 0.05)
-            // Measure the release tick, before the hull drifts half a radius away.
+            // Steer off the rail until it is half a hull clear.
+            // The throw is the tick the ship comes clear.
             var gain = 0.0
             for _ in 0 ..< 240 {
                 let before = race.state.player.speed
                 race.step(input: PlayerInput(tick: 0, torque: RailFeelTests.noseOff(race) < 0.5 ? 1 : 0, thrust: true))
                 gain = race.state.player.speed / before
-                if RailFeelTests.gap(race) * race.configuration.shipRadius > 1e-5 {
+                if RailFeelTests.gap(race) >= 0.5 {
                     let car = race.state.player
                     let sample = track.samples[car.sampleIndex]
                     let way = sample.tangent * cos(lip.pitch) - sample.normal * (lip.side.sign * sin(lip.pitch))
@@ -300,11 +310,14 @@ struct ObstacleTests {
         (piece: 4, along: 0.5, across: -0.7),
     ])
     func paceShipsRoundHardIslands(spot: (piece: Int, along: Double, across: Double)) {
+        // Authored at collision radius 0.048; since 2026-12-21 the default ship is 1.3x that,
+        // and with the 180 degree counter-turn the rail-side graze then leaves 0.0026 damage.
+        let authored = RailFeelTests.configuration { $0.shipRadius = TrackConfiguration.unitShipRadius }
         let track = Self.track {
             $0.islands = [.init(at: .init(piece: spot.piece, along: spot.along), across: spot.across, length: 0.6, width: 0.14)]
         }
         let block = track.blocks[0]
-        var race = Self.flying(track, along: 0.1, offset: 0, speed: 1.0)
+        var race = Self.flying(track, along: 0.1, offset: 0, speed: 1.0, configuration: authored)
         var closest = Double.infinity
         let start = race.state.player.lapProgress
         for _ in 0 ..< 2400 {

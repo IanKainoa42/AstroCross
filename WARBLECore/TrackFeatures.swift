@@ -246,6 +246,18 @@ extension TrackGeometry {
         samples[index].point + samples[index].normal * centerOffset(at: index)
     }
 
+    /// Whether the drawn cyan rut of `lane` runs from `index` on to `next`: the
+    /// sample is on the rut (strength above 0.05) and so is the one it reaches.
+    /// Past a rut's end the lane's offset stays at its default 0, so a segment
+    /// drawn on to a sample with no strength can shoot straight across to the
+    /// centreline. A fading tail (strength above 0 but at or under 0.05) keeps
+    /// its offset and is still drawn to, as before.
+    public func drawsInsideBermSegment(lane: Int, from index: Int, to next: Int) -> Bool {
+        let strength = insideLanes[lane].strength
+        guard strength.indices.contains(index), strength.indices.contains(next) else { return false }
+        return strength[index] > 0.05 && strength[next] > 0
+    }
+
     /// Where one lane's inside berm is drawn at a sample.
     public func insideBermPoint(lane: Int, at index: Int) -> SIMD2<Double> {
         samples[index].point + samples[index].normal * insideLanes[lane].offset[index]

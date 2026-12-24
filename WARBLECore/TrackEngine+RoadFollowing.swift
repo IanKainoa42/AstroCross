@@ -53,7 +53,7 @@ extension TrackEngine {
             : configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage)
         let startThrust = configuration.thrustAcceleration * power
         let margin = turnShare * pace
-        let shedding = max(0.1, configuration.retroAcceleration * power)
+        let shedding = max(0.2, configuration.carveScrub * 0.7)
 
         // How fast it may go here: for every bend ahead, the speed it could
         // hold there plus what it could shed on the way.
@@ -172,7 +172,21 @@ extension TrackEngine {
         var burn = (toward * (flat || speed < wanted ? wanted * underAsk : wanted) - car.velocity) * velocityGain
         if simd_length(burn) < 1e-9 { burn = nose }
 
-        let wantHeading = atan2(burn.y, burn.x)
+        let overspeed = !flat && speed > wanted * 1.08 && configuration.carveScrub > 0 && speed > 0.1
+        var wantHeading = atan2(burn.y, burn.x)
+        if overspeed {
+            // Shed speed the same way a pilot does: turn the hull sideways
+            // across travel (into the turn) to carve off excess speed.
+            let travelDir = car.velocity / speed
+            let perpLeft = SIMD2(-travelDir.y, travelDir.x)
+            let carveSide: Double = simd_dot(toward, perpLeft) >= 0 ? 1 : -1
+            let carveDir = perpLeft * carveSide
+            // Carve at 60 degrees across travel rather than a full 90-degree
+            // hockey stop, so a pace ship checks speed without stalling.
+            let carveAngle = 60.0 * .pi / 180
+            let dir = travelDir * cos(carveAngle) + carveDir * sin(carveAngle)
+            wantHeading = atan2(dir.y, dir.x)
+        }
         var headingError = wantHeading - car.heading
         headingError = atan2(sin(headingError), cos(headingError))
         let perTick = configuration.torqueRate * configuration.turnBoost
@@ -183,14 +197,9 @@ extension TrackEngine {
         // cut the engine ~0.29 short of `wanted`, so a pace ship never
         // reached its own top speed.
         let push = simd_dot(nose, burn)
-        let lit = abs(headingError) < 1.0 && (push > thrust * thrustDeadband || speed < wanted * 0.98 || flat)
-        // Retro pushes back along the nose, so it only brakes a ship whose
-        // nose is still down its path.
-        let retro = !lit
-            && speed > wanted * 1.1
-            && simd_dot(nose, car.velocity) > 0
+        let lit = !overspeed && abs(headingError) < 1.0 && (push > thrust * thrustDeadband || speed < wanted * 0.98 || flat)
 
-        return PlayerInput(tick: tick, torque: torque, thrust: lit, fire: false, tractor: retro)
+        return PlayerInput(tick: tick, torque: torque, thrust: lit, fire: false, tractor: false)
     }
 
     /// How far ahead of an island a pace ship starts steering round it, and

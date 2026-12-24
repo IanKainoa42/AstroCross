@@ -83,7 +83,8 @@ struct TrackOutlineView: View {
                 for lane in track.insideLanes.indices {
                     for i in stride(from: 0, to: count, by: 4) where track.tier(i) == level {
                         let next = (i + 4) % count
-                        if track.insideLanes[lane].strength[i] > 0.05 {
+                        // Both ends on the rut: past its end the offset is back at 0.
+                        if track.drawsInsideBermSegment(lane: lane, from: i, to: next) {
                             var centerPath = Path()
                             centerPath.move(to: fit.map(track.insideBermPoint(lane: lane, at: i)))
                             centerPath.addLine(to: fit.map(track.insideBermPoint(lane: lane, at: next)))
