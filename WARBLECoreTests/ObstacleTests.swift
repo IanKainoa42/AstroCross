@@ -165,9 +165,16 @@ struct ObstacleTests {
         #expect(-side.sign * simd_dot(landing, track.samples[pin - 2].normal) > 0)
         #expect(abs(simd_dot(landing, track.samples[pin - 2].tangent)) < 1e-9)
         #expect(simd_length(impulse(at: lip, gap: 0.12)) < 1e-9)
-        // No repulsion at the bottom or on the face before actual contact.
-        #expect(simd_length(impulse(at: pin, gap: 0.01)) < 1e-9)
-        #expect(simd_length(impulse(at: lip, gap: 0.01)) < 1e-9)
+        // The jump bristles push a hull near the bottom and the exit pad
+        // away from the rail and forward, as before build 173 (restored
+        // 2026-12-23: the bristles "shouldnt slow me down but help
+        // facilitate forward").
+        let push = impulse(at: lip, gap: 0.01)
+        let forward = simd_dot(push, track.samples[lip].tangent)
+        let away = -side.sign * simd_dot(push, track.samples[lip].normal)
+        #expect(away > forward && forward > 0)
+        // At the bottom the brush points straight off the wall.
+        #expect(-side.sign * simd_dot(impulse(at: pin, gap: 0.01), track.samples[pin].normal) > 0)
     }
 
     @Test("A full toss throws a ship off a pocket's lip at the lip's pitch and a tenth faster; none leaves it to the pilot")
@@ -196,13 +203,14 @@ struct ObstacleTests {
             }
             guard let lip = lipToss else { return (-1, 0) }
             #expect(lip.pitch > 0.05)
-            // Measure the release tick, before the hull drifts half a radius away.
+            // Steer off the rail until it is half a hull clear.
+            // The throw is the tick the ship comes clear.
             var gain = 0.0
             for _ in 0 ..< 240 {
                 let before = race.state.player.speed
                 race.step(input: PlayerInput(tick: 0, torque: RailFeelTests.noseOff(race) < 0.5 ? 1 : 0, thrust: true))
                 gain = race.state.player.speed / before
-                if RailFeelTests.gap(race) * race.configuration.shipRadius > 1e-5 {
+                if RailFeelTests.gap(race) >= 0.5 {
                     let car = race.state.player
                     let sample = track.samples[car.sampleIndex]
                     let way = sample.tangent * cos(lip.pitch) - sample.normal * (lip.side.sign * sin(lip.pitch))

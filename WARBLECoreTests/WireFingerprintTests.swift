@@ -136,7 +136,15 @@ import simd
         116: croikeyDefaultsFingerprint,
         // 117: bolt hits tumble the victim: no forward shove from behind, a quarter more spin, a 1.4 s roll with slow spin decay and roll drag. The tumble left rides the snapshot (wire 96).
         117: boltTumbleFingerprint,
+        // 118: jump bristles restored to before build 173: the pad no longer brakes a square arrival, the landing brushes and exit pad push a nearby hull away and forward whether it arrives or rides out, and the lip throw releases half a hull off the lip.
+        118: jumpBristleFingerprint,
     ]
+
+    #if DEBUG
+    private static let jumpBristleFingerprint = "1524f0606b616bca"
+    #else
+    private static let jumpBristleFingerprint = "b96c100c77211e2e"
+    #endif
 
     #if DEBUG
     private static let boltTumbleFingerprint = "c9313687887f7d18"
