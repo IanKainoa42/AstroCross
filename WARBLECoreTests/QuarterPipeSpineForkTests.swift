@@ -75,12 +75,42 @@ import simd
             TrackBlueprint.TrackFork(
                 split: .init(piece: 0, along: 0.2),
                 join: .init(piece: 0, along: 0.8),
-                alternate: [.straight(0.4, blueprint.pieces[0].halfWidth)]
+                alternate: [.init(shape: .straight(5.0), halfWidth: blueprint.pieces[0].halfWidth)]
             ),
         ]
         let track = TrackGeometry(blueprint: blueprint)
         #expect(!track.forks.isEmpty)
         #expect(track.forks[0].totalLength > 0.05)
+    }
+
+    @Test func forkPlacementIndexesTheMainLoop() throws {
+        let hw = 0.45
+        var blueprint = TrackBlueprint(
+            id: "forkidx",
+            name: "Fork",
+            blurb: "",
+            pieces: [
+                .straight(4, hw), .left(0.3, 90, hw), .flex(hw), .left(0.3, 90, hw),
+                .flex(hw), .left(0.3, 90, hw), .straight(0.3, hw), .left(0.3, 90, hw),
+            ]
+        )
+        blueprint.forks = [
+            TrackBlueprint.TrackFork(
+                split: .init(piece: 0, along: 0.3),
+                join: .init(piece: 0, along: 0.7),
+                alternate: (0 ..< 125).map { _ in .straight(2.0, hw) }
+            ),
+        ]
+        let track = TrackGeometry(blueprint: blueprint)
+        let fork = try #require(track.forks.first)
+        let hostileIndex = min(fork.samples.count - 2, 900)
+        #expect(hostileIndex >= track.samples.count)
+        let point = fork.samples[hostileIndex].point
+        let hint = track.sampleIndex(atArcLength: fork.splitArc)
+        let placed = track.placement(of: point, near: hint, forkBranch: 1)
+        #expect(placed.sampleIndex < track.samples.count)
+        #expect(placed.sampleIndex != hostileIndex)
+        #expect(track.leftWidth.indices.contains(placed.sampleIndex))
     }
 
     @Test func legacyBermSquishStillDecodes() throws {

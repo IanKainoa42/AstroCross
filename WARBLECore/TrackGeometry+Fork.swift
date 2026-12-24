@@ -95,14 +95,19 @@ extension TrackGeometry {
         let onAlternate = arcOnFork(main.progress * totalLength, fork: fork)
         guard onAlternate else { return main }
         let branchArc = local.progress * fork.totalLength
-        let unified = (fork.splitArc + (branchArc / fork.totalLength) * forkSpan(fork)) / totalLength
+        let span = forkSpan(fork)
+        let unifiedArc = fork.splitArc + (branchArc / fork.totalLength) * span
+        let unified = unifiedArc / totalLength
+        // Feature arrays (`leftWidth`, `bermBank`, …) follow the main loop index;
+        // never return the alternate polyline's local index.
+        let mainIndex = sampleIndex(atArcLength: unifiedArc)
         return Placement(
             closest: local.closest,
             tangent: local.tangent,
             normal: local.normal,
             offset: local.offset,
             progress: unified.truncatingRemainder(dividingBy: 1),
-            sampleIndex: local.sampleIndex,
+            sampleIndex: mainIndex,
             t: local.t
         )
     }
