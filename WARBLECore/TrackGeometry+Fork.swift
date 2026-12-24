@@ -46,15 +46,17 @@ extension TrackGeometry {
 
     /// Turtle-walk pieces from a start pose without closing the loop.
     private static func layOpen(_ pieces: [TrackBlueprint.Piece], from origin: SIMD2<Double>, heading startHeading: Double) -> [SIMD2<Double>] {
+        guard reasonablePieceRun(pieces) else { return [origin] }
         var points: [SIMD2<Double>] = [origin]
         var position = origin
         var heading = startHeading
         for piece in pieces {
+            guard points.count < forkAlternatePointLimit else { break }
             switch piece.shape {
             case let .straight(len):
                 let length = len
                 let direction = SIMD2(cos(heading), sin(heading))
-                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+                let cuts = min(max(1, Int((length / controlSpacing).rounded(.up))), forkAlternatePointLimit - points.count)
                 for cut in 1 ... cuts {
                     points.append(position + direction * (length * Double(cut) / Double(cuts)))
                 }
@@ -69,7 +71,7 @@ extension TrackGeometry {
                 let length = abs(sweep) * radius
                 let turn: Double = sweep >= 0 ? 1 : -1
                 let centre = position + SIMD2(-sin(heading), cos(heading)) * (radius * turn)
-                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+                let cuts = min(max(1, Int((length / controlSpacing).rounded(.up))), forkAlternatePointLimit - points.count)
                 for cut in 1 ... cuts {
                     let angle = heading + sweep * Double(cut) / Double(cuts)
                     points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))

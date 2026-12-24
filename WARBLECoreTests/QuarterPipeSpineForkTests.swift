@@ -55,6 +55,20 @@ import simd
         #expect(track.blocks.isEmpty)
     }
 
+    @Test func oversizedForkAlternateRejectedOnline() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        blueprint.forks = [
+            TrackBlueprint.TrackFork(
+                split: .init(piece: 0, along: 0.2),
+                join: .init(piece: 0, along: 0.8),
+                alternate: [.init(shape: .arc(radius: 4096, degrees: 4096), halfWidth: 0.5)]
+            ),
+        ]
+        #expect(OnlineCourse(blueprint) == nil)
+        let laid = TrackGeometry(blueprint: blueprint).forks
+        #expect(laid.isEmpty || laid[0].samples.count <= TrackGeometry.forkAlternatePointLimit)
+    }
+
     @Test func forkDecodesAndSolves() throws {
         var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
         blueprint.forks = [

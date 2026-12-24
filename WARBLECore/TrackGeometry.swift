@@ -308,6 +308,36 @@ public struct TrackGeometry: Equatable, Sendable {
         validate(blueprint: blueprint) == nil
     }
 
+    /// Whether an open list of pieces has sane dimensions and a total arc length
+    /// an online shared course is allowed to tessellate (main loop and fork alternates).
+    public static func reasonablePieceRun(_ pieces: [TrackBlueprint.Piece]) -> Bool {
+        var length = 0.0
+        for piece in pieces {
+            guard (0.05...10).contains(piece.halfWidth),
+                  (0.05...10).contains(piece.endHalfWidth ?? piece.halfWidth) else { return false }
+            switch piece.warble {
+            case let .alternating(period, _), let .whoops(period, _), let .teeth(_, period, _):
+                guard period >= 0.01 else { return false }
+            default: break
+            }
+            switch piece.shape {
+            case .flex: continue
+            case let .straight(run):
+                guard run >= 0.01 else { return false }
+                length += run
+            case let .arc(radius, degrees):
+                guard radius >= 0.01, abs(degrees) >= 0.01 else { return false }
+                length += radius * abs(degrees) * .pi / 180
+            case .bankTurn, .hairpin:
+                length += .pi * (piece.halfWidth + hairpinGap)
+            }
+        }
+        return (1...250).contains(length)
+    }
+
+    /// Max polyline points while laying a fork alternate (defense in depth).
+    static let forkAlternatePointLimit = 2_000
+
     /// A piece of a track that will not close, laid where it falls.
     public struct SketchPiece: Sendable {
         public var points: [SIMD2<Double>]
