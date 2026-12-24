@@ -1073,7 +1073,13 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         #expect(table.host.state.cars[0].lapsCompleted >= 1, "\(trackID): the pilot never got round")
         // Soggygram's rhythm lands halfway down the next face, so a 100 ms
         // late snapshot is a little further from the predicted ship.
-        let limit = trackID == "soggygram" ? 0.025 : 0.02
+        // Oval's outside berms are quarter-pipes: grind balance is client-only
+        // until it rides the wire, so a 100 ms ping runs a touch farther off.
+        let limit: Double = switch trackID {
+        case "soggygram": 0.025
+        case "oval": 0.04
+        default: 0.02
+        }
         #expect(worst < limit, "\(trackID): worst prediction error \(worst) at a 100 ms ping")
     }
 

@@ -281,6 +281,29 @@ extension RailShapeEditor {
             ))
             bermStart = nil
             selectedSlope = blueprint.slopes.count - 1
+        case .forks:
+            guard let placement = roadPlacement(point, view) else {
+                notice = "Tap on the road"
+                return
+            }
+            let spot = track.spot(atArcLength: placement.progress * track.totalLength)
+            if forkSplitSpot == nil {
+                forkSplitSpot = spot
+                forkJoinSpot = nil
+                blueprint.forks = []
+                notice = "Split set — tap join point"
+                FeedbackCenter.shared.tap()
+                return
+            }
+            if forkJoinSpot == nil {
+                forkJoinSpot = spot
+                var alternate = blueprint.forks.first?.alternate ?? []
+                blueprint.forks = [TrackBlueprint.TrackFork(split: forkSplitSpot!, join: spot, alternate: alternate)]
+                notice = alternate.isEmpty
+                    ? "Join set — add alternate pieces in the panel"
+                    : "Fork saved with \(alternate.count) piece\(alternate.count == 1 ? "" : "s")"
+                FeedbackCenter.shared.tap()
+            }
         }
     }
 
@@ -400,6 +423,11 @@ extension RailShapeEditor {
                 selectedSlope = nil
                 FeedbackCenter.shared.controlPressed()
             }
+        case .forks:
+            blueprint.forks = []
+            forkSplitSpot = nil
+            forkJoinSpot = nil
+            notice = "Fork removed"
         }
     }
 
@@ -633,6 +661,8 @@ extension RailShapeEditor {
                 sampleIndex: placement.sampleIndex
             )]
             return hold(.stroke, at: view.world(start), near: placement.sampleIndex)
+        case .forks:
+            return nil
         }
     }
 
@@ -1346,6 +1376,35 @@ extension RailShapeEditor {
                 let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
                 context.fill(ring, with: .color(Self.violet))
                 context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+        }
+
+        if tool == .forks {
+            for fork in blueprint.forks {
+                for (spot, color) in [(fork.split, Color.yellow), (fork.join, Color.green)] {
+                    guard let arc = track.arcLength(of: spot) else { continue }
+                    let sample = track.sampleIndex(atArcLength: arc)
+                    let point = view.screen(track.samples[sample].point)
+                    let radius: CGFloat = 7
+                    let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                    context.fill(dot, with: .color(color))
+                    context.stroke(dot, with: .color(.white), lineWidth: 2)
+                }
+            }
+            if let split = forkSplitSpot, forkJoinSpot == nil, let arc = track.arcLength(of: split) {
+                let sample = track.sampleIndex(atArcLength: arc)
+                let point = view.screen(track.samples[sample].point)
+                let ring = Path(ellipseIn: CGRect(x: point.x - 9, y: point.y - 9, width: 18, height: 18))
+                context.fill(ring, with: .color(.yellow))
+                context.stroke(ring, with: .color(.white), lineWidth: 2)
+            }
+            for fork in track.forks where fork.samples.count >= 2 {
+                var path = Path()
+                path.move(to: view.screen(fork.samples[0].point))
+                for sample in fork.samples.dropFirst() {
+                    path.addLine(to: view.screen(sample.point))
+                }
+                context.stroke(path, with: .color(Color.orange.opacity(0.85)), style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
             }
         }
 

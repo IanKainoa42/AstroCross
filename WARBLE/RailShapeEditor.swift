@@ -14,6 +14,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case pads = "Pads"
     case warps = "Warps"
     case scenery = "Scenery"
+    case forks = "Forks"
 
     var id: Self { self }
 
@@ -28,6 +29,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "square.dashed.inset.filled"
         case .warps: "hourglass"
         case .scenery: "moon.stars.fill"
+        case .forks: "arrow.triangle.branch"
         }
     }
 
@@ -42,6 +44,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
+        case .forks: "Tap split point, then join point · paint alternate route pieces in the list · hold: remove fork"
         }
     }
 }
@@ -152,6 +155,10 @@ struct RailShapeEditor: View {
     /// The sky's stars, glow and tint panel is up.
     @State var tuningSky = false
     @State var notice: String?
+    /// First tap on the road while the Fork tool is active.
+    @State var forkSplitSpot: TrackBlueprint.Spot?
+    /// Second tap ends the fork span.
+    @State var forkJoinSpot: TrackBlueprint.Spot?
     /// A slider panel folded down to its title, to see the map under it.
     @State var panelFolded = false
     /// The map's size, so a panel never covers all of it.
@@ -369,6 +376,8 @@ struct RailShapeEditor: View {
             } else if tuningSky {
                 skyPanel.padding(10)
             }
+        case .forks:
+            forkPanel.padding(10)
         }
     }
 
@@ -382,7 +391,59 @@ struct RailShapeEditor: View {
         case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
         case .berms: selectedBerm.map(blueprint.berms.indices.contains) ?? false
         case .inside: selectedInside.map((blueprint.insideBerms ?? []).indices.contains) ?? false
+        case .forks: true
         }
+    }
+
+    private var forkPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Track fork")
+                .font(.system(size: 13, weight: .bold))
+            Text("Tap split, then join on the road. The alternate path is built from pieces below.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+            if let split = forkSplitSpot {
+                Text("Split: piece \(split.piece), along \(split.along, format: .number.precision(.fractionLength(2)))")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            }
+            if let join = forkJoinSpot {
+                Text("Join: piece \(join.piece), along \(join.along, format: .number.precision(.fractionLength(2)))")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            }
+            let alternate = blueprint.forks.first?.alternate ?? []
+            if !alternate.isEmpty {
+                Text("\(alternate.count) alternate piece\(alternate.count == 1 ? "" : "s")")
+                    .font(.system(size: 11))
+            }
+            HStack {
+                Button("Add straight") { appendForkPiece(.straight(0.45, blueprint.pieces.first?.halfWidth ?? 0.5)) }
+                Button("Add arc") {
+                    appendForkPiece(.init(shape: .arc(radius: 2.5, degrees: 45), halfWidth: blueprint.pieces.first?.halfWidth ?? 0.5))
+                }
+            }
+            .buttonStyle(.bordered)
+            if !blueprint.forks.isEmpty {
+                Button("Remove fork", role: .destructive) {
+                    blueprint.forks = []
+                    forkSplitSpot = nil
+                    forkJoinSpot = nil
+                }
+            }
+        }
+        .frame(maxWidth: 260, alignment: .leading)
+    }
+
+    private func appendForkPiece(_ piece: TrackBlueprint.Piece) {
+        var fork = blueprint.forks.first
+        if fork == nil, let split = forkSplitSpot, let join = forkJoinSpot {
+            fork = TrackBlueprint.TrackFork(split: split, join: join, alternate: [])
+            blueprint.forks = [fork!]
+        }
+        guard blueprint.forks.indices.contains(0) else {
+            notice = "Set split and join on the map first"
+            return
+        }
+        blueprint.forks[0].alternate.append(piece)
     }
 
     private func cancelThrowAimDrag() {
@@ -407,6 +468,10 @@ struct RailShapeEditor: View {
         // Old freehand inside lines turn into anchors when the Inside tool opens.
         if editsAnchoredLine { makeRideLineEditable() }
         notice = nil
+        if new == .forks, let fork = blueprint.forks.first {
+            forkSplitSpot = fork.split
+            forkJoinSpot = fork.join
+        }
     }
 
     private func clearSelection() {
@@ -424,6 +489,8 @@ struct RailShapeEditor: View {
         selectedPad = nil
         selectedInside = nil
         selectedLandmark = nil
+        forkSplitSpot = nil
+        forkJoinSpot = nil
         tuningSky = false
         stroke = []
     }
@@ -666,21 +733,15 @@ struct RailShapeEditor: View {
             slider("Flare", value: Binding(get: { live()?.flare ?? 0 }, set: { value in update { $0.flare = value < 0.01 ? nil : (value * 100).rounded() / 100 } }), in: 0 ... 0.5, format: "%.0f%%", scale: 100)
             Text("Flare: how gradually the berm forms from each end. 0% runs full thickness to its ends; 50% swells all the way to the middle.")
                 .foregroundStyle(.white.opacity(0.55)).font(.caption2)
-            slider("Hold", value: Binding(get: { live()?.feltDeck ?? 0 }, set: { value in update { $0.deck = (value * 20).rounded() / 20 } }), in: 0 ... 1.5, format: "%.0f%%", scale: 100)
-            Text("Hold is the flat top deck: how far the flat platform reaches in from the rail. 0% is no deck; 150% is half a ship diameter wide, so a ship slots into the square corner against the rail.")
+            slider("Hold", value: Binding(get: { live()?.feltDeck ?? 0 }, set: { value in update { $0.deck = (value * 20).rounded() / 20 } }), in: 0 ... TrackEngine.bermDeckMaxHold, format: "%.0f%%", scale: 100 / 1.5)
+            Text("Hold is the flat top deck in from the rail. 150% is still the old half-ship-wide shelf; higher values reach across for two-level decks.")
                 .foregroundStyle(.white.opacity(0.55)).font(.caption2)
             Toggle("Rail pull", isOn: Binding(get: { live()?.pullOn ?? true }, set: { on in update { $0.pull = on } }))
                 .font(.system(size: 11, weight: .semibold))
                 .toggleStyle(.switch)
                 .tint(.mint)
-            if (live()?.feltSlope ?? 1) == 0 || configuration.bermBowlSlope == 0 {
-                slider("Squish", value: Binding(get: { live()?.feltSquish ?? 0 }, set: { value in update { $0.squish = (value * 100).rounded() / 100 } }), in: 0 ... 1, format: "%.0f%%", scale: 100)
-                Text("Amber teeth spring you back when you hit this flat rail.")
-                    .foregroundStyle(.orange).font(.caption2)
-            } else {
-                Text("Amber ribs soften the last \(Int(((1 - TrackEngine.squishStart(configuration)) * 100).rounded()))% of the climb. Squish \(Int((configuration.bermSquish * 100).rounded()))% · Race Tuning")
-                    .foregroundStyle(.orange).font(.caption2)
-            }
+            Text("Quarter-pipe face: slope sets how vertical the lip is. Grind boost only on the rounded coping.")
+                .foregroundStyle(.orange).font(.caption2)
             Text(configuration.bermHold > 0
                  ? "Rail pull on: the rail pulls a ship riding it in toward the lip. Steer away to release. The mint line on the rail marks a flat top deck."
                  : "Lip pull is off in this mode. Rail pull only acts on contact grip here.")
@@ -704,7 +765,15 @@ struct RailShapeEditor: View {
             change(&blueprint.islands[index])
         }
         let island = blueprint.islands[index]
-        return panel("Island \(index + 1)", close: { selectedIsland = nil }, accent: Self.rock) {
+        return panel(island.isSpine ? "Spine \(index + 1)" : "Island \(index + 1)", close: { selectedIsland = nil }, accent: Self.rock) {
+            Toggle("Centre spine", isOn: Binding(get: { island.isSpine }, set: { on in update { $0.spine = on } }))
+                .font(.system(size: 11, weight: .semibold))
+                .toggleStyle(.switch)
+                .tint(.mint)
+            if island.isSpine {
+                slider("Face slope", value: Binding(get: { island.faceSlope ?? 1 }, set: { value in update { $0.faceSlope = (value * 20).rounded() / 20 } }), in: 0 ... 2, format: "%.0f%%", scale: 100)
+                slider("Grind zone", value: Binding(get: { island.grindZone ?? 0.55 }, set: { value in update { $0.grindZone = (value * 100).rounded() / 100 } }), in: 0.15 ... 1.5, format: "%.0f%%", scale: 100)
+            }
             slider("Length", value: Binding(get: { island.length }, set: { value in update { $0.length = (value * 20).rounded() / 20 } }), in: 0.1 ... 3, format: "%.2f")
             slider("Width", value: Binding(get: { island.width }, set: { value in update { $0.width = (value * 100).rounded() / 100 } }), in: 0.04 ... 0.5, format: "%.2f")
             slider("Across", value: Binding(get: { island.across }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")

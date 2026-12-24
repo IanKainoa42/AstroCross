@@ -79,6 +79,14 @@ public struct CarState: Equatable, Sendable {
     public var lassoAmmo = CarState.raceAmmo
     /// Fuel left, 1 full to 0 empty. Only matters with `limitedFuel` on.
     public var fuel = 1.0
+    /// Grind balance on a rounded coping or spine rail.
+    public var grind = TrackGrind.State()
+    /// Past the berm lip, ballistic return on the same face (2D shadow height).
+    public var bermAirborne: BermAirborne?
+    /// While between a fork's split and join, 0 = main loop, 1 = alternate path.
+    public var forkBranch = 0
+    /// Last tick's steer input, for grind balance (not on the wire).
+    public var steerInput = 0.0
 
     public init(
         position: SIMD2<Double>,

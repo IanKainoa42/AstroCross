@@ -966,8 +966,12 @@ final class TrackScene: SKScene {
             // Riding up a berm's bowl lifts the hull toward the viewer, up
             // to a fifth bigger at the lip.
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb
+            let airborne = CGFloat((car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
+            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.15 * airborne
+            let narrow = 1 - 0.12 * airborne
+            ship.body.zRotation = CGFloat(car.grind.tilt) * 0.42
             ship.body.setScale(ship.bodyScale * grow)
+            ship.body.xScale *= narrow
             // Loading into a berm's soft top squashes the hull: flatter and
             // wider while it sinks in, back to shape as it springs out.
             let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration,
@@ -977,17 +981,17 @@ final class TrackScene: SKScene {
                 let contact = car.railContact && track.berm(side, at: sample) > 0
                 let holding = TrackEngine.bermPullActive(car, track: track, configuration: configuration,
                                                         deformation: snapshot.deformation)
-                let compressing = squash > 0.001
-                let text = holding ? "HOLD" : contact ? "RAIL" : compressing ? "SQUISH" : ""
+                let boosting = car.grind.balanced
+                let text = boosting ? "GRIND" : holding ? "HOLD" : contact ? "RAIL" : ""
                 label.isHidden = text.isEmpty || car.wrecked
                 if label.text != text { label.text = text }
                 let mint = SKColor(red: 0.33, green: 1, blue: 0.74, alpha: 1)
                 let amber = SKColor(red: 1, green: 0.72, blue: 0.24, alpha: 1)
                 let blue = SKColor(red: 0.30, green: 0.86, blue: 1, alpha: 0.9)
-                label.fontColor = holding ? mint : contact ? .white : amber
-                ring.strokeColor = holding ? mint : compressing ? amber : blue
-                ring.lineWidth = holding ? 3.5 : 1.8 + 3 * sqrt(squash)
-                ring.fillColor = (compressing ? amber : blue).withAlphaComponent(0.08 + 0.35 * sqrt(squash))
+                label.fontColor = boosting ? mint : holding ? mint : contact ? .white : blue
+                ring.strokeColor = boosting ? mint : holding ? mint : blue
+                ring.lineWidth = boosting ? 3.5 : holding ? 3.5 : 1.8
+                ring.fillColor = blue.withAlphaComponent(boosting ? 0.2 : 0.08)
             }
             if squash > 0.01 {
                 ship.body.xScale = ship.bodyScale * grow * (1 - 0.22 * squash)

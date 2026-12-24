@@ -553,9 +553,10 @@ public extension TrackEngine {
         // On the grid nothing moves; the host's step does not integrate either.
         guard phase != .countdown else { return SettledShip(car: ship) }
         var flown = ship
+        flown.steerInput = control.torque
         if !ship.wrecked {
-            let grip = slip(ship, track: track, configuration: configuration, deformation: deformation)
-            flown = fly(ship, control: control, configuration: configuration, wallGrip: grip)
+            let grip = slip(flown, track: track, configuration: configuration, deformation: deformation)
+            flown = fly(flown, control: control, configuration: configuration, wallGrip: grip)
             flown = tossLandingAssist(flown, track: track, configuration: configuration)
         }
         var events: [TrackEvent] = []

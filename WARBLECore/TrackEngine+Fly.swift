@@ -3,6 +3,7 @@ import simd
 
 extension TrackEngine {
     mutating func integrate(car index: Int, control: PlayerInput) {
+        state.cars[index].steerInput = control.torque
         let car = state.cars[index]
         let grip = Self.slip(car, track: track, configuration: configuration, deformation: state.deformation)
         var flown = Self.fly(car, control: control, configuration: configuration, wallGrip: grip)

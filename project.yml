@@ -20,6 +20,7 @@ targets:
         excludes:
           - ".build/**"
           - "Tracks/**"
+          - "Tests"
       # Built-ins reshaped in the builder and exported, read by TrackCatalog.
       - path: WARBLECore/Tracks
         type: folder
@@ -44,6 +45,10 @@ targets:
       - path: WARBLE
         excludes:
           - WARBLE.storekit
+          # Parallel TrackScene split (WIP on disk); the app still builds from TrackSceneTrack.swift.
+          - "**/TrackScene+ChunkBuild.swift"
+          - "**/TrackScene+RailAndRutDraw.swift"
+          - "**/TrackScene+TextureBake.swift"
       # Local hull prices for Run-from-Xcode / the simulator only;
       # `buildPhase: none` keeps it out of the shipped bundle. The real
       # products live in App Store Connect under the same identifiers.

@@ -545,7 +545,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     }
 
     /// A solid block on the road, set anywhere on it: ships go round it or
-    /// bounce off it. Rounded at both ends, it runs along the road.
+    /// bounce off it. Rounded at both ends, it runs along the road. A spine
+    /// is the same placement, with sloped sides and a rounded grind rail along
+    /// the dead-centre top (no Hold deck).
     public struct Island: Codable, Equatable, Sendable {
         public var at: Spot
         /// Across the road: -1 on the right rail, 0 the middle, 1 the left rail.
@@ -554,12 +556,45 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var length: Double
         /// How wide it stands, side to side.
         public var width: Double
+        /// Centre spine instead of a solid block: sloped faces and a grind rail.
+        public var spine: Bool?
+        /// Spine face slope, a share of the race tuning's berm slope (1 = stock).
+        public var faceSlope: Double?
+        /// Width of the grind band on the spine's top, a share of the ship hull.
+        public var grindZone: Double?
 
-        public init(at: Spot, across: Double = 0, length: Double = 0.6, width: Double = 0.14) {
+        public var isSpine: Bool { spine == true }
+
+        public init(
+            at: Spot,
+            across: Double = 0,
+            length: Double = 0.6,
+            width: Double = 0.14,
+            spine: Bool? = nil,
+            faceSlope: Double? = nil,
+            grindZone: Double? = nil
+        ) {
             self.at = at
             self.across = across
             self.length = length
             self.width = width
+            self.spine = spine
+            self.faceSlope = faceSlope
+            self.grindZone = grindZone
+        }
+    }
+
+    /// Two paths between one split and one join. The main `pieces` loop keeps
+    /// one route; `alternate` is the other.
+    public struct TrackFork: Codable, Equatable, Sendable {
+        public var split: Spot
+        public var join: Spot
+        public var alternate: [Piece]
+
+        public init(split: Spot, join: Spot, alternate: [Piece]) {
+            self.split = split
+            self.join = join
+            self.alternate = alternate
         }
     }
 
@@ -640,9 +675,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// an inside berm swells over 47% each way.
         public var flare: Double?
         /// The flat top deck's width, as the Hold slider's share (0...1.5;
-        /// 1.5 = the widest deck, `TrackEngine.bermDeckMaxRadii` ship radii
-        /// of ship-centre travel in from the rail's limit). Nil on a berm
-        /// saved before decks: no deck, the curved ramp runs to the lip.
+        /// Up to `TrackEngine.bermDeckMaxHold` (150% = the old widest half-ship
+        /// deck, `TrackEngine.bermDeckMaxRadii` in from the rail's limit).
+        /// Nil on a berm saved before decks: no deck, the curved ramp runs to the lip.
         public var deck: Double?
         /// Whether this berm's rail pulls a ship riding it in (binary).
         /// Nil on a berm saved before the toggle: its old Hold still scales
@@ -692,8 +727,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var feltSquish: Double { squish ?? 0 }
         /// Bowl steepness for physics, 1 = the race tuning's stock slope.
         public var feltSlope: Double { slope ?? 1 }
-        /// The Hold slider's deck share, 0 (no deck) ... 1.5 (widest).
-        public var feltDeck: Double { min(1.5, max(0, (deck ?? 0).isFinite ? (deck ?? 0) : 0)) }
+        /// The Hold slider's deck share, 0 (no deck) through `bermDeckMaxHold`.
+        public var feltDeck: Double {
+            min(TrackEngine.bermDeckMaxHold, max(0, (deck ?? 0).isFinite ? (deck ?? 0) : 0))
+        }
         /// Rail pull for physics: 1 or 0 once the toggle is set; before
         /// that, the old per-berm Hold scale.
         public var feltPull: Double { pull.map { $0 ? 1 : 0 } ?? feltHold }
@@ -745,6 +782,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// Saved before several were allowed, a track carried one under
     /// `rideLine`; it reads back as a list of one.
     public var rideLines: [RideLine]
+    /// Optional fork: an alternate route between split and join.
+    public var forks: [TrackFork]
     /// Cutouts are solved from all lines together, numbered in lap order.
     private var rideLandings: [Double]?
 
@@ -775,7 +814,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         pads: [SlopePad] = [],
         origin: String? = nil,
         scenery: Scenery? = nil,
-        rideLines: [RideLine] = []
+        rideLines: [RideLine] = [],
+        forks: [TrackFork] = []
     ) {
         self.id = id
         self.name = name
@@ -792,10 +832,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.origin = origin
         self.scenery = scenery
         self.rideLines = rideLines
+        self.forks = forks
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -819,6 +860,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         rideLandings = try container.decodeIfPresent([Double].self, forKey: .rideLandings)
         rideLines = try container.decodeIfPresent([RideLine].self, forKey: .rideLines)
             ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
+        forks = try container.decodeIfPresent([TrackFork].self, forKey: .forks) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -839,6 +881,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         try container.encodeIfPresent(scenery, forKey: .scenery)
         try container.encodeIfPresent(rideLandings, forKey: .rideLandings)
         if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
+        if !forks.isEmpty { try container.encode(forks, forKey: .forks) }
     }
 
     /// The same track with every piece's berm lifted off the piece and

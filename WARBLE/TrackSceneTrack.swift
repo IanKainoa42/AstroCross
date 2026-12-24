@@ -1654,7 +1654,7 @@ extension TrackScene {
                 let hold = c.bermHold > 0
                     ? TrackEngine.bermAssist(side: side, index: i, track: track, configuration: c)
                     : Double(Self.ledgeStockHold) * min(1, amount) * max(0, track.bermHoldScale(side, at: i))
-                let soft = min(1, amount) * (face == nil ? track.bermSquish(side, at: i) : c.bermSquish)
+                let soft: CGFloat = 0
                 let deck = CGFloat(face?.deck ?? 0)
                 guard soft > 0 || hold > 0 || deck > 0 else { return nil }
                 let sample = track.samples[i]

@@ -126,6 +126,8 @@ import simd
         111: bermsGridFingerprint,
         // 112: five bolts and five lassos a race (ammo rides the snapshot), the experimental fuel rules in the tuning (off by default), and bolt hits shove 65% less and spin 3x harder (dead-centre floor 0.3 -> 0.6). Wire 93.
         112: resourceLimitsFingerprint,
+        // 113: quarter-pipe berms (squish removed), grind-only boost on rounded coping, center spine, extended Hold, optional track forks. Wire 93.
+        113: "b1dd24cfe155fe4e",
     ]
 
     // The scripted flight differs under optimization (also reproduced
