@@ -25,7 +25,7 @@ body {{ background: #04060f; margin: 0; padding: 12px; }}
 Path(os.environ["TMP_HTML"]).write_text(html)
 PY
 "$CHROME" --headless=new --disable-gpu --no-sandbox --disable-dev-shm-usage \
-  --hide-scrollbars --virtual-time-budget=3000 \
+  --hide-scrollbars --virtual-time-budget=5000 \
   --window-size="${w},${h}" \
   --screenshot="$DIR/$out" \
   "file://$tmp"

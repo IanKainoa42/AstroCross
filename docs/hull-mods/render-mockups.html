@@ -67,12 +67,13 @@
   .flow-arrow { font-size: 24px; opacity: 0.35; color: #3dd6ff; }
   .flow-online { width: 100%; margin-top: 20px; padding: 14px; background: rgba(61,214,255,0.08); border-radius: 10px; border: 1px solid rgba(61,214,255,0.25); font-size: 11px; text-align: center; }
   /* Synergy */
-  .combo { display: flex; gap: 20px; align-items: stretch; padding: 20px; }
-  .combo-part { flex: 1; padding: 16px; background: rgba(255,255,255,0.05); border-radius: 12px; text-align: center; border: 1px solid rgba(255,255,255,0.1); }
+  .combo { display: flex; gap: 10px; align-items: stretch; padding: 16px 12px; flex-wrap: nowrap; }
+  .combo-part { flex: 0 1 130px; padding: 12px 8px; background: rgba(255,255,255,0.05); border-radius: 12px; text-align: center; border: 1px solid rgba(255,255,255,0.1); font-size: 11px; }
+  #combo.page { width: 960px; }
   .combo-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 8px; }
   .combo-plus { font-size: 28px; opacity: 0.4; }
   .combo-equals { font-size: 20px; color: #ce93d8; font-weight: 900; }
-  .combo-result { flex: 1.2; padding: 16px; background: rgba(156,39,176,0.12); border-radius: 12px; border: 2px solid rgba(156,39,176,0.45); }
+  .combo-result { flex: 1 1 200px; min-width: 180px; padding: 14px; background: rgba(156,39,176,0.12); border-radius: 12px; border: 2px solid rgba(156,39,176,0.45); }
   .combo-result h3 { color: #ce93d8; font-size: 14px; margin-bottom: 8px; }
   .tag { display: inline-block; font-size: 9px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: rgba(61,214,255,0.2); color: #3dd6ff; margin: 2px; }
 </style>
@@ -117,13 +118,13 @@
           <div class="slot-icon">🔥</div>
           <div class="slot-info">
             <div class="slot-name">JETS — Torch Pack</div>
-            <div class="slot-equipped">Standard · 4,500 Credits</div>
+            <div class="slot-equipped">Standard · $0.99</div>
             <div class="stat-pills">
               <span class="pill up">+7% thrust</span>
               <span class="pill down">−5% top speed</span>
             </div>
           </div>
-          <button class="btn buy">BUY</button>
+          <button class="btn buy">BUY · $0.99</button>
         </div>
         <div class="slot-row" style="opacity:0.45">
           <div class="slot-icon">🛡</div>
@@ -133,11 +134,7 @@
           </div>
         </div>
       </div>
-      <div class="synergy"><strong>Synergy hint:</strong> Glide Fins + Razor Wing = <em>Berm Bank</em> (extra hold on shallow angles). Equip two <span class="tag">GRIP</span> parts to unlock.</div>
-      <div class="currency-bar">
-        <span class="credits">⚡ 12,450 CREDITS</span>
-        <button class="btn buy">+ BUY CREDITS · $4.99</button>
-      </div>
+      <div class="synergy"><strong>Synergy hint:</strong> Your <em>Glide Fins</em> (wings) + a <em>Burst</em> jet such as Torch Pack = <em>Berm line</em>. One part per slot — bonuses need different slots equipped.</div>
       <p class="disclaimer">Parts change how your ship flies in solo and online races. Hull shape and paint are still your look — collision stays the same circle for everyone.</p>
     </div>
   </div>
@@ -172,11 +169,9 @@
 </div>
 
 <div class="page" id="flow">
-  <div class="page-title">System flow — Earn · Buy · Equip · Race</div>
+  <div class="page-title">System flow — Buy · Own · Equip · Race</div>
   <div class="flow">
-    <div class="flow-node"><div class="icon">🏁</div><div class="title">RACE</div><div class="sub">Earn Credits by place</div></div>
-    <div class="flow-arrow">→</div>
-    <div class="flow-node"><div class="icon">🏪</div><div class="title">SHOP</div><div class="sub">Credits or App Store</div></div>
+    <div class="flow-node"><div class="icon">🏪</div><div class="title">APP STORE</div><div class="sub">$0.99 per mod (starting price)</div></div>
     <div class="flow-arrow">→</div>
     <div class="flow-node"><div class="icon">📦</div><div class="title">OWN</div><div class="sub">Entitlements cache</div></div>
     <div class="flow-arrow">→</div>
@@ -190,9 +185,11 @@
 </div>
 
 <div class="page" id="combo">
-  <div class="page-title">Stacking example — Berm Bank combo</div>
+  <div class="page-title">Stacking example — Cross-slot Berm line</div>
+  <p style="font-size:11px;opacity:0.65;margin:0 20px 12px;text-align:center">One part per slot. Synergy = wing + jet (+ armor when phase 2 lands).</p>
   <div class="combo">
     <div class="combo-part">
+      <div style="font-size:10px;letter-spacing:2px;opacity:0.5;margin-bottom:4px">WINGS SLOT</div>
       <div style="font-size:32px;margin-bottom:8px">🪽</div>
       <strong>Glide Fins</strong>
       <div class="stat-pills" style="justify-content:center;margin-top:8px">
@@ -200,19 +197,27 @@
       </div>
       <p style="font-size:11px;opacity:0.7;margin-top:8px">+berm / +rail hold</p>
     </div>
-    <div class="combo-mid"><span class="combo-plus">+</span><span class="combo-equals">⟹</span></div>
+    <div class="combo-mid"><span class="combo-plus">+</span></div>
     <div class="combo-part">
-      <div style="font-size:32px;margin-bottom:8px">🪽</div>
-      <strong>Razor Wing</strong>
-      <span class="tag">PRECISION</span>
-      <span class="tag">GRIP</span>
-      <p style="font-size:11px;opacity:0.7;margin-top:8px">+turn / +inside berm</p>
+      <div style="font-size:10px;letter-spacing:2px;opacity:0.5;margin-bottom:4px">JETS SLOT</div>
+      <div style="font-size:32px;margin-bottom:8px">🔥</div>
+      <strong>Torch Pack</strong>
+      <span class="tag">BURST</span>
+      <p style="font-size:11px;opacity:0.7;margin-top:8px">+thrust entry</p>
+    </div>
+    <div class="combo-mid"><span class="combo-plus">+</span></div>
+    <div class="combo-part" style="opacity:0.55">
+      <div style="font-size:10px;letter-spacing:2px;opacity:0.5;margin-bottom:4px">ARMOR · PHASE 2</div>
+      <div style="font-size:32px;margin-bottom:8px">🛡</div>
+      <strong>Bumper Plate</strong>
+      <span class="tag">CONTACT</span>
+      <p style="font-size:11px;opacity:0.7;margin-top:8px">optional 3rd-slot tag stacks</p>
     </div>
     <div class="combo-mid"><span class="combo-equals">=</span></div>
     <div class="combo-result">
-      <h3>Berm Bank (synergy)</h3>
-      <p style="font-size:12px;line-height:1.5">+5% extra berm hold when sideways &lt; 45° · Tax: −5% turn when sideways &gt; 60°</p>
-      <p style="font-size:10px;opacity:0.55;margin-top:10px">Individual parts stay balanced; aftermarket pairs create intentional edges.</p>
+      <h3>Berm line (synergy)</h3>
+      <p style="font-size:12px;line-height:1.5">Wing + jet equipped: +5% berm hold on shallow entries · Tax: −5% top speed</p>
+      <p style="font-size:10px;opacity:0.55;margin-top:10px">Never two parts in one slot — combos always span slots.</p>
     </div>
   </div>
 </div>
