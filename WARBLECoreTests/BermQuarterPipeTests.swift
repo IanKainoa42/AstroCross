@@ -114,6 +114,25 @@ final class BermQuarterPipeTests: XCTestCase {
         XCTAssertEqual(fades[middle], 1, accuracy: 1e-9)
     }
 
+    func testCornerBurnSkimsTheLip() {
+        var engine = RailFeelTests.riding(
+            RailFeelTests.lab([RailFeelTests.cornerBerm]),
+            piece: RailFeelTests.corner,
+            along: 0.02,
+            speed: 2.0,
+            configuration: RailFeelTests.configuration()
+        )
+        var peak = 0.0
+        for tick in 0 ..< 800 {
+            let off = RailFeelTests.noseOff(engine)
+            let torque = off < -0.02 ? 1.0 : off > 0.02 ? -1.0 : 0.0
+            engine.step(input: PlayerInput(tick: 0, torque: torque, thrust: true))
+            peak = max(peak, engine.state.player.bermAirborne?.height ?? 0)
+        }
+        let floor = engine.configuration.shipRadius * TrackEngine.bermLipAirCap * 0.25
+        XCTAssertGreaterThan(peak, floor, "peak lip hop \(peak) expected > \(floor)")
+    }
+
     func testHoldDeckLaunchesOffTheRail() {
         var berm = RailFeelTests.straightBerm
         berm.deck = 1.2

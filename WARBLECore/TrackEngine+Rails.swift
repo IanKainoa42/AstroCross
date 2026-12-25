@@ -512,7 +512,7 @@ extension TrackEngine {
     /// The Hold slider's top (`1.5` = the old widest half-ship deck).
     public static let bermDeckMaxHold = 4.5
     /// Quarter-pipe lip hop: a short skim off the deck, not a motocross launch.
-    public static let bermLipAirCap = 0.22
+    public static let bermLipAirCap = 0.28
 
     /// A berm's flat top deck width at a sample, in track units of
     /// ship-centre travel in from `limit`: 0 at Hold 0; Hold 1.5 unchanged
@@ -804,15 +804,24 @@ extension TrackEngine {
             let onWall = height > 1 + wallShare * 0.85
             let railward = side.sign * placement.offset
             let atRail = railward >= limit - max(0.04, configuration.shipRadius * 0.12)
-            let atCrest = height >= 0.92 && (onDeck || atRail)
+            let atCrest = height >= 0.88 && (onDeck || atRail)
             let launchHeight = onWall ? 1 + wallShare : 1
             let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: launchHeight, depth: face.depth, exponent: exponent, wallShare: wallShare)
-            let kinetic = 0.5 * outwardSpeed * outwardSpeed
-            if kinetic > work * 0.88, onWall || atCrest {
+            let outwardKinetic = 0.5 * outwardSpeed * outwardSpeed
+            let speedKinetic = 0.5 * car.speed * car.speed
+            // Wall ride: still needs push into the face. Lip crest: burning
+            // around the corner carries mostly along-road speed (Ian 2026-12-24:
+            // "can't jump" — outward-only gate never fired in play).
+            let wallLaunch = onWall && outwardKinetic > work * 0.8
+            let crestLaunch = atCrest && speedKinetic > work * 0.52
+            if wallLaunch || crestLaunch {
                 let cap = configuration.shipRadius * bermLipAirCap
                 let raw = max(1e-6, (max(1, height) - 1) * face.depth)
-                let airHeight = min(cap, raw)
-                let vertical = min(cap * 2.5, outwardSpeed * 0.36)
+                let airHeight = min(cap, max(raw, crestLaunch ? cap * 0.55 : raw))
+                let vertical = min(
+                    cap * 2.8,
+                    max(outwardSpeed * 0.44, car.speed * 0.2)
+                )
                 car.bermAirborne = BermAirborne(side: side, height: airHeight, verticalSpeed: vertical, faceIndex: placement.sampleIndex)
             }
         }

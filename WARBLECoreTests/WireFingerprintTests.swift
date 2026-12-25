@@ -148,6 +148,8 @@ import simd
         122: post136ReleaseFingerprint,
         // 123: capped quarter-pipe lip skim (bermLipAirCap), harder launch gate.
         123: bermLipSkimFingerprint,
+        // 124: crest launch from along-road speed so corner burns leave the lip.
+        124: crestBermLaunchFingerprint,
     ]
 
     #if DEBUG
@@ -193,11 +195,13 @@ import simd
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     private static let post136ReleaseFingerprint = "8831a45077d4bb28"
     private static let bermLipSkimFingerprint = "020e3d0622e7e643"
+    private static let crestBermLaunchFingerprint = "54d7210efa78d499"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     private static let post136ReleaseFingerprint = "8831a45077d4bb28"
     private static let bermLipSkimFingerprint = "020e3d0622e7e643"
+    private static let crestBermLaunchFingerprint = "54d7210efa78d499"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

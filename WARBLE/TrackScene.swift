@@ -885,7 +885,7 @@ final class TrackScene: SKScene {
                 let ground = car.position - outward * (air.height * 0.22)
                 groundPosition = point(ground)
                 let capNorm = CGFloat(lipH / max(1e-6, configuration.shipRadius * TrackEngine.bermLipAirCap))
-                let lift = radius * min(1, capNorm) * 0.55
+                let lift = radius * min(1, capNorm) * (0.72 + 0.28 * capNorm)
                 drawPosition = CGPoint(x: groundPosition.x, y: groundPosition.y + lift)
             }
             if ship.bermLipWas > configuration.shipRadius * 0.04, lipH <= 0 {
@@ -920,8 +920,8 @@ final class TrackScene: SKScene {
             ship.flame.isHidden = !(car.thrusting || bursting || charged) || car.wrecked
             // Full stretch through the burst, eased back over the last 0.15 s.
             let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
-            ship.flame.xScale = charged ? 0.35 : 1 + (Self.counterBurnStretch - 1) * CGFloat(flare)
-            ship.flame.yScale = 1 + 0.35 * CGFloat(flare)
+            let flameStretchX = charged ? 0.35 : 1 + (Self.counterBurnStretch - 1) * CGFloat(flare)
+            let flameStretchY = 1 + 0.35 * CGFloat(flare)
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
             ship.body.alpha = car.wrecked ? 0.3 : 1
@@ -977,16 +977,16 @@ final class TrackScene: SKScene {
                     node.zPosition += shift
                 }
             }
-            // Riding up a berm's bowl lifts the hull toward the viewer, up
-            // to a fifth bigger at the lip.
+            // Riding the bowl adds a little size; a lip launch grows with
+            // height so a tall skim reads closer (fake depth, not sim).
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             let airCap = configuration.shipRadius * TrackEngine.bermLipAirCap
             let airborne = CGFloat(min(airCap, car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
             let airNorm = min(1, airborne / CGFloat(TrackEngine.bermLipAirCap))
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.12 * airNorm
-            let narrow = 1 - 0.1 * airNorm
+            let launchH = airNorm * airNorm
+            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.08 * airNorm + 0.48 * launchH
             if let shadow = ship.airShadow, let stem = ship.airStem {
-                if airNorm > 0.08 {
+                if airNorm > 0.05 {
                     let scale = max(0.4, 1 - 0.45 * airNorm)
                     shadow.position = groundPosition
                     shadow.xScale = scale
@@ -1008,7 +1008,6 @@ final class TrackScene: SKScene {
             // while torque still turned the sim).
             ship.body.zRotation = heading - .pi / 2 + CGFloat(car.grind.tilt) * 0.42
             ship.body.setScale(ship.bodyScale * grow)
-            ship.body.xScale *= narrow
             // A bolt's tumble reads as a roll: while the hull spins fast
             // (a fresh bolt hit; bumps and whips spin slower), it narrows
             // and widens across its beam twice a turn, as if rolling over.
@@ -1024,7 +1023,7 @@ final class TrackScene: SKScene {
             if index == 0, let ring = ship.ring, let label = ship.bermLabel {
                 let mint = SKColor(red: 0.33, green: 1, blue: 0.74, alpha: 1)
                 let blue = SKColor(red: 0.30, green: 0.86, blue: 1, alpha: 0.9)
-                if airNorm > 0.08, !car.wrecked {
+                if airNorm > 0.05, !car.wrecked {
                     label.isHidden = true
                     ring.strokeColor = mint.withAlphaComponent(0.75)
                     ring.lineWidth = 2.4
@@ -1050,6 +1049,9 @@ final class TrackScene: SKScene {
             }
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)
+            ship.flame.xScale = flameStretchX * grow
+            ship.flame.yScale = flameStretchY * grow
+            ship.retro.setScale(grow)
             if car.railContact, snapshot.tick >= ship.heatTick &+ Self.heatEveryTicks, cameraNode.contains(ship.body) {
                 ship.heatTick = snapshot.tick
                 heat(under: car, deformation: snapshot.deformation)
