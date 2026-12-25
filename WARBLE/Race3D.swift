@@ -124,7 +124,7 @@ final class Race3DStage {
         for (index, car) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let i = min(max(0, car.sampleIndex), count - 1)
-            let offset = min(surface.left[i], max(-surface.right[i], car.railOffset))
+            let offset = Self.offset(of: car, at: i, on: surface)
             let air = car.bermAirborne?.height ?? 0
             let ground = surface.height(i, offset)
             let up = air > 0 ? SIMD3<Double>(0, 0, 1) : surface.normal(i, offset)
@@ -177,13 +177,20 @@ final class Race3DStage {
         lightNode.geometry = glow
     }
 
+    /// How far across the road a ship is, from where it is: `railOffset` is
+    /// zero until the first tick, which sank a staged ship into a bank.
+    private static func offset(of car: CarState, at i: Int, on surface: Race3DSurface) -> Double {
+        let sample = surface.track.samples[i]
+        return min(surface.left[i], max(-surface.right[i], simd_dot(car.position - sample.point, sample.normal)))
+    }
+
     /// On a slope, the pilot's ship wears an arrow pointing the way it is
     /// being pulled, lying along the slope itself.
     private func showPull(under car: CarState, at i: Int, on surface: Race3DSurface, radius: Double) {
         let pull = surface.track.slopeVector(at: i), felt = simd_length(pull)
         pullArrow.isHidden = felt <= TrackScene.slopeMarkFloor || car.wrecked
         guard !pullArrow.isHidden else { return }
-        let offset = min(surface.left[i], max(-surface.right[i], car.railOffset))
+        let offset = Self.offset(of: car, at: i, on: surface)
         let up = surface.normal(i, offset)
         let flat = SIMD3(pull.x / felt, pull.y / felt, 0)
         let along = simd_normalize(flat - up * simd_dot(flat, up))
