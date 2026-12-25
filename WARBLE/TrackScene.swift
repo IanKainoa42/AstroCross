@@ -46,7 +46,9 @@ enum ShipPalette {
 /// collides against, so the rail the pilot sees is the rail that bounces them.
 @MainActor
 final class TrackScene: SKScene {
-    var snapshot: TrackState? { didSet { render() } }
+    var snapshot: TrackState? { didSet { render(); showStage3D() } }
+    /// The real 3D view of this race, while it is on screen (`Race3D.swift`).
+    var stage3D: Race3DStage?
     /// Times the render's parts for the link log; set by the session.
     var phases: FramePhaseClock?
 
@@ -701,6 +703,7 @@ final class TrackScene: SKScene {
     /// state comes in with it, so the rails are never built from the old
     /// track's dents.
     func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
+        stage3D?.invalidate()
         self.track = track
         self.roadRelief = RoadRelief.profile(track)
         self.configuration = configuration

@@ -25,6 +25,8 @@ struct TrackView: View {
     @AppStorage("leftHanded") private var leftHanded = false
     /// Dragging the pads about (`TouchControls`), from the pause card.
     @AppStorage("arrangePads") private var arrangingPads = false
+    /// The real 3D race view (phase 1, off by default).
+    @AppStorage("warble.view3D") private var view3D = false
     @Environment(\.scenePhase) private var scenePhase
     /// Spectating: the ship the camera is on, and whether a drag took it off.
     @State private var watched = 0
@@ -65,6 +67,11 @@ struct TrackView: View {
                 RaceSpriteView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
+                if view3D {
+                    Race3DView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
+                }
                 if session.loadCoverUp {
                     LoadingTrackCover()
                 }

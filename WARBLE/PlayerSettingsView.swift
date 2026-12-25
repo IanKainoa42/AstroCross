@@ -12,6 +12,7 @@ struct PlayerSettingsView: View {
     @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
     @AppStorage("uiVolume") private var uiVolume = PreferenceDefaults.uiVolume
     @AppStorage("haptics") private var haptics = true
+    @AppStorage("warble.view3D") private var view3D = false
     @AppStorage("glanceHaptics") private var glanceHaptics = PreferenceDefaults.glanceHaptics
 
     // Pilot & Customization
@@ -30,6 +31,7 @@ struct PlayerSettingsView: View {
     /// analogue strip, and a stored 2.0 has no place on this slider.
     @AppStorage("steeringStrength") private var steeringStrength = 1.0
     @AppStorage("autoThrust") private var autoThrust = false
+    @AppStorage("noCoastThrust") private var noCoastThrust = false
     @AppStorage("invertSteering") private var invertSteering = false
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
@@ -213,6 +215,13 @@ struct PlayerSettingsView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("screen-shake-toggle")
 
+                        Toggle("3D View (Preview)", isOn: $view3D)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("view-3d-toggle")
+                        Text("A real 3D track and ships, seen from a tilted camera. Early: weapons, jumps and effects are not drawn in it yet.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
                         Divider()
 
                         TuningSlider(
@@ -268,7 +277,10 @@ struct PlayerSettingsView: View {
                         Toggle("Auto-Accelerate", isOn: $autoThrust)
                             .tint(.cyan)
                             .accessibilityIdentifier("auto-thrust-toggle")
-                        Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. Both only change your own pads, never the ship, so they are the same online.")
+                        Toggle("No Coast", isOn: $noCoastThrust)
+                            .tint(.cyan)
+                            .accessibilityIdentifier("no-coast-toggle")
+                        Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. No Coast is a solo test: after the launch the burn stays on and the pad cannot lift it. These only change your own pads, never the ship, and stay off online.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
@@ -342,6 +354,7 @@ struct PlayerSettingsView: View {
                     cameraFollowSpeed = PreferenceDefaults.cameraFollowSpeed
                     steeringStrength = 1.0
                     autoThrust = false
+                    noCoastThrust = false
                     invertSteering = false
                     largeControls = false
                     leftHanded = false
