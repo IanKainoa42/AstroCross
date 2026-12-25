@@ -963,7 +963,10 @@ final class TrackScene: SKScene {
             let airborne = CGFloat((car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
             let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.15 * airborne
             let narrow = 1 - 0.12 * airborne
-            ship.body.zRotation = CGFloat(car.grind.tilt) * 0.42
+            // Grind tilt rocks the hull on the pipe; it must stack on the
+            // ship's heading, not replace it (replacing it locked the sprite
+            // while torque still turned the sim).
+            ship.body.zRotation = heading - .pi / 2 + CGFloat(car.grind.tilt) * 0.42
             ship.body.setScale(ship.bodyScale * grow)
             ship.body.xScale *= narrow
             // A bolt's tumble reads as a roll: while the hull spins fast
