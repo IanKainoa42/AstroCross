@@ -196,9 +196,9 @@ final class TrackScene: SKScene {
     /// Berm LEDs are dots in a row under the face, this far apart along the
     /// lap, this far up the face (a share of the bank) and this big.
     var ledDots: [Bool] = []
-    static let ledDotSpacing = 0.07
-    static let ledDotDepth = 0.18
-    static let ledDotRadius = 0.011
+    nonisolated static let ledDotSpacing = 0.07
+    nonisolated static let ledDotDepth = 0.18
+    nonisolated static let ledDotRadius = 0.011
     /// Lit, not dimmed: darkened off the stock berm violet the berm LEDs
     /// were all but invisible (Ian, 2026-10-29: "berms should be reactive").
     static var ledColours: [SKColor] {
@@ -329,15 +329,15 @@ final class TrackScene: SKScene {
 
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for the light to run once down a slope's chevrons.
-    static let flowPeriod: TimeInterval = 0.9
+    nonisolated static let flowPeriod: TimeInterval = 0.9
     /// Arc length between rows of a slope's marks, and between the marks
     /// across a row. Sparse on purpose: a mark says which way a slope
     /// pushes and how hard, nothing more (Ian, 2026-11-19).
-    static let slopeMarkSpacing = 0.28
+    nonisolated static let slopeMarkSpacing = 0.28
     /// A pull weaker than this draws no mark: flat ground stays bare.
-    static let slopeMarkFloor = 0.05
+    nonisolated static let slopeMarkFloor = 0.05
     /// How hard a pull is, as a count of chevrons: one, two or three.
-    static func slopeMarkLevel(_ felt: Double) -> Int { felt < 0.7 ? 1 : felt < 1.4 ? 2 : 3 }
+    nonisolated static func slopeMarkLevel(_ felt: Double) -> Int { felt < 0.7 ? 1 : felt < 1.4 ? 2 : 3 }
     /// A slope mark's chevrons, one frame per level (`slopeMarkLevel`),
     /// pointing along +x. All three are rows of one image, so every mark
     /// on the glass shares a texture and SpriteKit draws them in one batch;
