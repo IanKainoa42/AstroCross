@@ -1154,3 +1154,45 @@ extension TrackGeometry {
         return fields
     }
 }
+
+/// Orthographic road surface. Deck heights are authored. Gravity arrows
+/// define grades, so integrate their longitudinal component around the lap.
+public struct RoadRelief: Sendable {
+    public let uphill: SIMD2<Double>
+    public let left: Double
+    public let right: Double
+
+    public static func profile(_ track: TrackGeometry) -> [RoadRelief] {
+        let count = track.samples.count
+        guard count > 0, track.totalLength > 0 else { return [] }
+        let grade = track.samples.indices.map { -0.42 * track.slopeAlong(at: $0) }
+        var height = Array(repeating: 0.0, count: count)
+        var rise = 0.0
+        for i in height.indices {
+            height[i] = rise
+            rise += grade[i] * track.segmentLength[i]
+        }
+        // Some courses only have downhill arrows. Close the seam by
+        // distributing their residual height over the lap.
+        for i in height.indices {
+            height[i] -= rise * track.samples[i].arcLength / track.totalLength
+        }
+        let floor = height.min() ?? 0
+        return track.samples.indices.map { i in
+            let s = track.samples[i]
+            let prev = (i + count - 1) % count
+            let next = (i + 1) % count
+            let run = max(1e-6, track.segmentLength[prev] + track.segmentLength[i])
+            let deckGrade = 0.28 * (track.deck[next] - track.deck[prev]) / run
+            let across = -0.52 * track.slope(at: i)
+            let width = track.leftWidth[i] + track.rightWidth[i]
+            let base = 0.28 * track.deck[i] + 0.24 * tanh((height[i] - floor) / 0.55)
+            let bankRise = 0.34 * tanh(width * across / 0.34)
+            let vector = s.tangent * (grade[i] + deckGrade) + s.normal * across
+            let magnitude = simd_length(vector)
+            let angle = atan(magnitude) / max(1e-8, magnitude)
+            return RoadRelief(uphill: vector * angle, left: base + max(0, bankRise),
+                              right: base + max(0, -bankRise))
+        }
+    }
+}

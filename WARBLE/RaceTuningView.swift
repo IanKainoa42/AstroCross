@@ -37,6 +37,11 @@ struct RaceTuningView: View {
             VStack(spacing: 16) {
                 GroupBox("Solo flight") {
                     VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Ice slide", isOn: $tuning.iceSlide)
+                        if tuning.iceSlide {
+                            Text("Coast without drag or sideways grip. Classic uses Surge thrust while ice slide is on. Online handling stays unchanged.")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Picker("Solo flight", selection: $tuning.glideMode) {
                             Text("Classic").tag(GlideMode?.none)
                             ForEach(GlideMode.allCases, id: \.self) { mode in

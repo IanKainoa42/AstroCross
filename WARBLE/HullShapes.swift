@@ -3,7 +3,7 @@ import CoreGraphics
 import SwiftUI
 
 extension HullOutline {
-    /// Extrude the workshop outline above and below the nozzle plane.
+    /// Extrude the workshop outline up from a flat underside.
     /// The deck covers the far walls, including on concave wing cutouts.
     func bankedPaths(_ bank: HullBank) -> (deck: CGPath, walls: CGPath) {
         let deck = CGMutablePath()
@@ -13,17 +13,12 @@ extension HullOutline {
             return CGPoint(x: p.x, y: p.y)
         }
         // Taper the nose and wing tips while keeping the engines deep.
-        func halfDepth(_ p: SIMD2<Double>) -> Double {
-            let nose = max(0, p.y - 4) / 26
-            let wing = max(0, abs(p.x) - 8) / 14
-            return max(0.65, 4.4 - 3.7 * nose - 2.4 * wing)
-        }
-        let top = silhouette.map { point($0, halfDepth($0)) }
-        let bottom = silhouette.map { point($0, -halfDepth($0)) }
+        let top = silhouette.map { point($0, HullBank.deckHeight($0)) }
+        let bottom = silhouette.map { point($0, HullBank.clearance) }
         deck.addLines(between: top)
         deck.closeSubpath()
         for detail in details {
-            deck.addLines(between: detail.points.map { point($0, halfDepth($0)) })
+            deck.addLines(between: detail.points.map { point($0, HullBank.deckHeight($0)) })
             if detail.closed { deck.closeSubpath() }
         }
         // Select front-facing quads by projected winding. The sign is

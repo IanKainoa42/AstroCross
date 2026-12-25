@@ -15,9 +15,8 @@ extension TrackScene {
             let path = outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            // Drawn exactly as big as it collides: the hull's furthest point
-            // (nose or tail) sits on the collision circle, player included.
-            let scale = radius / extent
+            // Keep the shared collision circle independent of the visual hull.
+            let scale = radius * HullBank.visualScale / extent
             let body = SKShapeNode(path: path)
             body.setScale(scale)
             body.lineWidth = 0.6 / scale
@@ -159,7 +158,7 @@ extension TrackScene {
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             ship.body.path = path
-            ship.bodyScale = radius / extent
+            ship.bodyScale = radius * HullBank.visualScale / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
             ship.flatPath = path
             ship.drawnSlope = .zero

@@ -76,6 +76,7 @@ final class TrackScene: SKScene {
     }
 
     var track: TrackGeometry
+    var roadRelief: [RoadRelief]
     var configuration: TrackConfiguration
     var fieldSize: Int
 
@@ -452,6 +453,11 @@ final class TrackScene: SKScene {
     @MainActor
     final class Chunk {
         let tarmac = SKShapeNode()
+        let sidewall = SKShapeNode()
+        let footing = SKShapeNode()
+        let facets = SKShapeNode()
+        let reliefShade = SKShapeNode()
+        let reliefLight = SKShapeNode()
         let dashes = SKShapeNode()
         let guideLines = SKShapeNode()
         let laneDividers = SKShapeNode()
@@ -516,7 +522,7 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineContours, centreSpineCrest, rutLips, ruts]
+            [sidewall, footing, facets, reliefShade, reliefLight, tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineContours, centreSpineCrest, rutLips, ruts]
                 + slopeBands + bermBands
                 + [bermFoot, bermDrop, bermContours, bermEdge] + bermRamp
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
@@ -562,7 +568,7 @@ final class TrackScene: SKScene {
         var loose: [SKShapeNode] { [lattice] + bermBands }
 
         init() {
-            ground = Painting(z: 0, [tarmac] + slopeBands)
+            ground = Painting(z: 0, [sidewall, footing, facets, tarmac, reliefShade, reliefLight] + slopeBands)
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks,
                                       centreSpineMound, centreSpineContours, centreSpineCrest])
             rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, centerBermMound, centerBermGlow, centerBerm, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
@@ -572,7 +578,7 @@ final class TrackScene: SKScene {
     @MainActor
     final class Ship {
         let body: SKShapeNode
-        /// Crossfades with `body` during a quarter-pipe lip skim (edge-on).
+        /// Projected vertical faces beneath the deck.
         let bodySide: SKShapeNode
         let glow: SKShapeNode
         /// One plume per nozzle, each with its hot core, from the hull's look.
@@ -638,6 +644,7 @@ final class TrackScene: SKScene {
         size: CGSize = CGSize(width: 960, height: 540)
     ) {
         self.track = track
+        self.roadRelief = RoadRelief.profile(track)
         self.configuration = configuration
         self.fieldSize = fieldSize
         super.init(size: size)
@@ -695,6 +702,7 @@ final class TrackScene: SKScene {
     /// track's dents.
     func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
         self.track = track
+        self.roadRelief = RoadRelief.profile(track)
         self.configuration = configuration
         fieldSize = state.cars.count
         isBuilt = false
@@ -738,7 +746,7 @@ final class TrackScene: SKScene {
             let path = hull(forCar: index).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            ship.bodyScale = radius / extent
+            ship.bodyScale = radius * HullBank.visualScale / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
             ship.bodySide.lineWidth = 0.35 / ship.bodyScale
             shapeFlame(ship, hull: hull(forCar: index))
@@ -869,7 +877,7 @@ final class TrackScene: SKScene {
             ship.bodySide.path = paths.walls
         }
         for (plume, origin) in zip(ship.flame.children, ship.nozzleOrigins) {
-            let p = bank.project(origin)
+            let p = bank.project(origin, z: HullBank.nozzleHeight)
             plume.position = CGPoint(x: p.y * ship.bodyScale, y: -p.x * ship.bodyScale)
         }
     }
@@ -1037,13 +1045,15 @@ final class TrackScene: SKScene {
             let airNorm = min(1, airborne / CGFloat(TrackEngine.bermLipAirCap))
             let side = car.bermAirborne?.side ?? surface?.side
             let outward = track.samples[sample].normal * (side?.sign ?? 0)
-            let faceAngle = 72 * BermQuarterPipe.smoothstep(0.08, 1, Double(climb))
-            let angle = max(faceAngle, 80 * Double(airNorm)) * Double.pi / 180
+            let faceAngle = 84 * BermQuarterPipe.smoothstep(0.08, 1, Double(climb))
+            let angle = max(faceAngle, 86 * Double(airNorm)) * Double.pi / 180
+            let grade = roadRelief[sample].uphill
+            let slope = grade * (1 - min(1, angle / 1.4)) + outward * angle
             updateBank(ship, outline: hull(forCar: index).spec.outline, turn: Double(hullTurn),
-                       slope: outward * angle, tick: snapshot.tick)
+                       slope: slope, tick: snapshot.tick)
             ship.body.alpha = hullAlpha
             ship.bodySide.alpha = hullAlpha
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.18 * climb
+            let grow = 1 + 0.08 * CGFloat(track.height[sample])
             if let shadow = ship.airShadow, let stem = ship.airStem {
                 if airNorm > 0.05 {
                     let scale = max(0.4, 1 - 0.45 * airNorm)
