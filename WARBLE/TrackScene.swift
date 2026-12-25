@@ -594,6 +594,9 @@ final class TrackScene: SKScene {
         var bursting = false
         /// When the last counter-burn fired, for the flare's fade.
         var counterBurnAt: CFTimeInterval = -1
+        var airShadow: SKShapeNode?
+        var airStem: SKShapeNode?
+        var bermLipWas = 0.0
 
         init(
             body: SKShapeNode,
@@ -872,14 +875,29 @@ final class TrackScene: SKScene {
         var puffsLeft = 1
         for (index, car) in snapshot.cars.enumerated() where index < ships.count {
             let ship = ships[index]
-            let position = point(car.position)
             let heading = CGFloat(car.heading)
-            ship.body.position = position
+            var drawPosition = point(car.position)
+            var groundPosition = drawPosition
+            let lipH = car.bermAirborne?.height ?? 0
+            if let air = car.bermAirborne, lipH > 1e-5 {
+                let idx = min(max(0, car.sampleIndex), track.samples.count - 1)
+                let outward = track.samples[idx].normal * (-air.side.sign)
+                let ground = car.position - outward * (air.height * 0.22)
+                groundPosition = point(ground)
+                let capNorm = CGFloat(lipH / max(1e-6, configuration.shipRadius * TrackEngine.bermLipAirCap))
+                let lift = radius * min(1, capNorm) * 0.55
+                drawPosition = CGPoint(x: groundPosition.x, y: groundPosition.y + lift)
+            }
+            if ship.bermLipWas > configuration.shipRadius * 0.04, lipH <= 0 {
+                bermLipTouchdown(at: groundPosition, world: car.position, peakHeight: ship.bermLipWas, player: index == 0)
+            }
+            ship.bermLipWas = lipH
+            ship.body.position = drawPosition
             // Hull outlines point up; the engine's heading points right.
             ship.body.zRotation = heading - .pi / 2
-            ship.glow.position = position
-            ship.ring?.position = position
-            ship.flame.position = position
+            ship.glow.position = drawPosition
+            ship.ring?.position = drawPosition
+            ship.flame.position = drawPosition
             ship.flame.zRotation = heading
             // A counter-burn's burst: the jet runs for as long as the engine
             // is shoving (`counterTurnBoostSeconds` rides the wire for every
@@ -888,7 +906,7 @@ final class TrackScene: SKScene {
             let bursting = car.counterTurnBoostSeconds > 0 && !car.wrecked
             if bursting, !ship.bursting {
                 ship.counterBurnAt = now
-                flareCounterBurn(at: position, heading: heading, tint: ship.glow.fillColor, radius: radius)
+                flareCounterBurn(at: drawPosition, heading: heading, tint: ship.glow.fillColor, radius: radius)
                 SoundBank.shared.play(.burstFire, positionX: Float(pan(at: car.position)), volume: index == focusCar ? 1 : 0.45)
             }
             ship.bursting = bursting
@@ -915,7 +933,7 @@ final class TrackScene: SKScene {
                     plume.xScale = .random(in: (1 - 2.5 * ship.flicker) ... (1 + 2 * ship.flicker))
                 }
             }
-            ship.retro.position = position
+            ship.retro.position = drawPosition
             ship.retro.zRotation = heading
             ship.retro.isHidden = !car.retroing
             // The name sits under the ship on the glass whichever way the lap
@@ -929,7 +947,7 @@ final class TrackScene: SKScene {
                 if ship.tag.text != name { ship.tag.text = name }
                 let turn = worldLayer.zRotation
                 let drop = radius * 1.3 + 5
-                ship.tag.position = CGPoint(x: position.x - drop * sin(turn), y: position.y - drop * cos(turn))
+                ship.tag.position = CGPoint(x: drawPosition.x - drop * sin(turn), y: drawPosition.y - drop * cos(turn))
                 ship.tag.zRotation = -turn
             }
             
@@ -941,7 +959,7 @@ final class TrackScene: SKScene {
                 // length: a new path on a shape node every frame, for every
                 // ship, is a re-stroke of it.
                 ship.velocityLine.xScale = lineLength
-                ship.velocityLine.position = position
+                ship.velocityLine.position = drawPosition
                 ship.velocityLine.zRotation = velocityAngle
                 ship.velocityLine.isHidden = false
             } else {
@@ -962,9 +980,29 @@ final class TrackScene: SKScene {
             // Riding up a berm's bowl lifts the hull toward the viewer, up
             // to a fifth bigger at the lip.
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
-            let airborne = CGFloat((car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.15 * airborne
-            let narrow = 1 - 0.12 * airborne
+            let airCap = configuration.shipRadius * TrackEngine.bermLipAirCap
+            let airborne = CGFloat(min(airCap, car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
+            let airNorm = min(1, airborne / CGFloat(TrackEngine.bermLipAirCap))
+            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.12 * airNorm
+            let narrow = 1 - 0.1 * airNorm
+            if let shadow = ship.airShadow, let stem = ship.airStem {
+                if airNorm > 0.08 {
+                    let scale = max(0.4, 1 - 0.45 * airNorm)
+                    shadow.position = groundPosition
+                    shadow.xScale = scale
+                    shadow.yScale = scale * 0.85
+                    shadow.alpha = CGFloat(0.18 + 0.22 * (1 - airNorm * 0.6))
+                    shadow.isHidden = false
+                    let stemPath = CGMutablePath()
+                    stemPath.move(to: groundPosition)
+                    stemPath.addLine(to: drawPosition)
+                    stem.path = stemPath
+                    stem.isHidden = airNorm < 0.2
+                } else {
+                    shadow.isHidden = true
+                    stem.isHidden = true
+                }
+            }
             // Grind tilt rocks the hull on the pipe; it must stack on the
             // ship's heading, not replace it (replacing it locked the sprite
             // while torque still turned the sim).
@@ -984,21 +1022,27 @@ final class TrackScene: SKScene {
             let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration,
                                                          deformation: snapshot.deformation))
             if index == 0, let ring = ship.ring, let label = ship.bermLabel {
-                let side: RailSide = car.railOffset >= 0 ? .left : .right
-                let contact = car.railContact && track.berm(side, at: sample) > 0
-                let holding = TrackEngine.bermPullActive(car, track: track, configuration: configuration,
-                                                        deformation: snapshot.deformation)
-                let boosting = car.grind.balanced
-                let text = boosting ? "GRIND" : holding ? "HOLD" : contact ? "RAIL" : ""
-                label.isHidden = text.isEmpty || car.wrecked
-                if label.text != text { label.text = text }
                 let mint = SKColor(red: 0.33, green: 1, blue: 0.74, alpha: 1)
-                let amber = SKColor(red: 1, green: 0.72, blue: 0.24, alpha: 1)
                 let blue = SKColor(red: 0.30, green: 0.86, blue: 1, alpha: 0.9)
-                label.fontColor = boosting ? mint : holding ? mint : contact ? .white : blue
-                ring.strokeColor = boosting ? mint : holding ? mint : blue
-                ring.lineWidth = boosting ? 3.5 : holding ? 3.5 : 1.8
-                ring.fillColor = blue.withAlphaComponent(boosting ? 0.2 : 0.08)
+                if airNorm > 0.08, !car.wrecked {
+                    label.isHidden = true
+                    ring.strokeColor = mint.withAlphaComponent(0.75)
+                    ring.lineWidth = 2.4
+                    ring.fillColor = .clear
+                } else {
+                    let side: RailSide = car.railOffset >= 0 ? .left : .right
+                    let contact = car.railContact && track.berm(side, at: sample) > 0
+                    let holding = TrackEngine.bermPullActive(car, track: track, configuration: configuration,
+                                                            deformation: snapshot.deformation)
+                    let boosting = car.grind.balanced
+                    let text = boosting ? "GRIND" : holding ? "HOLD" : contact ? "RAIL" : ""
+                    label.isHidden = text.isEmpty || car.wrecked
+                    if label.text != text { label.text = text }
+                    label.fontColor = boosting ? mint : holding ? mint : contact ? .white : blue
+                    ring.strokeColor = boosting ? mint : holding ? mint : blue
+                    ring.lineWidth = boosting ? 3.5 : holding ? 3.5 : 1.8
+                    ring.fillColor = blue.withAlphaComponent(boosting ? 0.2 : 0.08)
+                }
             }
             if squash > 0.01 {
                 ship.body.xScale = ship.bodyScale * grow * (1 - 0.22 * squash)
@@ -1015,7 +1059,7 @@ final class TrackScene: SKScene {
             // Stunned hulls spit sparks, so everyone can see who has lost the wheel.
             if car.stunSeconds > 0, arcsLeft > 0, cameraNode.contains(ship.body), Bool.random() {
                 arcsLeft -= 1
-                arc(at: position, reach: radius * 3)
+                arc(at: drawPosition, reach: radius * 3)
             }
             // A hull knitting back sparkles green: a ring and a plus as each
             // point of hull returns, a bigger one when a lap's repair lands.
@@ -1023,7 +1067,7 @@ final class TrackScene: SKScene {
                 ship.mended += ship.damageSeen - car.damage
                 let big = ship.damageSeen - car.damage >= 0.015
                 if (big || ship.mended >= 0.01), cameraNode.contains(ship.body) {
-                    mend(at: position, radius: radius, big: big)
+                    mend(at: drawPosition, radius: radius, big: big)
                     ship.mended = 0
                 }
             } else if car.damage > ship.damageSeen {
@@ -1034,11 +1078,11 @@ final class TrackScene: SKScene {
             if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
                 if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.32 {
                     arcsLeft -= 1
-                    arc(at: position, reach: radius * 2.2)
+                    arc(at: drawPosition, reach: radius * 2.2)
                 }
                 if puffsLeft > 0, damage > 0.32, CGFloat.random(in: 0 ... 1) < (damage - 0.32) * 0.4 {
                     puffsLeft -= 1
-                    smoke(at: position, radius: radius)
+                    smoke(at: drawPosition, radius: radius)
                 }
             }
         }

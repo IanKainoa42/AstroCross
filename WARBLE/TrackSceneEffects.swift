@@ -97,6 +97,21 @@ extension TrackScene {
             )
             ship.bodyScale = scale
             shapeFlame(ship, hull: hull(forCar: car))
+            let shadow = SKShapeNode(ellipseOf: CGSize(width: radius * 2.1, height: radius * 1.0))
+            shadow.fillColor = .black.withAlphaComponent(0.34)
+            shadow.strokeColor = .clear
+            shadow.zPosition = 0.2 + lift
+            shadow.isHidden = true
+            actorLayer.addChild(shadow)
+            let stem = SKShapeNode()
+            stem.strokeColor = tint.withAlphaComponent(0.28)
+            stem.lineWidth = 0.9
+            stem.lineCap = .round
+            stem.zPosition = 2.3 + lift
+            stem.isHidden = true
+            actorLayer.addChild(stem)
+            ship.airShadow = shadow
+            ship.airStem = stem
             if car == 0 {
                 let label = SKLabelNode(fontNamed: "AvenirNext-Heavy")
                 label.fontSize = 10
@@ -459,6 +474,30 @@ extension TrackScene {
                 .group([move, spin, fade]),
                 .removeFromParent()
             ]))
+        }
+    }
+
+    /// Lip reconnects with the deck: a small puff, no HUD copy.
+    func bermLipTouchdown(at position: CGPoint, world: SIMD2<Double>, peakHeight: Double, player: Bool) {
+        let cap = configuration.shipRadius * TrackEngine.bermLipAirCap
+        let norm = min(1, peakHeight / max(1e-6, cap))
+        guard norm > 0.15 else { return }
+        let puff = SKShapeNode(ellipseOf: CGSize(width: 10, height: 6))
+        puff.fillColor = SKColor(white: 1, alpha: 0.14)
+        puff.strokeColor = SKColor(white: 1, alpha: 0.35)
+        puff.lineWidth = 1.2
+        puff.position = position
+        puff.zPosition = 16
+        effectLayer.addChild(puff)
+        puff.run(.sequence([
+            .group([
+                .scale(to: CGFloat(1.3 + norm * 0.5), duration: 0.16),
+                .fadeOut(withDuration: 0.2),
+            ]),
+            .removeFromParent(),
+        ]))
+        if player {
+            FeedbackCenter.shared.ridgeBump(strength: 0.25 + norm * 0.2)
         }
     }
 

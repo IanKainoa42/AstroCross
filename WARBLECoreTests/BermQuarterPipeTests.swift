@@ -136,6 +136,10 @@ final class BermQuarterPipeTests: XCTestCase {
         let placement = track.placement(of: car.position, near: index)
         _ = TrackEngine.bowl(&car, side: .right, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
         XCTAssertNotNil(car.bermAirborne)
+        XCTAssertLessThanOrEqual(
+            try XCTUnwrap(car.bermAirborne).height,
+            configuration.shipRadius * TrackEngine.bermLipAirCap + 1e-9
+        )
     }
 
     /// On the curved face below a Hold deck, bowl pull still runs (flat skip is lip-only).

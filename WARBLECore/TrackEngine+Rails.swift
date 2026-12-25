@@ -511,6 +511,8 @@ extension TrackEngine {
     public static let bermDeckMaxRadii = 1.0
     /// The Hold slider's top (`1.5` = the old widest half-ship deck).
     public static let bermDeckMaxHold = 4.5
+    /// Quarter-pipe lip hop: a short skim off the deck, not a motocross launch.
+    public static let bermLipAirCap = 0.22
 
     /// A berm's flat top deck width at a sample, in track units of
     /// ship-centre travel in from `limit`: 0 at Hold 0; Hold 1.5 unchanged
@@ -806,9 +808,12 @@ extension TrackEngine {
             let launchHeight = onWall ? 1 + wallShare : 1
             let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: launchHeight, depth: face.depth, exponent: exponent, wallShare: wallShare)
             let kinetic = 0.5 * outwardSpeed * outwardSpeed
-            if kinetic > work * 0.72, onWall || atCrest {
-                let airHeight = max(1e-6, (max(1, height) - 1) * face.depth)
-                car.bermAirborne = BermAirborne(side: side, height: airHeight, verticalSpeed: outwardSpeed * 0.62, faceIndex: placement.sampleIndex)
+            if kinetic > work * 0.88, onWall || atCrest {
+                let cap = configuration.shipRadius * bermLipAirCap
+                let raw = max(1e-6, (max(1, height) - 1) * face.depth)
+                let airHeight = min(cap, raw)
+                let vertical = min(cap * 2.5, outwardSpeed * 0.36)
+                car.bermAirborne = BermAirborne(side: side, height: airHeight, verticalSpeed: vertical, faceIndex: placement.sampleIndex)
             }
         }
         // Only the flat deck is level: still climbing the transition under a
@@ -1190,14 +1195,16 @@ extension TrackEngine {
 
     static func stepBermAirborne(_ car: inout CarState, air: inout BermAirborne, configuration: TrackConfiguration) {
         let dt = configuration.stepDuration
-        air.verticalSpeed -= 9.8 * dt * 0.12
+        let cap = configuration.shipRadius * bermLipAirCap
+        air.verticalSpeed -= 9.8 * dt * 0.16
         air.height += air.verticalSpeed * dt
         if air.height <= 0 {
             air.height = 0
             car.bermAirborne = nil
             return
         }
-        let outward = car.position + SIMD2(cos(car.heading + .pi / 2), sin(car.heading + .pi / 2)) * (air.side.sign * air.height * 0.4)
+        air.height = min(cap, air.height)
+        let outward = car.position + SIMD2(cos(car.heading + .pi / 2), sin(car.heading + .pi / 2)) * (air.side.sign * air.height * 0.22)
         car.position += (outward - car.position) * min(1, dt * 4)
     }
 

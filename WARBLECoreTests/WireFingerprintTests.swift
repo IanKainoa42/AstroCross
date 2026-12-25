@@ -146,6 +146,8 @@ import simd
         121: bermDeckLaunchFingerprint,
         // 122: centre-spine lay, fork bypass geometry, inside-berm groove reconciliation (TestFlight after #136).
         122: post136ReleaseFingerprint,
+        // 123: capped quarter-pipe lip skim (bermLipAirCap), harder launch gate.
+        123: bermLipSkimFingerprint,
     ]
 
     #if DEBUG
@@ -190,10 +192,12 @@ import simd
     private static let grindForkOnWireFingerprint = "0cdf4e1a9065670c"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     private static let post136ReleaseFingerprint = "8831a45077d4bb28"
+    private static let bermLipSkimFingerprint = "020e3d0622e7e643"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     private static let post136ReleaseFingerprint = "8831a45077d4bb28"
+    private static let bermLipSkimFingerprint = "020e3d0622e7e643"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
