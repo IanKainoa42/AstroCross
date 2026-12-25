@@ -18,6 +18,10 @@ struct Race3DSurface: Sendable {
     private var bowlLeft: [(foot: Double, depth: Double, strength: Double)?]
     private var bowlRight: [(foot: Double, depth: Double, strength: Double)?]
     private var padCentres: [SIMD2<Double>]
+    /// Each inside berm eased to nothing at its two ends.
+    private var insideEnds: [[Double]]
+    /// Each slope pad's tilt, eased in from the flat road at both ends.
+    private var padEnds: [[Double]]
     /// The cross slope, eased along the road so a slope does not start as a step.
     private(set) var cross: [Double]
 
@@ -93,10 +97,15 @@ struct Race3DSurface: Sendable {
                     strength[i] = total / Double(2 * reach + 1)
                 }
             }
-            return bowls.indices.map { i in bowls[i].map { ($0.foot, $0.depth, min($0.strength, strength[i])) } }
+            // The blur is still half way up where a berm simply stops, so
+            // bring each end down to the road itself.
+            let ends = Self.taper(bowls.map { $0 != nil }, reach: reach * 2)
+            return bowls.indices.map { i in bowls[i].map { ($0.foot, $0.depth, min($0.strength, strength[i]) * ends[i]) } }
         }
         bowlLeft = grown(bowlLeft)
         bowlRight = grown(bowlRight)
+        insideEnds = track.insideLanes.map { Self.taper($0.strength.map { $0 > 0.001 }, reach: reach * 2) }
+        padEnds = track.pads.map { Self.taper($0.weights.map { $0 > 0.001 }, reach: reach * 3) }
         padCentres = track.pads.map { pad in
             let i = min(max(0, pad.centre), count - 1)
             return track.samples[i].point + track.samples[i].normal * track.offset(across: pad.across, at: i)
@@ -198,7 +207,7 @@ struct Race3DSurface: Sendable {
                 guard side > 0 else { continue }
                 let direction = track.padDirection(index, at: i)
                 let run = simd_dot(here - padCentres[index], direction)
-                h -= weight * side * min(TrackBlueprint.slopeMaxDepth, pad.depth) * Self.padGrade * run
+                h -= weight * padEnds[index][i] * side * min(TrackBlueprint.slopeMaxDepth, pad.depth) * Self.padGrade * run
             }
         }
         // An outside berm climbs from its foot to the rail.
@@ -214,12 +223,12 @@ struct Race3DSurface: Sendable {
         h += rise(track.hairpinHill, i, offset) * Self.hillHeight * unit
         h += rise(track.bankTurn, i, offset) * Self.bankHeight * unit
         // An inside berm is a ridge along its line.
-        for lane in track.insideLanes where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
+        for (number, lane) in track.insideLanes.enumerated() where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
             let half = max(1e-6, 0.35 * track.lineWidth[i] * lane.thickness(at: i))
             let q = abs(offset - lane.offset[i]) / half
             if q < 1 {
                 let k = 1 - q * q
-                h += Self.insideHeight * unit * min(1, lane.strength[i]) * k * k
+                h += Self.insideHeight * unit * min(1, lane.strength[i]) * insideEnds[number][i] * k * k
             }
         }
         h += Self.spineHeight * unit * spine(i, offset)
@@ -231,6 +240,25 @@ struct Race3DSurface: Sendable {
         guard track.spineFace.indices.contains(i), track.spineFace[i] > 0.01 else { return 0 }
         let reach = max(track.spineReach[i], track.spineGrind[i])
         return min(1, track.spineFace[i]) * (1 - Self.smoothstep(track.spineGrind[i] * 0.4, reach, abs(offset - track.spineOffset[i])))
+    }
+
+    /// 0 at the ends of every run of `on`, easing up to 1 within `reach`
+    /// samples (half the run, if it is shorter), round the lap's seam.
+    private static func taper(_ on: [Bool], reach: Int) -> [Double] {
+        let count = on.count
+        guard let gap = on.firstIndex(of: false) else { return Array(repeating: 1, count: count) }
+        var out = Array(repeating: 0.0, count: count)
+        var run: [Int] = []
+        for step in 1 ... count {
+            let i = (gap + step) % count
+            if on[i] { run.append(i); continue }
+            let ease = Double(min(reach, max(1, run.count / 2)))
+            for (k, at) in run.enumerated() {
+                out[at] = smoothstep(0, ease, Double(min(k, run.count - 1 - k)))
+            }
+            run = []
+        }
+        return out
     }
 
     private static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
@@ -271,10 +299,10 @@ struct Race3DSurface: Sendable {
         if let bowl = bowlLeft[i] { berm = max(berm, bowl.strength * min(1, max(0, (offset - bowl.foot) / bowl.depth))) }
         if let bowl = bowlRight[i] { berm = max(berm, bowl.strength * min(1, max(0, (-offset - bowl.foot) / bowl.depth))) }
         var inside = 0.0
-        for lane in track.insideLanes where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
+        for (number, lane) in track.insideLanes.enumerated() where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
             let half = max(1e-6, 0.35 * track.lineWidth[i] * lane.thickness(at: i))
             let q = abs(offset - lane.offset[i]) / half
-            if q < 1 { inside = max(inside, min(1, lane.strength[i]) * (1 - q * q)) }
+            if q < 1 { inside = max(inside, min(1, lane.strength[i]) * insideEnds[number][i] * (1 - q * q)) }
         }
         return (slope, berm, inside, rise(track.hairpinHill, i, offset), rise(track.bankTurn, i, offset), spine(i, offset))
     }

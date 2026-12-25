@@ -39,6 +39,7 @@ final class Race3DStage {
     private let sun = SCNNode()
     private let skyNode = SCNNode()
     private let lightNode = SCNNode()
+    private var lightMaterial: SCNMaterial?
     private let pullArrow = SCNNode()
     private var course: Race3DCourse?
     private var laying: Task<Void, Never>?
@@ -162,7 +163,11 @@ final class Race3DStage {
             showPull(under: pilot, at: i, on: surface, radius: configuration.shipRadius)
         }
         let lit = course.lights(lights.field, offsets: lights.offsets, lanes: lights.lanes, colours: ledColours)
-        lightNode.geometry = lit.isEmpty ? nil : lit.geometry(.paint)
+        let glow = lit.isEmpty ? nil : lit.geometry(.paint)
+        // One material for every frame's mesh, so nothing is set up again.
+        if lightMaterial == nil { lightMaterial = glow?.firstMaterial }
+        if let lightMaterial { glow?.materials = [lightMaterial] }
+        lightNode.geometry = glow
     }
 
     /// On a slope, the pilot's ship wears an arrow pointing the way it is
@@ -247,6 +252,17 @@ final class Race3DStage {
         }
     }
 
+    private static func onBlack(_ image: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: image.size))
+            image.draw(at: .zero)
+        }
+    }
+
     /// The landmarks and the ground's dot grid, really below the road, so
     /// they slide past slower than it does.
     private func hangLandmarks(track: TrackGeometry, below floor: Float) {
@@ -267,8 +283,16 @@ final class Race3DStage {
         for landmark in track.scenery.landmarks {
             let side = CGFloat(landmark.size) * SceneryArt.scale(landmark.kind) * SceneryArt.extent(landmark.kind) * 2 * CGFloat(s)
             guard side > 1 else { continue }
-            let node = plane(side, side, SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: 768),
+            let art = SceneryArt.image(landmark.kind, hue: landmark.hue, pixels: 768)
+            // SceneKit blends in linear light, which swells a soft glow into a
+            // hard disc. Things that shine are added to the sky instead.
+            let shines = switch landmark.kind {
+            case .sun, .nebula, .galaxy, .pulsar, .cluster, .comet, .wormhole: true
+            default: false
+            }
+            let node = plane(side, side, shines ? Self.onBlack(art) : art,
                              at: SIMD3(Float(landmark.position.x * s), Float(landmark.position.y * s), drop), order: -10)
+            if shines { node.geometry?.firstMaterial?.blendMode = .add }
             node.eulerAngles.z = Float(landmark.turn)
             node.opacity = SceneryArt.alpha(landmark.kind)
         }
