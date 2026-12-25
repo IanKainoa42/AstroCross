@@ -180,7 +180,7 @@ final class Race3DCourse: @unchecked Sendable {
         return SIMD3(Float(point.x * scale), Float(point.y * scale), Float((h + lift * radius) * scale))
     }
 
-    private static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
+    static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
 
     /// Hangs a mesh on the span it belongs to, so a faded deck takes its
     /// paint and rails with it.

@@ -45,7 +45,7 @@ final class Race3DStage {
     private var laying: Task<Void, Never>?
     private var ledColours: [SIMD3<Float>] = []
     private var builtKey = ""
-    private var ships: [(node: SCNNode, flame: SCNNode, hull: Hull, tint: Int)] = []
+    private var ships: [(node: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, tint: Int)] = []
     private var focus: SIMD3<Float>?
 
     init() {
@@ -124,14 +124,15 @@ final class Race3DStage {
         for (index, car) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let i = min(max(0, car.sampleIndex), count - 1)
-            let offset = min(surface.left[i], max(-surface.right[i], car.railOffset))
+            let offset = Self.offset(of: car, at: i, on: surface)
             let air = car.bermAirborne?.height ?? 0
             let ground = surface.height(i, offset)
             let up = air > 0 ? SIMD3<Double>(0, 0, 1) : surface.normal(i, offset)
             let nose = SIMD3(cos(car.heading), sin(car.heading), 0)
             let forward = simd_normalize(nose - up * simd_dot(nose, up))
             let across = simd_cross(forward, up)
-            let lift = ground + air + configuration.shipRadius * 0.22
+            // The hull's own magnets carry it: its zero is the road.
+            let lift = ground + air + configuration.shipRadius * 0.04
             var transform = matrix_identity_float4x4
             transform.columns.0 = SIMD4(SIMD3<Float>(across), 0)
             transform.columns.1 = SIMD4(SIMD3<Float>(forward), 0)
@@ -140,6 +141,12 @@ final class Race3DStage {
             ship.node.simdTransform = transform
             ship.node.opacity = car.wrecked ? 0.35 : 1
             ship.flame.isHidden = !car.thrusting || car.wrecked
+            // The magnets' light stays on the road and dies as a ship leaves it.
+            let hold = max(0, 1 - air / (configuration.shipRadius * 1.5))
+            ship.light.isHidden = car.wrecked || hold <= 0
+            ship.light.opacity = hold
+            ship.light.simdPosition.z = 0.6 - Float(air * s) / ship.unit
+            ship.light.renderingOrder = Race3DCourse.order(tier: track.tier(i), paint: true) + 2
         }
         // The camera rides behind and above the pilot's ship.
         if let pilot = state.cars.first {
@@ -170,13 +177,20 @@ final class Race3DStage {
         lightNode.geometry = glow
     }
 
+    /// How far across the road a ship is, from where it is: `railOffset` is
+    /// zero until the first tick, which sank a staged ship into a bank.
+    private static func offset(of car: CarState, at i: Int, on surface: Race3DSurface) -> Double {
+        let sample = surface.track.samples[i]
+        return min(surface.left[i], max(-surface.right[i], simd_dot(car.position - sample.point, sample.normal)))
+    }
+
     /// On a slope, the pilot's ship wears an arrow pointing the way it is
     /// being pulled, lying along the slope itself.
     private func showPull(under car: CarState, at i: Int, on surface: Race3DSurface, radius: Double) {
         let pull = surface.track.slopeVector(at: i), felt = simd_length(pull)
         pullArrow.isHidden = felt <= TrackScene.slopeMarkFloor || car.wrecked
         guard !pullArrow.isHidden else { return }
-        let offset = min(surface.left[i], max(-surface.right[i], car.railOffset))
+        let offset = Self.offset(of: car, at: i, on: surface)
         let up = surface.normal(i, offset)
         let flat = SIMD3(pull.x / felt, pull.y / felt, 0)
         let along = simd_normalize(flat - up * simd_dot(flat, up))
@@ -323,26 +337,16 @@ final class Race3DStage {
         ships = (0 ..< count).map { car in
             let hull = Self.hull(car, hulls, colorSeat)
             let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
-            let tint = Race3DMesh.rgb(ShipPalette.sk(hostCar))
-            let outline = hull.spec.outline.silhouette
-            let extent = max(1, outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 1)
-            let k = Float(radius * HullBank.visualScale / extent * Self.scale)
-            let node = SCNNode(geometry: Self.ridge(outline, tint: tint))
-            node.geometry?.firstMaterial?.emission.contents = UIColor(red: CGFloat(tint.x) * 0.18, green: CGFloat(tint.y) * 0.18, blue: CGFloat(tint.z) * 0.18, alpha: 1)
-            let body = SCNNode()
-            body.addChildNode(node)
+            let tint = ShipPalette.sk(hostCar)
+            let model = Race3DHull(hull)
+            let extent = max(1, model.outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 1)
+            let k = Float(radius * HullBank.visualScale * Self.scale) / extent
+            let body = SCNNode(), node = model.body(tint: tint)
             node.simdScale = SIMD3(repeating: k)
-
-            let tail = Float(outline.map(\.y).min() ?? -19)
-            let cone = SCNCone(topRadius: 0, bottomRadius: 3.2, height: 16)
-            cone.firstMaterial?.lightingModel = .constant
-            cone.firstMaterial?.diffuse.contents = UIColor(red: 0.55, green: 0.8, blue: 1, alpha: 1)
-            let flame = SCNNode(geometry: cone)
-            // A cone's axis is +y with the point up: turn the point to the tail.
-            flame.eulerAngles.x = .pi
-            flame.simdPosition = SIMD3(0, tail - 7, 4)
-            flame.castsShadow = false
+            body.addChildNode(node)
+            let flame = model.flame(), light = model.magnetLight(tint: tint)
             node.addChildNode(flame)
+            node.addChildNode(light)
 
             if car == 0 {
                 let ring = SCNTorus(ringRadius: CGFloat(extent) * 1.25, pipeRadius: 0.6)
@@ -356,34 +360,8 @@ final class Race3DStage {
                 node.addChildNode(ringNode)
             }
             shipLayer.addChildNode(body)
-            return (body, flame, hull, hostCar)
+            return (body, flame, light, k, hull, hostCar)
         }
-    }
-
-    /// The ridge model from the look sheet (1D): the hull's outline stands up
-    /// a short skirt, then every edge lofts to a spine along the keel. Flat
-    /// faces, each lit on its own.
-    private static func ridge(_ outline: [SIMD2<Double>], tint: SIMD3<Float>) -> SCNGeometry {
-        let skirt: Float = 2.2, spine: Float = 8
-        let ys = outline.map(\.y)
-        let front = Float((ys.max() ?? 30) * 0.5), back = Float((ys.min() ?? -19) * 0.35)
-        var mesh = Race3DMesh()
-        func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ shade: Float) {
-            mesh.quad(a, b, c, d, tint * shade)
-        }
-        for i in outline.indices {
-            let p = outline[i], q = outline[(i + 1) % outline.count]
-            let a = SIMD3(Float(p.x), Float(p.y), 0), b = SIMD3(Float(q.x), Float(q.y), 0)
-            let a1 = a + SIMD3(0, 0, skirt), b1 = b + SIMD3(0, 0, skirt)
-            quad(a, b, b1, a1, 0.8)
-            quad(a1, b1, SIMD3(0, min(front, max(back, b.y)), spine), SIMD3(0, min(front, max(back, a.y)), spine), 1)
-        }
-        // A floor, so the hull casts a whole shadow.
-        for i in outline.indices {
-            let p = outline[i], q = outline[(i + 1) % outline.count]
-            quad(.zero, SIMD3(Float(p.x), Float(p.y), 0), SIMD3(Float(q.x), Float(q.y), 0), .zero, 0.3)
-        }
-        return mesh.geometry(.lit)
     }
 }
 
