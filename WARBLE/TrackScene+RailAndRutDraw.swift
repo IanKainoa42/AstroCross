@@ -44,8 +44,8 @@ extension TrackScene {
         chunk.centerBermMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centerBermMound.zPosition = 1.45
 
-        chunk.centerBermGlow.strokeColor = SKColor(white: 0.02, alpha: 0.82)
-        chunk.centerBermGlow.lineWidth = stroke(0.055 * Self.weight(.inside), atLeast: 4.5 * Self.weight(.inside))
+        chunk.centerBermGlow.strokeColor = SKColor(white: 0.02, alpha: 0.72)
+        chunk.centerBermGlow.lineWidth = stroke(0.042 * Self.weight(.inside), atLeast: 3.6 * Self.weight(.inside))
         chunk.centerBermGlow.lineCap = .round
         chunk.centerBermGlow.zPosition = 1.5
 
@@ -54,14 +54,19 @@ extension TrackScene {
         chunk.centerBerm.lineCap = .round
         chunk.centerBerm.zPosition = 1.6
 
-        chunk.centreSpineMound.fillColor = SKColor(white: 0, alpha: 0.22)
-        chunk.centreSpineMound.strokeColor = Self.jumpColor.withAlphaComponent(0.28)
+        // Raised grind spine: pink cross-section, not cyan inside berm or jump mint.
+        chunk.centreSpineMound.fillColor = Self.bermBankColor.withAlphaComponent(0.14)
+        chunk.centreSpineMound.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.2).withAlphaComponent(0.22)
         chunk.centreSpineMound.lineWidth = stroke(0.006, atLeast: 0.6)
         chunk.centreSpineMound.zPosition = 1.43
-        chunk.centreSpineCrest.strokeColor = Self.jumpColor.withAlphaComponent(0.9)
-        chunk.centreSpineCrest.lineWidth = stroke(0.020 * Self.weight(.jumps), atLeast: 2.0 * Self.weight(.jumps))
+        chunk.centreSpineContours.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.45).withAlphaComponent(0.38)
+        chunk.centreSpineContours.lineWidth = stroke(0.007, atLeast: 0.75)
+        chunk.centreSpineContours.lineCap = .round
+        chunk.centreSpineContours.zPosition = 1.52
+        chunk.centreSpineCrest.strokeColor = SKColor(white: 0.97, alpha: 0.92)
+        chunk.centreSpineCrest.lineWidth = stroke(0.018 * Self.weight(.berm), atLeast: 2.1 * Self.weight(.berm))
         chunk.centreSpineCrest.lineCap = .round
-        chunk.centreSpineCrest.zPosition = 1.62
+        chunk.centreSpineCrest.zPosition = 1.64
 
         // Dynamic Gravity Ruts: dark charcoal tarmac grooves that get darker and darker
         chunk.ruts.strokeColor = SKColor(red: 0.012, green: 0.016, blue: 0.028, alpha: 0.85)
@@ -104,8 +109,8 @@ extension TrackScene {
         for node in chunk.bermRamp {
             node.fillColor = FeatureInk.lifted(Self.bermBankColor, by: 0.3).withAlphaComponent(0.10)
         }
-        chunk.bermContours.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.35).withAlphaComponent(0.24)
-        chunk.bermContours.lineWidth = stroke(0.006, atLeast: 0.7)
+        chunk.bermContours.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.35).withAlphaComponent(0.36)
+        chunk.bermContours.lineWidth = stroke(0.0075, atLeast: 0.85)
         chunk.bermContours.lineCap = .round
         chunk.bermEdge.strokeColor = FeatureInk.lifted(Self.bermBankColor, by: 0.5).withAlphaComponent(0.8)
         chunk.bermEdge.lineWidth = stroke(0.011 * Self.weight(.berm), atLeast: 1.2)
@@ -322,6 +327,7 @@ extension TrackScene {
         chunk.centerBerm.path = centerLinePath
 
         let spineMoundPath = CGMutablePath()
+        let spineContourPath = CGMutablePath()
         let spineCrestPath = CGMutablePath()
         let spineIndices = (start ..< end).filter { track.spineFace[wrap($0)] > 0.03 }
         for stretch in Self.runs(of: spineIndices) {
@@ -331,20 +337,25 @@ extension TrackScene {
                 let across = track.spineOffset[i]
                 return point(sample.point + sample.normal * across)
             }
-            func moundEdge(_ index: Int, sign: Double) -> CGPoint {
+            func moundEdge(_ index: Int, sign: Double, share: Double = 1) -> CGPoint {
                 let i = wrap(index)
                 let sample = track.samples[i]
                 let across = track.spineOffset[i]
                 let along = sample.tangent
                 let lateral = SIMD2(-along.y, along.x)
-                let half = max(track.spineReach[i], track.spineGrind[i])
+                let half = max(track.spineReach[i], track.spineGrind[i]) * share
                 return point(sample.point + sample.normal * across + lateral * (sign * half))
             }
             spineCrestPath.addLines(between: stretch.map(crestPoint))
             spineMoundPath.addLines(between: stretch.map { moundEdge($0, sign: 1) } + stretch.reversed().map { moundEdge($0, sign: -1) })
             spineMoundPath.closeSubpath()
+            for share in [0.38, 0.62, 0.86] {
+                spineContourPath.addLines(between: stretch.map { moundEdge($0, sign: 1, share: share) })
+                spineContourPath.addLines(between: stretch.map { moundEdge($0, sign: -1, share: share) })
+            }
         }
         chunk.centreSpineMound.path = spineMoundPath
+        chunk.centreSpineContours.path = spineContourPath
         chunk.centreSpineCrest.path = spineCrestPath
 
         // The centre dashes. A ride line is never drawn in the race (Ian
