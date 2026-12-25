@@ -610,7 +610,7 @@ final class TrackScene: SKScene {
         var counterBurnAt: CFTimeInterval = -1
         var airShadow: SKShapeNode?
         var airStem: SKShapeNode?
-        var bermLipWas = 0.0
+        var bermLipPeak = 0.0
 
         init(
             body: SKShapeNode,
@@ -896,22 +896,19 @@ final class TrackScene: SKScene {
         for (index, car) in snapshot.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let heading = CGFloat(car.heading)
-            var drawPosition = point(car.position)
-            var groundPosition = drawPosition
+            let groundPosition = point(car.position)
             let lipH = car.bermAirborne?.height ?? 0
-            if let air = car.bermAirborne, lipH > 1e-5 {
-                let idx = min(max(0, car.sampleIndex), track.samples.count - 1)
-                let outward = track.samples[idx].normal * (-air.side.sign)
-                let ground = car.position - outward * (air.height * 0.22)
-                groundPosition = point(ground)
-                let capNorm = CGFloat(lipH / max(1e-6, configuration.shipRadius * TrackEngine.bermLipAirCap))
-                let lift = radius * min(1, capNorm) * 0.42
-                drawPosition = CGPoint(x: groundPosition.x, y: groundPosition.y + lift)
+            // Project height along screen-up even when the world is quarter-turned.
+            let rise = CGFloat(lipH) * pointsPerUnit
+            let turn = worldLayer.zRotation
+            let drawPosition = CGPoint(x: groundPosition.x + rise * sin(turn),
+                                       y: groundPosition.y + rise * cos(turn))
+            if car.bermAirborne != nil {
+                ship.bermLipPeak = max(ship.bermLipPeak, lipH)
+            } else if ship.bermLipPeak > 0 {
+                bermLipTouchdown(at: groundPosition, world: car.position, peakHeight: ship.bermLipPeak, player: index == 0)
+                ship.bermLipPeak = 0
             }
-            if ship.bermLipWas > configuration.shipRadius * 0.04, lipH <= 0 {
-                bermLipTouchdown(at: groundPosition, world: car.position, peakHeight: ship.bermLipWas, player: index == 0)
-            }
-            ship.bermLipWas = lipH
             ship.body.position = drawPosition
             ship.bodySide.position = drawPosition
             // Hull outlines point up; the engine's heading points right.
@@ -999,6 +996,8 @@ final class TrackScene: SKScene {
                 for node in [ship.body, ship.bodySide, ship.glow, ship.flame, ship.retro, ship.velocityLine] + (ship.ring.map { [$0] } ?? []) {
                     node.zPosition += shift
                 }
+                ship.airShadow?.zPosition += shift
+                ship.airStem?.zPosition += shift
             }
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             let airCap = configuration.shipRadius * TrackEngine.bermLipAirCap
@@ -1012,9 +1011,10 @@ final class TrackScene: SKScene {
                 if airNorm > 0.05 {
                     let scale = max(0.4, 1 - 0.45 * airNorm)
                     shadow.position = groundPosition
+                    shadow.zRotation = heading
                     shadow.xScale = scale
                     shadow.yScale = scale * 0.85
-                    shadow.alpha = CGFloat(0.18 + 0.22 * (1 - airNorm * 0.6))
+                    shadow.alpha = 1 - 0.5 * airNorm
                     shadow.isHidden = false
                     let stemPath = CGMutablePath()
                     stemPath.move(to: groundPosition)
@@ -1027,6 +1027,7 @@ final class TrackScene: SKScene {
                 }
             }
             ship.body.setScale(ship.bodyScale * grow)
+            ship.body.xScale *= 1 - 0.7 * profilePhase
             ship.bodySide.setScale(ship.sideBodyScale * grow)
             // A bolt's tumble reads as a roll: while the hull spins fast
             // (a fresh bolt hit; bumps and whips spin slower), it narrows

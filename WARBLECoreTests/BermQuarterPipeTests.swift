@@ -133,7 +133,7 @@ final class BermQuarterPipeTests: XCTestCase {
         XCTAssertGreaterThan(peak, floor, "peak lip hop \(peak) expected > \(floor)")
     }
 
-    func testHoldDeckLaunchesOffTheRail() {
+    func testHoldDeckLaunchesOffTheRail() throws {
         var berm = RailFeelTests.straightBerm
         berm.deck = 1.2
         let track = RailFeelTests.lab([berm])
@@ -154,11 +154,24 @@ final class BermQuarterPipeTests: XCTestCase {
         car.velocity = sample.tangent * 0.6 - sample.normal * 3.8
         let placement = track.placement(of: car.position, near: index)
         _ = TrackEngine.bowl(&car, side: .right, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
-        XCTAssertNotNil(car.bermAirborne)
-        XCTAssertLessThanOrEqual(
-            try XCTUnwrap(car.bermAirborne).height,
-            configuration.shipRadius * TrackEngine.bermLipAirCap + 1e-9
-        )
+        var air = try XCTUnwrap(car.bermAirborne)
+        XCTAssertEqual(air.height, 0)
+        XCTAssertEqual(simd_dot(car.velocity, sample.tangent), 0.6, accuracy: 1e-5)
+        let origin = car.position
+        var peak = 0.0
+        var ticks = 0
+        repeat {
+            let previous = air.height
+            TrackEngine.stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
+            XCTAssertNotEqual(previous, air.height)
+            peak = max(peak, air.height)
+            ticks += 1
+        } while air.height > 0 && ticks < 120
+        XCTAssertEqual(car.position, origin, "Flight already moves the ship once per tick")
+        XCTAssertEqual(air.height, 0)
+        XCTAssertGreaterThan(simd_dot(car.velocity, sample.normal), 0)
+        XCTAssertGreaterThan(peak, 2 * configuration.shipRadius)
+        XCTAssertLessThanOrEqual(peak, configuration.shipRadius * TrackEngine.bermLipAirCap + 1e-9)
     }
 
     /// On the curved face below a Hold deck, bowl pull still runs (flat skip is lip-only).
