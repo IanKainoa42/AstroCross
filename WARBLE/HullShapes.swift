@@ -3,38 +3,48 @@ import CoreGraphics
 import SwiftUI
 
 extension HullOutline {
-    /// Edge-on view for a quarter-pipe skim: length stays on +y (the nose),
-    /// beam collapses to thickness so the pilot reads crest height without
-    /// rotating the sprite.
-    func quarterPipeSideCgPath(samples: Int = 32) -> CGPath {
-        guard silhouette.count >= 3 else { return cgPath }
-        let ys = silhouette.map(\.y)
-        guard let minY = ys.min(), let maxY = ys.max(), maxY - minY > 1e-6 else { return cgPath }
-        let span = maxY - minY
-        func thickness(at y: Double) -> Double {
-            let band = span * 0.05
-            let near = silhouette.filter { abs($0.y - y) <= band }
-            let pool = near.isEmpty ? silhouette : near
-            return pool.map { abs($0.x) }.max() ?? 0
+    /// Extrude the workshop outline above and below the nozzle plane.
+    /// The deck covers the far walls, including on concave wing cutouts.
+    func bankedPaths(_ bank: HullBank) -> (deck: CGPath, walls: CGPath) {
+        let deck = CGMutablePath()
+        let walls = CGMutablePath()
+        func point(_ vertex: SIMD2<Double>, _ z: Double) -> CGPoint {
+            let p = bank.project(vertex, z: z)
+            return CGPoint(x: p.x, y: p.y)
         }
-        let path = CGMutablePath()
-        let steps = max(8, samples)
-        for i in 0 ... steps {
-            let t = Double(i) / Double(steps)
-            let y = minY + span * t
-            let w = thickness(at: y)
-            let point = CGPoint(x: w, y: y)
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        // Taper the nose and wing tips while keeping the engines deep.
+        func halfDepth(_ p: SIMD2<Double>) -> Double {
+            let nose = max(0, p.y - 4) / 26
+            let wing = max(0, abs(p.x) - 8) / 14
+            return max(0.65, 4.4 - 3.7 * nose - 2.4 * wing)
         }
-        path.addLine(to: CGPoint(x: 0, y: maxY))
-        for i in (0 ... steps).reversed() {
-            let t = Double(i) / Double(steps)
-            let y = minY + span * t
-            let w = thickness(at: y)
-            path.addLine(to: CGPoint(x: -w, y: y))
+        let top = silhouette.map { point($0, halfDepth($0)) }
+        let bottom = silhouette.map { point($0, -halfDepth($0)) }
+        deck.addLines(between: top)
+        deck.closeSubpath()
+        for detail in details {
+            deck.addLines(between: detail.points.map { point($0, halfDepth($0)) })
+            if detail.closed { deck.closeSubpath() }
         }
-        path.closeSubpath()
-        return path
+        // Select front-facing quads by projected winding. The sign is
+        // independent of the direction used to trace a custom outline.
+        var area = 0.0
+        for i in silhouette.indices {
+            let a = silhouette[i], b = silhouette[(i + 1) % silhouette.count]
+            area += a.x * b.y - a.y * b.x
+        }
+        for i in top.indices {
+            let j = (i + 1) % top.count
+            let edge = silhouette[j] - silhouette[i]
+            let facing = edge.y * bank.uphill.x - edge.x * bank.uphill.y
+            guard area * facing > 0 else { continue }
+            walls.move(to: top[i])
+            walls.addLine(to: top[j])
+            walls.addLine(to: bottom[j])
+            walls.addLine(to: bottom[i])
+            walls.closeSubpath()
+        }
+        return (deck, walls)
     }
 
     /// Ship-frame path (+y is the nose), for SpriteKit. Details are appended as

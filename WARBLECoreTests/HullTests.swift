@@ -147,3 +147,31 @@ struct HullOwnershipTests {
         #expect(Hull.botName(ofCar: 1, hulls: hulls) == hulls[1].botName)
     }
 }
+
+@Suite struct HullBankTests {
+    @Test func flatRetainsEveryVertex() {
+        let flat = HullBank(slope: .zero)
+        for spec in HullCatalog.all {
+            for vertex in spec.outline.silhouette {
+                #expect(flat.project(vertex, z: 4) == vertex)
+            }
+        }
+    }
+
+    @Test func oppositeWallsShowOppositeSides() {
+        for sign in [-1.0, 1.0] {
+            let bank = HullBank(slope: SIMD2(sign * .pi / 2, 0))
+            let point = SIMD2<Double>(12, 20)
+            #expect(abs(bank.project(point, z: 4).x + sign * 4) < 1e-8)
+            #expect(abs(bank.project(point, z: -4).x - sign * 4) < 1e-8)
+            #expect(bank.project(point).y == point.y)
+        }
+    }
+
+    @Test func noseIntoWallShortensLengthInsteadOfBeam() {
+        let bank = HullBank(slope: SIMD2(0, Double.pi / 3))
+        let p = bank.project(SIMD2(12, 30))
+        #expect(p.x == 12)
+        #expect(abs(p.y - 15) < 1e-8)
+    }
+}

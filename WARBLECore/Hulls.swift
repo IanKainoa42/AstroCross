@@ -237,3 +237,23 @@ public final class PilotProfileStore {
         entitlements.isUnlocked(selectedHull) ? selectedHull : .default
     }
 }
+
+/// Orthographic view of a solid hull banking about the road tangent.
+/// The slope vector points uphill in ship coordinates, in radians.
+public struct HullBank: Sendable {
+    public let uphill: SIMD2<Double>
+    private let foreshortening: Double
+    private let sine: Double
+
+    public init(slope: SIMD2<Double>) {
+        let angle = simd_length(slope)
+        uphill = angle > 0 ? slope / angle : .zero
+        foreshortening = 1 - cos(angle)
+        sine = sin(angle)
+    }
+
+    /// Rotate the uphill and vertical components, keeping the tangent fixed.
+    public func project(_ point: SIMD2<Double>, z: Double = 0) -> SIMD2<Double> {
+        point - uphill * (simd_dot(point, uphill) * foreshortening + z * sine)
+    }
+}
