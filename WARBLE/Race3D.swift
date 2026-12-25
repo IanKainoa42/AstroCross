@@ -213,6 +213,8 @@ final class Race3DStage {
         pullArrow.isHidden = true
         let inks = Race3DInks()
         ledColours = TrackScene.ledColours.map(Race3DMesh.rgb)
+        // The 2D slope trail is darker than its road; on a lit one it read as soot.
+        ledColours[TrackScene.LED.slope.rawValue] = inks.mark
         pullArrow.geometry = Self.arrow(radius: Float(configuration.shipRadius * Self.scale), colour: inks.mark)
         hangSky(track: track)
         let key = builtKey, scale = Self.scale
