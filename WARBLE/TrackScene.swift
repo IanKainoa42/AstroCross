@@ -179,7 +179,7 @@ final class TrackScene: SKScene {
 
     /// Berm (left, right), slope and inside-berm cells light where a ship
     /// rides them and fade behind it, a comet trail. Per sample, 0...1.
-    enum LED: Int, CaseIterable { case bermLeft, bermRight, slope, centre }
+    enum LED: Int, CaseIterable { case bermLeft, bermRight, slope, centre, spine }
     var ledField = LEDField(kinds: LED.allCases.count, count: 0)
     /// [kind][bucket][raised]: one node each for the whole track, rebuilt
     /// from the few cells alight, so it never grows with the race.
@@ -200,7 +200,9 @@ final class TrackScene: SKScene {
     /// were all but invisible (Ian, 2026-10-29: "berms should be reactive").
     static var ledColours: [SKColor] {
         let berm = FeatureInk.lifted(FeatureInk.berm, by: 0.45)
-        return [berm, berm, FeatureInk.lifted(FeatureInk.slope, by: -0.15), FeatureInk.lifted(FeatureInk.inside, by: 0.3)]
+        let coping = FeatureInk.lifted(Self.bermBankColor, by: 0.55)
+        return [berm, berm, FeatureInk.lifted(FeatureInk.slope, by: -0.15),
+                FeatureInk.lifted(FeatureInk.inside, by: 0.3), coping]
     }
     lazy var aimNode: SKShapeNode = {
         let node = SKShapeNode()
@@ -474,6 +476,7 @@ final class TrackScene: SKScene {
         let centerBermGlow = SKShapeNode()
         let centerBerm = SKShapeNode()
         let centreSpineMound = SKShapeNode()
+        let centreSpineContours = SKShapeNode()
         let centreSpineCrest = SKShapeNode()
         let rutLips = SKShapeNode()
         let ruts = SKShapeNode()
@@ -523,7 +526,7 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineCrest, rutLips, ruts]
+            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineContours, centreSpineCrest, rutLips, ruts]
                 + slopeBands + bermBands
                 + [bermFoot, bermDrop, bermContours, bermEdge] + bermRamp
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
@@ -570,7 +573,8 @@ final class TrackScene: SKScene {
 
         init() {
             ground = Painting(z: 0, [tarmac] + slopeBands)
-            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks, centreSpineMound, centreSpineCrest])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks,
+                                      centreSpineMound, centreSpineContours, centreSpineCrest])
             rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, centerBermMound, centerBermGlow, centerBerm, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
         }
     }
@@ -912,7 +916,8 @@ final class TrackScene: SKScene {
             ship.body.position = drawPosition
             ship.bodySide.position = drawPosition
             // Hull outlines point up; the engine's heading points right.
-            let hullTurn = heading - .pi / 2 + CGFloat(car.grind.tilt) * 0.42
+            let grindWobble = CGFloat(car.grind.tilt) * (car.grind.balanced ? 0.68 : 0.42)
+            let hullTurn = heading - .pi / 2 + grindWobble
             ship.body.zRotation = hullTurn
             ship.bodySide.zRotation = hullTurn
             ship.glow.position = drawPosition
@@ -1043,6 +1048,7 @@ final class TrackScene: SKScene {
             // wider while it sinks in, back to shape as it springs out.
             let squash = CGFloat(TrackEngine.bowlSquish(of: car, track: track, configuration: configuration,
                                                          deformation: snapshot.deformation))
+            var grindGlowPulse: CGFloat = 1
             if index == 0, let ring = ship.ring, let label = ship.bermLabel {
                 let mint = SKColor(red: 0.33, green: 1, blue: 0.74, alpha: 1)
                 let blue = SKColor(red: 0.30, green: 0.86, blue: 1, alpha: 0.9)
@@ -1057,13 +1063,18 @@ final class TrackScene: SKScene {
                     let holding = TrackEngine.bermPullActive(car, track: track, configuration: configuration,
                                                             deformation: snapshot.deformation)
                     let boosting = car.grind.balanced
-                    let text = boosting ? "GRIND" : holding ? "HOLD" : contact ? "RAIL" : ""
+                    let grinding = boosting || abs(car.grind.tilt) > 0.12
+                    let text = boosting ? "GRIND" : holding ? "HOLD" : contact ? "RAIL" : grinding ? "RAIL" : ""
                     label.isHidden = text.isEmpty || car.wrecked
                     if label.text != text { label.text = text }
-                    label.fontColor = boosting ? mint : holding ? mint : contact ? .white : blue
-                    ring.strokeColor = boosting ? mint : holding ? mint : blue
-                    ring.lineWidth = boosting ? 3.5 : holding ? 3.5 : 1.8
-                    ring.fillColor = blue.withAlphaComponent(boosting ? 0.2 : 0.08)
+                    label.fontColor = boosting ? mint : holding ? mint : contact || grinding ? .white : blue
+                    ring.strokeColor = boosting ? mint : holding ? mint : grinding ? mint.withAlphaComponent(0.55) : blue
+                    ring.lineWidth = boosting ? 3.5 : holding ? 3.5 : grinding ? 2.6 : 1.8
+                    ring.fillColor = blue.withAlphaComponent(boosting ? 0.2 : grinding ? 0.14 : 0.08)
+                    if boosting {
+                        let pulse = 0.85 + 0.15 * CGFloat(cos(Double(snapshot.tick) * 0.22 + Double(car.grind.tilt) * 4))
+                        grindGlowPulse = 1 + 0.1 * pulse
+                    }
                 }
             }
             if squash > 0.01 {
@@ -1074,7 +1085,7 @@ final class TrackScene: SKScene {
                 ship.bodySide.xScale = sideG * (1 - 0.22 * squash) * rollFactor
                 ship.bodySide.yScale = sideG * (1 + 0.16 * squash)
             }
-            ship.glow.setScale(grow)
+            ship.glow.setScale(grow * grindGlowPulse)
             ship.ring?.setScale(grow)
             ship.flame.xScale = flameStretchX * grow
             ship.flame.yScale = flameStretchY * grow
