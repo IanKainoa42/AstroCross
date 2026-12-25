@@ -1,4 +1,5 @@
 import XCTest
+import simd
 @testable import WARBLECore
 
 final class BermQuarterPipeTests: XCTestCase {
@@ -111,5 +112,51 @@ final class BermQuarterPipeTests: XCTestCase {
         XCTAssertLessThan(fades[end], 0.05)
         let middle = track.sampleIndex(atArcLength: try XCTUnwrap(track.arcLength(of: .init(piece: 1, along: 0.5))))
         XCTAssertEqual(fades[middle], 1, accuracy: 1e-9)
+    }
+
+    func testHoldDeckLaunchesOffTheRail() {
+        var berm = RailFeelTests.straightBerm
+        berm.deck = 1.2
+        let track = RailFeelTests.lab([berm])
+        let span = track.pieceSpans[RailFeelTests.straight]
+        let index = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
+        let sample = track.samples[index]
+        let configuration = RailFeelTests.configuration()
+        let width = track.halfWidth(.right, index: index)
+        let limit = width - configuration.shipRadius
+        let face = try! XCTUnwrap(TrackEngine.bowlFace(side: .right, index: index, width: width, limit: limit, track: track, configuration: configuration))
+        XCTAssertGreaterThan(face.deck, 0)
+        let railOffset = -limit
+        var car = CarState(
+            position: sample.point + sample.normal * railOffset,
+            heading: atan2(sample.tangent.y, sample.tangent.x),
+            sampleIndex: index
+        )
+        car.velocity = sample.tangent * 0.6 - sample.normal * 3.8
+        let placement = track.placement(of: car.position, near: index)
+        _ = TrackEngine.bowl(&car, side: .right, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
+        XCTAssertNotNil(car.bermAirborne)
+    }
+
+    /// On the curved face below a Hold deck, bowl pull still runs (flat skip is lip-only).
+    func testDeckTransitionStillPullsTheFace() throws {
+        var berm = RailFeelTests.straightBerm
+        berm.deck = 1.2
+        let track = RailFeelTests.lab([berm])
+        let span = track.pieceSpans[RailFeelTests.straight]
+        let index = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
+        let sample = track.samples[index]
+        let configuration = RailFeelTests.configuration()
+        let width = track.halfWidth(.right, index: index)
+        let limit = width - configuration.shipRadius
+        let face = try XCTUnwrap(TrackEngine.bowlFace(side: .right, index: index, width: width, limit: limit, track: track, configuration: configuration))
+        XCTAssertGreaterThan(face.deck, 0)
+        let offset = -(face.foot + face.depth * 0.45)
+        var car = CarState(position: sample.point + sample.normal * offset, heading: atan2(sample.tangent.y, sample.tangent.x), sampleIndex: index)
+        car.velocity = sample.tangent * 0.55 - sample.normal * 0.35
+        let before = car.velocity
+        let placement = track.placement(of: car.position, near: index)
+        _ = TrackEngine.bowl(&car, side: .right, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
+        XCTAssertGreaterThan(simd_dot(car.velocity - before, sample.normal), 1e-6)
     }
 }

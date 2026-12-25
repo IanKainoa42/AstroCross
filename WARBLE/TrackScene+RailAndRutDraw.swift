@@ -54,6 +54,15 @@ extension TrackScene {
         chunk.centerBerm.lineCap = .round
         chunk.centerBerm.zPosition = 1.6
 
+        chunk.centreSpineMound.fillColor = SKColor(white: 0, alpha: 0.22)
+        chunk.centreSpineMound.strokeColor = Self.jumpColor.withAlphaComponent(0.28)
+        chunk.centreSpineMound.lineWidth = stroke(0.006, atLeast: 0.6)
+        chunk.centreSpineMound.zPosition = 1.43
+        chunk.centreSpineCrest.strokeColor = Self.jumpColor.withAlphaComponent(0.9)
+        chunk.centreSpineCrest.lineWidth = stroke(0.020 * Self.weight(.jumps), atLeast: 2.0 * Self.weight(.jumps))
+        chunk.centreSpineCrest.lineCap = .round
+        chunk.centreSpineCrest.zPosition = 1.62
+
         // Dynamic Gravity Ruts: dark charcoal tarmac grooves that get darker and darker
         chunk.ruts.strokeColor = SKColor(red: 0.012, green: 0.016, blue: 0.028, alpha: 0.85)
         chunk.ruts.lineWidth = stroke(0.022, atLeast: 2.0)
@@ -311,6 +320,32 @@ extension TrackScene {
         chunk.centerBermMound.path = moundPath
         chunk.centerBermGlow.path = centerGlowPath
         chunk.centerBerm.path = centerLinePath
+
+        let spineMoundPath = CGMutablePath()
+        let spineCrestPath = CGMutablePath()
+        let spineIndices = (start ..< end).filter { track.spineFace[wrap($0)] > 0.03 }
+        for stretch in Self.runs(of: spineIndices) {
+            func crestPoint(_ index: Int) -> CGPoint {
+                let i = wrap(index)
+                let sample = track.samples[i]
+                let across = track.spineOffset[i]
+                return point(sample.point + sample.normal * across)
+            }
+            func moundEdge(_ index: Int, sign: Double) -> CGPoint {
+                let i = wrap(index)
+                let sample = track.samples[i]
+                let across = track.spineOffset[i]
+                let along = sample.tangent
+                let lateral = SIMD2(-along.y, along.x)
+                let half = max(track.spineReach[i], track.spineGrind[i])
+                return point(sample.point + sample.normal * across + lateral * (sign * half))
+            }
+            spineCrestPath.addLines(between: stretch.map(crestPoint))
+            spineMoundPath.addLines(between: stretch.map { moundEdge($0, sign: 1) } + stretch.reversed().map { moundEdge($0, sign: -1) })
+            spineMoundPath.closeSubpath()
+        }
+        chunk.centreSpineMound.path = spineMoundPath
+        chunk.centreSpineCrest.path = spineCrestPath
 
         // The centre dashes. A ride line is never drawn in the race (Ian
         // 2026-12-06: "I don't even want to see it"); only its cutouts show.

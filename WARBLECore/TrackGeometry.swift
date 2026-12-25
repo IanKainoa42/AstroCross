@@ -137,6 +137,10 @@ public struct TrackGeometry: Equatable, Sendable {
     public let spineFace: [Double]
     /// Half-width of the grind rail on a spine top, in track units.
     public let spineGrind: [Double]
+    /// Lateral half-width of the spine mound at each sample.
+    public let spineReach: [Double]
+    /// Where the spine centre runs across the road at each sample.
+    public let spineOffset: [Double]
     /// Optional fork detours solved from the blueprint.
     public let forks: [ResolvedFork]
     /// The pilot-drawn ride lines, one array per line in blueprint order:
@@ -905,24 +909,41 @@ public struct TrackGeometry: Equatable, Sendable {
         )
         var spineFace = Array(repeating: 0.0, count: count)
         var spineGrind = Array(repeating: 0.0, count: count)
+        var spineReach = Array(repeating: 0.0, count: count)
+        var spineOffset = Array(repeating: 0.0, count: count)
         for island in blueprint.islands where island.isSpine {
             guard let mid = laidArc(island.at) else { continue }
             let half = max(0.02, island.length / 2)
+            let lead = min(Self.bermLead, half * 0.45)
+            let extent = half + lead
             let face = min(2, max(0, island.faceSlope ?? 1))
             let grind = min(1.5, max(0.15, island.grindZone ?? 0.55)) * scale
+            let lateralHalf = max(island.width / 2, grind * 0.45)
+            let across = max(-1, min(1, island.across))
             for sample in samples.indices {
                 var along = samples[sample].arcLength / running * laid.length
                 along -= laid.length * (along / laid.length).rounded()
                 var gap = along - mid
                 gap -= laid.length * (gap / laid.length).rounded()
-                guard abs(gap) <= half else { continue }
-                let t = 1 - abs(gap) / half
-                spineFace[sample] = max(spineFace[sample], face * t)
-                spineGrind[sample] = max(spineGrind[sample], grind * t)
+                guard abs(gap) <= extent else { continue }
+                let u = gap + extent
+                let envelope = Self.paintedBermEnvelope(at: u, along: 2 * extent)
+                guard envelope > 0 else { continue }
+                let felt = face * envelope
+                let widthAt = across >= 0 ? left[sample] : right[sample]
+                let offset = across * widthAt
+                if felt >= spineFace[sample] {
+                    spineOffset[sample] = offset
+                }
+                spineFace[sample] = max(spineFace[sample], felt)
+                spineGrind[sample] = max(spineGrind[sample], grind * envelope)
+                spineReach[sample] = max(spineReach[sample], lateralHalf * envelope)
             }
         }
         self.spineFace = spineFace
         self.spineGrind = spineGrind
+        self.spineReach = spineReach
+        self.spineOffset = spineOffset
         self.forks = Self.resolveForks(blueprint.forks, main: samples, segments: segments, running: running, laidArc: laidArc, laidLength: laid.length, pieceStarts: laid.bounds)
         pads = Self.layPads(
             blueprint.pads,

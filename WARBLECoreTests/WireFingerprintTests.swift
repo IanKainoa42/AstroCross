@@ -142,6 +142,8 @@ import simd
         119: quarterPipeSpineForkFingerprint,
         // 120: grind tilt and fork/berm-airborne state ride the snapshot (wire 97) so guests predict quarter-pipe grinds and forks.
         120: grindForkOnWireFingerprint,
+        // 121: berm lip launch before Hold-deck skip, quarter-pipe deck transition climb, inside-berm groove on light rail scrape.
+        121: bermDeckLaunchFingerprint,
     ]
 
     #if DEBUG
@@ -184,8 +186,10 @@ import simd
     #endif
     #if DEBUG
     private static let grindForkOnWireFingerprint = "0cdf4e1a9065670c"
+    private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
+    private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

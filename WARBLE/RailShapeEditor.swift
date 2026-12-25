@@ -44,7 +44,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
-        case .forks: "Tap split point, then join point · paint alternate route pieces in the list · hold: remove fork"
+        case .forks: "Tap where the bypass starts, then where it rejoins the main track · hold: remove"
         }
     }
 }
@@ -397,33 +397,44 @@ struct RailShapeEditor: View {
 
     private var forkPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Track fork")
+            Text("Bypass")
                 .font(.system(size: 13, weight: .bold))
-            Text("Tap split, then join on the road. The alternate path is built from pieces below.")
+            Text("Same distance on the main loop and the bypass — tap both ends on the map. Orange dashed line is the detour.")
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-            if let split = forkSplitSpot {
-                Text("Split: piece \(split.piece), along \(split.along, format: .number.precision(.fractionLength(2)))")
+            if let lengths = forkLengthSummary() {
+                Text("Main \(lengths.main, format: .number.precision(.fractionLength(2))) · Bypass \(lengths.bypass, format: .number.precision(.fractionLength(2)))")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            }
-            if let join = forkJoinSpot {
-                Text("Join: piece \(join.piece), along \(join.along, format: .number.precision(.fractionLength(2)))")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            }
-            let alternate = blueprint.forks.first?.alternate ?? []
-            if !alternate.isEmpty {
-                Text("\(alternate.count) alternate piece\(alternate.count == 1 ? "" : "s")")
-                    .font(.system(size: 11))
-            }
-            HStack {
-                Button("Add straight") { appendForkPiece(.straight(0.45, blueprint.pieces.first?.halfWidth ?? 0.5)) }
-                Button("Add arc") {
-                    appendForkPiece(.init(shape: .arc(radius: 2.5, degrees: 45), halfWidth: blueprint.pieces.first?.halfWidth ?? 0.5))
+                if abs(lengths.main - lengths.bypass) > 0.08 {
+                    Text("Lengths differ — match if you want the same lap distance.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.orange)
                 }
             }
-            .buttonStyle(.bordered)
+            if blueprint.forks.indices.contains(0) {
+                let sep = Binding(
+                    get: { blueprint.forks[0].separation },
+                    set: { blueprint.forks[0].separation = min(1.2, max(0, $0)) }
+                )
+                LabeledContent("Separate") {
+                    Slider(value: sep, in: 0 ... 0.85)
+                }
+                .font(.system(size: 11))
+            }
+            Button("Match main length (straight)") { syncForkBypass(defaultStraight: true) }
+                .buttonStyle(.borderedProminent)
+            DisclosureGroup("Shape bypass") {
+                HStack {
+                    Button("Straight bit") { appendForkPiece(.straight(0.45, blueprint.pieces.first?.halfWidth ?? 0.5)) }
+                    Button("Arc") {
+                        appendForkPiece(.init(shape: .arc(radius: 2.5, degrees: 45), halfWidth: blueprint.pieces.first?.halfWidth ?? 0.5))
+                    }
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.system(size: 11))
             if !blueprint.forks.isEmpty {
-                Button("Remove fork", role: .destructive) {
+                Button("Remove bypass", role: .destructive) {
                     blueprint.forks = []
                     forkSplitSpot = nil
                     forkJoinSpot = nil
@@ -433,16 +444,44 @@ struct RailShapeEditor: View {
         .frame(maxWidth: 260, alignment: .leading)
     }
 
-    private func appendForkPiece(_ piece: TrackBlueprint.Piece) {
-        var fork = blueprint.forks.first
-        if fork == nil, let split = forkSplitSpot, let join = forkJoinSpot {
-            fork = TrackBlueprint.TrackFork(split: split, join: join, alternate: [])
-            blueprint.forks = [fork!]
-        }
-        guard blueprint.forks.indices.contains(0) else {
-            notice = "Set split and join on the map first"
+    func forkLengthSummary() -> (main: Double, bypass: Double)? {
+        let split = forkSplitSpot ?? blueprint.forks.first?.split
+        let join = forkJoinSpot ?? blueprint.forks.first?.join
+        guard let split, let join,
+              let main = TrackBlueprint.TrackFork.mainSpanLength(split: split, join: join, arcLength: { track.arcLength(of: $0) }, totalLength: track.totalLength)
+        else { return nil }
+        let pieces = blueprint.forks.first?.alternate ?? []
+        let bypass = TrackBlueprint.TrackFork.alternateLaidLength(pieces)
+        return (main, bypass)
+    }
+
+    /// Writes split/join spots and the bypass pieces (straight = main span by default).
+    func syncForkBypass(defaultStraight: Bool) {
+        guard let split = forkSplitSpot, let join = forkJoinSpot else {
+            notice = "Tap both ends on the road first"
             return
         }
+        guard let span = TrackBlueprint.TrackFork.mainSpanLength(split: split, join: join, arcLength: { track.arcLength(of: $0) }, totalLength: track.totalLength), span > 0.05 else {
+            notice = "Split and join need more distance apart"
+            return
+        }
+        let halfWidth = blueprint.pieces.first?.halfWidth ?? 0.5
+        var fork = blueprint.forks.first ?? TrackBlueprint.TrackFork(split: split, join: join, alternate: [])
+        fork.split = split
+        fork.join = join
+        if defaultStraight || fork.alternate.isEmpty {
+            fork.alternate = TrackBlueprint.TrackFork.matchedStraightBypass(span: span, halfWidth: halfWidth)
+        }
+        blueprint.forks = [fork]
+        notice = String(format: "Bypass %.2f along the main loop", span)
+    }
+
+    private func appendForkPiece(_ piece: TrackBlueprint.Piece) {
+        guard forkSplitSpot != nil, forkJoinSpot != nil else {
+            notice = "Tap both ends on the map first"
+            return
+        }
+        syncForkBypass(defaultStraight: false)
         blueprint.forks[0].alternate.append(piece)
     }
 
@@ -1531,7 +1570,33 @@ struct RailShapeEditor: View {
                 best = (block.island, edge)
             }
         }
+        for index in blueprint.islands.indices where blueprint.islands[index].isSpine {
+            guard let poly = track.centreSpinePolyline(islandIndex: index), poly.points.count >= 2 else { continue }
+            let edge = polylineEdgeDistance(world: world, points: poly.points, halfWidth: poly.grindHalf) * view.perUnit
+            if edge < slop, edge < (best?.distance ?? .infinity) {
+                best = (index, edge)
+            }
+        }
         return best?.island
+    }
+
+    private func polylineEdgeDistance(world: SIMD2<Double>, points: [SIMD2<Double>], halfWidth: Double) -> Double {
+        guard points.count >= 2 else {
+            return points.isEmpty ? .infinity : simd_distance(world, points[0]) - halfWidth
+        }
+        var best = Double.greatestFiniteMagnitude
+        for index in 0 ..< points.count - 1 {
+            let start = points[index]
+            let edge = points[index + 1] - start
+            let lengthSquared = simd_length_squared(edge)
+            var t = 0.0
+            if lengthSquared > 1e-12 {
+                t = min(1, max(0, simd_dot(world - start, edge) / lengthSquared))
+            }
+            let closest = start + edge * t
+            best = min(best, simd_distance(world, closest) - halfWidth)
+        }
+        return best
     }
 
     /// The end of a painted berm nearest the point: which berm, and

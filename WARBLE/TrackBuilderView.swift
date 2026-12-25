@@ -20,6 +20,8 @@ public struct TrackBuilderView: View {
     /// Which rhythm section is selected for editing on the map (Jumps tool).
     @State var focusedRhythm: Int?
     @State var mapExpanded = false
+    /// Hides the piece list so the map can use the full width.
+    @State var editorCollapsed = true
     @State var shapePanelOpen = false
     @State var exporting = false
     @State var exportFile: TrackFile?
@@ -123,23 +125,25 @@ public struct TrackBuilderView: View {
             }
 
             GeometryReader { proxy in
-                if mapExpanded {
+                if mapExpanded || editorCollapsed {
                     previewPane
                 } else if proxy.size.width > 700 {
                     HStack(spacing: 0) {
                         previewPane
-                            .frame(width: proxy.size.width * 0.46)
+                            .frame(minWidth: proxy.size.width * 0.58)
                         Divider().background(Color.white.opacity(0.15))
                         editorPane
-                            .frame(maxWidth: .infinity)
+                            .frame(width: min(360, proxy.size.width * 0.42))
                     }
                 } else {
                     VStack(spacing: 0) {
                         previewPane
-                            .frame(height: proxy.size.height * 0.40)
-                        Divider().background(Color.white.opacity(0.15))
-                        editorPane
-                            .frame(maxWidth: .infinity)
+                            .frame(height: editorCollapsed ? proxy.size.height : proxy.size.height * 0.45)
+                        if !editorCollapsed {
+                            Divider().background(Color.white.opacity(0.15))
+                            editorPane
+                                .frame(maxWidth: .infinity)
+                        }
                     }
                 }
             }
@@ -385,6 +389,19 @@ public struct TrackBuilderView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(mapExpanded ? "Shrink map" : "Expand map")
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            editorCollapsed.toggle()
+                            if !editorCollapsed { mapExpanded = false }
+                        }
+                    } label: {
+                        Image(systemName: editorCollapsed ? "sidebar.right" : "sidebar.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 32, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(editorCollapsed ? "Show piece list" : "Hide piece list")
                     Spacer()
                 }
                 .padding(10)
@@ -400,7 +417,10 @@ public struct TrackBuilderView: View {
                     legendItem(.cyan, "Handles", blueprint.handles.count)
                     legendItem(RailShapeEditor.insideBlue, "Inside", (blueprint.insideBerms?.count ?? 0) + blueprint.insideLines.count)
                     legendItem(RailShapeEditor.mint, "Rhythm", blueprint.rhythms.count)
-                    legendItem(RailShapeEditor.rock, "Islands", blueprint.islands.count)
+                    legendItem(RailShapeEditor.rock, "Islands", blueprint.islands.filter { !$0.isSpine }.count)
+                    if blueprint.islands.contains(where: \.isSpine) {
+                        legendItem(RailShapeEditor.mint, "Spine", blueprint.islands.filter(\.isSpine).count)
+                    }
                     legendItem(RailShapeEditor.slopeGreen, "Slopes", blueprint.slopes.count)
                     legendItem(.orange, "Bunkers", bunkerCount)
                 }

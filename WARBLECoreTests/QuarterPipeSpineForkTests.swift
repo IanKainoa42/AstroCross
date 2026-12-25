@@ -44,6 +44,63 @@ import simd
         }
     }
 
+    @Test func centreSpinePolylineLaysOnTheRoad() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        blueprint.islands = [
+            .init(at: .init(piece: 0, along: 0.5), across: 0, length: 1.2, width: 0.2, spine: true, faceSlope: 1, grindZone: 0.55),
+        ]
+        let track = TrackGeometry(blueprint: blueprint)
+        let poly = try #require(track.centreSpinePolyline(islandIndex: 0))
+        #expect(poly.points.count >= 3)
+        #expect(poly.grindHalf > 0.05)
+    }
+
+    @Test func spineEntryEasesOntoTheTrack() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        blueprint.islands = [
+            .init(at: .init(piece: 0, along: 0.5), across: 0, length: 0.8, width: 0.2, spine: true, faceSlope: 1, grindZone: 0.6),
+        ]
+        let track = TrackGeometry(blueprint: blueprint)
+        guard let mid = track.arcLength(of: .init(piece: 0, along: 0.5)) else { Issue.record("no mid"); return }
+        let half = 0.4
+        let lead = min(TrackGeometry.bermLead, half * 0.45)
+        let endArc = mid + half + lead * 0.5
+        let index = track.sampleIndex(atArcLength: endArc)
+        #expect(track.spineFace[index] > 0.05)
+        #expect(track.spineReach[index] > 0.02)
+    }
+
+    @Test func insideBermGrabsInTheGrooveWhileOnARail() throws {
+        let t = TrackGeometry(blueprint: TrackBlueprint(id: "zz_groove", name: "Groove", blurb: "", pieces: [
+            .straight(4.0, 0.45), .left(1.2, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45),
+        ], insideLines: [TrackBlueprint.InsideLine(points: [
+            .init(at: .init(piece: 0, along: 0.2), across: 0.55),
+            .init(at: .init(piece: 0, along: 0.8), across: 0.55),
+        ], curve: true)]))
+        let configuration = TrackTuningSnapshot.defaults.configuration
+        let arc = try #require(t.arcLength(of: .init(piece: 0, along: 0.5)))
+        let i = t.sampleIndex(atArcLength: arc)
+        let sample = t.samples[i]
+        let lane = try #require(t.insideLane(near: 0, at: i))
+        let lineOffset = lane.offset
+        var car = CarState(
+            position: sample.point + sample.normal * lineOffset,
+            heading: atan2(sample.tangent.y, sample.tangent.x),
+            sampleIndex: i,
+            lapProgress: 0.2,
+            lastProgress: 0.2
+        )
+        car.velocity = sample.tangent * 0.6 + sample.normal * 0.15
+        car.railContact = true
+        let placement = t.placement(of: car.position, near: i)
+        let before = car.velocity
+        for _ in 0 ..< 120 {
+            TrackEngine.rut(&car, lane: lane, placement: placement, halfWidth: t.lineWidth[i], track: t, configuration: configuration)
+        }
+        let line = t.insideBermDirection(lane: lane.lane, at: i)
+        #expect(simd_dot(car.velocity, line) > simd_dot(before, line) + 0.02)
+    }
+
     @Test func spineLaysOnBlueprint() throws {
         var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
         blueprint.islands = [
@@ -67,6 +124,29 @@ import simd
         #expect(OnlineCourse(blueprint) == nil)
         let laid = TrackGeometry(blueprint: blueprint).forks
         #expect(laid.isEmpty || laid[0].samples.count <= TrackGeometry.forkAlternatePointLimit)
+    }
+
+    @Test func forkBypassMatchesMainSpanByDefault() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        blueprint.forks = [
+            TrackBlueprint.TrackFork(
+                split: .init(piece: 0, along: 0.15),
+                join: .init(piece: 0, along: 0.85),
+                alternate: []
+            ),
+        ]
+        let track = TrackGeometry(blueprint: blueprint)
+        let span = try #require(TrackBlueprint.TrackFork.mainSpanLength(
+            split: blueprint.forks[0].split,
+            join: blueprint.forks[0].join,
+            arcLength: { track.arcLength(of: $0) },
+            totalLength: track.totalLength
+        ))
+        let hw = blueprint.pieces[0].halfWidth
+        blueprint.forks[0].alternate = TrackBlueprint.TrackFork.matchedStraightBypass(span: span, halfWidth: hw)
+        let laid = TrackGeometry(blueprint: blueprint)
+        #expect(!laid.forks.isEmpty)
+        #expect(abs(TrackBlueprint.TrackFork.alternateLaidLength(blueprint.forks[0].alternate) - span) < 1e-6)
     }
 
     @Test func forkDecodesAndSolves() throws {

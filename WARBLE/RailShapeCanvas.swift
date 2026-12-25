@@ -297,11 +297,7 @@ extension RailShapeEditor {
             }
             if forkJoinSpot == nil {
                 forkJoinSpot = spot
-                var alternate = blueprint.forks.first?.alternate ?? []
-                blueprint.forks = [TrackBlueprint.TrackFork(split: forkSplitSpot!, join: spot, alternate: alternate)]
-                notice = alternate.isEmpty
-                    ? "Join set — add alternate pieces in the panel"
-                    : "Fork saved with \(alternate.count) piece\(alternate.count == 1 ? "" : "s")"
+                syncForkBypass(defaultStraight: true)
                 FeedbackCenter.shared.tap()
             }
         }
@@ -628,8 +624,15 @@ extension RailShapeEditor {
                 return hold(.rideStroke, at: view.world(start), near: placement.sampleIndex)
             }
         case .islands:
-            guard let island = nearestIsland(to: start, view), let block = track.blocks.first(where: { $0.island == island }) else { return nil }
-            return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
+            guard let island = nearestIsland(to: start, view) else { return nil }
+            if let block = track.blocks.first(where: { $0.island == island }) {
+                return hold(.island(island), at: islandCentre(block), near: block.sampleIndex)
+            }
+            if let poly = track.centreSpinePolyline(islandIndex: island), !poly.points.isEmpty {
+                let centre = poly.points[poly.points.count / 2]
+                return hold(.island(island), at: centre, near: poly.sampleIndex)
+            }
+            return nil
         case .slopes:
             return nil
         case .pads, .warps:
@@ -911,6 +914,25 @@ extension RailShapeEditor {
 
     /// Gravity slopes on one level: green deepening toward the low rail,
     /// as far across as the pull is strong, and arrows pointing downhill.
+    /// Chevrons at each spine end: the eased ramp onto the track.
+    private func drawSpineEntries(poly: [SIMD2<Double>], in context: inout GraphicsContext, view: MapView) {
+        guard poly.count >= 2 else { return }
+        for ends in [(poly[0], poly[1]), (poly[poly.count - 1], poly[poly.count - 2])] {
+            let tip = view.screen(ends.0)
+            let back = view.screen(ends.1)
+            let dx = tip.x - back.x, dy = tip.y - back.y
+            let len = max(1, hypot(dx, dy))
+            let ux = dx / len, uy = dy / len
+            let wing = 9.0
+            var arrow = Path()
+            arrow.move(to: tip)
+            arrow.addLine(to: CGPoint(x: tip.x - ux * 14 - uy * wing, y: tip.y - uy * 14 + ux * wing))
+            arrow.move(to: tip)
+            arrow.addLine(to: CGPoint(x: tip.x - ux * 14 + uy * wing, y: tip.y - uy * 14 - ux * wing))
+            context.stroke(arrow, with: .color(Self.mint.opacity(0.85)), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        }
+    }
+
     private func drawSlopes(in context: inout GraphicsContext, view: MapView, indices: [Int], level: Int) {
         let alpha = tool == .slopes ? 1.0 : 0.6
         for (slot, index) in indices.enumerated() where track.tier(index) == level {
@@ -1305,6 +1327,25 @@ extension RailShapeEditor {
             let grabbed = drag == .island(block.island)
             context.stroke(spine, with: .color(chosen || grabbed ? .white : .black.opacity(0.85)), style: StrokeStyle(lineWidth: width + (chosen || grabbed ? 5 : 3), lineCap: .round, lineJoin: .round))
             context.stroke(spine, with: .color(Self.rock.opacity(tool == .islands ? 1 : 0.8)), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
+
+        // Centre spines are not solid blocks: they ride the centreline arrays.
+        for index in blueprint.islands.indices where blueprint.islands[index].isSpine {
+            guard let poly = track.centreSpinePolyline(islandIndex: index), poly.points.count >= 2 else { continue }
+            var path = Path()
+            path.addLines(poly.points.map { view.screen($0) })
+            let faceWidth = CGFloat(max(0.08, poly.grindHalf * 2.8) * view.perUnit)
+            let grindWidth = CGFloat(max(0.03, poly.grindHalf * 0.55) * view.perUnit)
+            let chosen = tool == .islands && selectedIsland == index
+            let grabbed = drag == .island(index)
+            let halo = chosen || grabbed ? 5.0 : 3.0
+            context.stroke(path, with: .color(chosen || grabbed ? .white : .black.opacity(0.85)),
+                           style: StrokeStyle(lineWidth: faceWidth + halo, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(Self.mint.opacity(tool == .islands ? 0.95 : 0.7)),
+                           style: StrokeStyle(lineWidth: faceWidth, lineCap: .round, lineJoin: .round))
+            context.stroke(path, with: .color(.white.opacity(0.9)),
+                           style: StrokeStyle(lineWidth: grindWidth + (chosen ? 2 : 0), lineCap: .round, lineJoin: .round))
+            drawSpineEntries(poly: poly.points, in: &context, view: view)
         }
 
         // Slope pads: a soft green patch with a chevron pointing the pull.

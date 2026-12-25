@@ -462,6 +462,8 @@ final class TrackScene: SKScene {
         let centerBermMound = SKShapeNode()
         let centerBermGlow = SKShapeNode()
         let centerBerm = SKShapeNode()
+        let centreSpineMound = SKShapeNode()
+        let centreSpineCrest = SKShapeNode()
         let rutLips = SKShapeNode()
         let ruts = SKShapeNode()
         /// A berm's glow, deepening toward its rail in three overlapping
@@ -510,7 +512,7 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, rutLips, ruts]
+            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineCrest, rutLips, ruts]
                 + slopeBands + bermBands
                 + [bermFoot, bermDrop, bermContours, bermEdge] + bermRamp
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
@@ -557,7 +559,7 @@ final class TrackScene: SKScene {
 
         init() {
             ground = Painting(z: 0, [tarmac] + slopeBands)
-            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks])
+            lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks, centreSpineMound, centreSpineCrest])
             rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, centerBermMound, centerBermGlow, centerBerm, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
         }
     }
