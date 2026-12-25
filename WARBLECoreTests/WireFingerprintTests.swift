@@ -140,6 +140,8 @@ import simd
         118: jumpBristleFingerprint,
         // 119: quarter-pipe berms (squish removed), grind-only boost on rounded coping, center spine, extended Hold, optional track forks. Wire 96.
         119: quarterPipeSpineForkFingerprint,
+        // 120: grind tilt and fork/berm-airborne state ride the snapshot (wire 97) so guests predict quarter-pipe grinds and forks.
+        120: grindForkOnWireFingerprint,
     ]
 
     #if DEBUG
@@ -175,7 +177,16 @@ import simd
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
     private static let resourceLimitsFingerprint = "901b25640048d45d"
+    #if DEBUG
     private static let quarterPipeSpineForkFingerprint = "81f74a875bca5610"
+    #else
+    private static let quarterPipeSpineForkFingerprint = "28358ecb6e2c2f12"
+    #endif
+    #if DEBUG
+    private static let grindForkOnWireFingerprint = "0cdf4e1a9065670c"
+    #else
+    private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
+    #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
     #if DEBUG

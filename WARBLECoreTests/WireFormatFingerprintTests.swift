@@ -48,6 +48,8 @@ import Testing
         95: "d065c1ec89da2954",
         // 96: a bolt's tumble left rides the top four bits of the sample word (fixtures carry no tumble, so unchanged).
         96: "d065c1ec89da2954",
+        // 97: snapshots add grind tilt and fork/berm-airborne words per car.
+        97: "078d8adbb9c7159f",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -69,6 +71,7 @@ import Testing
         94: "aff931b06674e1e5",
         95: "aff931b06674e1e5",
         96: "aff931b06674e1e5",
+        97: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -99,6 +102,8 @@ import Testing
         95: "d047f8311a4759f5",
         // 96: a bolt's tumble left rides the snapshot.
         96: "d047f8311a4759f5",
+        // 97: grind and fork/berm-airborne on the snapshot.
+        97: "b3013c2584ee33d3",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
