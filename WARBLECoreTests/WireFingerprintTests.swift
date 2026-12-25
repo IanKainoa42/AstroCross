@@ -154,6 +154,8 @@ import simd
         125: lipSkimHangFingerprint,
         // 126: lip skim height-only (no peel drift), coping snap while airborne.
         126: lipSkimRailSnapFingerprint,
+        // 127: quarter-pipe arc height-only; screen-up lift; coping snap.
+        127: lipSkimArcFingerprint,
     ]
 
     #if DEBUG
@@ -201,7 +203,8 @@ import simd
     private static let bermLipSkimFingerprint = "020e3d0622e7e643"
     private static let crestBermLaunchFingerprint = "54d7210efa78d499"
     private static let lipSkimHangFingerprint = "28c12676a8d2629b"
-    private static let lipSkimRailSnapFingerprint = "4fdf1c92ce018dd9"
+    private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
+    private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
@@ -209,7 +212,8 @@ import simd
     private static let bermLipSkimFingerprint = "020e3d0622e7e643"
     private static let crestBermLaunchFingerprint = "54d7210efa78d499"
     private static let lipSkimHangFingerprint = "28c12676a8d2629b"
-    private static let lipSkimRailSnapFingerprint = "4fdf1c92ce018dd9"
+    private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
+    private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
