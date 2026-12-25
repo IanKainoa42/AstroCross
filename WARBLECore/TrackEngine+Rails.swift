@@ -662,8 +662,15 @@ extension TrackEngine {
     /// How far up its bowl a ship rides, 0 at the foot to 1 at the lip, for
     /// the renderer to lift the hull with.
     public static func bowlHeight(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> Double {
+        return bowlSurface(of: car, track: track, configuration: configuration)?.height ?? 0
+    }
+
+    /// Use the actual face even when a wide bowl crosses the centreline.
+    public static func bowlSurface(of car: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> (height: Double, side: RailSide)? {
         let index = min(max(0, car.sampleIndex), track.samples.count - 1)
-        return ridingBowl(offset: car.railOffset, index: index, track: track, configuration: configuration, width: { $0 == .left ? track.leftWidth[index] : track.rightWidth[index] })?.height ?? 0
+        let face = ridingBowl(offset: car.railOffset, index: index, track: track, configuration: configuration,
+                              width: { $0 == .left ? track.leftWidth[index] : track.rightWidth[index] })
+        return face.map { ($0.height, $0.side) }
     }
 
     /// The face's exponent: 1 is an even parabola, higher bunches the push

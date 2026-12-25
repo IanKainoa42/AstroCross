@@ -76,6 +76,7 @@ final class TrackScene: SKScene {
     }
 
     var track: TrackGeometry
+    var roadRelief: [RoadRelief]
     var configuration: TrackConfiguration
     var fieldSize: Int
 
@@ -324,16 +325,6 @@ final class TrackScene: SKScene {
     /// How far up the draw order a level sits: `deckLift` per tier.
     static func lift(_ tier: Int) -> CGFloat { deckLift * CGFloat(max(0, min(tier, TrackGeometry.tierLimit - 1))) }
 
-    /// Crossfade from plan view to edge-on side art during a bowl lip skim.
-    static func quarterPipeProfilePhase(airNorm: CGFloat, bowlClimb: CGFloat) -> CGFloat {
-        func ease(_ t: CGFloat) -> CGFloat {
-            let c = min(1, max(0, t))
-            return c * c * (3 - 2 * c)
-        }
-        let air = ease(airNorm)
-        let climbT = min(1, max(0, (bowlClimb - 0.48) / 0.44))
-        return min(1, max(air, ease(climbT) * 0.72))
-    }
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for the light to run once down a slope's chevrons.
     static let flowPeriod: TimeInterval = 0.9
@@ -462,6 +453,11 @@ final class TrackScene: SKScene {
     @MainActor
     final class Chunk {
         let tarmac = SKShapeNode()
+        let sidewall = SKShapeNode()
+        let footing = SKShapeNode()
+        let facets = SKShapeNode()
+        let reliefShade = SKShapeNode()
+        let reliefLight = SKShapeNode()
         let dashes = SKShapeNode()
         let guideLines = SKShapeNode()
         let laneDividers = SKShapeNode()
@@ -526,7 +522,7 @@ final class TrackScene: SKScene {
         let shadow = SKShapeNode()
 
         var all: [SKShapeNode] {
-            [tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineContours, centreSpineCrest, rutLips, ruts]
+            [sidewall, footing, facets, reliefShade, reliefLight, tarmac, lattice, guideLines, dashes, laneDividers, hairpinMarks, bankMarks, centerBermMound, centerBermGlow, centerBerm, centreSpineMound, centreSpineContours, centreSpineCrest, rutLips, ruts]
                 + slopeBands + bermBands
                 + [bermFoot, bermDrop, bermContours, bermEdge] + bermRamp
                 + [bermMound, hairpinMound, bankMound, bermCrest, bermLip, hairpinLip, bankLip, kerbRed, kerbWhite, halo, core, kickers, teeth, jumps, dents]
@@ -572,7 +568,7 @@ final class TrackScene: SKScene {
         var loose: [SKShapeNode] { [lattice] + bermBands }
 
         init() {
-            ground = Painting(z: 0, [tarmac] + slopeBands)
+            ground = Painting(z: 0, [sidewall, footing, facets, tarmac, reliefShade, reliefLight] + slopeBands)
             lines = Painting(z: 1, [guideLines, laneDividers, dashes, rutLips, ruts, kerbRed, kerbWhite, hairpinMarks, bankMarks,
                                       centreSpineMound, centreSpineContours, centreSpineCrest])
             rails = Painting(z: 3, [bermDrop, bermFoot, bermMound] + bermRamp + [bermContours, hairpinMound, bankMound, centerBermMound, centerBermGlow, centerBerm, halo, core, bermCrest, bermEdge, bermLip, hairpinLip, bankLip, kickers, teeth, jumps, dents])
@@ -582,7 +578,7 @@ final class TrackScene: SKScene {
     @MainActor
     final class Ship {
         let body: SKShapeNode
-        /// Crossfades with `body` during a quarter-pipe lip skim (edge-on).
+        /// Projected vertical faces beneath the deck.
         let bodySide: SKShapeNode
         let glow: SKShapeNode
         /// One plume per nozzle, each with its hot core, from the hull's look.
@@ -602,7 +598,11 @@ final class TrackScene: SKScene {
         /// Which level it is up on, drawn over the roads and ships below it.
         var tier = 0
         var bodyScale: CGFloat = 1
-        var sideBodyScale: CGFloat = 1
+        var flatPath: CGPath?
+        var drawnSlope = SIMD2<Double>.zero
+        var bank = SIMD2<Double>.zero
+        var bankTick: UInt64?
+        var nozzleOrigins: [SIMD2<Double>] = []
         /// How far the plumes' length jumps frame to frame, from the look.
         var flicker: CGFloat = 0.1
         /// Last frame's counter-burn arm, so the frame it is spent flares.
@@ -644,6 +644,7 @@ final class TrackScene: SKScene {
         size: CGSize = CGSize(width: 960, height: 540)
     ) {
         self.track = track
+        self.roadRelief = RoadRelief.profile(track)
         self.configuration = configuration
         self.fieldSize = fieldSize
         super.init(size: size)
@@ -701,6 +702,7 @@ final class TrackScene: SKScene {
     /// track's dents.
     func reset(track: TrackGeometry, configuration: TrackConfiguration, state: TrackState) {
         self.track = track
+        self.roadRelief = RoadRelief.profile(track)
         self.configuration = configuration
         fieldSize = state.cars.count
         isBuilt = false
@@ -744,11 +746,9 @@ final class TrackScene: SKScene {
             let path = hull(forCar: index).spec.outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            ship.bodyScale = radius / extent
-            let sidePath = hull(forCar: index).spec.outline.quarterPipeSideCgPath()
-            let sideBox = sidePath.boundingBoxOfPath
-            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
-            ship.sideBodyScale = radius / sideExtent
+            ship.bodyScale = radius * HullBank.visualScale / extent
+            ship.body.lineWidth = 0.6 / ship.bodyScale
+            ship.bodySide.lineWidth = 0.35 / ship.bodyScale
             shapeFlame(ship, hull: hull(forCar: index))
         }
     }
@@ -847,6 +847,40 @@ final class TrackScene: SKScene {
     }
 
     // MARK: - Frame
+
+    /// Smooth the surface normal in world space. Steering on the wall
+    /// changes pitch and roll together, even when travelling sideways.
+    private func updateBank(_ ship: Ship, outline: @autoclosure () -> HullOutline,
+                            turn: Double, slope: SIMD2<Double>, tick: UInt64) {
+        let elapsed = tick &- (ship.bankTick ?? (tick &+ 1))
+        ship.bankTick = tick
+        if elapsed > 24 {
+            ship.bank = slope
+        } else if elapsed > 0 {
+            let blend = 1 - exp(-Double(elapsed) * configuration.stepDuration / 0.045)
+            ship.bank += (slope - ship.bank) * blend
+        }
+        let flat = simd_length_squared(ship.bank) < 0.0001
+        if flat && ship.drawnSlope == .zero { return }
+        let c = cos(turn), s = sin(turn)
+        let local = flat ? SIMD2<Double>.zero : SIMD2(ship.bank.x * c + ship.bank.y * s,
+                                                       ship.bank.y * c - ship.bank.x * s)
+        if !flat && simd_length_squared(local - ship.drawnSlope) < 0.0001 { return }
+        ship.drawnSlope = local
+        let bank = HullBank(slope: local)
+        ship.bodySide.isHidden = flat
+        if flat {
+            ship.body.path = ship.flatPath
+        } else {
+            let paths = outline().bankedPaths(bank)
+            ship.body.path = paths.deck
+            ship.bodySide.path = paths.walls
+        }
+        for (plume, origin) in zip(ship.flame.children, ship.nozzleOrigins) {
+            let p = bank.project(origin, z: HullBank.nozzleHeight)
+            plume.position = CGPoint(x: p.y * ship.bodyScale, y: -p.x * ship.bodyScale)
+        }
+    }
 
     func render() {
         guard let snapshot else { return }
@@ -1004,14 +1038,22 @@ final class TrackScene: SKScene {
                 ship.airShadow?.zPosition += shift
                 ship.airStem?.zPosition += shift
             }
-            let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
+            let surface = TrackEngine.bowlSurface(of: car, track: track, configuration: configuration)
+            let climb = CGFloat(surface?.height ?? 0)
             let airCap = configuration.shipRadius * TrackEngine.bermLipAirCap
             let airborne = CGFloat(min(airCap, car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
             let airNorm = min(1, airborne / CGFloat(TrackEngine.bermLipAirCap))
-            let profilePhase = Self.quarterPipeProfilePhase(airNorm: airNorm, bowlClimb: climb)
-            ship.body.alpha = hullAlpha * (1 - profilePhase)
-            ship.bodySide.alpha = hullAlpha * profilePhase
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.18 * climb
+            let side = car.bermAirborne?.side ?? surface?.side
+            let outward = track.samples[sample].normal * (side?.sign ?? 0)
+            let faceAngle = 84 * BermQuarterPipe.smoothstep(0.08, 1, Double(climb))
+            let angle = max(faceAngle, 86 * Double(airNorm)) * Double.pi / 180
+            let grade = roadRelief[sample].uphill
+            let slope = grade * (1 - min(1, angle / 1.4)) + outward * angle
+            updateBank(ship, outline: hull(forCar: index).spec.outline, turn: Double(hullTurn),
+                       slope: slope, tick: snapshot.tick)
+            ship.body.alpha = hullAlpha
+            ship.bodySide.alpha = hullAlpha
+            let grow = 1 + 0.08 * CGFloat(track.height[sample])
             if let shadow = ship.airShadow, let stem = ship.airStem {
                 if airNorm > 0.05 {
                     let scale = max(0.4, 1 - 0.45 * airNorm)
@@ -1032,8 +1074,7 @@ final class TrackScene: SKScene {
                 }
             }
             ship.body.setScale(ship.bodyScale * grow)
-            ship.body.xScale *= 1 - 0.7 * profilePhase
-            ship.bodySide.setScale(ship.sideBodyScale * grow)
+            ship.bodySide.setScale(ship.bodyScale * grow)
             // A bolt's tumble reads as a roll: while the hull spins fast
             // (a fresh bolt hit; bumps and whips spin slower), it narrows
             // and widens across its beam twice a turn, as if rolling over.
@@ -1079,7 +1120,7 @@ final class TrackScene: SKScene {
             }
             if squash > 0.01 {
                 let topG = ship.bodyScale * grow
-                let sideG = ship.sideBodyScale * grow
+                let sideG = ship.bodyScale * grow
                 ship.body.xScale = topG * (1 - 0.22 * squash) * rollFactor
                 ship.body.yScale = topG * (1 + 0.16 * squash)
                 ship.bodySide.xScale = sideG * (1 - 0.22 * squash) * rollFactor

@@ -18,6 +18,13 @@ extension TrackScene {
             node.strokeColor = .clear
             node.lineJoin = .round
         }
+        chunk.sidewall.fillColor = SKColor(red: 0.035, green: 0.10, blue: 0.19, alpha: 1)
+        chunk.footing.strokeColor = Self.slopeColor.withAlphaComponent(0.8)
+        chunk.footing.lineWidth = stroke(0.012, atLeast: 0.85)
+        chunk.facets.strokeColor = Self.slopeColor.withAlphaComponent(0.36)
+        chunk.facets.lineWidth = stroke(0.008, atLeast: 0.6)
+        chunk.reliefShade.fillColor = .black.withAlphaComponent(0.28)
+        chunk.reliefLight.fillColor = .white.withAlphaComponent(0.12)
         chunk.tarmac.fillColor = Self.tarmac
         chunk.tarmac.zPosition = 0
 
@@ -401,6 +408,60 @@ extension TrackScene {
         tarmac.addLines(between: span.map { rail(.left, $0) } + span.reversed().map { rail(.right, $0) })
         tarmac.closeSubpath()
         chunk.tarmac.path = tarmac
+        // Keep the road contact plane fixed for gameplay. Extrude the
+        // visible edge down to its footing, in screen space on either layout.
+        let wall = CGMutablePath(), foot = CGMutablePath(), ribs = CGMutablePath()
+        let shade = CGMutablePath(), light = CGMutablePath()
+        let rotation = worldLayer.zRotation
+        let down = CGPoint(x: -sin(rotation), y: -cos(rotation))
+        func depth(_ i: Int, _ side: RailSide) -> CGFloat {
+            let surface = roadRelief[wrap(i)]
+            return CGFloat(side == .left ? surface.left : surface.right) * pointsPerUnit
+        }
+        func lowered(_ p: CGPoint, _ h: CGFloat) -> CGPoint {
+            CGPoint(x: p.x + h * down.x, y: p.y + h * down.y)
+        }
+        for i in start ..< end {
+            let next = wrap(i + 1)
+            let surface = roadRelief[i]
+            let normal = track.samples[i].normal
+            let facing = CGFloat(normal.x) * down.x + CGFloat(normal.y) * down.y
+            for side in RailSide.allCases {
+                let a = depth(i, side), b = depth(next, side)
+                guard max(a, b) > 0.2 else { continue }
+                let p = rail(side, i), q = rail(side, next)
+                let r = lowered(p, a), s = lowered(q, b)
+                if facing * CGFloat(side.sign) > 0 {
+                    wall.addLines(between: [p, q, s, r])
+                    wall.closeSubpath()
+                    foot.move(to: r)
+                    foot.addLine(to: s)
+                    if i.isMultiple(of: 5) {
+                        ribs.move(to: p)
+                        ribs.addLine(to: r)
+                    }
+                }
+                // The higher edge catches light even when its wall faces away.
+                let difference = surface.left - surface.right
+                if abs(difference) > 0.005 {
+                    let strip = difference * side.sign > 0 ? light : shade
+                    let other: RailSide = side == .left ? .right : .left
+                    func inner(_ j: Int, _ p: CGPoint) -> CGPoint {
+                        let edge = rail(other, j)
+                        let width = min(0.38, abs(depth(j, side) - depth(j, other)) / pointsPerUnit)
+                        return CGPoint(x: p.x + (edge.x - p.x) * width, y: p.y + (edge.y - p.y) * width)
+                    }
+                    strip.addLines(between: [p, q, inner(next, q), inner(i, p)])
+                    strip.closeSubpath()
+                }
+            }
+        }
+        chunk.sidewall.path = wall
+        chunk.footing.path = foot
+        chunk.facets.path = ribs
+        chunk.reliefShade.path = shade
+        chunk.reliefLight.path = light
+
 
         if raised {
             // The whole deck's shadow, pushed one way: away from the star

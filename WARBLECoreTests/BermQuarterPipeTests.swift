@@ -196,3 +196,31 @@ final class BermQuarterPipeTests: XCTestCase {
         XCTAssertGreaterThan(simd_dot(car.velocity - before, sample.normal), 1e-6)
     }
 }
+
+extension BermQuarterPipeTests {
+    func testAirborneFlagsSurviveKeyframesAndDeltas() throws {
+        let race = TrackEngine(track: TrackCatalog.track(id: "oval"), configuration: TrackConfiguration(), laps: 1)
+        var field = race.state
+        let keyframe = RaceSnapshot(field)
+        for side in RailSide.allCases {
+            for speed in [-1.22, -0.013, 0.0, 0.017, 1.23] {
+                field.tick += 1
+                field.cars[0].forkBranch = 1
+                field.cars[0].grind.active = true
+                field.cars[0].grind.balanced = true
+                field.cars[0].bermAirborne = BermAirborne(side: side, height: 0.15237, verticalSpeed: speed, faceIndex: 0)
+                let snapshot = RaceSnapshot(field)
+                let delta = try XCTUnwrap(SnapshotDelta(from: snapshot, base: keyframe))
+                for packet in [snapshot, try XCTUnwrap(delta.applied(to: keyframe))] {
+                    let guest = packet.state(deformation: field.deformation).player
+                    XCTAssertEqual(guest.forkBranch, 1)
+                    XCTAssertTrue(guest.grind.active && guest.grind.balanced)
+                    let air = try XCTUnwrap(guest.bermAirborne)
+                    XCTAssertEqual(air.side, side)
+                    XCTAssertEqual(air.height, 0.15237, accuracy: 0.000001)
+                    XCTAssertEqual(air.verticalSpeed, speed, accuracy: 0.00001)
+                }
+            }
+        }
+    }
+}
