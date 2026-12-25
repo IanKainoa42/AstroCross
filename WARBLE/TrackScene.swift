@@ -321,6 +321,17 @@ final class TrackScene: SKScene {
     }
     /// How far up the draw order a level sits: `deckLift` per tier.
     static func lift(_ tier: Int) -> CGFloat { deckLift * CGFloat(max(0, min(tier, TrackGeometry.tierLimit - 1))) }
+
+    /// Crossfade from plan view to edge-on side art during a bowl lip skim.
+    static func quarterPipeProfilePhase(airNorm: CGFloat, bowlClimb: CGFloat) -> CGFloat {
+        func ease(_ t: CGFloat) -> CGFloat {
+            let c = min(1, max(0, t))
+            return c * c * (3 - 2 * c)
+        }
+        let air = ease(airNorm)
+        let climbT = min(1, max(0, (bowlClimb - 0.48) / 0.44))
+        return min(1, max(air, ease(climbT) * 0.72))
+    }
     static var deckLatticeColor: SKColor { FeatureInk.bridge }
     /// Seconds for the light to run once down a slope's chevrons.
     static let flowPeriod: TimeInterval = 0.9
@@ -567,6 +578,8 @@ final class TrackScene: SKScene {
     @MainActor
     final class Ship {
         let body: SKShapeNode
+        /// Crossfades with `body` during a quarter-pipe lip skim (edge-on).
+        let bodySide: SKShapeNode
         let glow: SKShapeNode
         /// One plume per nozzle, each with its hot core, from the hull's look.
         let flame: SKNode
@@ -585,6 +598,7 @@ final class TrackScene: SKScene {
         /// Which level it is up on, drawn over the roads and ships below it.
         var tier = 0
         var bodyScale: CGFloat = 1
+        var sideBodyScale: CGFloat = 1
         /// How far the plumes' length jumps frame to frame, from the look.
         var flicker: CGFloat = 0.1
         /// Last frame's counter-burn arm, so the frame it is spent flares.
@@ -600,6 +614,7 @@ final class TrackScene: SKScene {
 
         init(
             body: SKShapeNode,
+            bodySide: SKShapeNode,
             glow: SKShapeNode,
             flame: SKNode,
             retro: SKShapeNode,
@@ -609,6 +624,7 @@ final class TrackScene: SKScene {
         ) {
             self.tag = tag
             self.body = body
+            self.bodySide = bodySide
             self.glow = glow
             self.flame = flame
             self.retro = retro
@@ -725,6 +741,10 @@ final class TrackScene: SKScene {
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             ship.bodyScale = radius / extent
+            let sidePath = hull(forCar: index).spec.outline.quarterPipeSideCgPath()
+            let sideBox = sidePath.boundingBoxOfPath
+            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
+            ship.sideBodyScale = radius / sideExtent
             shapeFlame(ship, hull: hull(forCar: index))
         }
     }
@@ -885,7 +905,7 @@ final class TrackScene: SKScene {
                 let ground = car.position - outward * (air.height * 0.22)
                 groundPosition = point(ground)
                 let capNorm = CGFloat(lipH / max(1e-6, configuration.shipRadius * TrackEngine.bermLipAirCap))
-                let lift = radius * min(1, capNorm) * (0.72 + 0.28 * capNorm)
+                let lift = radius * min(1, capNorm) * 0.42
                 drawPosition = CGPoint(x: groundPosition.x, y: groundPosition.y + lift)
             }
             if ship.bermLipWas > configuration.shipRadius * 0.04, lipH <= 0 {
@@ -893,8 +913,11 @@ final class TrackScene: SKScene {
             }
             ship.bermLipWas = lipH
             ship.body.position = drawPosition
+            ship.bodySide.position = drawPosition
             // Hull outlines point up; the engine's heading points right.
-            ship.body.zRotation = heading - .pi / 2
+            let hullTurn = heading - .pi / 2 + CGFloat(car.grind.tilt) * 0.42
+            ship.body.zRotation = hullTurn
+            ship.bodySide.zRotation = hullTurn
             ship.glow.position = drawPosition
             ship.ring?.position = drawPosition
             ship.flame.position = drawPosition
@@ -924,7 +947,7 @@ final class TrackScene: SKScene {
             let flameStretchY = 1 + 0.35 * CGFloat(flare)
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
-            ship.body.alpha = car.wrecked ? 0.3 : 1
+            let hullAlpha = car.wrecked ? CGFloat(0.3) : 1
             ship.glow.alpha = car.wrecked ? 0 : 1
             ship.ring?.alpha = car.wrecked ? 0 : 1
             if car.thrusting {
@@ -973,18 +996,18 @@ final class TrackScene: SKScene {
             if tier != ship.tier {
                 let shift = Self.lift(tier) - Self.lift(ship.tier)
                 ship.tier = tier
-                for node in [ship.body, ship.glow, ship.flame, ship.retro, ship.velocityLine] + (ship.ring.map { [$0] } ?? []) {
+                for node in [ship.body, ship.bodySide, ship.glow, ship.flame, ship.retro, ship.velocityLine] + (ship.ring.map { [$0] } ?? []) {
                     node.zPosition += shift
                 }
             }
-            // Riding the bowl adds a little size; a lip launch grows with
-            // height so a tall skim reads closer (fake depth, not sim).
             let climb = CGFloat(TrackEngine.bowlHeight(of: car, track: track, configuration: configuration))
             let airCap = configuration.shipRadius * TrackEngine.bermLipAirCap
             let airborne = CGFloat(min(airCap, car.bermAirborne?.height ?? 0) / max(0.01, configuration.shipRadius))
             let airNorm = min(1, airborne / CGFloat(TrackEngine.bermLipAirCap))
-            let launchH = airNorm * airNorm
-            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.2 * climb + 0.08 * airNorm + 0.48 * launchH
+            let profilePhase = Self.quarterPipeProfilePhase(airNorm: airNorm, bowlClimb: climb)
+            ship.body.alpha = hullAlpha * (1 - profilePhase)
+            ship.bodySide.alpha = hullAlpha * profilePhase
+            let grow = 1 + 0.2 * CGFloat(track.height[sample]) + 0.18 * climb
             if let shadow = ship.airShadow, let stem = ship.airStem {
                 if airNorm > 0.05 {
                     let scale = max(0.4, 1 - 0.45 * airNorm)
@@ -1003,18 +1026,17 @@ final class TrackScene: SKScene {
                     stem.isHidden = true
                 }
             }
-            // Grind tilt rocks the hull on the pipe; it must stack on the
-            // ship's heading, not replace it (replacing it locked the sprite
-            // while torque still turned the sim).
-            ship.body.zRotation = heading - .pi / 2 + CGFloat(car.grind.tilt) * 0.42
             ship.body.setScale(ship.bodyScale * grow)
+            ship.bodySide.setScale(ship.sideBodyScale * grow)
             // A bolt's tumble reads as a roll: while the hull spins fast
             // (a fresh bolt hit; bumps and whips spin slower), it narrows
             // and widens across its beam twice a turn, as if rolling over.
             let rollSpin = abs(car.spin)
+            var rollFactor: CGFloat = 1
             if rollSpin > 12, !car.wrecked {
-                let roll = 0.45 + 0.55 * abs(cos(heading * 2))
-                ship.body.xScale = ship.body.xScale * CGFloat(roll)
+                rollFactor = 0.45 + 0.55 * abs(cos(heading * 2))
+                ship.body.xScale = ship.body.xScale * rollFactor
+                ship.bodySide.xScale = ship.bodySide.xScale * rollFactor
             }
             // Loading into a berm's soft top squashes the hull: flatter and
             // wider while it sinks in, back to shape as it springs out.
@@ -1044,8 +1066,12 @@ final class TrackScene: SKScene {
                 }
             }
             if squash > 0.01 {
-                ship.body.xScale = ship.bodyScale * grow * (1 - 0.22 * squash)
-                ship.body.yScale = ship.bodyScale * grow * (1 + 0.16 * squash)
+                let topG = ship.bodyScale * grow
+                let sideG = ship.sideBodyScale * grow
+                ship.body.xScale = topG * (1 - 0.22 * squash) * rollFactor
+                ship.body.yScale = topG * (1 + 0.16 * squash)
+                ship.bodySide.xScale = sideG * (1 - 0.22 * squash) * rollFactor
+                ship.bodySide.yScale = sideG * (1 + 0.16 * squash)
             }
             ship.glow.setScale(grow)
             ship.ring?.setScale(grow)

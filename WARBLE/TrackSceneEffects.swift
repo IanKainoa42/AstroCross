@@ -11,12 +11,17 @@ extension TrackScene {
         for car in 0 ..< fieldSize {
             let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
             let tint = ShipPalette.sk(hostCar)
-            let path = hull(forCar: car).spec.outline.cgPath
+            let outline = hull(forCar: car).spec.outline
+            let path = outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             // Drawn exactly as big as it collides: the hull's furthest point
             // (nose or tail) sits on the collision circle, player included.
             let scale = radius / extent
+            let sidePath = outline.quarterPipeSideCgPath()
+            let sideBox = sidePath.boundingBoxOfPath
+            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
+            let sideScale = radius / sideExtent
 
             let body = SKShapeNode(path: path)
             body.setScale(scale)
@@ -24,6 +29,14 @@ extension TrackScene {
             body.fillColor = tint.withAlphaComponent(0.95)
             body.strokeColor = .white
             body.zPosition = 3
+
+            let bodySide = SKShapeNode(path: sidePath)
+            bodySide.setScale(sideScale)
+            bodySide.lineWidth = 0.6 / sideScale
+            bodySide.fillColor = tint.withAlphaComponent(0.95)
+            bodySide.strokeColor = .white
+            bodySide.zPosition = 3.01
+            bodySide.alpha = 0
 
             let glow = SKShapeNode(circleOfRadius: radius * (car == 0 ? 1.8 : 1.5))
             glow.fillColor = tint.withAlphaComponent(car == 0 ? 0.22 : 0.12)
@@ -85,17 +98,18 @@ extension TrackScene {
             velocityLine.isHidden = true
             actorLayer.addChild(velocityLine)
             
-            for node in [glow, flame, retro, body] + (ring.map { [$0] } ?? []) {
+            for node in [glow, flame, retro, body, bodySide] + (ring.map { [$0] } ?? []) {
                 actorLayer.addChild(node)
             }
             // Rivals sit under the pilot, so the pilot's hull is never lost in a pack.
             let lift = CGFloat(fieldSize - car) * 0.01
-            for node in [glow, flame, retro, body, velocityLine] { node.zPosition += lift }
+            for node in [glow, flame, retro, body, bodySide, velocityLine] { node.zPosition += lift }
             let ship = Ship(
-                body: body, glow: glow, flame: flame, retro: retro,
+                body: body, bodySide: bodySide, glow: glow, flame: flame, retro: retro,
                 ring: ring, tag: tag, velocityLine: velocityLine
             )
             ship.bodyScale = scale
+            ship.sideBodyScale = sideScale
             shapeFlame(ship, hull: hull(forCar: car))
             let shadow = SKShapeNode(ellipseOf: CGSize(width: radius * 2.1, height: radius * 1.0))
             shadow.fillColor = .black.withAlphaComponent(0.34)
@@ -143,13 +157,20 @@ extension TrackScene {
         guard isBuilt else { return }
         let radius = CGFloat(configuration.shipRadius) * pointsPerUnit
         for (car, ship) in ships.enumerated() {
-            let path = hull(forCar: car).spec.outline.cgPath
+            let outline = hull(forCar: car).spec.outline
+            let path = outline.cgPath
+            let sidePath = outline.quarterPipeSideCgPath()
             guard ship.body.path != path else { continue }
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             ship.body.path = path
             ship.bodyScale = radius / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
+            let sideBox = sidePath.boundingBoxOfPath
+            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
+            ship.bodySide.path = sidePath
+            ship.sideBodyScale = radius / sideExtent
+            ship.bodySide.lineWidth = 0.6 / ship.sideBodyScale
             shapeFlame(ship, hull: hull(forCar: car))
         }
     }

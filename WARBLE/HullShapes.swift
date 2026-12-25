@@ -3,6 +3,40 @@ import CoreGraphics
 import SwiftUI
 
 extension HullOutline {
+    /// Edge-on view for a quarter-pipe skim: length stays on +y (the nose),
+    /// beam collapses to thickness so the pilot reads crest height without
+    /// rotating the sprite.
+    func quarterPipeSideCgPath(samples: Int = 32) -> CGPath {
+        guard silhouette.count >= 3 else { return cgPath }
+        let ys = silhouette.map(\.y)
+        guard let minY = ys.min(), let maxY = ys.max(), maxY - minY > 1e-6 else { return cgPath }
+        let span = maxY - minY
+        func thickness(at y: Double) -> Double {
+            let band = span * 0.05
+            let near = silhouette.filter { abs($0.y - y) <= band }
+            let pool = near.isEmpty ? silhouette : near
+            return pool.map { abs($0.x) }.max() ?? 0
+        }
+        let path = CGMutablePath()
+        let steps = max(8, samples)
+        for i in 0 ... steps {
+            let t = Double(i) / Double(steps)
+            let y = minY + span * t
+            let w = thickness(at: y)
+            let point = CGPoint(x: w, y: y)
+            if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        path.addLine(to: CGPoint(x: 0, y: maxY))
+        for i in (0 ... steps).reversed() {
+            let t = Double(i) / Double(steps)
+            let y = minY + span * t
+            let w = thickness(at: y)
+            path.addLine(to: CGPoint(x: -w, y: y))
+        }
+        path.closeSubpath()
+        return path
+    }
+
     /// Ship-frame path (+y is the nose), for SpriteKit. Details are appended as
     /// extra subpaths so one `SKShapeNode` strokes hull and canopy together.
     var cgPath: CGPath {

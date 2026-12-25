@@ -158,9 +158,10 @@ extension TrackEngine {
         var bermCap = car.speed
         updateForkBranch(&car, track: track)
         if var air = car.bermAirborne {
-            stepBermAirborne(&car, air: &air, configuration: configuration)
+            stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
             car.bermAirborne = air.height > 1e-4 ? air : nil
         }
+        let lipSkim = car.bermAirborne != nil
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
@@ -170,7 +171,7 @@ extension TrackEngine {
         let jump = track.jumpZone(side, at: placement.sampleIndex)
         // A wide face reaches past the centreline (bermBowlWidth over 1):
         // the face a ship rides is whichever side's reaches it highest.
-        if car.bermAirborne == nil, jump == .clear,
+        if !lipSkim, jump == .clear,
            let riding = ridingBowl(offset: placement.offset, index: placement.sampleIndex, track: track, configuration: configuration, width: { track.halfWidth($0, at: placement, deformation: deformation) }) {
             _ = bowl(&car, side: riding.side, placement: placement, width: riding.width, limit: riding.limit, reach: riding.reach, track: track, configuration: configuration)
         }
@@ -178,6 +179,7 @@ extension TrackEngine {
         // The bowl hands back on the way down what it took on the way up:
         // the berm's cap must not take that back.
         bermCap = max(bermCap, car.speed)
+        if !lipSkim {
         if !bowled {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
@@ -226,6 +228,8 @@ extension TrackEngine {
         } else {
             car.railContact = false
         }
+        }
+        if lipSkim { car.railContact = false }
         if car.strikeCooldown > 0 { car.strikeCooldown -= 1 }
 
         // Islands are solid: round one, or bounce off it.
@@ -321,7 +325,7 @@ extension TrackEngine {
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
-        if let pull = railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) {
+        if !lipSkim, let pull = railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) {
             let speed = car.speed
             car.velocity += pull
             let kept = simd_length(car.velocity)
@@ -461,7 +465,7 @@ extension TrackEngine {
             car.finishSeconds = elapsed
             finished = true
         }
-        if track.berm(side, at: placement.sampleIndex) > 0, car.speed > bermCap {
+        if !lipSkim, track.berm(side, at: placement.sampleIndex) > 0, car.speed > bermCap {
             car.velocity *= bermCap / car.speed
         }
         selfRepair(&car, configuration: configuration)
@@ -512,7 +516,7 @@ extension TrackEngine {
     /// The Hold slider's top (`1.5` = the old widest half-ship deck).
     public static let bermDeckMaxHold = 4.5
     /// Quarter-pipe lip hop: a short skim off the deck, not a motocross launch.
-    public static let bermLipAirCap = 0.28
+    public static let bermLipAirCap = 0.32
 
     /// A berm's flat top deck width at a sample, in track units of
     /// ship-centre travel in from `limit`: 0 at Hold 0; Hold 1.5 unchanged
@@ -804,7 +808,7 @@ extension TrackEngine {
             let onWall = height > 1 + wallShare * 0.85
             let railward = side.sign * placement.offset
             let atRail = railward >= limit - max(0.04, configuration.shipRadius * 0.12)
-            let atCrest = height >= 0.88 && (onDeck || atRail)
+            let atCrest = height >= 0.80 && (onDeck || atRail)
             let launchHeight = onWall ? 1 + wallShare : 1
             let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: launchHeight, depth: face.depth, exponent: exponent, wallShare: wallShare)
             let outwardKinetic = 0.5 * outwardSpeed * outwardSpeed
@@ -813,14 +817,16 @@ extension TrackEngine {
             // around the corner carries mostly along-road speed (Ian 2026-12-24:
             // "can't jump" — outward-only gate never fired in play).
             let wallLaunch = onWall && outwardKinetic > work * 0.8
-            let crestLaunch = atCrest && speedKinetic > work * 0.52
+            let crestLaunch = atCrest && speedKinetic > work * 0.38
             if wallLaunch || crestLaunch {
                 let cap = configuration.shipRadius * bermLipAirCap
                 let raw = max(1e-6, (max(1, height) - 1) * face.depth)
-                let airHeight = min(cap, max(raw, crestLaunch ? cap * 0.55 : raw))
+                let airHeight = min(cap, max(raw, crestLaunch ? cap * 0.62 : raw))
+                let gravity = 9.8 * bermLipGravity
+                let ballistic = (2 * gravity * max(airHeight, cap * 0.35)).squareRoot()
                 let vertical = min(
-                    cap * 2.8,
-                    max(outwardSpeed * 0.44, car.speed * 0.2)
+                    cap * 5.5,
+                    max(ballistic, outwardSpeed * 0.72, car.speed * 0.38)
                 )
                 car.bermAirborne = BermAirborne(side: side, height: airHeight, verticalSpeed: vertical, faceIndex: placement.sampleIndex)
             }
@@ -1202,10 +1208,19 @@ extension TrackEngine {
         }
     }
 
-    static func stepBermAirborne(_ car: inout CarState, air: inout BermAirborne, configuration: TrackConfiguration) {
+    /// Lip skim gravity scale (world units); pairs with ballistic launch speed.
+    static let bermLipGravity = 0.11
+
+    static func stepBermAirborne(
+        _ car: inout CarState,
+        air: inout BermAirborne,
+        track: TrackGeometry,
+        configuration: TrackConfiguration
+    ) {
         let dt = configuration.stepDuration
         let cap = configuration.shipRadius * bermLipAirCap
-        air.verticalSpeed -= 9.8 * dt * 0.16
+        let gravity = 9.8 * bermLipGravity
+        air.verticalSpeed -= gravity * dt
         air.height += air.verticalSpeed * dt
         if air.height <= 0 {
             air.height = 0
@@ -1213,8 +1228,12 @@ extension TrackEngine {
             return
         }
         air.height = min(cap, air.height)
-        let outward = car.position + SIMD2(cos(car.heading + .pi / 2), sin(car.heading + .pi / 2)) * (air.side.sign * air.height * 0.22)
-        car.position += (outward - car.position) * min(1, dt * 4)
+        let index = min(max(0, air.faceIndex), track.samples.count - 1)
+        let sample = track.samples[index]
+        let outward = sample.normal * (-air.side.sign)
+        let along = sample.tangent * (car.speed * dt)
+        let peel = outward * (air.height * 0.62)
+        car.position += along + peel * min(1, dt * 16)
     }
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {
