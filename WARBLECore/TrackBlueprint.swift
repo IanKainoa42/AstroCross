@@ -590,11 +590,24 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var split: Spot
         public var join: Spot
         public var alternate: [Piece]
+        /// Lateral offset of the bypass beside the main road at the split.
+        public var separation: Double
 
-        public init(split: Spot, join: Spot, alternate: [Piece]) {
+        public init(split: Spot, join: Spot, alternate: [Piece], separation: Double = 0.32) {
             self.split = split
             self.join = join
             self.alternate = alternate
+            self.separation = separation
+        }
+
+        enum CodingKeys: String, CodingKey { case split, join, alternate, separation }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            split = try container.decode(Spot.self, forKey: .split)
+            join = try container.decode(Spot.self, forKey: .join)
+            alternate = try container.decode([Piece].self, forKey: .alternate)
+            separation = try container.decodeIfPresent(Double.self, forKey: .separation) ?? 0.32
         }
     }
 

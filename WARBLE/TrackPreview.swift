@@ -99,6 +99,15 @@ struct TrackOutlineView: View {
                 spine.addLines(block.spine.map { fit.map($0) })
                 context.stroke(spine, with: .color(Color(red: 0.78, green: 0.74, blue: 0.68)), style: StrokeStyle(lineWidth: max(2, CGFloat(block.radius * 2 * fit.scale)), lineCap: .round, lineJoin: .round))
             }
+            for index in track.blueprint.islands.indices where track.blueprint.islands[index].isSpine {
+                guard let poly = track.centreSpinePolyline(islandIndex: index), poly.points.count >= 2 else { continue }
+                var path = Path()
+                path.addLines(poly.points.map { fit.map($0) })
+                let face = max(2, CGFloat(poly.grindHalf * 2.8 * fit.scale))
+                let grind = max(1, CGFloat(poly.grindHalf * 0.55 * fit.scale))
+                context.stroke(path, with: .color(Color(red: 0.45, green: 1.0, blue: 0.75).opacity(0.85)), style: StrokeStyle(lineWidth: face, lineCap: .round, lineJoin: .round))
+                context.stroke(path, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: grind, lineCap: .round, lineJoin: .round))
+            }
 
             var start = Path()
             start.move(to: fit.map(line.0))

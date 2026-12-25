@@ -20,8 +20,13 @@ extension TrackGeometry {
             let splitIndex = samples.firstIndex { $0.arcLength >= splitArc } ?? 0
             let start = samples[splitIndex]
             let heading = atan2(start.tangent.y, start.tangent.x)
-            let open = layOpen(fork.alternate, from: start.point, heading: heading)
+            var open = layOpen(fork.alternate, from: start.point, heading: heading)
             guard open.count >= 2 else { continue }
+            let aside = fork.separation
+            if abs(aside) > 1e-6 {
+                let normal = SIMD2(-start.tangent.y, start.tangent.x)
+                open = open.map { $0 + normal * aside }
+            }
             var branch: [Sample] = []
             var branchSegments: [Double] = []
             var arc = 0.0

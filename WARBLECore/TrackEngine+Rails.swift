@@ -415,11 +415,17 @@ extension TrackEngine {
         }
 
         // The inside (cyan) berm is a rut down its line: see `rut`.
-        if !car.railContact, let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
+        if let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
             // Its rut is as wide as the road it was laid on, not the rail
             // beside it, so bunker teeth never pinch it.
             let laidWidth = track.lineWidth.indices.contains(placement.sampleIndex) ? track.lineWidth[placement.sampleIndex] : halfWidth
-            rut(&car, lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track, configuration: configuration)
+            let reach = insideBermReach(lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track)
+            let inGroove = abs(placement.offset - lane.offset) < reach * 0.92
+            // A light outer-rail scrape must not mute the groove when the ship
+            // is actually on the inside line (Ian 2026-12-24).
+            if !car.railContact || inGroove {
+                rut(&car, lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track, configuration: configuration)
+            }
         }
 
         // Laps off the distance actually flown, wrapped short, so drifting
@@ -783,13 +789,32 @@ extension TrackEngine {
         // On the flat top deck the face is level: no pull down, no squish,
         // so a ship that crests the curve rides flat into the corner
         // against the rail. The curve meets the deck at full lip grade.
-        if face.deck > 0, side.sign * placement.offset >= limit - face.deck { return true }
         let wallShare = TrackQuarterPipePhysics.verticalWallShare(slopeScale: face.slope / max(configuration.bermBowlSlope, 1e-9), curveExponent: curve(configuration))
-        let rawHeight = TrackQuarterPipePhysics.normalizedHeight(offset: placement.offset, sideSign: side.sign, foot: face.foot, depth: face.depth, wallShare: wallShare)
-        let height = rawHeight
-        guard height > 0 else { return true }
+        let height = TrackQuarterPipePhysics.normalizedHeight(offset: placement.offset, sideSign: side.sign, foot: face.foot, depth: face.depth, wallShare: wallShare)
+        let onDeck = face.deck > 0 && side.sign * placement.offset >= limit - face.deck
         let lip = lipPull(face, configuration: configuration)
         let down = placement.normal * -side.sign
+        // Past the lip, carry launches up. Check before the deck skip: on a
+        // Hold deck, height past 1 lives on the flat top out to the rail.
+        if height > 0, car.bermAirborne == nil {
+            let outwardSpeed = max(0, simd_dot(car.velocity, -down))
+            let exponent = curve(configuration)
+            let onWall = height > 1 + wallShare * 0.85
+            let railward = side.sign * placement.offset
+            let atRail = railward >= limit - max(0.04, configuration.shipRadius * 0.12)
+            let atCrest = height >= 0.92 && (onDeck || atRail)
+            let launchHeight = onWall ? 1 + wallShare : 1
+            let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: launchHeight, depth: face.depth, exponent: exponent, wallShare: wallShare)
+            let kinetic = 0.5 * outwardSpeed * outwardSpeed
+            if kinetic > work * 0.72, onWall || atCrest {
+                let airHeight = max(1e-6, (max(1, height) - 1) * face.depth)
+                car.bermAirborne = BermAirborne(side: side, height: airHeight, verticalSpeed: outwardSpeed * 0.62, faceIndex: placement.sampleIndex)
+            }
+        }
+        // Only the flat deck is level: still climbing the transition under a
+        // Hold deck needs the face pull (Ian 2026-12-24: "can't quarter pipe").
+        if onDeck, height >= 1 - 1e-6 { return true }
+        guard height > 0 else { return true }
         // A ship already coming back down gets only the rebound's share of
         // the push (bermBowlReturn): the drop must not hand back more than
         // the climb took.
@@ -814,15 +839,6 @@ extension TrackEngine {
             let work = pump * push * simd_dot(before, down)
             let pumped = (along * along + 2 * work).squareRoot()
             car.velocity += placement.tangent * ((along >= 0 ? pumped : -pumped) - along)
-        }
-        // Past the lip, carry launches up and returns along the same face.
-        if height > 1 + wallShare * 0.85 {
-            let outwardSpeed = max(0, simd_dot(car.velocity, -down))
-            let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: 1 + wallShare, depth: face.depth, exponent: curve(configuration), wallShare: wallShare)
-            let kinetic = 0.5 * outwardSpeed * outwardSpeed
-            if kinetic > work * 0.9 {
-                car.bermAirborne = BermAirborne(side: side, height: (height - 1) * face.depth, verticalSpeed: outwardSpeed * 0.55, faceIndex: placement.sampleIndex)
-            }
         }
         let speed = simd_length(before)
         if speed > 0.05 {
@@ -897,6 +913,15 @@ extension TrackEngine {
     static let insideBermPinch = 1.3
     static let insideBermCapPinch = 0.05
 
+    static func insideBermReach(
+        lane: (lane: Int, strength: Double, offset: Double),
+        placement: TrackGeometry.Placement,
+        halfWidth: Double,
+        track: TrackGeometry
+    ) -> Double {
+        0.35 * halfWidth * min(2.5, max(0.2, track.insideLanes[lane.lane].thickness(at: placement.sampleIndex)))
+    }
+
     static func rut(
         _ car: inout CarState,
         lane: (lane: Int, strength: Double, offset: Double),
@@ -908,7 +933,7 @@ extension TrackEngine {
         let cb = min(1, lane.strength)
         guard cb > 0.05, !car.wrecked else { return }
         let dt = configuration.stepDuration
-        let reach = 0.35 * halfWidth * min(2.5, max(0.2, track.insideLanes[lane.lane].thickness(at: placement.sampleIndex)))
+        let reach = insideBermReach(lane: lane, placement: placement, halfWidth: halfWidth, track: track)
         let across = placement.offset - lane.offset
         guard abs(across) < reach else { return }
         let speed = car.speed
@@ -1193,9 +1218,14 @@ extension TrackEngine {
         let index = placement.sampleIndex
         guard track.spineFace.indices.contains(index), track.spineFace[index] > 0.01 else { return }
         let face = track.spineFace[index]
-        let toward = placement.normal * (placement.offset >= 0 ? -1.0 : 1.0)
-        if abs(placement.offset) > 0.02 {
-            car.velocity += toward * (face * configuration.bermBowlSlope * 0.35 * configuration.stepDuration)
+        let spineAcross = track.spineOffset.indices.contains(index) ? track.spineOffset[index] : 0
+        let lateral = abs(placement.offset - spineAcross)
+        let reach = max(track.spineReach[index], track.spineGrind[index])
+        guard lateral < reach else { return }
+        let toward = placement.normal * (placement.offset >= spineAcross ? -1.0 : 1.0)
+        let lateralT = 1 - TrackGeometry.smoothstep(track.spineGrind[index], reach, lateral)
+        if lateralT > 0.02 {
+            car.velocity += toward * (face * lateralT * configuration.bermBowlSlope * 0.35 * configuration.stepDuration)
         }
         let grindHalf = track.spineGrind[index]
         let onGrind = abs(placement.offset) < grindHalf
