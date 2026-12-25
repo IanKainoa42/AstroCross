@@ -28,7 +28,7 @@ public struct SnapshotDelta: Codable, Equatable, Sendable {
         256, 256,
         1, 1, 1,
         4096, 4096, 4096, 256,
-        1, 4096, 1,
+        1, 4096, 1, 65536,
     ]
 
     init(

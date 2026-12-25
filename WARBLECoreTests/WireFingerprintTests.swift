@@ -156,6 +156,8 @@ import simd
         126: lipSkimRailSnapFingerprint,
         // 127: quarter-pipe arc height-only; screen-up lift; coping snap.
         127: lipSkimArcFingerprint,
+        // 128: preserve guest flight through apex and landing (wire 98).
+        128: "5abfe59e9151252f",
     ]
 
     #if DEBUG
