@@ -25,6 +25,8 @@ struct TrackView: View {
     @AppStorage("leftHanded") private var leftHanded = false
     /// Dragging the pads about (`TouchControls`), from the pause card.
     @AppStorage("arrangePads") private var arrangingPads = false
+    /// The real 3D race view (phase 1, off by default).
+    @AppStorage("warble.view3D") private var view3D = false
     @Environment(\.scenePhase) private var scenePhase
     /// Spectating: the ship the camera is on, and whether a drag took it off.
     @State private var watched = 0
@@ -54,7 +56,7 @@ struct TrackView: View {
         self.backToBuilder = backToBuilder
         self.exit = exit
         // The warm-up is one race over and over, never a series.
-        var snapshot = tuning.snapshot
+        var snapshot = online == nil ? tuning.soloSnapshot : tuning.snapshot
         if warmup != nil { snapshot.races = 1 }
         _session = State(initialValue: TrackSession(tuning: snapshot, online: online))
     }
@@ -65,6 +67,11 @@ struct TrackView: View {
                 RaceSpriteView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
+                if view3D {
+                    Race3DView(scene: session.scene, onlineFrameRate: session.onlineFrameRate)
+                        .ignoresSafeArea()
+                        .accessibilityHidden(true)
+                }
                 if session.loadCoverUp {
                     LoadingTrackCover()
                 }
@@ -77,7 +84,7 @@ struct TrackView: View {
                         pause: { if !session.isPaused { session.togglePause() } },
                         // A test drive restarts in one tap: same track,
                         // fresh grid, rails straight again.
-                        reRace: backToBuilder != nil ? { session.apply(tuning.snapshot) } : nil,
+                        reRace: backToBuilder != nil ? { session.apply(tuning.soloSnapshot) } : nil,
                         leave: { showLeaveConfirmation = true }
                     )
                     .overlay(alignment: .top) {
@@ -238,7 +245,7 @@ struct TrackView: View {
                     RacePauseOverlay(
                         tuning: tuning,
                         resume: applyAndResume,
-                        restart: { session.apply(tuning.snapshot) },
+                        restart: { session.apply(tuning.soloSnapshot) },
                         arrangePads: { arrangingPads = true },
                         builder: backToBuilder.map { _ in toBuilder },
                         leave: { showLeaveConfirmation = true }
@@ -497,10 +504,10 @@ struct TrackView: View {
 
     /// Untouched sliders just resume; changing physics updates live; changing track or grid restarts.
     private func applyAndResume() {
-        if tuning.snapshot == session.tuning {
+        if tuning.soloSnapshot == session.tuning {
             session.resume()
         } else {
-            session.updateLiveTuning(tuning.snapshot)
+            session.updateLiveTuning(tuning.soloSnapshot)
         }
     }
 }

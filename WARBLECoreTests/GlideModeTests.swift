@@ -161,3 +161,45 @@ import simd
         #expect(glide.ropeSafeSeconds > classic.ropeSafeSeconds)
     }
 }
+
+@Suite struct IceSurfaceTests {
+    @MainActor @Test func sidewaysCoastAndOnlineIsolation() throws {
+        let domain = UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        let store = TrackTuningStore(defaults: prefs)
+        let stock = store.snapshot
+        let config = store.soloSnapshot.configuration
+        #expect(config.dragRate == 0 && config.driftGrip == 0 && config.carveScrub == 0)
+        var car = CarState(position: .zero, heading: .pi / 2, velocity: SIMD2(3, 0), sampleIndex: 0)
+        for _ in 0..<240 {
+            car = TrackEngine.fly(car, control: .idle(tick: 0), configuration: config)
+        }
+        #expect(car.velocity == SIMD2(3, 0))
+        #expect(store.snapshot == stock)
+        store.iceSlide = false
+        #expect(store.soloSnapshot == stock)
+    }
+
+    @Test func downhillSideIsLower() throws {
+        var blueprint = try #require(TrackCatalog.builtInBlueprints.first { $0.id == "oval" })
+        blueprint.slopes = [.init(side: .left, from: .init(piece: 0, along: 0.1),
+                                  to: .init(piece: 0, along: 0.9), depth: 1, angle: 90)]
+        let track = TrackGeometry(blueprint: blueprint)
+        let relief = RoadRelief.profile(track)
+        let i = try #require(track.samples.indices.first { track.slope(at: $0) > 0.5 })
+        #expect(relief[i].right > relief[i].left)
+        #expect(simd_dot(relief[i].uphill, track.samples[i].normal) < 0)
+        #expect(relief.count == track.samples.count)
+    }
+
+    @Test func undersideStaysOnPlaneAtFullBank() {
+        let bank = HullBank(slope: SIMD2(Double.pi / 2, 0))
+        for spec in HullCatalog.all {
+            for p in spec.outline.silhouette {
+                #expect(abs(bank.project(p, z: HullBank.clearance).x + HullBank.clearance) < 1e-8)
+                #expect(HullBank.deckHeight(p) > HullBank.clearance)
+            }
+        }
+    }
+}

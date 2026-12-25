@@ -557,6 +557,25 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 @Observable
 public final class TrackTuningStore {
     @ObservationIgnored private let defaults: UserDefaults
+    public var iceSlide: Bool { didSet { defaults.set(iceSlide, forKey: "warble.iceSlide") } }
+
+    /// A solo overlay. The multiplayer host always sends the unmodified tuning.
+    public var soloSnapshot: TrackTuningSnapshot {
+        var race = snapshot
+        guard iceSlide else { return race }
+        // Glide caps thrust without slowing a coasting ship.
+        if race.glideMode == nil { race.glideMode = .surge }
+        race.drift = 0
+        race.carveScrub = 0
+        race.friction = 0
+        race.bermBowlCarve = 0
+        race.bermBowlReturn = 1
+        race.bermPocketReturn = 1
+        race.bermPump = 0
+        race.rutGrip = 0
+        race.rutDrive = 0
+        return race
+    }
 
     public var trackID: String { didSet { defaults.set(trackID, forKey: Keys.trackID) } }
     public var laps: Int { didSet { defaults.set(laps, forKey: Keys.laps) } }
@@ -706,6 +725,7 @@ public final class TrackTuningStore {
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        iceSlide = defaults.object(forKey: "warble.iceSlide") as? Bool ?? true
         let fallback = TrackTuningSnapshot.defaults
         func read(_ key: String, _ value: Double) -> Double {
             defaults.object(forKey: key) as? Double ?? value
@@ -855,6 +875,7 @@ public final class TrackTuningStore {
     /// Back to the defaults, keeping the track the pilot picked.
     public func reset() {
         let fallback = TrackTuningSnapshot.defaults
+        iceSlide = true
         laps = fallback.laps
         races = fallback.races
         rivalCount = fallback.rivalCount

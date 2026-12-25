@@ -262,6 +262,7 @@ public struct WireEnvelope: Codable, Equatable, Sendable {
     /// 97: snapshots add a grind tilt and a packed fork, grind flags, and
     /// berm-airborne word per car so a guest predicts quarter-pipe grinds
     /// and track forks. An older peer cannot decode the wider car.
+    /// 98: keep the airborne flags exact and send vertical speed separately.
     /// Live numbers live in `OnlineVersions`; this is the envelope byte only.
     public static var formatVersion: UInt16 { OnlineVersions.formatVersion }
     public static var simulationVersion: UInt16 { OnlineVersions.simulationVersion }
@@ -492,7 +493,7 @@ extension WireCodec.SnapshotWireTrim {
 /// reliably. Cars are packed flat as Float32 so a full six-ship field stays
 /// well under Game Center's unreliable packet ceiling.
 public struct RaceSnapshot: Codable, Equatable, Sendable {
-    static let fieldsPerCar = 19
+    static let fieldsPerCar = 20
 
     /// Which race of the match: a late packet from the last one is not drawn.
     public var race: Int
@@ -588,12 +589,15 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                     + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 1000).rounded()) + 1000)),
                 Float(car.grind.tilt),
                 Float(Self.packedGrindForkBerm(car)),
+                Float(car.bermAirborne?.verticalSpeed ?? 0),
             ]
         }
     }
 
-    /// Fork path, grind balance flags, and optional berm-launch shadow in one
-    /// exact float word (wire 97).
+    // Five flag bits plus nineteen height bits fit exactly in Float.
+    // Wire 97 used 28 bits, rounding off the airborne flag near the apex.
+    private static let heightUnits = 524288.0
+
     private static func packedGrindForkBerm(_ car: CarState) -> Int {
         var word = car.forkBranch
         if car.grind.active { word |= 2 }
@@ -601,15 +605,13 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         if let air = car.bermAirborne {
             word |= 8
             if air.side == .right { word |= 16 }
-            let height = min(4095, max(0, Int((air.height * 100).rounded())))
-            let vertical = min(2047, max(0, Int((air.verticalSpeed * 100).rounded()) + 1024))
-            word |= height << 5
-            word |= vertical << 17
+            let height = Int((min(1, max(0, air.height)) * heightUnits).rounded())
+            word |= min(524287, height) << 5
         }
         return word
     }
 
-    private static func unpackedGrindForkBerm(_ word: Int) -> (grind: TrackGrind.State, forkBranch: Int, bermAirborne: BermAirborne?) {
+    private static func unpackedGrindForkBerm(_ word: Int, verticalSpeed: Float) -> (grind: TrackGrind.State, forkBranch: Int, bermAirborne: BermAirborne?) {
         var grind = TrackGrind.State()
         grind.active = word & 2 != 0
         grind.balanced = word & 4 != 0
@@ -617,8 +619,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         let berm: BermAirborne?
         if word & 8 != 0 {
             let side: RailSide = word & 16 != 0 ? .right : .left
-            let height = Double((word >> 5) & 4095) / 100
-            let vertical = Double(((word >> 17) & 2047) - 1024) / 100
+            let height = Double((word >> 5) & 524287) / heightUnits
+            let vertical = Double(verticalSpeed)
             berm = BermAirborne(side: side, height: height, verticalSpeed: vertical, faceIndex: 0)
         } else {
             berm = nil
@@ -746,7 +748,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.fuel = Double(min(100, (stores >> 6) & 127)) / 100
             car.carveEdge = Double(min(2000, max(0, stores >> 13)) - 1000) / 1000
             car.grind.tilt = Double(f[17])
-            let extra = Self.unpackedGrindForkBerm(Int(f[18]))
+            let extra = Self.unpackedGrindForkBerm(Int(f[18]), verticalSpeed: f[19])
             car.grind.active = extra.grind.active
             car.grind.balanced = extra.grind.balanced
             car.forkBranch = extra.forkBranch

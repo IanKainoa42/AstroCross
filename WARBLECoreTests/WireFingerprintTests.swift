@@ -156,6 +156,8 @@ import simd
         126: lipSkimRailSnapFingerprint,
         // 127: quarter-pipe arc height-only; screen-up lift; coping snap.
         127: lipSkimArcFingerprint,
+        // 128: preserve guest flight through apex and landing (wire 98).
+        128: guestFlightFingerprint,
     ]
 
     #if DEBUG
@@ -205,6 +207,7 @@ import simd
     private static let lipSkimHangFingerprint = "28c12676a8d2629b"
     private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
+    private static let guestFlightFingerprint = "88d10cc03be499aa"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
@@ -214,6 +217,7 @@ import simd
     private static let lipSkimHangFingerprint = "28c12676a8d2629b"
     private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
+    private static let guestFlightFingerprint = "5abfe59e9151252f"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

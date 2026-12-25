@@ -15,14 +15,8 @@ extension TrackScene {
             let path = outline.cgPath
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
-            // Drawn exactly as big as it collides: the hull's furthest point
-            // (nose or tail) sits on the collision circle, player included.
-            let scale = radius / extent
-            let sidePath = outline.quarterPipeSideCgPath()
-            let sideBox = sidePath.boundingBoxOfPath
-            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
-            let sideScale = radius / sideExtent
-
+            // Keep the shared collision circle independent of the visual hull.
+            let scale = radius * HullBank.visualScale / extent
             let body = SKShapeNode(path: path)
             body.setScale(scale)
             body.lineWidth = 0.6 / scale
@@ -30,13 +24,14 @@ extension TrackScene {
             body.strokeColor = .white
             body.zPosition = 3
 
-            let bodySide = SKShapeNode(path: sidePath)
-            bodySide.setScale(sideScale)
-            bodySide.lineWidth = 0.6 / sideScale
-            bodySide.fillColor = tint.withAlphaComponent(0.95)
-            bodySide.strokeColor = .white
-            bodySide.zPosition = 3.01
-            bodySide.alpha = 0
+            let bodySide = SKShapeNode()
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, alpha: CGFloat = 0
+            tint.getRed(&r, green: &g, blue: &b, alpha: &alpha)
+            bodySide.fillColor = SKColor(red: r * 0.45, green: g * 0.45, blue: b * 0.45, alpha: 1)
+            bodySide.strokeColor = tint
+            bodySide.lineWidth = 0.35 / scale
+            bodySide.zPosition = 2.999
+            bodySide.isHidden = true
 
             let glow = SKShapeNode(circleOfRadius: radius * (car == 0 ? 1.8 : 1.5))
             glow.fillColor = tint.withAlphaComponent(car == 0 ? 0.22 : 0.12)
@@ -109,7 +104,7 @@ extension TrackScene {
                 ring: ring, tag: tag, velocityLine: velocityLine
             )
             ship.bodyScale = scale
-            ship.sideBodyScale = sideScale
+            ship.flatPath = path
             shapeFlame(ship, hull: hull(forCar: car))
             let shadow = SKShapeNode(ellipseOf: CGSize(width: radius * 2.1, height: radius * 1.0))
             shadow.fillColor = .black.withAlphaComponent(0.34)
@@ -159,18 +154,16 @@ extension TrackScene {
         for (car, ship) in ships.enumerated() {
             let outline = hull(forCar: car).spec.outline
             let path = outline.cgPath
-            let sidePath = outline.quarterPipeSideCgPath()
-            guard ship.body.path != path else { continue }
+            guard ship.flatPath != path else { continue }
             let box = path.boundingBoxOfPath
             let extent = max(abs(box.minX), abs(box.maxX), abs(box.minY), abs(box.maxY), 1)
             ship.body.path = path
-            ship.bodyScale = radius / extent
+            ship.bodyScale = radius * HullBank.visualScale / extent
             ship.body.lineWidth = 0.6 / ship.bodyScale
-            let sideBox = sidePath.boundingBoxOfPath
-            let sideExtent = max(abs(sideBox.minX), abs(sideBox.maxX), abs(sideBox.minY), abs(sideBox.maxY), 1)
-            ship.bodySide.path = sidePath
-            ship.sideBodyScale = radius / sideExtent
-            ship.bodySide.lineWidth = 0.6 / ship.sideBodyScale
+            ship.flatPath = path
+            ship.drawnSlope = .zero
+            ship.bodySide.isHidden = true
+            ship.bodySide.lineWidth = 0.35 / ship.bodyScale
             shapeFlame(ship, hull: hull(forCar: car))
         }
     }
@@ -194,6 +187,10 @@ extension TrackScene {
             return node
         }
         ship.flame.removeAllChildren()
+        ship.nozzleOrigins = look.nozzleOffsets.map { SIMD2($0, look.nozzleY) }
+        ship.drawnSlope = .zero
+        ship.body.path = ship.flatPath
+        ship.bodySide.isHidden = true
         ship.flicker = CGFloat(look.flicker)
         for offset in look.nozzleOffsets {
             let outer = plume(length, halfWidth, look.flame, alpha: 0.95)
