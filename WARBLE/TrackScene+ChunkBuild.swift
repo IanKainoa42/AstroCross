@@ -290,7 +290,7 @@ extension TrackScene {
 
     /// Where each rail is pressed in: bumps (kickers), bunker teeth, and the
     /// pockets of a rhythm section's jumps -- each marked in its own colour.
-    static func kickers(on track: TrackGeometry) -> (bumps: [[Bool]], teeth: [[Bool]], jumps: [[Bool]]) {
+    nonisolated static func kickers(on track: TrackGeometry) -> (bumps: [[Bool]], teeth: [[Bool]], jumps: [[Bool]]) {
         let count = track.samples.count
         let empty = [[Bool]](repeating: [Bool](repeating: false, count: count), count: 2)
         var bumps = empty, teeth = empty, jumps = empty
