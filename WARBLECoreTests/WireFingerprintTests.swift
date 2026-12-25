@@ -138,6 +138,8 @@ import simd
         117: boltTumbleFingerprint,
         // 118: jump bristles restored to before build 173: the pad no longer brakes a square arrival, the landing brushes and exit pad push a nearby hull away and forward whether it arrives or rides out, and the lip throw releases half a hull off the lip.
         118: jumpBristleFingerprint,
+        // 119: quarter-pipe berms (squish removed), grind-only boost on rounded coping, center spine, extended Hold, optional track forks. Wire 96.
+        119: quarterPipeSpineForkFingerprint,
     ]
 
     #if DEBUG
@@ -173,6 +175,7 @@ import simd
     private static let shorterTracksFingerprint = "05ca888cfcab6559"
     #endif
     private static let resourceLimitsFingerprint = "901b25640048d45d"
+    private static let quarterPipeSpineForkFingerprint = "81f74a875bca5610"
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
     #if DEBUG

@@ -7,6 +7,15 @@ import simd
 /// Rails start out parallel at `leftWidth` and `rightWidth`. Mid-race collisions
 /// push them outward via `RailDeformation`, which is added to base width via
 /// `halfWidth(_:index:deformation:)`.
+/// A fork's alternate path between split and join, solved once at lay time.
+public struct ResolvedFork: Equatable, Sendable {
+    public let splitArc: Double
+    public let joinArc: Double
+    public let samples: [TrackGeometry.Sample]
+    public let segmentLength: [Double]
+    public let totalLength: Double
+}
+
 public struct TrackGeometry: Equatable, Sendable {
     public struct Sample: Equatable, Sendable {
         public var point: SIMD2<Double>
@@ -124,6 +133,12 @@ public struct TrackGeometry: Equatable, Sendable {
     public private(set) var tossCurveList: [TossCurve] = []
     /// The solid blocks on the road.
     public let blocks: [Block]
+    /// Centre spine berm faces (0 off the road) at each sample.
+    public let spineFace: [Double]
+    /// Half-width of the grind rail on a spine top, in track units.
+    public let spineGrind: [Double]
+    /// Optional fork detours solved from the blueprint.
+    public let forks: [ResolvedFork]
     /// The pilot-drawn ride lines, one array per line in blueprint order:
     /// how much of it lies at each sample (0 off it) and where it runs,
     /// signed like `Placement.offset`. A line that did not lay is all 0.
@@ -292,6 +307,36 @@ public struct TrackGeometry: Equatable, Sendable {
     public static func canSolve(blueprint: TrackBlueprint) -> Bool {
         validate(blueprint: blueprint) == nil
     }
+
+    /// Whether an open list of pieces has sane dimensions and a total arc length
+    /// an online shared course is allowed to tessellate (main loop and fork alternates).
+    public static func reasonablePieceRun(_ pieces: [TrackBlueprint.Piece]) -> Bool {
+        var length = 0.0
+        for piece in pieces {
+            guard (0.05...10).contains(piece.halfWidth),
+                  (0.05...10).contains(piece.endHalfWidth ?? piece.halfWidth) else { return false }
+            switch piece.warble {
+            case let .alternating(period, _), let .whoops(period, _), let .teeth(_, period, _):
+                guard period >= 0.01 else { return false }
+            default: break
+            }
+            switch piece.shape {
+            case .flex: continue
+            case let .straight(run):
+                guard run >= 0.01 else { return false }
+                length += run
+            case let .arc(radius, degrees):
+                guard radius >= 0.01, abs(degrees) >= 0.01 else { return false }
+                length += radius * abs(degrees) * .pi / 180
+            case .bankTurn, .hairpin:
+                length += .pi * (piece.halfWidth + hairpinGap)
+            }
+        }
+        return (1...250).contains(length)
+    }
+
+    /// Max polyline points while laying a fork alternate (defense in depth).
+    static let forkAlternatePointLimit = 2_000
 
     /// A piece of a track that will not close, laid where it falls.
     public struct SketchPiece: Sendable {
@@ -536,7 +581,7 @@ public struct TrackGeometry: Equatable, Sendable {
                     bermLeft[index] = max(bermLeft[index], felt.strength)
                     if felt.strength > 0.01 {
                         bermHoldLeft[index] = max(bermHoldLeft[index], max(0, run.hold))
-                        bermSquishLeft[index] = max(bermSquishLeft[index], felt.strength * max(0, run.squish))
+                        bermSquishLeft[index] = 0
                         bermSlopeLeft[index] = max(bermSlopeLeft[index], run.slope)
                         bermBowlLeft[index] = max(bermBowlLeft[index], run.bowl)
                         bermDeckLeft[index] = max(bermDeckLeft[index], run.deck)
@@ -545,7 +590,7 @@ public struct TrackGeometry: Equatable, Sendable {
                     bermRight[index] = max(bermRight[index], felt.strength)
                     if felt.strength > 0.01 {
                         bermHoldRight[index] = max(bermHoldRight[index], max(0, run.hold))
-                        bermSquishRight[index] = max(bermSquishRight[index], felt.strength * max(0, run.squish))
+                        bermSquishRight[index] = 0
                         bermSlopeRight[index] = max(bermSlopeRight[index], run.slope)
                         bermBowlRight[index] = max(bermBowlRight[index], run.bowl)
                         bermDeckRight[index] = max(bermDeckRight[index], run.deck)
@@ -847,8 +892,9 @@ public struct TrackGeometry: Equatable, Sendable {
         self.centerBerm = centerBerm
         rideCutouts = ridden.cutouts
         toss = tosses
+        let solidIslands = blueprint.islands.filter { !$0.isSpine }
         blocks = Self.layBlocks(
-            blueprint.islands,
+            solidIslands,
             arc: laidArc,
             samples: samples,
             left: uncutLeft,
@@ -857,6 +903,27 @@ public struct TrackGeometry: Equatable, Sendable {
             scale: scale,
             sampleAtLaid: sample(atLaid:)
         )
+        var spineFace = Array(repeating: 0.0, count: count)
+        var spineGrind = Array(repeating: 0.0, count: count)
+        for island in blueprint.islands where island.isSpine {
+            guard let mid = laidArc(island.at) else { continue }
+            let half = max(0.02, island.length / 2)
+            let face = min(2, max(0, island.faceSlope ?? 1))
+            let grind = min(1.5, max(0.15, island.grindZone ?? 0.55)) * scale
+            for sample in samples.indices {
+                var along = samples[sample].arcLength / running * laid.length
+                along -= laid.length * (along / laid.length).rounded()
+                var gap = along - mid
+                gap -= laid.length * (gap / laid.length).rounded()
+                guard abs(gap) <= half else { continue }
+                let t = 1 - abs(gap) / half
+                spineFace[sample] = max(spineFace[sample], face * t)
+                spineGrind[sample] = max(spineGrind[sample], grind * t)
+            }
+        }
+        self.spineFace = spineFace
+        self.spineGrind = spineGrind
+        self.forks = Self.resolveForks(blueprint.forks, main: samples, segments: segments, running: running, laidArc: laidArc, laidLength: laid.length, pieceStarts: laid.bounds)
         pads = Self.layPads(
             blueprint.pads,
             arc: laidArc,

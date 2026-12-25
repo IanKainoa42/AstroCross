@@ -8,7 +8,12 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [.library(name: "WARBLECore", targets: ["WARBLECore"])],
     targets: [
-        .target(name: "WARBLECore", path: "WARBLECore", resources: [.copy("Tracks"), .copy("Ships.json")]),
+        .target(
+            name: "WARBLECore",
+            path: "WARBLECore",
+            exclude: ["Tests"],
+            resources: [.copy("Tracks"), .copy("Ships.json")]
+        ),
         .testTarget(name: "WARBLECoreTests", dependencies: ["WARBLECore"], path: "WARBLECoreTests"),
     ]
 )

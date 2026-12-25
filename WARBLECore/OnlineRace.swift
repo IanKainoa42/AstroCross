@@ -211,7 +211,9 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
               !bp.name.isEmpty, bp.name.utf8.count <= 256,
               bp.pieces.count <= 128, bp.rhythms.count <= 64,
               bp.rhythms.allSatisfy({ (2...16).contains($0.pockets.count) }),
-              Self.reasonableLength(bp.pieces), TrackGeometry.canSolve(blueprint: bp) else { return nil }
+              bp.forks.count <= 8,
+              bp.forks.allSatisfy({ $0.alternate.count <= 128 && TrackGeometry.reasonablePieceRun($0.alternate) }),
+              TrackGeometry.reasonablePieceRun(bp.pieces), TrackGeometry.canSolve(blueprint: bp) else { return nil }
         self.bytes = bytes
         blueprint = bp
     }
@@ -223,30 +225,6 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
         if let array = value as? [Any] { return array.allSatisfy(bounded) }
         if let object = value as? [String: Any] { return object.values.allSatisfy(bounded) }
         return true
-    }
-
-    private static func reasonableLength(_ pieces: [TrackBlueprint.Piece]) -> Bool {
-        var length = 0.0
-        for piece in pieces {
-            guard (0.05...10).contains(piece.halfWidth),
-                  (0.05...10).contains(piece.endHalfWidth ?? piece.halfWidth) else { return false }
-            switch piece.warble {
-            case let .alternating(period, _), let .whoops(period, _), let .teeth(_, period, _):
-                guard period >= 0.01 else { return false }
-            default: break
-            }
-            switch piece.shape {
-            case .flex: continue
-            case let .straight(run):
-                guard run >= 0.01 else { return false }
-                length += run
-            case let .arc(radius, degrees):
-                guard radius >= 0.01, abs(degrees) >= 0.01 else { return false }
-                length += radius * abs(degrees) * .pi / 180
-            case .bankTurn, .hairpin: length += .pi * (piece.halfWidth + TrackGeometry.hairpinGap)
-            }
-        }
-        return (1...250).contains(length)
     }
 
     public func encode(to encoder: Encoder) throws {
