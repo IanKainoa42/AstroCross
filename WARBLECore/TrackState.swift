@@ -88,6 +88,9 @@ public struct CarState: Equatable, Sendable {
     public var grind = TrackGrind.State()
     /// Past the berm lip, ballistic return on the same face (2D shadow height).
     public var bermAirborne: BermAirborne?
+    /// Seconds left in which the speed a landing gave back is not soaked.
+    /// On the wire in f[19], which a ship in the air uses for its climb.
+    public var landingSeconds = 0.0
     /// While between a fork's split and join, 0 = main loop, 1 = alternate path.
     public var forkBranch = 0
     /// Last tick's steer input, for grind balance (set from pads each tick).

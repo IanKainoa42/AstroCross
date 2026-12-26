@@ -920,7 +920,7 @@ public struct TrackGeometry: Equatable, Sendable {
             // The flat top is a share of the spine's own width (it was sized
             // off the road and covered all of it); the faces run out past it.
             let grind = Self.spineTop(island)
-            let lateralHalf = island.width / 2 + 2 * TrackConfiguration.unitShipRadius
+            let lateralHalf = Self.spineHalf(island)
             let across = max(-1, min(1, island.across))
             for sample in samples.indices {
                 var along = samples[sample].arcLength / running * laid.length
@@ -939,7 +939,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
                 spineFace[sample] = max(spineFace[sample], felt)
                 spineGrind[sample] = max(spineGrind[sample], grind * envelope)
-                spineReach[sample] = max(spineReach[sample], lateralHalf * envelope)
+                spineReach[sample] = max(spineReach[sample], min(lateralHalf, 0.85 * widthAt) * envelope)
             }
         }
         self.spineFace = spineFace

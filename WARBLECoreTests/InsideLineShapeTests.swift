@@ -84,17 +84,16 @@ import simd
         let sample = t.samples[i]
         // Just over the old cap (burnTopSpeed x (1 + bermSpeedCap)): the
         // line still drives it on, up to the new one.
-        let old = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap)
+        let old = TrackEngine.raceTop(configuration) * (1 + configuration.bermSpeedCap)
         var car = CarState(position: sample.point, heading: atan2(sample.tangent.y, sample.tangent.x), sampleIndex: i, lapProgress: 0, lastProgress: 0)
         car.velocity = sample.tangent * (old * 1.01)
         let placement = t.placement(of: car.position, near: i)
         guard let lane = t.insideLane(near: placement.offset, at: i) else { Issue.record("no lane"); return }
         for _ in 0 ..< 240 {
-            TrackEngine.rut(&car, lane: lane, placement: placement, halfWidth: t.lineWidth[i], track: t, configuration: configuration)
+            TrackEngine.rut(&car, lane: lane, placement: placement, track: t, configuration: configuration)
         }
-        let cap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap + TrackEngine.insideBermCapPinch)
+        let cap = TrackEngine.raceTop(configuration) * TrackEngine.rutCeiling
         #expect(car.speed > old * 1.01 + 1e-4)
         #expect(car.speed <= cap + 1e-9)
-        #expect(TrackEngine.insideBermPinch > 1)
     }
 }

@@ -425,14 +425,10 @@ extension TrackGeometry {
         case .berm:
             // A berm holds, it never presses: its line is the rail's.
             return (0, 0)
-        case let .alternating(wavelength, depth):
-            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
-            let wave = sin(2 * .pi * u / wavelength)
-            return (depth * pow(max(0, wave), 2) * envelope, depth * pow(max(0, -wave), 2) * envelope)
-        case let .whoops(wavelength, depth):
-            let envelope = smoothstep(0, wavelength / 2, u) * smoothstep(0, wavelength / 2, span - u)
-            let pinch = depth * pow(sin(.pi * u / wavelength), 2) * envelope
-            return (pinch, pinch)
+        case .alternating, .whoops:
+            // Kickers are gone (Ian 2026-12-26: "completely get rid of
+            // kickers"). The cases stay so saved tracks still open.
+            return (0, 0)
         case let .teeth(side, spacing, depth):
             guard spacing > 0 else { return (0, 0) }
             let shape = toothShape(style ?? .zigzag, at: max(0, u), spacing: spacing)

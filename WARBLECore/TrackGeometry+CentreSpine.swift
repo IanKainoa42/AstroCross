@@ -37,9 +37,18 @@ extension TrackGeometry {
         return CentreSpinePolyline(points: points, grindHalf: max(maxGrind, Self.spineTop(island)), sampleIndex: midSample)
     }
 
-    /// Half the flat top of a spine, the part a ship grinds: the island's
-    /// `grindZone` as a share of its width.
+    /// The size ships race at by default: the sheet's yardstick.
+    static let racingRadius = 1.3 * TrackConfiguration.unitShipRadius
+
+    /// Half a spine's bar, the part a ship slides on: half a ship radius wide
+    /// at the stock flat top (Ian's dial-in sheet).
     static func spineTop(_ island: TrackBlueprint.Island) -> Double {
-        island.width / 2 * min(0.85, max(0.15, island.grindZone ?? 0.55))
+        0.25 * racingRadius * min(0.85, max(0.15, island.grindZone ?? 0.55)) / 0.55
+    }
+
+    /// How far a spine reaches from its middle: 5 ship radii of slope each
+    /// side at the stock width.
+    static func spineHalf(_ island: TrackBlueprint.Island) -> Double {
+        spineTop(island) + 5 * racingRadius * min(2, max(0.4, island.width / 0.2))
     }
 }

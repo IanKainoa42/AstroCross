@@ -114,7 +114,9 @@ final class BermQuarterPipeTests: XCTestCase {
         XCTAssertEqual(fades[middle], 1, accuracy: 1e-9)
     }
 
-    func testCornerBurnSkimsTheLip() {
+    /// Burning round a corner's berm carries a ship up onto its lip rail,
+    /// which holds it; a jump takes speed up the face (Ian 2026-12-26).
+    func testCornerBurnTakesTheLipRail() {
         var engine = RailFeelTests.riding(
             RailFeelTests.lab([RailFeelTests.cornerBerm]),
             piece: RailFeelTests.corner,
@@ -122,15 +124,14 @@ final class BermQuarterPipeTests: XCTestCase {
             speed: 2.0,
             configuration: RailFeelTests.configuration()
         )
-        var peak = 0.0
-        for tick in 0 ..< 800 {
+        var locked = 0
+        for _ in 0 ..< 800 {
             let off = RailFeelTests.noseOff(engine)
             let torque = off < -0.02 ? 1.0 : off > 0.02 ? -1.0 : 0.0
             engine.step(input: PlayerInput(tick: 0, torque: torque, thrust: true))
-            peak = max(peak, engine.state.player.bermAirborne?.height ?? 0)
+            locked += engine.state.player.grind.active ? 1 : 0
         }
-        let floor = engine.configuration.shipRadius * TrackEngine.bermLipAirCap * 0.25
-        XCTAssertGreaterThan(peak, floor, "peak lip hop \(peak) expected > \(floor)")
+        XCTAssertGreaterThan(locked, 60, "on the lip rail for \(locked) ticks")
     }
 
     func testHoldDeckLaunchesOffTheRail() throws {
@@ -155,23 +156,19 @@ final class BermQuarterPipeTests: XCTestCase {
         let placement = track.placement(of: car.position, near: index)
         _ = TrackEngine.bowl(&car, side: .right, placement: placement, width: width, limit: limit, track: track, configuration: configuration)
         var air = try XCTUnwrap(car.bermAirborne)
-        XCTAssertEqual(air.height, 0)
+        XCTAssertEqual(air.height, 0, accuracy: 1e-9)
         XCTAssertEqual(simd_dot(car.velocity, sample.tangent), 0.6, accuracy: 1e-5)
-        let origin = car.position
-        var peak = 0.0
-        var ticks = 0
-        repeat {
-            let previous = air.height
-            TrackEngine.stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
-            XCTAssertNotEqual(previous, air.height)
+        var peak = 0.0, ticks = 0, down = false
+        while !down, ticks < 480 {
+            down = TrackEngine.stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
             peak = max(peak, air.height)
             ticks += 1
-        } while air.height > 0 && ticks < 240 // a stock hop floats for a second
-        XCTAssertEqual(car.position, origin, "Flight already moves the ship once per tick")
-        XCTAssertEqual(air.height, 0)
-        XCTAssertGreaterThan(simd_dot(car.velocity, sample.normal), 0)
+        }
+        XCTAssertTrue(down)
+        // Down on the rail it left, its takeoff speed back along the nose.
+        XCTAssertEqual(simd_dot(car.position - sample.point, sample.normal), railOffset, accuracy: 1e-6)
+        XCTAssertGreaterThan(simd_dot(car.velocity, sample.tangent), 0.6 + 1)
         XCTAssertGreaterThan(peak, 2 * configuration.shipRadius)
-        XCTAssertLessThanOrEqual(peak, configuration.shipRadius * TrackEngine.bermLipAirCap + 1e-9)
     }
 
     /// On the curved face below a Hold deck, bowl pull still runs (flat skip is lip-only).

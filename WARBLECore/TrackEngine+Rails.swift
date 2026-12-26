@@ -154,13 +154,14 @@ extension TrackEngine {
         // just that and cancelled Berm drive too); Berm drive and Rut drive
         // pay on top, up to a fifth over the ship's own full-burn top speed
         // (burnTopSpeed).
-        let topCap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap)
         var bermCap = car.speed
         updateForkBranch(&car, track: track)
         let wasFlying = car.bermAirborne != nil
+        if car.landingSeconds > 0 { car.landingSeconds = max(0, car.landingSeconds - configuration.stepDuration) }
         if var air = car.bermAirborne {
-            stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
-            car.bermAirborne = air.height > 1e-4 ? air : nil
+            let down = stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
+            car.bermAirborne = down ? nil : air
+            bermCap = max(bermCap, car.speed)
         }
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let side: RailSide = placement.offset >= 0 ? .left : .right
@@ -177,17 +178,17 @@ extension TrackEngine {
         }
         let lipSkim = car.bermAirborne != nil
         // On something green: a spine's flat top, a berm's lip or its rail.
-        var onGrind = !lipSkim && spine(&car, placement: placement, track: track, configuration: configuration)
-        if !lipSkim, bowled {
-            let lip = limit - bermDeckWidth(side: side, index: placement.sampleIndex, track: track, configuration: configuration)
-            let along = abs(simd_dot(car.velocity, placement.tangent))
-            onGrind = onGrind || (abs(abs(placement.offset) - lip) < configuration.shipRadius * 0.35 && along > 0.9 * car.speed)
-        }
+        let onSpine = !lipSkim && spine(&car, placement: placement, track: track, configuration: configuration)
+        let lipGap = lipSkim || onSpine ? nil : lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration)
         // The bowl hands back on the way down what it took on the way up:
         // the berm's cap must not take that back.
         bermCap = max(bermCap, car.speed)
         if !lipSkim {
-        if !bowled {
+        // A berm in a rhythm pocket is where a throw comes down.
+        let pocketed = bowled && throwsAhead(side: side, index: placement.sampleIndex, track: track)
+        if pocketed {
+            softLanding(&car, side: side, placement: placement, limit: limit, pocketed: true, track: track, configuration: configuration, deformation: deformation)
+        } else if !bowled {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
             softLanding(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
@@ -217,7 +218,6 @@ extension TrackEngine {
                 }
             }
             if b > 0, car.speed > bermCap { car.velocity *= bermCap / car.speed }
-            if bowled { onGrind = true }
             // A plain rail scrapes. A berm carries.
             if jump == .clear {
                 car.velocity *= 1 - min(1, configuration.railScrape * (1 - b) * configuration.stepDuration)
@@ -229,16 +229,23 @@ extension TrackEngine {
             car.railContact = false
         }
         }
-        if TrackGrind.step(state: &car.grind, onRail: onGrind && !car.wrecked, steer: car.steerInput, stepDuration: configuration.stepDuration),
-           car.speed < topCap, car.speed > 1e-6 {
-            car.velocity *= min(topCap, car.speed + TrackGrind.grindBoostAccel * configuration.stepDuration) / car.speed
+        car.grind.spine = onSpine
+        car.grind.active = onSpine || lipGap != nil
+        car.grind.balanced = car.grind.active
+        if !onSpine { car.grind.tilt = lipGap.map { -side.sign * 0.6 * $0 } ?? 0 }
+        if car.grind.active, car.speed > 1e-6 {
+            let top = raceTop(configuration)
+            let cap = top * (onSpine ? TrackGrind.spineCeiling : TrackGrind.lipCeiling)
+            let push = 1.1 * top * (onSpine ? TrackGrind.spineSpeed : TrackGrind.lipSpeed) * configuration.stepDuration
+            // The current runs along the rail: it never moves a ship across it.
+            let along = simd_dot(car.velocity, placement.tangent)
+            if abs(along) < cap { car.velocity += placement.tangent * ((along < 0 ? -1 : 1) * min(push, cap - abs(along))) }
             bermCap = max(bermCap, car.speed)
         }
         if lipSkim {
             car.railContact = false
-            // A flight may hang out over its own lip, never past `airOverhang`.
-            let limit = car.bermAirborne?.side == side ? limit + airOverhang * configuration.shipRadius : limit
-            if abs(placement.offset) > limit {
+            // A flight hangs out over its own lip for as long as it is up.
+            if car.bermAirborne?.side != side, abs(placement.offset) > limit {
                 let outward = placement.normal * side.sign
                 car.velocity -= outward * max(0, simd_dot(car.velocity, outward))
                 car.position = placement.closest + outward * limit
@@ -340,7 +347,7 @@ extension TrackEngine {
         car.sampleIndex = placement.sampleIndex
         car.railOffset = placement.offset
 
-        if !lipSkim, let pull = railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) {
+        if !lipSkim, !car.grind.active, car.landingSeconds <= 0, let pull = railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) {
             let speed = car.speed
             car.velocity += pull
             let kept = simd_length(car.velocity)
@@ -348,8 +355,6 @@ extension TrackEngine {
         }
 
         // Where the ship sits across the road, for the inside line.
-        let halfWidth = max(1e-6, placement.offset >= 0 ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex])
-        _ = max(-1.0, min(1.0, placement.offset / halfWidth))
         let dt = configuration.stepDuration
 
         // A gravity slope tips the road one way -- toward a rail, down the
@@ -433,18 +438,11 @@ extension TrackEngine {
             Self.warpDrag(&car, warp: warp, configuration: configuration)
         }
 
-        // The inside (cyan) berm is a rut down its line: see `rut`.
-        if let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
-            // Its rut is as wide as the road it was laid on, not the rail
-            // beside it, so bunker teeth never pinch it.
-            let laidWidth = track.lineWidth.indices.contains(placement.sampleIndex) ? track.lineWidth[placement.sampleIndex] : halfWidth
-            let reach = insideBermReach(lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track)
-            let inGroove = abs(placement.offset - lane.offset) < reach * 0.92
-            // A light outer-rail scrape must not mute the groove when the ship
-            // is actually on the inside line (Ian 2026-12-24).
-            if !car.railContact || inGroove {
-                rut(&car, lane: lane, placement: placement, halfWidth: max(1e-6, laidWidth), track: track, configuration: configuration)
-            }
+        // The inside (cyan) berm is a cut down its line: see `rut`.
+        if !lipSkim, !car.grind.active, let lane = track.insideLane(near: placement.offset, at: placement.sampleIndex) {
+            rut(&car, lane: lane, placement: placement, track: track, configuration: configuration)
+        } else {
+            car.inRut = false
         }
 
         // Laps off the distance actually flown, wrapped short, so drifting
@@ -801,6 +799,21 @@ extension TrackEngine {
         return false
     }
 
+    /// A ship all the way up a berm rides its lip rail for as long as the
+    /// pilot likes (Ian 2026-12-26: "you should be able to lock in if you get
+    /// all the way up"). How far short of the edge it sits, 0...1 of the
+    /// lock's reach; nil when it is not up there. Any lower and the face has it.
+    static let lipReach = 0.35
+    static func lipLock(_ car: CarState, placement: TrackGeometry.Placement, side: RailSide, limit: Double,
+                        track: TrackGeometry, configuration: TrackConfiguration) -> Double? {
+        let i = placement.sampleIndex
+        guard !car.wrecked, car.landingSeconds <= 0, track.berm(side, at: i) >= 0.5, track.jumpZone(side, at: i) == .clear,
+              configuration.bermBowlSlope > 0, !track.inHairpin[i], !throwsAhead(side: side, index: i, track: track) else { return nil }
+        let gap = (limit - side.sign * placement.offset) / (lipReach * configuration.shipRadius)
+        guard gap < 1, abs(simd_dot(car.velocity, placement.tangent)) > 0.7 * car.speed else { return nil }
+        return max(0, gap)
+    }
+
     static func bowl(
         _ car: inout CarState,
         side: RailSide,
@@ -822,39 +835,32 @@ extension TrackEngine {
         let onDeck = face.deck > 0 && side.sign * placement.offset >= limit - face.deck
         let lip = lipPull(face, configuration: configuration)
         let down = placement.normal * -side.sign
-        // Past the lip, carry launches up. Check before the deck skip: on a
-        // Hold deck, height past 1 lives on the flat top out to the rail.
-        if height > 0, car.bermAirborne == nil {
-            let outwardSpeed = max(0, simd_dot(car.velocity, -down))
-            let exponent = curve(configuration)
-            let onWall = height > 1 + wallShare * 0.85
-            let railward = side.sign * placement.offset
-            let atRail = railward >= limit - max(0.04, configuration.shipRadius * 0.12)
-            let atCrest = height >= 0.80 && (onDeck || atRail)
-            let launchHeight = onWall ? 1 + wallShare : 1
-            let work = TrackQuarterPipePhysics.climbWork(lip: lip, height: launchHeight, depth: face.depth, exponent: exponent, wallShare: wallShare)
-            let outwardKinetic = 0.5 * outwardSpeed * outwardSpeed
-            let speedKinetic = 0.5 * car.speed * car.speed
-            // Wall ride: still needs push into the face. Lip crest: burning
-            // around the corner carries mostly along-road speed (Ian 2026-12-24:
-            // "can't jump" — outward-only gate never fired in play).
-            let wallLaunch = onWall && outwardKinetic > work * 0.8
-            // A tangent pass on a straight should stay planted. On an outside
-            // bend the turn itself loads the face, even with minimal steering.
-            let cornerCarry = -track.curvature[placement.sampleIndex] * side.sign > 0.05
-                && car.speed > 1.3 * configuration.terminalSpeed && simd_dot(car.velocity, down) < 0.1
-            let crestLaunch = atCrest && (cornerCarry || outwardSpeed > 0.35) && speedKinetic > work * 0.38
-            if (wallLaunch || crestLaunch), track.berm(side, at: placement.sampleIndex) >= 0.5 {
-                let cap = configuration.shipRadius * bermLipAirCap
-                // Bound launch speed so gravity produces a rounded apex.
-                let hang = configuration.airHang
-                let maxSpeed = (2 * airGravity(configuration) * cap).squareRoot()
-                let vertical = min(maxSpeed, max(maxSpeed * 0.65, outwardSpeed * 0.85 / hang, car.speed * 0.38 / hang))
-                // The speed up the face is kept: the flight turns it round
-                // (`stepBermAirborne`), never the lip in one tick.
-                car.bermAirborne = BermAirborne(side: side, height: 0, verticalSpeed: vertical, faceIndex: placement.sampleIndex)
+        // Over the top (Ian 2026-12-26: "it should depend on the speed you have
+        // at the lip"): the speed up the face at the edge is the whole jump.
+        // Too little of it and the ship locks onto the lip rail instead
+        // (`lipLock`). A rhythm pocket throws its ships itself.
+        let railward = side.sign * placement.offset
+        let pocketed = throwsAhead(side: side, index: placement.sampleIndex, track: track)
+        if car.bermAirborne == nil, !pocketed, railward >= limit - 0.02 * configuration.shipRadius, track.berm(side, at: placement.sampleIndex) >= 0.5 {
+            let outward = -simd_dot(car.velocity, down)
+            if outward > jumpFloor * jumpPace(configuration) * configuration.shipRadius {
+                let gravity = airGravity(configuration)
+                // The wire carries heights up to one unit.
+                let speed = min(outward, (2 * gravity * 0.95 / lipRise).squareRoot())
+                car.bermAirborne = BermAirborne(side: side, height: max(0, railward - limit) * lipRise, verticalSpeed: speed * lipRise, faceIndex: placement.sampleIndex)
                 return true
             }
+        }
+        // All the way up: the lip rail has it. The hold only ever draws a
+        // ship back to the edge, and thrust with the nose turned in beats it.
+        if let gap = lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration) {
+            let inward = simd_dot(car.velocity, down)
+            let along = simd_dot(car.velocity, placement.tangent)
+            let bend = max(0, track.curvature[placement.sampleIndex] * side.sign)
+            let want = inward + gap * lipReach * configuration.shipRadius * 12
+            let most = (0.2 * configuration.availableThrust(at: car.speed) + along * along * bend) * configuration.stepDuration
+            car.velocity -= down * min(most, max(0, want))
+            return true
         }
         // Only the flat deck is level: still climbing the transition under a
         // Hold deck needs the face pull (Ian 2026-12-24: "can't quarter pipe").
@@ -904,7 +910,9 @@ extension TrackEngine {
         // ever moves the ship across the road; its speed along it is the
         // pilot's.
         let falling = simd_dot(car.velocity, down)
-        if falling > 0, pocket {
+        if car.landingSeconds > 0 {
+            // Speed a landing gave back is the pilot's: nothing soaks it.
+        } else if falling > 0, pocket {
             // A rhythm pocket keeps build 160's carve: the drop is turned
             // along the berm, speed kept, so a ship riding the pocket stays
             // on it to the lip and is thrown (without it most leave the
@@ -951,89 +959,68 @@ extension TrackEngine {
         car.spin *= 1 - min(1, 4 * strength * dt)
     }
 
-    /// How much harder the inside berm drives along its line than
-    /// `insideBermDrive` alone, and how far past the berms' speed cap it may
-    /// carry a ship, as a share of `burnTopSpeed` (Ian, 2026-12-20: "the
-    /// inside berm should give us a pinch more speed"). Were 1 and 0.
-    static let insideBermPinch = 1.3
-    static let insideBermCapPinch = 0.05
+    /// Where on the hull a cut grabs, ahead of its middle, in ship radii.
+    static let rutGrab = 1.15
+    /// How near the line the nose has to come to be caught, in ship radii.
+    /// Not the cut's own width: a racing ship steps over that in a tick.
+    static let rutCatch = 0.5
+    /// How far a full bend swings the tail out (radians), and how fast.
+    static let rutSlide = 0.49, rutSwing = 3.7
+    /// The speed it adds, as a share of full-burn top speed a second, and how
+    /// far past that top speed it may carry a ship.
+    static let rutSpeed = 0.65, rutCeiling = 1.25
 
-    static func insideBermReach(
-        lane: (lane: Int, strength: Double, offset: Double),
-        placement: TrackGeometry.Placement,
-        halfWidth: Double,
-        track: TrackGeometry
-    ) -> Double {
-        0.35 * halfWidth * min(2.5, max(0.2, track.insideLanes[lane.lane].thickness(at: placement.sampleIndex)))
-    }
-
+    /// The inside (cyan) berm: a thin cut in the road that takes the ship by
+    /// the nose and lets the tail slide out (Ian 2026-12-26: "when it grabs
+    /// the nose, it should let the tail slide out"). The nose stays exactly on
+    /// the line, the hull swings behind it toward the outside of the bend, and
+    /// no speed is lost. Steering the nose well off the line pops it out.
     static func rut(
         _ car: inout CarState,
         lane: (lane: Int, strength: Double, offset: Double),
         placement: TrackGeometry.Placement,
-        halfWidth: Double,
         track: TrackGeometry,
         configuration: TrackConfiguration
     ) {
-        let cb = min(1, lane.strength)
-        guard cb > 0.05, !car.wrecked else { return }
-        let dt = configuration.stepDuration
-        let reach = insideBermReach(lane: lane, placement: placement, halfWidth: halfWidth, track: track)
-        let across = placement.offset - lane.offset
-        guard abs(across) < reach else { return }
-        let speed = car.speed
-        guard speed > 1e-6 else { return }
-        var line = track.insideBermDirection(lane: lane.lane, at: placement.sampleIndex)
-        // Ridden either way: the rut runs the way the ship does.
-        if simd_dot(car.velocity, line) < 0 { line = -line }
-        let lateral = SIMD2(-line.y, line.x)
-        // Signed distance off the line along `lateral`.
-        let x = across * (simd_dot(lateral, placement.normal) >= 0 ? 1 : -1)
-        let s = abs(x) / reach
-        let depth = cb * (1 - TrackGeometry.smoothstep(0.55, 1.0, s))
-        guard depth > 1e-3 else { return }
-
-        let vAlong = simd_dot(car.velocity, line)
-        let vLat = simd_dot(car.velocity, lateral)
+        let caught = car.inRut
+        car.inRut = false
+        guard !car.wrecked, car.speed > 1e-6, configuration.insideBermHold > 0 else { return }
+        let dt = configuration.stepDuration, radius = configuration.shipRadius, i = placement.sampleIndex
+        var line = track.insideBermDirection(lane: lane.lane, at: i)
+        // Ridden either way: the cut runs the way the ship does.
+        let way = simd_dot(car.velocity, line) < 0 ? -1.0 : 1.0
+        line *= way
+        func turned(_ angle: Double) -> Double { atan2(sin(angle), cos(angle)) }
+        let runs = atan2(line.y, line.x)
+        var lean = turned(car.heading - runs)
+        let bend = track.curvature[i] * way
+        let slide = (bend < 0 ? -1 : 1) * rutSlide * min(1.3, abs(bend) / 0.8)
         let nose = SIMD2(cos(car.heading), sin(car.heading))
-        let noseLat = simd_dot(nose, lateral)
-        let noseAngle = atan2(abs(noseLat), simd_dot(nose, line))
-        // Steering out: the nose turned away from the line (or either way
-        // while sitting on it). Steering in is never a release.
-        let away = noseLat * x >= 0 || s < 0.15
-        let steerOut = away ? TrackGeometry.smoothstep(0.32, 0.7, noseAngle) : 0
-        let terminal = max(0.2, configuration.terminalSpeed)
-        let leaving = vLat * x > 0 ? TrackGeometry.smoothstep(0.3 * terminal, 0.55 * terminal, abs(vLat)) : 0
-        let hold = depth * (1 - steerOut) * (1 - leaving)
-        guard hold > 1e-3 else { return }
-
-        // Damped spring toward the line, then the speed set back to what it
-        // was: the across part it took goes into the along part.
-        let rate = max(0, configuration.insideBermHold)
-        let pull = -rate * rate * x - 2 * configuration.insideBermDamping * rate * vLat
-        let newLat0 = vLat + pull * hold * dt
-        // Never more across than the ship has.
-        let newLat = max(-0.95 * speed, min(0.95 * speed, newLat0))
-        let newAlong = max(abs(vAlong), (speed * speed - newLat * newLat).squareRoot())
-        car.velocity = line * newAlong + lateral * newLat
-        let kept = car.speed
-        if kept > 1e-9 { car.velocity *= speed / kept }
-
-        // The nose follows the rut, gently: only while it is roughly lined up.
-        if noseAngle < 0.9 {
-            var error = atan2(line.y, line.x) - car.heading
-            error = atan2(sin(error), cos(error))
-            car.heading += error * min(1, configuration.insideBermSteer * hold * dt)
+        // The road is a curve: read the nose's place abreast of the ship.
+        let across = placement.offset + simd_dot(nose, placement.normal) * rutGrab * radius - lane.offset
+        if caught {
+            guard abs(lean - slide) < 0.75, abs(across) < 3 * radius else { return }
+        } else {
+            let step = simd_dot(car.velocity, placement.normal) * dt
+            let crossed = across * (across - step) <= 0
+            guard abs(lean) < 0.6, crossed || abs(across) < rutCatch * radius,
+                  simd_dot(car.velocity, line) > 0.7 * car.speed else { return }
         }
-
-        // Pin it: a little drive along the line, up to the berm's cap, and
-        // a pinch more than an outside berm gives (`insideBermPinch`).
-        let cap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap + Self.insideBermCapPinch)
-        if car.speed < cap {
-            let boost = configuration.insideBermDrive * Self.insideBermPinch * hold * configuration.thrustAcceleration * dt * 0.85
-            let newSpeed = min(cap, car.speed + boost)
-            car.velocity *= newSpeed / car.speed
+        car.inRut = true
+        // Hands off, the tail finds its slide. A pilot steering turns the hull
+        // about its nose.
+        if abs(car.steerInput) < 0.1 {
+            let rate = rutSwing * max(0, configuration.insideBermSteer) / 7
+            lean += (slide - lean) * min(1, rate * dt)
+            car.heading = turned(runs + lean)
         }
+        let held = SIMD2(cos(car.heading), sin(car.heading))
+        let off = placement.offset + simd_dot(held, placement.normal) * rutGrab * radius - lane.offset
+        car.position -= placement.normal * (off * min(1, 40 * dt))
+        // Everything it had goes along the cut, and a little more.
+        let speed = car.speed, cap = raceTop(configuration) * rutCeiling
+        let gain = 1.1 * rutSpeed * raceTop(configuration) * max(0, configuration.insideBermDrive) / 0.22 * dt
+        car.velocity = line * max(speed, min(cap, speed + gain))
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
@@ -1099,6 +1086,7 @@ extension TrackEngine {
         side: RailSide,
         placement: TrackGeometry.Placement,
         limit: Double,
+        pocketed: Bool = false,
         track: TrackGeometry,
         configuration: TrackConfiguration,
         deformation: RailDeformation
@@ -1107,8 +1095,8 @@ extension TrackEngine {
         // taking off runs along the road and needs the wall to throw it; one
         // coming down is crossing the road. A ride line's cutout always throws.
         let zone = track.jumpZone(side, at: placement.sampleIndex)
-        guard !car.wrecked, zone != .clear, !track.rideOpens(side, at: placement.sampleIndex) else { return }
-        if zone == .pad, simd_dot(car.velocity, placement.normal) * side.sign < landingCross * car.speed { return }
+        guard !car.wrecked, pocketed || zone != .clear, !track.rideOpens(side, at: placement.sampleIndex) else { return }
+        if pocketed || zone == .pad, simd_dot(car.velocity, placement.normal) * side.sign < landingCross * car.speed { return }
         let gap = limit - abs(placement.offset), radius = configuration.shipRadius
         guard gap > 0.02 * radius, gap < landingDepth * radius, simd_dot(car.velocity, placement.tangent) > 0 else { return }
         let outward = track.railOutward(side, at: placement, deformation: deformation)
@@ -1276,53 +1264,72 @@ extension TrackEngine {
         }
     }
 
-    /// Lip skim gravity scale (world units); pairs with ballistic launch speed.
-    static let bermLipGravity = 0.5
-
-    /// How far a flight may hang out past its lip, in ship radii.
-    static let airOverhang = 3.0
-    /// How far in from the lip a flight comes down, in ship radii.
-    static let airLanding = 1.5
-
-    /// A longer hang at the same height: `airHang` times as long in the air.
-    static func airGravity(_ configuration: TrackConfiguration) -> Double {
-        9.8 * bermLipGravity / (configuration.airHang * configuration.airHang)
+    /// A berm's lip stands at 65 degrees: what a flight rises for each unit it
+    /// goes out over the edge.
+    static let lipRise = 2.1445
+    /// The slowest climb over the edge that is a jump and not a landing on the
+    /// lip rail, in ship radii a second at Float's pace.
+    static let jumpFloor = 3.0
+    /// How fast a ship really races. Classic never gets near its full-burn top
+    /// speed: a lap's median is about two thirds of it.
+    static func raceTop(_ configuration: TrackConfiguration) -> Double {
+        configuration.burnTopSpeed * (configuration.glideEnabled ? 1 : 0.7)
     }
 
-    /// One tick of a hop off a berm's lip: a long, low arc like a snowboard
-    /// at speed (Ian 2026-12-26: "it should nt pop it should float"). The
-    /// flight carries the ship out over the lip and back in one even curve
-    /// that comes down `airLanding` onto the face, already moving down it.
-    /// It only ever turns a ship in: a pilot cutting across flies further.
+    /// Faster flight modes keep the same shape of jump: everything about it is
+    /// measured against the ship's own top speed (Float's, 1.2, is 1).
+    static func jumpPace(_ configuration: TrackConfiguration) -> Double {
+        raceTop(configuration) / 1.2
+    }
+
+    /// The pull back along the lip's line, as seen from above. "Jump float"
+    /// stretches the hang: 2 is stock.
+    static func airGravity(_ configuration: TrackConfiguration) -> Double {
+        22 * configuration.shipRadius * jumpPace(configuration) * 2 / max(0.5, configuration.airHang)
+    }
+
+    /// The most a landing may leave a ship with, over its own top speed.
+    static let landingCeiling = 1.6
+    /// How long what a landing gave back is safe from the face's soak.
+    static let landingGrace = 0.35
+
+    /// One tick of a jump (Ian 2026-12-26: "as if they were driving on an
+    /// invisible extension of that jump"). The ship runs up a straight line
+    /// carried on from the lip and back down it, following the bend of the
+    /// berm, and nothing but its speed at the lip and gravity says how far.
+    /// The nose is the pilot's. True once it is back at the lip, with its
+    /// takeoff speed handed back along the nose.
+    @discardableResult
     static func stepBermAirborne(
         _ car: inout CarState,
         air: inout BermAirborne,
         track: TrackGeometry,
         configuration: TrackConfiguration
-    ) {
-        let dt = configuration.stepDuration
-        // fly already integrates planar velocity. Only integrate elevation here.
-        let gravity = airGravity(configuration)
-        let left = (air.verticalSpeed + (air.verticalSpeed * air.verticalSpeed + 2 * gravity * max(0, air.height)).squareRoot()) / gravity
+    ) -> Bool {
+        let dt = configuration.stepDuration, gravity = airGravity(configuration) * lipRise
+        // Speed at the lip, before this tick: what the flight started with.
+        let took = max(0, air.verticalSpeed * air.verticalSpeed + 2 * gravity * max(0, air.height)).squareRoot() / lipRise
         air.height += (air.verticalSpeed - 0.5 * gravity * dt) * dt
         air.verticalSpeed -= gravity * dt
-        if air.height <= 1e-4 { air.height = 0 }
+        let landed = air.height <= 0 && air.verticalSpeed < 0
+        air.height = max(0, air.height)
 
         let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
-        let out = placement.offset * air.side.sign
-        guard out > 0 else { return }
-        let down = placement.normal * -air.side.sign
-        let limit = track.halfWidth(air.side, at: placement) - configuration.shipRadius
-        let outward = -simd_dot(car.velocity, down)
+        let outward = placement.normal * air.side.sign
         let along = simd_dot(car.velocity, placement.tangent)
-        let bend = -track.curvature[placement.sampleIndex] * air.side.sign
-        let t = max(0.08, left)
-        let turn = 2 * (out + outward * t - (limit - airLanding * configuration.shipRadius)) / (t * t) + along * along * bend
-        car.velocity += down * (min(16, max(0, turn)) * dt)
-        // Fast off the lip, the overhang runs out softly instead of at a wall.
-        let room = max(0, limit + airOverhang * configuration.shipRadius - out) * 14
-        let still = -simd_dot(car.velocity, down)
-        if still > room { car.velocity += down * (still - room) }
+        let lip = track.halfWidth(air.side, at: placement) - configuration.shipRadius
+        car.position = placement.closest + outward * (lip + air.height / lipRise)
+        guard landed else {
+            car.velocity = placement.tangent * along + outward * (air.verticalSpeed / lipRise)
+            return false
+        }
+        var velocity = placement.tangent * along + SIMD2(cos(car.heading), sin(car.heading)) * took
+        // Never back off the outside of the berm.
+        velocity -= outward * max(0, simd_dot(velocity, outward))
+        let speed = simd_length(velocity), most = max(car.speed, raceTop(configuration) * landingCeiling)
+        car.velocity = speed > most ? velocity * (most / speed) : velocity
+        car.landingSeconds = landingGrace
+        return true
     }
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {
@@ -1338,29 +1345,29 @@ extension TrackEngine {
         if pastJoin { car.forkBranch = 0 }
     }
 
-    /// A spine draws a ship up its faces and holds it, softly, along its flat
-    /// top. True while the ship is on that top.
+    /// A spine: slopes that push a ship off, up to a thin bar it slides on like
+    /// a box (Ian 2026-12-26: "it should slide the direction that you enter").
+    /// Nothing holds it there. True while it is on the bar; it may hang
+    /// `spineHang` radii past the edge before it drops.
+    static let spineHang = 0.55
+    static let spinePush = 0.7
     static func spine(_ car: inout CarState, placement: TrackGeometry.Placement, track: TrackGeometry, configuration: TrackConfiguration) -> Bool {
         let index = placement.sampleIndex
         guard !car.wrecked, track.spineFace.indices.contains(index), track.spineFace[index] > 0.01 else { return false }
-        let face = track.spineFace[index]
-        let spineAcross = track.spineOffset.indices.contains(index) ? track.spineOffset[index] : 0
-        let lateral = abs(placement.offset - spineAcross)
-        let reach = max(track.spineReach[index], track.spineGrind[index])
+        let gap = placement.offset - track.spineOffset[index], lateral = abs(gap)
+        let top = track.spineGrind[index], reach = max(top, track.spineReach[index])
         guard lateral < reach else { return false }
-        let top = track.spineGrind[index]
-        let toward = placement.normal * (placement.offset >= spineAcross ? -1.0 : 1.0)
-        let lateralT = 1 - TrackGeometry.smoothstep(top, reach, lateral)
-        if lateralT > 0.02 {
-            // Easing to nothing at the middle: a full pull that flips sides
-            // there shook the ship.
-            let share = top > 1e-9 ? min(1, lateral / top) : 1
-            car.velocity += toward * (face * lateralT * share * configuration.bermBowlSlope * 0.35 * configuration.stepDuration)
+        let face = min(1, track.spineFace[index])
+        let side = gap >= 0 ? 1.0 : -1.0
+        let onBar = lateral < top + (car.grind.spine ? spineHang * configuration.shipRadius : 0)
+        if face > 0.25, onBar, abs(simd_dot(car.velocity, placement.tangent)) > 0.5 * car.speed {
+            car.grind.tilt = max(-1, min(1, gap / max(top, 1e-9))) * 0.6
+            return true
         }
-        guard lateral < top else { return false }
-        // Along the top the sideways drift settles, unless it is steered.
-        let across = simd_dot(car.velocity, placement.normal)
-        if abs(car.steerInput) < 0.1 { car.velocity -= placement.normal * (across * min(1, 6 * configuration.stepDuration)) }
-        return abs(simd_dot(car.velocity, placement.tangent)) > 0.9 * car.speed
+        guard lateral > top else { return false }
+        let steep = min(1, 0.35 + (reach - lateral) / max(reach - top, 1e-9))
+        let push = spinePush * 14 * configuration.shipRadius * jumpPace(configuration) * face * steep
+        car.velocity += placement.normal * (side * push * configuration.stepDuration)
+        return false
     }
 }
