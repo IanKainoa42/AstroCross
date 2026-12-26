@@ -385,7 +385,9 @@ final class Race3DGlass {
 
     init() {
         backdrop.renderingOrder = -8
-        for (part, order) in [(wash, 190), (edges, 191)] {
+        // The slow-motion wash colours the sky behind the track, never the
+        // track: over it, every corner lost its shape in a haze.
+        for (part, order) in [(wash, -8), (edges, 191)] {
             part.geometry = Self.plane(UIColor.clear)
             part.renderingOrder = order
             part.isHidden = true
@@ -428,7 +430,7 @@ final class Race3DGlass {
             }
             wash.simdScale = size
             // Mixed in linear light, the same share of colour swamps a dark road.
-            wash.opacity = pow(scene.slowTint.alpha, 1.6)
+            wash.opacity = pow(scene.slowTint.alpha, 1.6) * 0.5
         }
         // The place, lap, speed and clock, copied off the 2D scene glyph by glyph.
         let stats = scene.backdropStats

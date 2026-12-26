@@ -1,14 +1,21 @@
 import Foundation
 import simd
 
-/// Rounded coping / spine grind: unstable balance on a pipe; boost only while centered.
+/// A grind: riding the green, a berm's lip or the flat top of a spine. The
+/// hull sits balanced on it for as long as the pilot leaves it alone; steering
+/// tips it, letting go rights it, and a held steer rolls it off (Ian
+/// 2026-12-26: "I don't know what happened to ... the grinding". The pipe used
+/// to roll every hull off within 0.15 s whatever the pilot steered, so the
+/// boost lasted 3 ticks).
 public enum TrackGrind {
-    public static let grindBoostAccel = 14.0
-    public static let pipeTorque = 9.0
-    public static let counterTorque = 5.5
-    public static let tiltDecay = 5.5
+    /// Speed a second a balanced grind adds, up to the berms' own cap.
+    public static let grindBoostAccel = 4.0
+    /// How far a held steer tips the hull in the end, and how fast it gets
+    /// there or rights itself (1/s).
+    public static let steerTilt = 0.9
+    public static let tiltRate = 5.5
     public static let rollOffTilt = 0.82
-    public static let balancedBand = 0.22
+    public static let balancedBand = 0.4
 
     public struct State: Equatable, Sendable {
         public var active = false
@@ -16,31 +23,17 @@ public enum TrackGrind {
         public var tilt = 0.0
     }
 
-    /// Integrate grind balance for one tick. `steer` is -1...1 pilot torque input.
+    /// One tick; true while the grind pays. `steer` is -1...1.
     public static func step(
         state: inout State,
         onRail: Bool,
         steer: Double,
         stepDuration: Double
     ) -> Bool {
-        guard onRail else {
-            state.active = false
-            state.balanced = false
-            state.tilt *= max(0, 1 - tiltDecay * stepDuration)
-            return false
-        }
-        state.active = true
-        // The pipe always tries to roll the hull; steering with the roll
-        // speeds the tip, counter-steer fights it (steer -1...1).
-        state.tilt += (pipeTorque - steer * counterTorque) * stepDuration
-        let decay = exp(-tiltDecay * stepDuration)
-        state.tilt *= decay
-        if abs(state.tilt) >= rollOffTilt {
-            state.active = false
-            state.balanced = false
-            return false
-        }
-        state.balanced = abs(state.tilt) <= balancedBand
+        let target = onRail ? max(-1, min(1, steer)) * steerTilt : 0
+        state.tilt += (target - state.tilt) * (1 - exp(-tiltRate * stepDuration))
+        state.active = onRail && abs(state.tilt) < rollOffTilt
+        state.balanced = state.active && abs(state.tilt) <= balancedBand
         return state.balanced
     }
 }

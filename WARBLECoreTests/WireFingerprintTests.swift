@@ -162,6 +162,8 @@ import simd
         129: hullPartsFingerprint,
         // 130: hops off a berm's lip float: twice the hang, the climb turned round over the flight instead of cut at the lip and kicked back at the landing, looser steering in the air.
         130: floatJumpFingerprint,
+        // 131: a grind lasts while the ship stays on the green (berm lip, rail, a spine's flat top, now sized off the spine); a thrown ship settles onto a jump's landing wall.
+        131: grindFingerprint,
     ]
 
     #if DEBUG
@@ -214,6 +216,7 @@ import simd
     private static let guestFlightFingerprint = "88d10cc03be499aa"
     private static let hullPartsFingerprint = "934249059a47d21a"
     private static let floatJumpFingerprint = "dfd222fc26155ed3"
+    private static let grindFingerprint = "51d9b3a29305746b"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
@@ -226,6 +229,7 @@ import simd
     private static let guestFlightFingerprint = "5abfe59e9151252f"
     private static let hullPartsFingerprint = "bfe2b60f5cb6bea9"
     private static let floatJumpFingerprint = "f8ceb554a703f3a4"
+    private static let grindFingerprint = "7a3a5026acc1b795"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
