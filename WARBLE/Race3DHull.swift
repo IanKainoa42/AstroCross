@@ -10,8 +10,7 @@ import simd
 /// and z = 0 the road.
 struct Race3DHull {
     /// Where parts bolt on, worked out from each hull's outline so one part
-    /// fits all eight. Everything here is stock today; the spots are laid out
-    /// now so parts can be sold later without redrawing a hull.
+    /// fits all eight. The parts themselves are in `Race3DHullParts`.
     struct Spots {
         var engines: [SIMD3<Float>]
         var wingTips: [SIMD3<Float>]
@@ -24,10 +23,13 @@ struct Race3DHull {
 
     let outline: [SIMD2<Float>]
     let spots: Spots
+    /// What is bolted on, from the workbench; nil is stock all round.
+    let build: HullBuild
     /// The deck plate, front to back down one side and up the other.
-    private let deck: [SIMD2<Float>]
+    let deck: [SIMD2<Float>]
 
-    init(_ hull: Hull) {
+    init(_ hull: Hull, build: HullBuild? = nil) {
+        self.build = build ?? HullBuild(name: "", hull: hull)
         let outline = hull.spec.outline.silhouette.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
         self.outline = outline
         let xs = outline.map(\.x), ys = outline.map(\.y)
@@ -48,7 +50,8 @@ struct Race3DHull {
         // Never tucked under the deck's back edge (Scarab's booms leave a notch).
         let ey = min(Self.rear(outline, ex) + 2, rear + 1.5)
         let widest = outline.max { $0.x < $1.x }?.y ?? 0
-        let noseY = Self.front(outline)
+        // Out between the tips of a forked nose, not buried in the notch.
+        let noseY = max(Self.front(outline), front - 4)
         let fore = max(2.4, Self.half(outline, 7) - 2.2), aft = max(4, Self.half(outline, -7) - 2.6)
         spots = Spots(
             engines: [SIMD3(-ex, ey, h + 5), SIMD3(ex, ey, h + 5)],
@@ -61,50 +64,58 @@ struct Race3DHull {
 
     // MARK: Nodes
 
-    /// The solid ship, in the pilot's colour.
+    /// The solid ship in the pilot's colour, parts and all in one mesh.
     func body(tint: UIColor) -> SCNNode {
-        let paint = Race3DMesh.rgb(tint)
-        let dark = Race3DMesh.rgb(Self.mix(tint, UIColor(red: 0.07, green: 0.075, blue: 0.1, alpha: 1), 0.72))
-        let steel = Race3DMesh.rgb(UIColor(red: 0.2, green: 0.21, blue: 0.26, alpha: 1))
-        let hot = Race3DMesh.rgb(UIColor(red: 0.6, green: 0.9, blue: 1, alpha: 1))
-        let h = Self.hover
-        var solid = Race3DMesh(), lit = Race3DMesh()
+        let inks = Inks(tint)
+        var all = frame(inks)
+        for mount in HullMount.allCases { all.add(piece(mount, inks)) }
+        return Self.node(all)
+    }
 
-        // Under plate, armour, deck.
-        plate(&solid, Self.scaled(outline, 0.8, 0.86), from: h - 0.6, to: h + 1.2, inset: 1.12, steel)
-        plate(&solid, outline, from: h + 1.2, to: h + 4.4, inset: 0.9, paint)
-        plate(&solid, deck, from: h + 4.2, to: h + 7.6, inset: 0.8, dark)
-        for at in spots.engines {
-            Self.drum(&solid, at, radius: 2.5, length: 7, steel)
-            Self.disc(&lit, at - SIMD3(0, 3.55, 0), radius: 1.85, hot)
-        }
-        let glow = Race3DMesh.rgb(Self.mix(tint, .white, 0.3))
-        for at in spots.magnets {
-            Self.box(&solid, at, SIMD3(3.6, 5.6, 2), steel)
-            Self.box(&lit, at - SIMD3(0, 0, 1.2), SIMD3(2.8, 4.8, 0.6), glow)
-        }
+    /// The bare hull, for the workbench, which hangs each mount on its own.
+    func frameNode(tint: UIColor) -> SCNNode { Self.node(frame(Inks(tint))) }
 
-        let node = SCNNode()
-        let shell = SCNNode(geometry: solid.geometry(.lit))
-        shell.geometry?.firstMaterial?.emission.contents = UIColor(white: 0.03, alpha: 1)
-        node.addChildNode(shell)
-        let lamps = SCNNode(geometry: lit.geometry(.flat))
-        lamps.castsShadow = false
-        node.addChildNode(lamps)
-        node.addChildNode(canopy())
+    func mountNode(_ mount: HullMount, tint: UIColor) -> SCNNode {
+        let node = Self.node(piece(mount, Inks(tint)))
+        node.name = mount.rawValue
         return node
     }
 
-    private func canopy() -> SCNNode {
-        let glass = SCNSphere(radius: 1)
-        glass.segmentCount = 20
-        glass.firstMaterial?.lightingModel = .blinn
-        glass.firstMaterial?.diffuse.contents = UIColor(red: 0.04, green: 0.07, blue: 0.12, alpha: 1)
-        glass.firstMaterial?.specular.contents = UIColor.white
-        glass.firstMaterial?.shininess = 0.8
-        let node = SCNNode(geometry: glass)
-        node.simdScale = SIMD3(2.5, 5.7, 2.1)
-        node.simdPosition = spots.canopy
+    /// Under plate, armour, deck.
+    private func frame(_ inks: Inks) -> Piece {
+        let h = Self.hover
+        var piece = Piece()
+        plate(&piece.solid, Self.scaled(outline, 0.8, 0.86), from: h - 0.6, to: h + 1.2, inset: 1.12, inks.steel)
+        plate(&piece.solid, outline, from: h + 1.2, to: h + 4.4, inset: 0.9, inks.paint)
+        plate(&piece.solid, deck, from: h + 4.2, to: h + 7.6, inset: 0.8, inks.dark)
+        return piece
+    }
+
+    private static func node(_ piece: Piece) -> SCNNode {
+        let node = SCNNode()
+        if !piece.solid.isEmpty {
+            let shell = SCNNode(geometry: piece.solid.geometry(.lit))
+            shell.geometry?.firstMaterial?.emission.contents = UIColor(white: 0.03, alpha: 1)
+            node.addChildNode(shell)
+        }
+        if !piece.lit.isEmpty {
+            let lamps = SCNNode(geometry: piece.lit.geometry(.flat))
+            lamps.castsShadow = false
+            node.addChildNode(lamps)
+        }
+        for glass in piece.glass {
+            let sphere = SCNSphere(radius: 1)
+            sphere.segmentCount = 20
+            sphere.firstMaterial?.lightingModel = .blinn
+            sphere.firstMaterial?.diffuse.contents = UIColor(red: 0.04, green: 0.07, blue: 0.12, alpha: 1)
+            sphere.firstMaterial?.specular.contents = UIColor.white
+            sphere.firstMaterial?.shininess = 0.8
+            let dome = SCNNode(geometry: sphere)
+            dome.simdScale = glass.radii
+            dome.simdOrientation = glass.turn
+            dome.simdPosition = glass.at
+            node.addChildNode(dome)
+        }
         return node
     }
 
@@ -118,12 +129,12 @@ struct Race3DHull {
         ]
         var mesh = Race3DMesh()
         let steps = 28
-        for at in spots.magnets {
+        for place in places(.magnets) {
             // Pushed out from under the hull, or the rider would never see them.
-            let centre = SIMD3<Float>(at.x * 1.2, at.y * 1.1, 0)
+            let centre = SIMD3<Float>(place.at.x * 1.2, place.at.y * 1.1, 0)
             for k in 0 ..< steps {
                 let a = Float(k) / Float(steps) * 2 * .pi, b = Float(k + 1) / Float(steps) * 2 * .pi
-                let u = SIMD3<Float>(cos(a), sin(a), 0), v = SIMD3<Float>(cos(b), sin(b), 0)
+                let u = SIMD3<Float>(cos(a), sin(a), 0) * place.size, v = SIMD3<Float>(cos(b), sin(b), 0) * place.size
                 for (inner, outer) in zip(bands, bands.dropFirst()) {
                     mesh.quad(centre + u * inner.r, centre + v * inner.r, centre + v * outer.r, centre + u * outer.r, inner.c, outer.c)
                 }
@@ -135,19 +146,19 @@ struct Race3DHull {
         return node
     }
 
-    /// One jet behind each engine.
+    /// A jet out of every nozzle the fitted engines have.
     func flame() -> SCNNode {
         let node = SCNNode()
-        let cone = SCNCone(topRadius: 0, bottomRadius: 1.9, height: 15)
-        cone.firstMaterial?.lightingModel = .constant
-        cone.firstMaterial?.diffuse.contents = UIColor(red: 0.55, green: 0.8, blue: 1, alpha: 1)
-        for at in spots.engines {
-            let jet = SCNNode(geometry: cone)
+        for jet in piece(.jets, Inks(.white)).jets {
+            let cone = SCNCone(topRadius: 0, bottomRadius: CGFloat(jet.width), height: CGFloat(jet.length))
+            cone.firstMaterial?.lightingModel = .constant
+            cone.firstMaterial?.diffuse.contents = UIColor(red: 0.55, green: 0.8, blue: 1, alpha: 1)
+            let flame = SCNNode(geometry: cone)
             // A cone's axis is +y with the point up: turn the point to the tail.
-            jet.eulerAngles.x = .pi
-            jet.simdPosition = at - SIMD3(0, 11, 0)
-            jet.castsShadow = false
-            node.addChildNode(jet)
+            flame.simdOrientation = jet.turn * simd_quatf(angle: .pi, axis: SIMD3(1, 0, 0))
+            flame.simdPosition = jet.at - jet.turn.act(SIMD3(0, jet.length / 2, 0))
+            flame.castsShadow = false
+            node.addChildNode(flame)
         }
         return node
     }
@@ -167,26 +178,16 @@ struct Race3DHull {
         }
     }
 
-    /// A round tube lying along y.
-    private static func drum(_ mesh: inout Race3DMesh, _ at: SIMD3<Float>, radius: Float, length: Float, _ colour: SIMD3<Float>) {
-        for k in 0 ..< 12 {
-            let u = spoke(k, 12) * radius, v = spoke(k + 1, 12) * radius, y = SIMD3<Float>(0, length / 2, 0)
-            mesh.quad(at + u - y, at + v - y, at + v + y, at + u + y, colour)
-            mesh.quad(at + y, at + u + y, at + v + y, at + y, colour)
-            mesh.quad(at - y, at + v - y, at + u - y, at - y, colour * 0.5)
-        }
-    }
-
-    private static func disc(_ mesh: inout Race3DMesh, _ at: SIMD3<Float>, radius: Float, _ colour: SIMD3<Float>) {
+    static func disc(_ mesh: inout Race3DMesh, _ at: SIMD3<Float>, radius: Float, _ colour: SIMD3<Float>) {
         for k in 0 ..< 12 { mesh.quad(at, at + spoke(k, 12) * radius, at + spoke(k + 1, 12) * radius, at, colour) }
     }
 
-    private static func spoke(_ k: Int, _ of: Int) -> SIMD3<Float> {
+    static func spoke(_ k: Int, _ of: Int) -> SIMD3<Float> {
         let a = Float(k) / Float(of) * 2 * .pi
         return SIMD3(cos(a), 0, sin(a))
     }
 
-    private static func box(_ mesh: inout Race3DMesh, _ at: SIMD3<Float>, _ size: SIMD3<Float>, _ colour: SIMD3<Float>) {
+    static func box(_ mesh: inout Race3DMesh, _ at: SIMD3<Float>, _ size: SIMD3<Float>, _ colour: SIMD3<Float>) {
         let s = size / 2
         func p(_ x: Float, _ y: Float, _ z: Float) -> SIMD3<Float> { at + SIMD3(x, y, z) * s }
         mesh.quad(p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1), colour)
@@ -201,7 +202,7 @@ struct Race3DHull {
         ring.map { SIMD2($0.x * x, $0.y * y + (1 - y) * 4) }
     }
 
-    private static func mix(_ a: UIColor, _ b: UIColor, _ share: CGFloat) -> UIColor {
+    static func mix(_ a: UIColor, _ b: UIColor, _ share: CGFloat) -> UIColor {
         var p = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0)), q = p
         a.getRed(&p.0, green: &p.1, blue: &p.2, alpha: &p.3)
         b.getRed(&q.0, green: &q.1, blue: &q.2, alpha: &q.3)
@@ -211,7 +212,7 @@ struct Race3DHull {
     // MARK: Reading an outline
 
     /// Half the hull's width at `y`.
-    private static func half(_ ring: [SIMD2<Float>], _ y: Float) -> Float {
+    static func half(_ ring: [SIMD2<Float>], _ y: Float) -> Float {
         crossings(ring.map { SIMD2($0.y, $0.x) }, y).map(abs).max() ?? 0
     }
 

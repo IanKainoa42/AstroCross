@@ -338,7 +338,8 @@ final class Race3DStage {
             let hull = Self.hull(car, hulls, colorSeat)
             let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
             let tint = ShipPalette.sk(hostCar)
-            let model = Race3DHull(hull)
+            // The workbench build is on the pilot's own ship, on their screen only.
+            let model = Race3DHull(hull, build: car == 0 ? HullBuildStore.shared.equipped : nil)
             let extent = max(1, model.outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 1)
             let k = Float(radius * HullBank.visualScale * Self.scale) / extent
             let body = SCNNode(), node = model.body(tint: tint)

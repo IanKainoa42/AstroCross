@@ -1,5 +1,6 @@
-import WARBLECore
+import StoreKit
 import SwiftUI
+import WARBLECore
 
 /// The garage: pick a track, set the field, go.
 struct RootView: View {
@@ -24,6 +25,9 @@ struct RootView: View {
     @State private var showTrackBuilder = ProcessInfo.processInfo.arguments.contains("-trackBuilder")
     /// `-styleSampler` on launch opens the Style Sampler, for screenshot runs.
     @State private var showStyleSampler = ProcessInfo.processInfo.arguments.contains("-styleSampler")
+    /// `-hullWorkbench` on launch opens the Hull Workbench.
+    @State private var showHullWorkbench = ProcessInfo.processInfo.arguments.contains("-hullWorkbench")
+    @State private var showsWorkbench = AppUpdateChecker.isTestFlightOrSandbox
     /// The solo race on screen came from the builder's Test Drive.
     @State private var testDriving = false
     /// The custom track whose delete is waiting on a confirm.
@@ -114,6 +118,12 @@ struct RootView: View {
             if !ProcessInfo.processInfo.arguments.contains("-startRace") {
                 gameCenter.authenticate()
             }
+        }
+        .task {
+            // A Mac's TestFlight receipt is not named as a phone's is, so ask
+            // the App Store which kind of install this is as well.
+            guard !showsWorkbench, case let .verified(app)? = try? await AppTransaction.shared else { return }
+            showsWorkbench = app.environment != .production
         }
         .task(id: gameCenter.isSignedIn) {
             guard gameCenter.isSignedIn else { return }
@@ -523,6 +533,19 @@ struct RootView: View {
                     .buttonStyle(.bordered)
                     .tint(.pink)
                     .accessibilityIdentifier("open-style-sampler")
+                    // Ian's design tool: never in the App Store build.
+                    if showsWorkbench {
+                        Button {
+                            showHullWorkbench = true
+                        } label: {
+                            Label("Hull Workbench", systemImage: "wrench.and.screwdriver.fill")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+                        .accessibilityIdentifier("open-hull-workbench")
+                    }
                     Button {
                         gameCenter.openLeaderboards()
                     } label: {
@@ -626,6 +649,9 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showStyleSampler) {
             StyleSamplerView(tuning: tuning) { showStyleSampler = false }
+        }
+        .fullScreenCover(isPresented: $showHullWorkbench) {
+            HullWorkbenchView { showHullWorkbench = false }
         }
     }
 }
