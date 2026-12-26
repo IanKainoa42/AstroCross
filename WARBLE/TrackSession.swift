@@ -253,6 +253,7 @@ final class TrackSession {
     @ObservationIgnored private var cachedInvertSteering = false
     @ObservationIgnored private var cachedSteeringStrength = 1.0
     @ObservationIgnored private var cachedAutoThrust = false
+    @ObservationIgnored private var cachedNoCoast = false
     @ObservationIgnored private var cachedSpeedUnit = "KM/H"
     @ObservationIgnored private var cachedPlaceTint = UIColor.cyan
 
@@ -486,11 +487,13 @@ final class TrackSession {
             invertSteering: defaults.bool(forKey: "invertSteering"),
             steeringStrength: defaults.object(forKey: "steeringStrength") as? Double ?? 1.0,
             autoThrust: defaults.bool(forKey: "autoThrust"),
-            online: isOnline
+            online: isOnline,
+            noCoast: defaults.bool(forKey: "noCoastThrust")
         )
         cachedInvertSteering = input.invertSteering
         cachedSteeringStrength = input.steeringStrength
         cachedAutoThrust = input.autoThrust
+        cachedNoCoast = input.noCoast
         cachedSpeedUnit = defaults.string(forKey: "speedUnit") ?? "KM/H"
         cachedPlaceTint = UIColor(color(ofCar: 0))
     }
@@ -1215,11 +1218,14 @@ final class TrackSession {
         // once the pilot has launched. Until then the pad is the gas, as it
         // is for everyone, and a pilot who never touches it is handed the
         // burn a beat after the green, too late for a graded launch.
+        // No-coast is the same handoff, then the burn stays on: the pad
+        // cannot lift it (Ian 2026-12-25: a solo test of constant thrust).
         let burning: Bool
-        if !cachedAutoThrust || flooded {
+        let handsOffBurn = cachedAutoThrust || cachedNoCoast
+        if !handsOffBurn || flooded {
             burning = thrust
         } else if autoLaunched {
-            burning = !thrust
+            burning = cachedNoCoast || !thrust
         } else {
             burning = thrust || (state.phase != .countdown && sinceGreen > Self.autoLaunchSeconds)
         }

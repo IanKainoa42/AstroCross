@@ -16,6 +16,7 @@ struct TouchControls: View {
     @Binding var rope: Bool
     /// The pad coasts instead of burns: see `TrackSession.pads`.
     @AppStorage("autoThrust") private var autoThrust = false
+    @AppStorage("noCoastThrust") private var noCoastThrust = false
     let largeControls: Bool
     let leftHanded: Bool
     /// The court's frame in global coordinates. The pads live in the margins
@@ -44,7 +45,7 @@ struct TouchControls: View {
     var lassoAmmo = CarState.raceAmmo
     /// Online the pad always burns while held (OnlineInputRules).
     var online = false
-    private var coasts: Bool { autoThrust && !online }
+    private var coasts: Bool { autoThrust && !noCoastThrust && !online }
 
     @State private var leftPressed = false
     @State private var rightPressed = false
