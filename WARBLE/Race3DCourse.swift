@@ -100,6 +100,8 @@ final class Race3DCourse: @unchecked Sendable {
     /// Road strips across the track, bunched toward the rails where berms are.
     static let columns = 16
     static let spanSize = 96
+    /// The ground's dot grid lies this far under the lowest road, in scene units.
+    static let groundDrop: Float = 20
 
     struct Span {
         var range: Range<Int>
@@ -112,7 +114,8 @@ final class Race3DCourse: @unchecked Sendable {
     let surface: Race3DSurface
     let root = SCNNode()
     private(set) var spans: [Span] = []
-    /// The lowest road anywhere, in scene units: the sky hangs below it.
+    /// The lowest road anywhere, in scene units: the sky hangs below it, and
+    /// a tall track's walls stand on the ground `groundDrop` under it.
     private(set) var floor: Float = 0
 
     private let radius: Double
@@ -327,7 +330,9 @@ final class Race3DCourse: @unchecked Sendable {
                 }
                 hang(mesh, .lit, on: index, shadow: true)
             }
+            if surface.isTall { layWall(side, thick: thick, slab: slab) }
         }
+        if surface.isTall { layAbutments(thick: thick, slab: slab) }
         // The underside of a deck, seen from the road that dips beneath it.
         for index in spans.indices where spans[index].tier > 0 {
             var mesh = Race3DMesh()
@@ -343,6 +348,61 @@ final class Race3DCourse: @unchecked Sendable {
                 }
             }
             hang(mesh, .lit, on: index)
+        }
+    }
+
+    /// A tall track's side, from the road down to the ground, so how high the
+    /// road is can be seen. Courses of equal height run level all round the
+    /// lap: a slope cuts down through them. Bridges stay open underneath.
+    private func layWall(_ side: RailSide, thick: Double, slab: Float) {
+        func top(_ i: Int) -> SIMD3<Float> { wallTop(i, side == .left ? surface.left[i] : -surface.right[i], out: side.sign * thick, slab: slab) }
+        for index in spans.indices where spans[index].tier == 0 {
+            var mesh = Race3DMesh()
+            var a = top(spans[index].range.lowerBound)
+            for k in spans[index].range {
+                let b = top(wrap(k + 1))
+                stack(&mesh, a, b, facing: track.samples[k].normal * side.sign)
+                a = b
+            }
+            hang(mesh, .flat, on: index)
+        }
+    }
+
+    /// Where a walled road becomes a bridge, the wall turns across under it.
+    private func layAbutments(thick: Double, slab: Float) {
+        for index in spans.indices where spans[index].tier == 0 {
+            let range = spans[index].range
+            var mesh = Race3DMesh()
+            for (i, beyond, way) in [(range.lowerBound, range.lowerBound - 1, -1.0), (wrap(range.upperBound), range.upperBound, 1.0)]
+            where track.tier(wrap(beyond)) > 0 {
+                let low = -surface.right[i] - thick, high = surface.left[i] + thick
+                func top(_ j: Int) -> SIMD3<Float> { wallTop(i, low + (high - low) * Double(j) / 8, out: 0, slab: slab) }
+                for j in 0 ..< 8 { stack(&mesh, top(j), top(j + 1), facing: track.samples[i].tangent * way) }
+            }
+            hang(mesh, .flat, on: index)
+        }
+    }
+
+    /// The top of a wall under the road's underside, `out` past `offset`.
+    private func wallTop(_ i: Int, _ offset: Double, out: Double, slab: Float) -> SIMD3<Float> {
+        let p = track.samples[i].point + track.samples[i].normal * (offset + out)
+        return SIMD3(Float(p.x * scale), Float(p.y * scale), spot(i, offset, lift: 0).z - slab)
+    }
+
+    /// Courses of stone from the ground up to the edge a...b.
+    private func stack(_ mesh: inout Race3DMesh, _ a: SIMD3<Float>, _ b: SIMD3<Float>, facing: SIMD2<Double>) {
+        let ground = floor - Self.groundDrop, course = Float(2.5 * radius * scale)
+        // Shaded here, not by the sun: it comes from up the screen and leaves
+        // every wall the camera can see black.
+        let light = Float(0.75 + 0.25 * simd_dot(facing, simd_normalize(SIMD2(-0.8, -0.6))))
+        let stone = SIMD3<Float>(0.075, 0.1, 0.17) * light
+        func at(_ p: SIMD3<Float>, _ z: Float) -> SIMD3<Float> { SIMD3(p.x, p.y, min(p.z, z)) }
+        var low = ground
+        while low < max(a.z, b.z) {
+            let next = low + course
+            let c = stone * (0.35 + 0.65 * min(1, (next - ground) / (course * 6)))
+            mesh.quad(at(a, low), at(b, low), at(b, next), at(a, next), c * 0.55, c * 1.25)
+            low = next
         }
     }
 
@@ -679,15 +739,22 @@ final class Race3DCourse: @unchecked Sendable {
 
     // MARK: Bridges over the pilot
 
-    /// Which decks stand between the camera and a ship. The camera looks up
+    /// Which stretches of road stand between the camera and a ship: a deck over
+    /// it, or on a tall track any other part of the lap that is much higher. The camera looks up
     /// the screen by `tilt`, so what hides a ship is not right over it but
     /// down the screen by how much higher it is.
-    func covering(_ position: SIMD2<Double>, height: Double, tier: Int, tilt: Double) -> Set<Int> {
+    func covering(_ position: SIMD2<Double>, at sample: Int, tilt: Double) -> Set<Int> {
         var hit: Set<Int> = []
-        for index in spans.indices where spans[index].tier > tier {
+        let height = surface.base[sample], tier = track.tier(sample)
+        for index in spans.indices where spans[index].tier > tier || surface.isTall {
             for i in stride(from: spans[index].range.lowerBound, to: spans[index].range.upperBound, by: 4) {
                 let rise = surface.base[i] - height
                 guard rise > radius else { continue }
+                // Never the slope the pilot is on.
+                if spans[index].tier <= tier {
+                    let apart = abs(track.samples[i].arcLength - track.samples[sample].arcLength)
+                    guard min(apart, track.totalLength - apart) > radius * 24 else { continue }
+                }
                 let gap = position + SIMD2(0, -tan(tilt) * rise) - track.samples[i].point
                 guard abs(simd_dot(gap, track.samples[i].tangent)) < radius * 3 else { continue }
                 let offset = simd_dot(gap, track.samples[i].normal)
