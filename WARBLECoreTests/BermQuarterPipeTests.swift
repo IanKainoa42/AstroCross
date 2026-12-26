@@ -166,7 +166,7 @@ final class BermQuarterPipeTests: XCTestCase {
             XCTAssertNotEqual(previous, air.height)
             peak = max(peak, air.height)
             ticks += 1
-        } while air.height > 0 && ticks < 120
+        } while air.height > 0 && ticks < 240 // a stock hop floats for a second
         XCTAssertEqual(car.position, origin, "Flight already moves the ship once per tick")
         XCTAssertEqual(air.height, 0)
         XCTAssertGreaterThan(simd_dot(car.velocity, sample.normal), 0)

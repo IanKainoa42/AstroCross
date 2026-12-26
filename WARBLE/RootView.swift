@@ -5,6 +5,7 @@ import WARBLECore
 /// The garage: pick a track, set the field, go.
 struct RootView: View {
     @Bindable var tuning: TrackTuningStore
+    @AppStorage("warble.view3D") private var view3D = false
 
     /// `-startRace` on launch goes straight to the grid, for screenshot runs.
     @State private var racing = ProcessInfo.processInfo.arguments.contains("-startRace")
@@ -107,6 +108,7 @@ struct RootView: View {
         // Not under Apple's picker: the race swap has to wait until it has
         // closed, or it never shows and the race under it takes no taps.
         .onChange(of: online.isPresentingMatchmaker) { _, _ in warmUpIfWaiting() }
+        .onChange(of: view3D, initial: true) { _, on in tuning.use(view3D: on) }
         .onChange(of: tuning.snapshot, initial: true) { _, snapshot in
             online.preferredTuning = snapshot
         }

@@ -762,6 +762,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// ... and how far off the curve a ship still counts as flying it
     /// (Race Tuning: "Jump guidance reach"). 0 turns the guidance off.
     public var tossCurveReach = 0.3
+    /// How long a hop off a berm's lip hangs, against build 194's (1).
+    public var airHang = TrackTuningSnapshot.defaultJumpFloat
+    /// Turn rate in the air against the ground's.
+    public var airTurn = TrackTuningSnapshot.defaultAirTurn
+    /// Share of the ground's sideways bite a ship in the air is without.
+    public var airSlip = 0.5
     public var paceTopSpeed = 1.6
     // Past about 1.1 a pace ship is flat out everywhere on the catalogue;
     // more pace cuts harder to the inside of the bends (`paceCommand`). At

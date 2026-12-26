@@ -28,7 +28,9 @@ final class Race3DStage {
     /// off the look sheet: "I like the 45 degrees", "long lens no blur").
     static let tiltDegrees = 45.0
     /// Ian 2026-12-25: "give me an angle and zoom slider".
-    static let angleKey = "warble.view3DAngle2", zoomKey = "warble.view3DZoom2"
+    static let angleKey = "warble.view3DAngle2", zoomKey = "warble.view3DZoom3"
+    /// Ian 2026-12-26: "the zoom needs to be more like .70".
+    static let stockZoom = 0.7
     static let angleRange = 0.0 ... 60.0, zoomRange = 0.5 ... 2.5
     private static func preference(_ key: String, _ stock: Double, in range: ClosedRange<Double>) -> Double {
         guard UserDefaults.standard.object(forKey: key) != nil else { return stock }
@@ -191,10 +193,16 @@ final class Race3DStage {
         for (index, car) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let i = min(max(0, car.sampleIndex), count - 1)
-            let offset = Self.offset(of: car, at: i, on: surface)
             let air = car.bermAirborne?.height ?? 0
-            let ground = surface.ride(i, offset)
-            let up = air > 0 ? SIMD3<Double>(0, 0, 1) : surface.normal(i, offset)
+            // Read between the two samples it is flying past: off the nearest
+            // one alone, a ship climbs a tall road in steps.
+            let (next, share) = Self.between(car.position, near: i, on: track)
+            let here = Self.offset(of: car, at: i, on: surface), there = Self.offset(of: car, at: next, on: surface)
+            let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
+            let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
+            // Leaving the lip, the hull levels out as it rises.
+            let level = Race3DSurface.smoothstep(0, configuration.shipRadius, air)
+            let up = simd_normalize(lean * (1 - level) + SIMD3(0, 0, 1) * level)
             // A grind rocks the nose about the rail.
             let heading = car.heading + car.grind.tilt * (car.grind.balanced ? 0.68 : 0.42)
             let nose = SIMD3(cos(heading), sin(heading), 0)
@@ -250,7 +258,7 @@ final class Race3DStage {
             ship.light.simdPosition.z = 0.6 - Float(air * s) / ship.unit
             ship.light.renderingOrder = Race3DCourse.order(tier: track.tier(i), paint: true) + 2
         }
-        moveCamera(state, from: view, over: course)
+        moveCamera(state, from: view, over: course, dt: dt)
         showWeapons(state, aim: aim, on: surface, radius: configuration.shipRadius, hulls: hulls, colorSeat: colorSeat)
         let lit = course.lights(view.ledField, offsets: view.ledOffset, lanes: view.ledLane, colours: ledColours)
         let glow = lit.isEmpty ? nil : lit.geometry(.paint)
@@ -282,7 +290,7 @@ final class Race3DStage {
 
     /// The camera rides behind and above the pilot's ship; once they are only
     /// watching, wherever the spectator's view has been dragged or pinched to.
-    private func moveCamera(_ state: TrackState, from view: TrackScene, over course: Race3DCourse) {
+    private func moveCamera(_ state: TrackState, from view: TrackScene, over course: Race3DCourse, dt: Double) {
         guard let pilot = state.cars.first else { return }
         let s = Self.scale, surface = course.surface, track = view.track, radius = view.configuration.shipRadius
         let watching = view.spectating, count = track.samples.count
@@ -292,14 +300,16 @@ final class Race3DStage {
             spot = view.watchedPlace
             i = track.placement(of: spot).sampleIndex
         }
-        let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float(surface.base[i] * s))
-        let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
+        let (next, share) = Self.between(spot, near: i, on: track)
+        let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float((surface.base[i] * (1 - share) + surface.base[next] * share) * s))
+        // On the clock, not the frame: a late frame must not leave the camera behind.
+        let eased = focus.map { $0 + (target - $0) * Float(1 - exp(-20 * dt)) } ?? target
         focus = eased
         let tilt = Float(Self.preference(Self.angleKey, Self.tiltDegrees, in: Self.angleRange) * .pi / 180)
         cameraNode.eulerAngles.x = tilt
         // Zoom is the lens, not the distance: a nearer camera would fly
         // into the high roads of a tall track. Slow motion leans it in.
-        let zoom = Self.preference(Self.zoomKey, 1, in: Self.zoomRange), lens = tan(Self.fieldOfView * .pi / 360) / zoom
+        let zoom = Self.preference(Self.zoomKey, Self.stockZoom, in: Self.zoomRange), lens = tan(Self.fieldOfView * .pi / 360) / zoom
         let base = Self.cameraDistance * radius * s
         var reach = base, seen = lens * (watching ? 1 : Double(view.viewScale))
         let glassSize = view.size, aspect = Double(glassSize.width / max(1, glassSize.height))
@@ -348,6 +358,16 @@ final class Race3DStage {
     private static func offset(of car: CarState, at i: Int, on surface: Race3DSurface) -> Double {
         let sample = surface.track.samples[i]
         return min(surface.left[i], max(-surface.right[i], simd_dot(car.position - sample.point, sample.normal)))
+    }
+
+    /// The sample on the other side of a spot from `i`, and how far over to it the spot is.
+    private static func between(_ position: SIMD2<Double>, near i: Int, on track: TrackGeometry) -> (next: Int, share: Double) {
+        let count = track.samples.count, sample = track.samples[i]
+        let along = simd_dot(position - sample.point, sample.tangent)
+        let next = along >= 0 ? (i + 1) % count : (i + count - 1) % count
+        let gap = simd_dot(track.samples[next].point - sample.point, sample.tangent)
+        guard abs(gap) > 1e-9 else { return (i, 0) }
+        return (next, min(1, max(0, along / gap)))
     }
 
     // MARK: Weapons
@@ -667,7 +687,7 @@ struct Race3DView: UIViewRepresentable {
 /// The 3D camera's two sliders, in Player Settings and over a paused race.
 struct Race3DCameraSliders: View {
     @AppStorage(Race3DStage.angleKey) private var angle = Race3DStage.tiltDegrees
-    @AppStorage(Race3DStage.zoomKey) private var zoom = 1.0
+    @AppStorage(Race3DStage.zoomKey) private var zoom = Race3DStage.stockZoom
     var details = true
 
     var body: some View {
@@ -685,12 +705,12 @@ struct Race3DCameraPanel: View {
     let redraw: () -> Void
     let done: () -> Void
     @AppStorage(Race3DStage.angleKey) private var angle = Race3DStage.tiltDegrees
-    @AppStorage(Race3DStage.zoomKey) private var zoom = 1.0
+    @AppStorage(Race3DStage.zoomKey) private var zoom = Race3DStage.stockZoom
 
     var body: some View {
         HStack(spacing: 20) {
             Race3DCameraSliders(details: false)
-            Button("Reset") { angle = Race3DStage.tiltDegrees; zoom = 1 }
+            Button("Reset") { angle = Race3DStage.tiltDegrees; zoom = Race3DStage.stockZoom }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("camera-3d-reset")
             Button("Done", action: done)

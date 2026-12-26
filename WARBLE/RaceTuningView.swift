@@ -8,12 +8,24 @@ struct RaceTuningView: View {
     /// Present while a race is running, so a change can be taken.
     var restart: (() -> Void)?
 
+    @AppStorage("warble.view3D") private var view3D = false
     @AppStorage("soundEnabled") private var soundEnabled = true
     @AppStorage("masterVolume2") private var masterVolume = PreferenceDefaults.masterVolume
     @AppStorage("engineVolume2") private var engineVolume = PreferenceDefaults.engineVolume
     @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
     @AppStorage(SlowMoLook.intensityKey) private var slowLookIntensity = SlowMoLook.defaultIntensity
     @AppStorage(SlowMoLook.hueKey) private var slowLookHue = SlowMoLook.defaultHue.rawValue
+
+    @ViewBuilder private var jumpFeel: some View {
+        TuningSlider(title: "Jump float", value: $tuning.jumpFloat, range: TrackTuningSnapshot.jumpFloatRange, step: 0.1,
+                     readout: { $0.formatted(.number.precision(.fractionLength(1))) + "×" },
+                     detail: "How long a jump off a berm's lip hangs. 1× is the old quick hop. Online flies 2×.")
+            .accessibilityIdentifier("jump-float-slider")
+        TuningSlider(title: "Air turn", value: $tuning.airTurn, range: TrackTuningSnapshot.airTurnRange, step: 0.05,
+                     readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                     detail: "How fast you turn in the air against the ground. Online flies 120%.")
+            .accessibilityIdentifier("air-turn-slider")
+    }
 
     private var thrustControls: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -35,6 +47,18 @@ struct RaceTuningView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                // Paused: what a pilot tweaks mid-race, first (Ian 2026-12-26).
+                if restart != nil {
+                    GroupBox("Quick settings") {
+                        VStack(spacing: 14) {
+                            if view3D { Race3DCameraSliders(details: false) }
+                            jumpFeel
+                        }
+                    }
+                    Text("Resume keeps your place and takes the changes.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 GroupBox("Solo flight") {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("Ice slide", isOn: $tuning.iceSlide)
@@ -271,6 +295,7 @@ struct RaceTuningView: View {
                 }
                 GroupBox("Jumps") {
                     VStack(spacing: 14) {
+                        jumpFeel
                         TuningSlider(
                             title: "Jump guidance",
                             value: $tuning.jumpGuidance,
