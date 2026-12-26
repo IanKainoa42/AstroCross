@@ -260,7 +260,13 @@ extension TrackScene {
         return SKColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1)
     }
 
+    /// The 3D view's effects while it is up. Each effect below is then drawn
+    /// there instead of here; the shake, sounds and haptics stay put.
+    var effects3D: Race3DEffects? { stage3D?.effects }
+    func world(_ p: CGPoint) -> SIMD2<Double> { SIMD2(Double(p.x / pointsPerUnit), Double(p.y / pointsPerUnit)) }
+
     func ropeFlash(from: CGPoint, to: CGPoint) {
+        if let effects3D { return effects3D.flash(from: world(from), to: world(to), colour: Self.ropeColor, jagged: false, life: 0.18) }
         let path = CGMutablePath()
         path.move(to: from)
         path.addLine(to: to)
@@ -275,6 +281,7 @@ extension TrackScene {
     /// A zap down a beam: a jagged arc from the ship that was held to the
     /// one holding it.
     func zapArc(from: CGPoint, to: CGPoint, colour: SKColor) {
+        if let effects3D { return effects3D.flash(from: world(from), to: world(to), colour: colour, jagged: true, life: 0.3) }
         let path = CGMutablePath()
         path.move(to: from)
         let run = CGPoint(x: to.x - from.x, y: to.y - from.y)
@@ -368,6 +375,7 @@ extension TrackScene {
             aimNode.isHidden = true
             aimMark.isHidden = true
             aimEnd = nil
+            aimCatch = nil
             return
         }
         let cast = TrackEngine.castRope(from: 0, charge: 1, state: snapshot, track: track, configuration: configuration)
@@ -400,6 +408,7 @@ extension TrackScene {
             aimMark.strokeColor = Self.ropeColor.withAlphaComponent(0.75)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
+            aimCatch = (snapshot.cars[target].position, true)
         case .wall:
             aimNode.strokeColor = .white.withAlphaComponent(0.35 * lit)
             aimNode.fillColor = .white.withAlphaComponent(0.08 * lit)
@@ -408,7 +417,9 @@ extension TrackScene {
             aimMark.strokeColor = .white.withAlphaComponent(0.65)
             aimMark.lineWidth = 2 / aimMark.xScale
             aimMark.isHidden = false
+            aimCatch = (cast.end, false)
         case nil:
+            aimCatch = nil
             aimNode.strokeColor = Self.ropeColor.withAlphaComponent(0.25 * lit)
             aimNode.fillColor = Self.ropeColor.withAlphaComponent(0.07 * lit)
             aimMark.isHidden = true
@@ -419,6 +430,7 @@ extension TrackScene {
     /// the limit, green to red. A full ring is a wreck; most of one says so.
     func showImpact(share: Double) {
         guard share >= 0.2 else { return }
+        if let effects3D { return effects3D.impact(share: share) }
         let fill = min(1, share)
         let colour = SKColor(hue: CGFloat(0.33 * (1 - fill)), saturation: 0.95, brightness: 1, alpha: 1)
         let radius = max(14, 0.09 * pointsPerUnit)
@@ -449,6 +461,7 @@ extension TrackScene {
 
     /// Crash Out: the ship goes up in its own colour.
     func explode(at position: CGPoint, velocity: CGPoint, colour: SKColor) {
+        if let effects3D { return effects3D.explode(at: world(position), velocity: world(velocity), colour: colour) }
         burst(at: position, intensity: 1, colour: colour)
         burst(at: position, intensity: 1, colour: SKColor(red: 1, green: 0.55, blue: 0.1, alpha: 1))
         let flash = SKShapeNode(circleOfRadius: 8)
@@ -502,6 +515,8 @@ extension TrackScene {
         let cap = configuration.shipRadius * TrackEngine.bermLipAirCap
         let norm = min(1, peakHeight / max(1e-6, cap))
         guard norm > 0.15 else { return }
+        if player { FeedbackCenter.shared.ridgeBump(strength: 0.25 + norm * 0.2) }
+        if let effects3D { return effects3D.puff(at: world, size: 0.9 + 0.5 * norm, alpha: 0.2, life: 0.3) }
         let puff = SKShapeNode(ellipseOf: CGSize(width: 10, height: 6))
         puff.fillColor = SKColor(white: 1, alpha: 0.14)
         puff.strokeColor = SKColor(white: 1, alpha: 0.35)
@@ -516,12 +531,12 @@ extension TrackScene {
             ]),
             .removeFromParent(),
         ]))
-        if player {
-            FeedbackCenter.shared.ridgeBump(strength: 0.25 + norm * 0.2)
-        }
     }
 
     func kickerLaunchRing(at position: CGPoint, heading: CGFloat) {
+        if let effects3D {
+            return effects3D.ring(at: world(position), from: 0.8, to: 3.4, colour: SKColor(red: 1, green: 0.88, blue: 0.13, alpha: 1), life: 0.32)
+        }
         let ring = SKShapeNode(circleOfRadius: 10)
         ring.strokeColor = SKColor(red: 1.0, green: 0.92, blue: 0.15, alpha: 0.9)
         ring.lineWidth = 2.5
@@ -539,6 +554,7 @@ extension TrackScene {
     }
 
     func burst(at position: CGPoint, intensity: Double, colour: SKColor) {
+        if let effects3D { return effects3D.burst(at: world(position), intensity: intensity, colour: colour) }
         let sparks = 4 + Int(8 * intensity)
         let reach = (0.035 + 0.11 * intensity) * pointsPerUnit
         let size = max(0.7, 0.007 * pointsPerUnit)
@@ -565,6 +581,10 @@ extension TrackScene {
         let placement = track.placement(of: car.position, near: car.sampleIndex)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let count = track.samples.count
+        if let effects3D {
+            let points = (-3 ... 3).map { track.railPoint(side, index: (placement.sampleIndex + $0 + count) % count, deformation: deformation) }
+            return effects3D.rail(points, near: placement.sampleIndex - 3, side: side, colour: Self.dentColor, wide: 0.2, life: 0.6)
+        }
         let path = CGMutablePath()
         path.addLines(between: (-3 ... 3).map {
             point(track.railPoint(side, index: (placement.sampleIndex + $0 + count) % count, deformation: deformation))
@@ -607,6 +627,7 @@ extension TrackScene {
     /// a shape node most frames, and the churn read as lag late in a race.
     /// With every arc in the pool still lit, this one goes unseen.
     func arc(at position: CGPoint, reach: CGFloat) {
+        if let effects3D { return effects3D.arc(at: world(position), reach: Double(reach / pointsPerUnit) / configuration.shipRadius) }
         let bolt: SKShapeNode
         if let free = arcPool.first(where: { $0.parent == nil }) {
             bolt = free
@@ -640,6 +661,7 @@ extension TrackScene {
     /// Rare (a lap, or about each point of hull a quiet spell returns), so
     /// the nodes are made and dropped rather than pooled.
     func mend(at position: CGPoint, radius: CGFloat, big: Bool) {
+        if let effects3D { return effects3D.mend(at: world(position), big: big) }
         let ring = SKShapeNode(circleOfRadius: radius * 1.1)
         ring.strokeColor = Self.mendColor
         ring.lineWidth = big ? 2.4 : 1.6
@@ -677,6 +699,7 @@ extension TrackScene {
     /// A smoke puff from the pool; every ship is the same size, so one
     /// circle serves them all and no puff is ever shaped twice.
     func smoke(at position: CGPoint, radius: CGFloat) {
+        if let effects3D { return effects3D.puff(at: world(position)) }
         if smokeRadius != radius {
             smokePool.forEach { $0.removeFromParent() }
             smokePool = []
@@ -764,6 +787,10 @@ extension TrackScene {
     /// A counter-burn's kick: a bright ring thrown off the tail as the
     /// flame doubles for a moment (the flame itself in `update`).
     func flareCounterBurn(at position: CGPoint, heading: CGFloat, tint: SKColor, radius: CGFloat) {
+        if let effects3D {
+            let tail = CGPoint(x: position.x - cos(heading) * radius * 1.4, y: position.y - sin(heading) * radius * 1.4)
+            return effects3D.ring(at: world(tail), from: 1.2, to: 3.1, colour: .white, fill: 0.04, life: Self.counterBurnFlareSeconds)
+        }
         let ring = SKShapeNode(circleOfRadius: radius * 1.2)
         ring.strokeColor = .white
         ring.glowWidth = 3

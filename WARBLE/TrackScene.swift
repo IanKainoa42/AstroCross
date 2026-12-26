@@ -177,6 +177,8 @@ final class TrackScene: SKScene {
     var aimReady = false
     /// The pilot's beam pad is down: the preview lights up.
     var beamOn = false
+    /// What the beam would grab right now: a ship (big) or a wall.
+    var aimCatch: (at: SIMD2<Double>, big: Bool)?
     /// How far the drawn beam reaches this frame, for the 3D view; nil with no cone up.
     var aimEnd: SIMD2<Double>?
 
@@ -790,6 +792,10 @@ final class TrackScene: SKScene {
         let path = CGMutablePath()
         path.move(to: point(track.railPoint(side, index: wrap(low), deformation: deformation)))
         for i in low ... high + 1 { path.addLine(to: point(track.railPoint(side, index: wrap(i), deformation: deformation))) }
+        if let effects3D {
+            let points = (low ... high + 1).map { track.railPoint(side, index: wrap($0), deformation: deformation) }
+            return effects3D.rail(points, near: low, side: side, colour: FeatureInk.lifted(Self.kickerColor, by: 0.3), wide: 0.4, life: 0.45)
+        }
 
         if kickerFlashes.isEmpty {
             kickerFlashes = (0 ..< 6).map { _ in
@@ -887,6 +893,14 @@ final class TrackScene: SKScene {
         }
     }
 
+    /// The name under a ship: a pilot's, or nothing for a bot.
+    func tagName(_ car: Int) -> String? {
+        if let name = tags[car] { return name }
+        guard car == 0 else { return nil }
+        let raw = (UserDefaults.standard.string(forKey: "pilotCallsign") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? "YOU" : raw.uppercased()
+    }
+
     func render() {
         guard let snapshot else { return }
         if abs(ianMazeCoverage - appliedIanMazeCoverage) > 0.001 {
@@ -946,6 +960,9 @@ final class TrackScene: SKScene {
             let turn = worldLayer.zRotation
             let drawPosition = CGPoint(x: groundPosition.x + rise * sin(turn),
                                        y: groundPosition.y + rise * cos(turn))
+            // In 3D the road's height and the ship's are put back on there.
+            let effectPosition = stage3D == nil ? drawPosition : groundPosition
+            let seen = stage3D?.sees(car.position) ?? cameraNode.contains(ship.body)
             if car.bermAirborne != nil {
                 ship.bermLipPeak = max(ship.bermLipPeak, lipH)
             } else if ship.bermLipPeak > 0 {
@@ -970,7 +987,7 @@ final class TrackScene: SKScene {
             let bursting = car.counterTurnBoostSeconds > 0 && !car.wrecked
             if bursting, !ship.bursting {
                 ship.counterBurnAt = now
-                flareCounterBurn(at: drawPosition, heading: heading, tint: ship.glow.fillColor, radius: radius)
+                flareCounterBurn(at: effectPosition, heading: heading, tint: ship.glow.fillColor, radius: radius)
                 SoundBank.shared.play(.burstFire, positionX: Float(pan(at: car.position)), volume: index == focusCar ? 1 : 0.45)
             }
             ship.bursting = bursting
@@ -1002,10 +1019,7 @@ final class TrackScene: SKScene {
             ship.retro.isHidden = !car.retroing
             // The name sits under the ship on the glass whichever way the lap
             // is turned, and always reads upright.
-            let name: String? = tags[index] ?? (index == 0 ? {
-                let raw = (UserDefaults.standard.string(forKey: "pilotCallsign") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                return raw.isEmpty ? "YOU" : raw.uppercased()
-            }() : nil)
+            let name = tagName(index)
             ship.tag.isHidden = name == nil
             if let name {
                 if ship.tag.text != name { ship.tag.text = name }
@@ -1136,24 +1150,24 @@ final class TrackScene: SKScene {
             ship.flame.xScale = flameStretchX * grow
             ship.flame.yScale = flameStretchY * grow
             ship.retro.setScale(grow)
-            if car.railContact, snapshot.tick >= ship.heatTick &+ Self.heatEveryTicks, cameraNode.contains(ship.body) {
+            if car.railContact, snapshot.tick >= ship.heatTick &+ Self.heatEveryTicks, seen {
                 ship.heatTick = snapshot.tick
                 heat(under: car, deformation: snapshot.deformation)
             }
             // Damage never recolours the ship -- its colour is who flies it.
             // It arcs more the worse it gets, and smokes past half.
             // Stunned hulls spit sparks, so everyone can see who has lost the wheel.
-            if car.stunSeconds > 0, arcsLeft > 0, cameraNode.contains(ship.body), Bool.random() {
+            if car.stunSeconds > 0, arcsLeft > 0, seen, Bool.random() {
                 arcsLeft -= 1
-                arc(at: drawPosition, reach: radius * 3)
+                arc(at: effectPosition, reach: radius * 3)
             }
             // A hull knitting back sparkles green: a ring and a plus as each
             // point of hull returns, a bigger one when a lap's repair lands.
             if ship.damageSeen >= 0, !car.wrecked, car.damage < ship.damageSeen - 0.0002 {
                 ship.mended += ship.damageSeen - car.damage
                 let big = ship.damageSeen - car.damage >= 0.015
-                if (big || ship.mended >= 0.01), cameraNode.contains(ship.body) {
-                    mend(at: drawPosition, radius: radius, big: big)
+                if (big || ship.mended >= 0.01), seen {
+                    mend(at: effectPosition, radius: radius, big: big)
                     ship.mended = 0
                 }
             } else if car.damage > ship.damageSeen {
@@ -1161,14 +1175,14 @@ final class TrackScene: SKScene {
             }
             ship.damageSeen = car.damage
             let damage = CGFloat(car.damage)
-            if damage > 0.05, arcsLeft + puffsLeft > 0, cameraNode.contains(ship.body) {
+            if damage > 0.05, arcsLeft + puffsLeft > 0, seen {
                 if arcsLeft > 0, CGFloat.random(in: 0 ... 1) < damage * 0.32 {
                     arcsLeft -= 1
-                    arc(at: drawPosition, reach: radius * 2.2)
+                    arc(at: effectPosition, reach: radius * 2.2)
                 }
                 if puffsLeft > 0, damage > 0.32, CGFloat.random(in: 0 ... 1) < (damage - 0.32) * 0.4 {
                     puffsLeft -= 1
-                    smoke(at: drawPosition, radius: radius)
+                    smoke(at: effectPosition, radius: radius)
                 }
             }
         }
@@ -1233,6 +1247,12 @@ final class TrackScene: SKScene {
         return CGPoint(x: sceneCenterPos.x - areaMid.x, y: sceneCenterPos.y - areaMid.y)
     }
 
+    /// The world spot a spectator's camera is over.
+    var watchedPlace: SIMD2<Double> {
+        let middle = CGPoint(x: panOffset.x + areaMid.x * viewScale, y: panOffset.y + areaMid.y * viewScale)
+        return world(worldLayer.convert(middle, from: self))
+    }
+
     /// Most a spectator can zoom out: the whole lap and a little sky.
     var maximumViewScale: CGFloat {
         max(1.6, pointsPerUnit / max(1, naturalPoints) * 1.1)
@@ -1280,6 +1300,14 @@ final class TrackScene: SKScene {
     func look(by move: CGSize) {
         guard spectating else { return }
         freeLook = true
+        // The 3D view is never turned and its road leans away, so the finger
+        // drags its own size of world there.
+        if let drag = stage3D?.drag(move) {
+            let turn = worldLayer.zRotation, step = point(drag)
+            panOffset = clampedToTrack(CGPoint(x: panOffset.x + step.x * cos(turn) - step.y * sin(turn),
+                                               y: panOffset.y + step.x * sin(turn) + step.y * cos(turn)))
+            return
+        }
         panOffset = clampedToTrack(CGPoint(x: panOffset.x - move.width * viewScale, y: panOffset.y + move.height * viewScale))
     }
 

@@ -28,7 +28,10 @@ struct Race3DHull {
     /// The deck plate, front to back down one side and up the other.
     let deck: [SIMD2<Float>]
 
+    private let look: HullLook
+
     init(_ hull: Hull, build: HullBuild? = nil) {
+        look = hull.look
         self.build = build ?? HullBuild(name: "", hull: hull)
         let outline = hull.spec.outline.silhouette.map { SIMD2<Float>(Float($0.x), Float($0.y)) }
         self.outline = outline
@@ -145,19 +148,33 @@ struct Race3DHull {
         return node
     }
 
-    /// A jet out of every nozzle the fitted engines have.
+    /// A jet out of every nozzle the fitted engines have, in the hull's own
+    /// flame colours round a hot core. Each child stands at its nozzle, so
+    /// stretching one along y leaves the nozzle where it is.
     func flame() -> SCNNode {
         let node = SCNNode()
-        for jet in piece(.jets, Inks(.white)).jets {
-            let cone = SCNCone(topRadius: 0, bottomRadius: CGFloat(jet.width), height: CGFloat(jet.length))
+        func cone(_ width: Float, _ length: Float, _ colour: SIMD3<Double>, glows: Bool) -> SCNNode {
+            let cone = SCNCone(topRadius: 0, bottomRadius: CGFloat(width), height: CGFloat(length))
             cone.firstMaterial?.lightingModel = .constant
-            cone.firstMaterial?.diffuse.contents = UIColor(red: 0.55, green: 0.8, blue: 1, alpha: 1)
-            let flame = SCNNode(geometry: cone)
+            cone.firstMaterial?.diffuse.contents = UIColor(red: colour.x, green: colour.y, blue: colour.z, alpha: 1)
+            if glows {
+                cone.firstMaterial?.blendMode = .add
+                cone.firstMaterial?.writesToDepthBuffer = false
+            }
+            let part = SCNNode(geometry: cone)
             // A cone's axis is +y with the point up: turn the point to the tail.
-            flame.eulerAngles.x = .pi
-            flame.simdPosition = jet.at - SIMD3(0, jet.length / 2, 0)
-            flame.castsShadow = false
-            node.addChildNode(flame)
+            part.eulerAngles.x = .pi
+            part.simdPosition.y = -length / 2
+            part.castsShadow = false
+            part.renderingOrder = glows ? 75 : 74
+            return part
+        }
+        for jet in piece(.jets, Inks(.white)).jets {
+            let nozzle = SCNNode(), length = jet.length * 1.7 * Float(look.flameLength)
+            nozzle.simdPosition = jet.at
+            nozzle.addChildNode(cone(jet.width, length, look.flame, glows: true))
+            nozzle.addChildNode(cone(jet.width * 0.5, length * 0.6, look.flameCore, glows: false))
+            node.addChildNode(nozzle)
         }
         return node
     }

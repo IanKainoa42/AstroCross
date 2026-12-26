@@ -17,8 +17,8 @@ import simd
 /// Drawing only. It reads `TrackGeometry`, `TrackConfiguration` and each
 /// frame's `TrackState`, and never writes to any of them, so physics, the
 /// wire and the fingerprints do not move. Off unless `warble.view3D` is set;
-/// the SpriteKit scene still runs underneath (it gates the start and owns
-/// the effects, which are not in 3D yet).
+/// the SpriteKit scene still runs underneath: it gates the start and decides
+/// when every effect happens, and hands them to `Race3DEffects` to draw.
 
 // MARK: - The stage
 
@@ -56,7 +56,32 @@ final class Race3DStage {
     private var laying: Task<Void, Never>?
     private var ledColours: [SIMD3<Float>] = []
     private var builtKey = ""
-    private var ships: [(node: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, tint: Int)] = []
+    private var ships: [Ship] = []
+    let effects = Race3DEffects()
+    private let glass = Race3DGlass()
+    private let nearMiss = Race3DTag(), riding = Race3DTag()
+    private var ghostClock = 0.0
+    private var lastFrame: CFTimeInterval?
+    /// What the glass shows, for the 2D scene's spectator drags and culling:
+    /// world units to a point across and up it, and how far a ship is seen.
+    private var worldPerPoint = SIMD2<Double>.zero, sight = 0.0
+
+    @MainActor
+    private final class Ship {
+        let node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode
+        let unit: Float, hull: Hull, tint: Int, colour: UIColor
+        let tag = Race3DTag()
+        /// Afterimages: a fixed few flat copies of the outline.
+        let trail: [SCNNode]
+        var trailLife = Array(repeating: 0.0, count: TrackScene.ghostsPerShip), trailNext = 0
+        /// How far a bolt has it tumbling, radians.
+        var roll = 0.0
+
+        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, tint: Int, colour: UIColor, trail: [SCNNode]) {
+            (self.node, self.model, self.flame, self.light) = (node, model, flame, light)
+            (self.unit, self.hull, self.tint, self.colour, self.trail) = (unit, hull, tint, colour, trail)
+        }
+    }
     private var focus: SIMD3<Float>?
     /// The pilot's own shape, drawn over whatever hides them.
     private var ghost = SCNNode()
@@ -71,6 +96,9 @@ final class Race3DStage {
         scene.rootNode.addChildNode(bolts)
         scene.rootNode.addChildNode(beams)
         scene.rootNode.addChildNode(shipLayer)
+        scene.rootNode.addChildNode(effects.node)
+        scene.rootNode.addChildNode(nearMiss.node)
+        scene.rootNode.addChildNode(riding.node)
 
         let camera = SCNCamera()
         camera.fieldOfView = Self.fieldOfView
@@ -79,6 +107,7 @@ final class Race3DStage {
         cameraNode.camera = camera
         cameraNode.eulerAngles.x = Float(Self.tiltDegrees * .pi / 180)
         scene.rootNode.addChildNode(cameraNode)
+        cameraNode.addChildNode(glass.node)
 
         let ambient = SCNNode()
         ambient.light = SCNLight()
@@ -116,15 +145,24 @@ final class Race3DStage {
     /// Forget the built track; the next frame lays it again.
     func invalidate() { builtKey = "" }
 
-    /// What the 2D scene's lights are doing under the ships this frame.
-    struct Lights {
-        var field: LEDField
-        var offsets: [Double]
-        var lanes: [Int]
+    /// Whether a ship is near enough the middle of the glass to be on it.
+    func sees(_ position: SIMD2<Double>) -> Bool {
+        guard let focus else { return false }
+        return simd_distance(position * Self.scale, SIMD2(Double(focus.x), Double(focus.y))) < sight * Self.scale
     }
 
-    /// Draw one frame of the race.
-    func show(_ state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, hulls: [Hull], colorSeat: Int, lights: Lights, aim: SIMD2<Double>?) {
+    /// A finger's move over the glass as a move over the world.
+    func drag(_ move: CGSize) -> SIMD2<Double>? {
+        guard worldPerPoint.x > 0 else { return nil }
+        return SIMD2(-Double(move.width) * worldPerPoint.x, Double(move.height) * worldPerPoint.y)
+    }
+
+    /// Draw one frame of the race, whatever the 2D scene has just worked out.
+    func show(_ state: TrackState, from view: TrackScene) {
+        let track = view.track, configuration = view.configuration, hulls = view.hulls, colorSeat = view.colorSeat
+        let aim = view.beamOn ? view.aimEnd : nil
+        let now = CACurrentMediaTime(), dt = lastFrame.map { min(0.1, now - $0) } ?? 1 / 60
+        lastFrame = now
         let key = "\(track.id)|\(track.samples.count)|\(track.totalLength)|\(configuration.shipRadius)"
         if key != builtKey {
             builtKey = key
@@ -134,6 +172,7 @@ final class Race3DStage {
             }
             focus = nil
             ships = []
+            effects.clear()
         }
         guard let course else { return }
         let surface = course.surface
@@ -144,6 +183,10 @@ final class Race3DStage {
         }
         let s = Self.scale
         let count = track.samples.count
+        let depth = view.slowDepth
+        ghostClock += dt
+        let drop = depth > 0.5 && ghostClock >= TrackScene.ghostEvery
+        if drop { ghostClock = 0 }
         for (index, car) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let i = min(max(0, car.sampleIndex), count - 1)
@@ -151,11 +194,20 @@ final class Race3DStage {
             let air = car.bermAirborne?.height ?? 0
             let ground = surface.ride(i, offset)
             let up = air > 0 ? SIMD3<Double>(0, 0, 1) : surface.normal(i, offset)
-            let nose = SIMD3(cos(car.heading), sin(car.heading), 0)
+            // A grind rocks the nose about the rail.
+            let heading = car.heading + car.grind.tilt * (car.grind.balanced ? 0.68 : 0.42)
+            let nose = SIMD3(cos(heading), sin(heading), 0)
             let forward = simd_normalize(nose - up * simd_dot(nose, up))
             let across = simd_cross(forward, up)
             // The hull's own magnets carry it: its zero is the road.
-            let lift = ground + air + configuration.shipRadius * 0.04
+            // A bolt's tumble rolls it right over, then it settles level.
+            if abs(car.spin) > 12, !car.wrecked {
+                ship.roll += car.spin * dt
+            } else {
+                ship.roll = ship.roll.remainder(dividingBy: 2 * .pi) * exp(-dt * 7)
+            }
+            ship.model.eulerAngles.y = Float(ship.roll)
+            let lift = ground + air + configuration.shipRadius * (0.04 + 0.7 * abs(sin(ship.roll / 2)))
             var transform = matrix_identity_float4x4
             transform.columns.0 = SIMD4(SIMD3<Float>(across), 0)
             transform.columns.1 = SIMD4(SIMD3<Float>(forward), 0)
@@ -163,7 +215,33 @@ final class Race3DStage {
             transform.columns.3 = SIMD4(Float(car.position.x * s), Float(car.position.y * s), Float(lift * s), 1)
             ship.node.simdTransform = transform
             ship.node.opacity = car.wrecked ? 0.35 : 1
-            ship.flame.isHidden = !car.thrusting || car.wrecked
+            // The jet: longer and wider through a counter-burn, an ember while
+            // one is wound up, and flickering as much as the hull's own does.
+            let bursting = car.counterTurnBoostSeconds > 0, charged = car.counterBurnHeld && !car.thrusting && !bursting
+            ship.flame.isHidden = !(car.thrusting || bursting || charged) || car.wrecked
+            if !ship.flame.isHidden {
+                let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
+                let long = charged ? 0.35 : 1 + 1.2 * flare, wide = Float(1 + 0.35 * flare), flicker = ship.hull.look.flicker
+                for jet in ship.flame.childNodes {
+                    let jump = car.thrusting ? Double.random(in: (1 - 2.5 * flicker) ... (1 + 2 * flicker)) : 1
+                    jet.simdScale = SIMD3(wide, Float(long * max(0.2, jump)), wide)
+                }
+            }
+            for (k, copy) in ship.trail.enumerated() where !copy.isHidden {
+                ship.trailLife[k] -= dt
+                copy.isHidden = ship.trailLife[k] <= 0
+                copy.opacity = 0.3 * depth * max(0, ship.trailLife[k]) / TrackScene.ghostLife
+            }
+            if drop, !car.wrecked, car.speed > 0.2, sees(car.position) {
+                let copy = ship.trail[ship.trailNext]
+                copy.simdTransform = transform
+                copy.simdScale = SIMD3(repeating: ship.unit)
+                copy.simdPosition += SIMD3<Float>(up) * ship.unit * 4
+                copy.opacity = 0.3 * depth
+                copy.isHidden = false
+                ship.trailLife[ship.trailNext] = TrackScene.ghostLife
+                ship.trailNext = (ship.trailNext + 1) % ship.trail.count
+            }
             // The magnets' light stays on the road and dies as a ship leaves it.
             let hold = max(0, 1 - air / (configuration.shipRadius * 1.5))
             ship.light.isHidden = car.wrecked || hold <= 0
@@ -171,42 +249,97 @@ final class Race3DStage {
             ship.light.simdPosition.z = 0.6 - Float(air * s) / ship.unit
             ship.light.renderingOrder = Race3DCourse.order(tier: track.tier(i), paint: true) + 2
         }
-        // The camera rides behind and above the pilot's ship.
-        if let pilot = state.cars.first {
-            let i = min(max(0, pilot.sampleIndex), count - 1)
-            let target = SIMD3<Float>(Float(pilot.position.x * s), Float(pilot.position.y * s), Float(surface.base[i] * s))
-            let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
-            focus = eased
-            let tilt = Float(Self.preference(Self.angleKey, Self.tiltDegrees, in: Self.angleRange) * .pi / 180)
-            cameraNode.eulerAngles.x = tilt
-            // Zoom is the lens, not the distance: a nearer camera would fly
-            // into the high roads of a tall track.
-            let zoom = Self.preference(Self.zoomKey, 1, in: Self.zoomRange)
-            cameraNode.camera?.fieldOfView = CGFloat(2 * atan(tan(Self.fieldOfView * .pi / 360) / zoom) * 180 / .pi)
-            let reach = Float(Self.cameraDistance * configuration.shipRadius * s)
-            cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt) * reach, cos(tilt) * reach)
-            sun.simdPosition = eased - Self.sunlight * reach
-
-            // A road over the pilot turns to glass until they are out from
-            // under it.
-            let over = course.covering(pilot.position, at: i, tilt: Double(tilt))
-            for (index, span) in course.spans.enumerated() {
-                let goal: CGFloat = over.contains(index) ? 0.28 : 1
-                let now = span.node.opacity
-                if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * 0.2 }
-            }
-            // Behind their own berm the pilot's ship shows through as a shape.
-            let lift = surface.ride(i, Self.offset(of: pilot, at: i, on: surface)) + configuration.shipRadius * 0.5
-            let hidden = !pilot.wrecked && course.hides(pilot.position, at: i, lift: lift, tilt: Double(tilt))
-            ghost.opacity += ((hidden ? 0.45 : 0) - ghost.opacity) * 0.25
-        }
+        moveCamera(state, from: view, over: course)
         showWeapons(state, aim: aim, on: surface, radius: configuration.shipRadius, hulls: hulls, colorSeat: colorSeat)
-        let lit = course.lights(lights.field, offsets: lights.offsets, lanes: lights.lanes, colours: ledColours)
+        let lit = course.lights(view.ledField, offsets: view.ledOffset, lanes: view.ledLane, colours: ledColours)
         let glow = lit.isEmpty ? nil : lit.geometry(.paint)
         // One material for every frame's mesh, so nothing is set up again.
         if lightMaterial == nil { lightMaterial = glow?.firstMaterial }
         if let lightMaterial { glow?.materials = [lightMaterial] }
         lightNode.geometry = glow
+
+        let turn = cameraNode.simdOrientation
+        let right = turn.act(SIMD3(1, 0, 0)), up = turn.act(SIMD3(0, 1, 0)), toward = turn.act(SIMD3(0, 0, 1))
+        let places = ships.map(\.node.simdPosition), r = Float(configuration.shipRadius * s)
+        // Effects hang on the race's shared clock, like the 2D scene's.
+        let clock = state.timeScale.isFinite && state.timeScale > 0 ? state.timeScale : 1
+        effects.show(state, on: surface, radius: configuration.shipRadius, dt: dt * clock, plumes: view.engineSmokePuffs, points: Double(view.pointsPerUnit),
+                     tints: ships.map { Race3DMesh.rgb($0.colour) }, ships: places, right: right, up: up, mark: view.aimCatch)
+        // Words by the ships, always upright and always the same size.
+        let unit = Float(worldPerPoint.x * s)
+        for (index, ship) in ships.enumerated() {
+            ship.tag.show(sees(state.cars[index].position) ? view.tagName(index) : nil, ship.colour,
+                          at: places[index] - up * (r * 1.7 + 6 * unit) + toward * r, facing: turn, unit: unit)
+        }
+        guard let pilot = state.cars.first, let place = places.first else { return }
+        let miss = effects.nearMiss
+        nearMiss.show(miss.map { "NEAR MISS \($0)%" }, UIColor(red: 1, green: 0.45, blue: 0.15, alpha: 1),
+                      at: place + up * (r * 2.6 + 8 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+        let ride = pilot.wrecked ? nil : view.ships.first?.bermLabel.flatMap { $0.isHidden ? nil : $0 }
+        riding.show(ride?.text, ride?.fontColor ?? .white, at: place - up * (r * 1.7 + 19 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+    }
+
+    /// The camera rides behind and above the pilot's ship; once they are only
+    /// watching, wherever the spectator's view has been dragged or pinched to.
+    private func moveCamera(_ state: TrackState, from view: TrackScene, over course: Race3DCourse) {
+        guard let pilot = state.cars.first else { return }
+        let s = Self.scale, surface = course.surface, track = view.track, radius = view.configuration.shipRadius
+        let watching = view.spectating, count = track.samples.count
+        let subject = watching && state.cars.indices.contains(view.focusCar) ? state.cars[view.focusCar] : pilot
+        var spot = subject.position, i = min(max(0, subject.sampleIndex), count - 1)
+        if watching {
+            spot = view.watchedPlace
+            if view.freeLook { i = track.placement(of: spot).sampleIndex }
+        }
+        let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float(surface.base[i] * s))
+        let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
+        focus = eased
+        let tilt = Float(Self.preference(Self.angleKey, Self.tiltDegrees, in: Self.angleRange) * .pi / 180)
+        cameraNode.eulerAngles.x = tilt
+        // Zoom is the lens, not the distance: a nearer camera would fly
+        // into the high roads of a tall track. Slow motion leans it in.
+        let zoom = Self.preference(Self.zoomKey, 1, in: Self.zoomRange), lens = tan(Self.fieldOfView * .pi / 360) / zoom
+        let base = Self.cameraDistance * radius * s
+        var reach = base, seen = lens * (watching ? 1 : Double(view.viewScale))
+        let glassSize = view.size, aspect = Double(glassSize.width / max(1, glassSize.height))
+        if watching {
+            // From the race's own view at 1 to the whole lap at the far end,
+            // by standing further back.
+            let whole = max(course.extent.x * s / aspect, course.extent.y * s * Double(cos(tilt)) + course.extent.z * s * Double(sin(tilt))) * 1.15
+            let near = 2 * base * lens, most = Double(log(max(1.01, view.maximumViewScale)))
+            let share = Double(log(max(0.5, view.viewScale))) / most
+            reach = base * max(0.5, pow(max(1, whole / near), share))
+            seen = lens
+        }
+        cameraNode.camera?.fieldOfView = CGFloat(2 * atan(seen) * 180 / .pi)
+        cameraNode.camera?.zFar = max(6000, reach * 3)
+        let high = 2 * reach * seen
+        let across = high / s / Double(max(1, glassSize.height))
+        worldPerPoint = SIMD2(across, across / Double(max(0.4, cos(tilt))))
+        sight = high / s * hypot(aspect, 1 / Double(max(0.4, cos(tilt)))) / 2 + radius * 4
+        cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt), cos(tilt)) * Float(reach)
+        if view.shake > 0.2 {
+            // The flinch is the camera's alone: `focus` stays steady under it.
+            let jolt = Float(Double(view.shake) * across * s)
+            let turn = cameraNode.simdOrientation
+            cameraNode.simdPosition += turn.act(SIMD3(.random(in: -jolt ... jolt), .random(in: -jolt ... jolt), 0))
+        }
+        glass.show(view, unit: Float(across * s), depth: Float(reach))
+        sun.simdPosition = eased - Self.sunlight * Float(base)
+
+        // A road over the ship turns to glass until it is out from under it.
+        let follows = !(watching && view.freeLook)
+        let over = follows ? course.covering(subject.position, at: i, tilt: Double(tilt)) : []
+        for (index, span) in course.spans.enumerated() {
+            let goal: CGFloat = over.contains(index) ? 0.28 : 1
+            let now = span.node.opacity
+            if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * 0.2 }
+        }
+        // Behind their own berm the pilot's ship shows through as a shape.
+        let own = min(max(0, pilot.sampleIndex), count - 1)
+        let lift = surface.ride(own, Self.offset(of: pilot, at: own, on: surface)) + radius * 0.5
+        let hidden = !pilot.wrecked && !watching && course.hides(pilot.position, at: own, lift: lift, tilt: Double(tilt))
+        ghost.opacity += ((hidden ? 0.45 : 0) - ghost.opacity) * 0.25
     }
 
     /// How far across the road a ship is, from where it is: `railOffset` is
@@ -427,7 +560,7 @@ final class Race3DStage {
             node.addChildNode(flame)
             node.addChildNode(light)
 
-            if car == 0 {
+            func outline(overAll: Bool) -> SCNGeometry {
                 let path = UIBezierPath()
                 for (k, p) in model.outline.enumerated() {
                     let at = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))
@@ -438,8 +571,21 @@ final class Race3DStage {
                 shape.firstMaterial?.lightingModel = .constant
                 shape.firstMaterial?.diffuse.contents = tint
                 shape.firstMaterial?.isDoubleSided = true
-                shape.firstMaterial?.readsFromDepthBuffer = false
+                shape.firstMaterial?.readsFromDepthBuffer = !overAll
                 shape.firstMaterial?.writesToDepthBuffer = false
+                return shape
+            }
+            let shadow = outline(overAll: false)
+            let trail = (0 ..< TrackScene.ghostsPerShip).map { _ in
+                let copy = SCNNode(geometry: shadow)
+                copy.castsShadow = false
+                copy.renderingOrder = 72
+                copy.isHidden = true
+                shipLayer.addChildNode(copy)
+                return copy
+            }
+            if car == 0 {
+                let shape = outline(overAll: true)
                 ghost = SCNNode(geometry: shape)
                 ghost.castsShadow = false
                 ghost.renderingOrder = 95
@@ -456,7 +602,9 @@ final class Race3DStage {
                 node.addChildNode(ringNode)
             }
             shipLayer.addChildNode(body)
-            return (body, flame, light, k, hull, hostCar)
+            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, tint: hostCar, colour: tint, trail: trail)
+            shipLayer.addChildNode(ship.tag.node)
+            return ship
         }
     }
 }
@@ -562,7 +710,6 @@ extension TrackScene {
     /// Hand the 3D stage this frame, if the 3D view is up.
     func showStage3D() {
         guard let stage3D, let snapshot else { return }
-        stage3D.show(snapshot, track: track, configuration: configuration, hulls: hulls, colorSeat: colorSeat,
-                     lights: .init(field: ledField, offsets: ledOffset, lanes: ledLane), aim: beamOn ? aimEnd : nil)
+        stage3D.show(snapshot, from: self)
     }
 }
