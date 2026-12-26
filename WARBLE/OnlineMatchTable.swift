@@ -46,6 +46,7 @@ extension OnlineMatchCoordinator {
         inputBuffers = [:]
         droppedCars = []
         hulls = [:]
+        hullParts = [:]
         pendingEvents = []
         pendingRails = []
         pendingRuts = []
@@ -286,8 +287,10 @@ extension OnlineMatchCoordinator {
     func announceHull() {
         guard match != nil, let car = seating[GKLocalPlayer.local.gamePlayerID] else { return }
         let hull = PilotProfileStore.shared.flownHull(allowedBy: HullEntitlements.shared)
+        let parts = HullBuildStore.shared.equipped?.parts ?? []
         hulls[car] = hull
-        send(.profile(seat: car, hull: hull), mode: .reliable)
+        hullParts[car] = parts
+        send(.profile(seat: car, hull: hull, parts: parts), mode: .reliable)
     }
 
     /// The hull a car on the host's grid is drawn as, on every board.
@@ -564,7 +567,7 @@ extension OnlineMatchCoordinator {
         droppedCars.remove(car)
         readyPeers.remove(playerID)
         inputBuffers[car] = nil
-        if !returning { hulls[car] = nil }
+        if !returning { hulls[car] = nil; hullParts[car] = nil }
         liveness.heard(playerID, at: Self.now)
         lateSeats[playerID] = Self.now
         let cars = OnlineSeating.raceTuning(preferredTuning, pilots: seating.count).rivalCount + 1
@@ -1142,11 +1145,12 @@ extension OnlineMatchCoordinator {
             inputDelayTicks = max(0, ticks)
             let delayMs = SharedInputDelay.milliseconds(forTicks: inputDelayTicks)
             note("SHARED \(inputDelayTicks)T \(delayMs)MS")
-        case let .profile(seat, hull):
+        case let .profile(seat, hull, parts):
             // Only a seated pilot can name a car, and only their own; a
             // profile that lands before the seating plan is dropped and
             // comes round again with the next handshake.
             guard lifecycle.acceptsNetworkMessages, seating[playerID] == seat else { return }
+            hullParts[seat] = HullBuild(hull: hull, parts: parts).parts
             if hulls[seat] != hull {
                 hulls[seat] = hull
                 note("\((pilotNames[seat] ?? "A PILOT").uppercased()) FLIES THE \(hull.spec.name.uppercased())")

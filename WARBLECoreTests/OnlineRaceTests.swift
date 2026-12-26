@@ -64,7 +64,7 @@ import simd
             .vote(trackID: "serpent"),
             .go(race: 2, tuning: tuning, series: GrandPrix(rounds: 4, cars: 2), inputDelayTicks: 8),
             .inputDelay(ticks: 8),
-            .profile(seat: 1, hull: .wraith),
+            .profile(seat: 1, hull: .wraith, parts: ["nose_ram"]),
         ]
         for (sequence, payload) in payloads.enumerated() {
             let envelope = WireEnvelope(sequence: UInt64(sequence), payload: payload)
@@ -74,8 +74,9 @@ import simd
 
     @Test func aDifferentBuildIsRefusedByName() throws {
         let codec = WireCodec()
-        let old = try codec.encode(WireEnvelope(version: 99, sequence: 1, payload: .ready))
-        #expect(throws: WireProtocolError.unsupportedVersion(99)) { try codec.decode(old) }
+        let other = WireEnvelope.currentVersion + 1
+        let old = try codec.encode(WireEnvelope(version: other, sequence: 1, payload: .ready))
+        #expect(throws: WireProtocolError.unsupportedVersion(other)) { try codec.decode(old) }
         #expect(throws: WireProtocolError.malformed) { try codec.decode(Data([1, 2, 3])) }
     }
 

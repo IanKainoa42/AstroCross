@@ -297,6 +297,7 @@ final class TrackSession {
         scene.colorSeat = seat
         scene.phases = phaseClock
         scene.hulls = Self.gridHulls(cars: engine.state.cars.count, seat: seat, online: online)
+        scene.hullParts = Self.gridParts(seat: seat, online: online)
         // Online, the cover is up from the first frame (`LoadGate`).
         scene.coverUp = online != nil
         loadCoverUp = online != nil
@@ -412,6 +413,16 @@ final class TrackSession {
         guard online != nil, hullGate.due(at: CACurrentMediaTime()) else { return }
         let hulls = Self.gridHulls(cars: state.cars.count, seat: seat, online: online)
         if scene.hulls != hulls { scene.hulls = hulls }
+        let parts = Self.gridParts(seat: seat, online: online)
+        if scene.hullParts != parts { scene.hullParts = parts }
+    }
+
+    /// The workbench parts on every pilot's ship; bots fly stock.
+    private static func gridParts(seat: Int, online: OnlineMatchCoordinator?) -> [Int: [String]] {
+        var parts: [Int: [String]] = [:]
+        for (hostCar, fitted) in online?.hullParts ?? [:] { parts[OnlineSeating.localCar(hostCar, seat: seat)] = fitted }
+        parts[0] = HullBuildStore.shared.equipped?.parts ?? []
+        return parts.filter { !$0.value.isEmpty }
     }
 
     /// How many pilots are seated, read a couple of times a second: it comes

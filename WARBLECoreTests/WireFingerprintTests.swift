@@ -158,6 +158,8 @@ import simd
         127: lipSkimArcFingerprint,
         // 128: preserve guest flight through apex and landing (wire 98).
         128: guestFlightFingerprint,
+        // 129: the wire fixtures cover hull parts on `.profile` (wire 99). Physics, tracks and flight are unchanged.
+        129: hullPartsFingerprint,
     ]
 
     #if DEBUG
@@ -208,6 +210,7 @@ import simd
     private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     private static let guestFlightFingerprint = "88d10cc03be499aa"
+    private static let hullPartsFingerprint = "934249059a47d21a"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
@@ -218,6 +221,7 @@ import simd
     private static let lipSkimRailSnapFingerprint = "7dd004a3551f4aaa"
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     private static let guestFlightFingerprint = "5abfe59e9151252f"
+    private static let hullPartsFingerprint = "bfe2b60f5cb6bea9"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
@@ -422,7 +426,7 @@ import simd
             .vote(trackID: "serpent"),
             .go(race: 2, tuning: setup, series: series, inputDelayTicks: 8),
             .inputDelay(ticks: 8),
-            .profile(seat: 2, hull: .manta),
+            .profile(seat: 2, hull: .manta, parts: ["wing_glide", "jet_torch"]),
             .display(maxFrameRate: 120),
             .loaded(race: 3),
         ]

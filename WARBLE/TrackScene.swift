@@ -65,6 +65,9 @@ final class TrackScene: SKScene {
             reshapeShips()
         }
     }
+    /// The workbench parts on each car, by this board's car numbers. Only the
+    /// 3D view draws them.
+    var hullParts: [Int: [String]] = [:]
 
     /// Points from each edge of the view the lap must stay clear of: the HUD
     /// and the rounded corners. The pads float over the track.

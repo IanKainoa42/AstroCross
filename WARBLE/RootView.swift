@@ -165,6 +165,7 @@ struct RootView: View {
         .task { await hullStore.start() }
         .onChange(of: profile.selectedHull) { _, _ in online.announceHull() }
         .onChange(of: entitlements.unlockedProductIDs) { _, _ in online.announceHull() }
+        .onChange(of: HullBuildStore.shared.equipped?.parts) { _, _ in online.announceHull() }
         .sheet(isPresented: $isShowingLobby) {
             PilotLobbyView(lobby: lobby, online: online)
                 .preferredColorScheme(.dark)

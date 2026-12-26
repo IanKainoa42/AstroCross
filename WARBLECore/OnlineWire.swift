@@ -54,7 +54,9 @@ public enum WirePayload: Codable, Equatable, Sendable {
     /// A pilot's hull, by their car on the host's grid. Every board says its
     /// own with the handshake, and again if the hangar changes it at the
     /// table, so every phone draws the ship its pilot chose or bought.
-    case profile(seat: Int, hull: Hull)
+    /// `parts` are the workbench parts bolted to it (`HullBuild.parts`),
+    /// looks only. Wire 99.
+    case profile(seat: Int, hull: Hull, parts: [String] = [])
     /// Every board to everyone, reliable, with the handshake: the fastest
     /// frame rate (30/60/120) this board's display can hold. The host agrees
     /// the lowest of them (`OnlineFrameRate.agreed`) and every board draws at

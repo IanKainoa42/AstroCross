@@ -69,7 +69,7 @@ final class Race3DStage {
     @MainActor
     private final class Ship {
         let node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode
-        let unit: Float, hull: Hull, tint: Int, colour: UIColor
+        let unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor
         let tag = Race3DTag()
         /// Afterimages: a fixed few flat copies of the outline.
         let trail: [SCNNode]
@@ -77,8 +77,9 @@ final class Race3DStage {
         /// How far a bolt has it tumbling, radians.
         var roll = 0.0
 
-        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, tint: Int, colour: UIColor, trail: [SCNNode]) {
+        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor, trail: [SCNNode]) {
             (self.node, self.model, self.flame, self.light) = (node, model, flame, light)
+            self.parts = parts
             (self.unit, self.hull, self.tint, self.colour, self.trail) = (unit, hull, tint, colour, trail)
         }
     }
@@ -177,9 +178,9 @@ final class Race3DStage {
         guard let course else { return }
         let surface = course.surface
         if ships.count != state.cars.count || zip(ships, state.cars.indices).contains(where: { ship, car in
-            ship.hull != Self.hull(car, hulls, colorSeat) || ship.tint != OnlineSeating.localCar(car, seat: colorSeat)
+            ship.hull != Self.hull(car, hulls, colorSeat) || ship.parts != view.hullParts[car] ?? [] || ship.tint != OnlineSeating.localCar(car, seat: colorSeat)
         }) {
-            buildShips(count: state.cars.count, hulls: hulls, colorSeat: colorSeat, radius: configuration.shipRadius)
+            buildShips(count: state.cars.count, hulls: hulls, parts: view.hullParts, colorSeat: colorSeat, radius: configuration.shipRadius)
         }
         let s = Self.scale
         let count = track.samples.count
@@ -287,9 +288,9 @@ final class Race3DStage {
         let watching = view.spectating, count = track.samples.count
         let subject = watching && state.cars.indices.contains(view.focusCar) ? state.cars[view.focusCar] : pilot
         var spot = subject.position, i = min(max(0, subject.sampleIndex), count - 1)
-        if watching {
+        if watching, view.freeLook {
             spot = view.watchedPlace
-            if view.freeLook { i = track.placement(of: spot).sampleIndex }
+            i = track.placement(of: spot).sampleIndex
         }
         let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float(surface.base[i] * s))
         let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
@@ -543,14 +544,15 @@ final class Race3DStage {
 
     // MARK: Ships
 
-    private func buildShips(count: Int, hulls: [Hull], colorSeat: Int, radius: Double) {
+    private func buildShips(count: Int, hulls: [Hull], parts: [Int: [String]], colorSeat: Int, radius: Double) {
         shipLayer.childNodes.forEach { $0.removeFromParentNode() }
         ships = (0 ..< count).map { car in
             let hull = Self.hull(car, hulls, colorSeat)
             let hostCar = OnlineSeating.localCar(car, seat: colorSeat)
             let tint = ShipPalette.sk(hostCar)
-            // The workbench build is on the pilot's own ship, on their screen only.
-            let model = Race3DHull(hull, build: car == 0 ? HullBuildStore.shared.equipped : nil)
+            // Every pilot's workbench parts, their own and what came by wire.
+            let fitted = parts[car] ?? []
+            let model = Race3DHull(hull, build: HullBuild(hull: hull, parts: fitted))
             let extent = max(1, model.outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 1)
             let k = Float(radius * HullBank.visualScale * Self.scale) / extent
             let body = SCNNode(), node = model.body(tint: tint)
@@ -602,7 +604,7 @@ final class Race3DStage {
                 node.addChildNode(ringNode)
             }
             shipLayer.addChildNode(body)
-            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, tint: hostCar, colour: tint, trail: trail)
+            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail)
             shipLayer.addChildNode(ship.tag.node)
             return ship
         }

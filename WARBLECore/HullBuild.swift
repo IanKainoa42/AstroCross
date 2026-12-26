@@ -61,8 +61,8 @@ public enum HullPartCatalog {
     public static func parts(for mount: HullMount) -> [HullPart] { byMount[mount] ?? [] }
 }
 
-/// A named set of parts on a hull. Looks only: nothing in the simulation or
-/// on the wire reads one.
+/// A named set of parts on a hull. Looks only: nothing in the simulation
+/// reads one, and only `parts` rides the wire.
 public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
     public var id: UUID
     public var name: String
@@ -96,6 +96,19 @@ public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
 
     /// Every part fits one way only (Ian 2026-12-25): no sizing, no turning.
     public mutating func bolt(_ part: HullPart) { fits[part.mount.rawValue] = Bolted(part: part.id) }
+
+    /// The IDs of everything that is not stock, in mount order: all another
+    /// board is told. The build's name and id stay on this device.
+    public var parts: [String] { HullMount.allCases.map { part(on: $0) }.filter { !$0.isStock }.map(\.id) }
+
+    /// Another pilot's ship, from the IDs their board sent. An ID this build
+    /// has never heard of is left off, and a mount takes one part.
+    public init(hull: Hull, parts: [String]) {
+        self.init(name: "", hull: hull)
+        for mount in HullMount.allCases {
+            if let part = HullPartCatalog.parts(for: mount).first(where: { parts.contains($0.id) }) { bolt(part) }
+        }
+    }
 }
 
 /// The workbench's saved builds and the one on the pilot's ship.
