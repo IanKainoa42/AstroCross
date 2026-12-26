@@ -232,7 +232,8 @@ extension TrackEngine {
         }
         if lipSkim {
             car.railContact = false
-            // Stay on the coping through a bend without accumulating outward speed.
+            // A flight may hang out over its own lip, never past `airOverhang`.
+            let limit = car.bermAirborne?.side == side ? limit + airOverhang * configuration.shipRadius : limit
             if abs(placement.offset) > limit {
                 let outward = placement.normal * side.sign
                 car.velocity -= outward * max(0, simd_dot(car.velocity, outward))
@@ -842,10 +843,11 @@ extension TrackEngine {
             if (wallLaunch || crestLaunch), track.berm(side, at: placement.sampleIndex) >= 0.5 {
                 let cap = configuration.shipRadius * bermLipAirCap
                 // Bound launch speed so gravity produces a rounded apex.
-                let gravity = 9.8 * bermLipGravity
-                let maxSpeed = (2 * gravity * cap).squareRoot()
-                let vertical = min(maxSpeed, max(maxSpeed * 0.65, outwardSpeed * 0.85, car.speed * 0.38))
-                car.velocity += down * outwardSpeed
+                let hang = configuration.airHang
+                let maxSpeed = (2 * airGravity(configuration) * cap).squareRoot()
+                let vertical = min(maxSpeed, max(maxSpeed * 0.65, outwardSpeed * 0.85 / hang, car.speed * 0.38 / hang))
+                // The speed up the face is kept: the flight turns it round
+                // (`stepBermAirborne`), never the lip in one tick.
                 car.bermAirborne = BermAirborne(side: side, height: 0, verticalSpeed: vertical, faceIndex: placement.sampleIndex)
                 return true
             }
@@ -1230,6 +1232,21 @@ extension TrackEngine {
     /// Lip skim gravity scale (world units); pairs with ballistic launch speed.
     static let bermLipGravity = 0.5
 
+    /// How far a flight may hang out past its lip, in ship radii.
+    static let airOverhang = 3.0
+    /// How far in from the lip a flight comes down, in ship radii.
+    static let airLanding = 1.5
+
+    /// A longer hang at the same height: `airHang` times as long in the air.
+    static func airGravity(_ configuration: TrackConfiguration) -> Double {
+        9.8 * bermLipGravity / (configuration.airHang * configuration.airHang)
+    }
+
+    /// One tick of a hop off a berm's lip: a long, low arc like a snowboard
+    /// at speed (Ian 2026-12-26: "it should nt pop it should float"). The
+    /// flight carries the ship out over the lip and back in one even curve
+    /// that comes down `airLanding` onto the face, already moving down it.
+    /// It only ever turns a ship in: a pilot cutting across flies further.
     static func stepBermAirborne(
         _ car: inout CarState,
         air: inout BermAirborne,
@@ -1238,18 +1255,27 @@ extension TrackEngine {
     ) {
         let dt = configuration.stepDuration
         // fly already integrates planar velocity. Only integrate elevation here.
-        let gravity = 9.8 * bermLipGravity
+        let gravity = airGravity(configuration)
+        let left = (air.verticalSpeed + (air.verticalSpeed * air.verticalSpeed + 2 * gravity * max(0, air.height)).squareRoot()) / gravity
         air.height += (air.verticalSpeed - 0.5 * gravity * dt) * dt
         air.verticalSpeed -= gravity * dt
-        if air.height <= 1e-4 {
-            air.height = 0
-            let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
-            if placement.offset * air.side.sign > 0, track.berm(air.side, at: placement.sampleIndex) > 0 {
-                let down = placement.normal * -air.side.sign
-                let returnSpeed = abs(air.verticalSpeed) * 0.55
-                car.velocity += down * max(0, returnSpeed - simd_dot(car.velocity, down))
-            }
-        }
+        if air.height <= 1e-4 { air.height = 0 }
+
+        let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
+        let out = placement.offset * air.side.sign
+        guard out > 0 else { return }
+        let down = placement.normal * -air.side.sign
+        let limit = track.halfWidth(air.side, at: placement) - configuration.shipRadius
+        let outward = -simd_dot(car.velocity, down)
+        let along = simd_dot(car.velocity, placement.tangent)
+        let bend = -track.curvature[placement.sampleIndex] * air.side.sign
+        let t = max(0.08, left)
+        let turn = 2 * (out + outward * t - (limit - airLanding * configuration.shipRadius)) / (t * t) + along * along * bend
+        car.velocity += down * (min(16, max(0, turn)) * dt)
+        // Fast off the lip, the overhang runs out softly instead of at a wall.
+        let room = max(0, limit + airOverhang * configuration.shipRadius - out) * 14
+        let still = -simd_dot(car.velocity, down)
+        if still > room { car.velocity += down * (still - room) }
     }
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {

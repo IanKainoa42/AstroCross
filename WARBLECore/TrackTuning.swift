@@ -194,6 +194,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var limitedFuel: Bool
     public var fuelCoastRegen: Bool
     public var fuelLapTopUp: Bool
+    /// How long a hop off a berm's lip hangs, and how fast a ship turns in
+    /// the air against the ground. Nil is stock, and stays off the wire:
+    /// online everyone flies the stock jump.
+    public var jumpFloat: Double?
+    public var airTurn: Double?
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -268,7 +273,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         selfRepairRate: Double = TrackTuningSnapshot.defaultSelfRepairRate,
         limitedFuel: Bool = false,
         fuelCoastRegen: Bool = false,
-        fuelLapTopUp: Bool = false
+        fuelLapTopUp: Bool = false,
+        jumpFloat: Double? = nil,
+        airTurn: Double? = nil
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -337,7 +344,16 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.limitedFuel = limitedFuel
         self.fuelCoastRegen = fuelCoastRegen
         self.fuelLapTopUp = fuelLapTopUp
+        self.jumpFloat = jumpFloat
+        self.airTurn = airTurn
     }
+
+    /// Ian 2026-12-26: a jump "should float like someone snowboard racing",
+    /// turning "a little looser than on the ground".
+    public static let defaultJumpFloat = 2.0
+    public static let jumpFloatRange: ClosedRange<Double> = 1 ... 3
+    public static let defaultAirTurn = 1.2
+    public static let airTurnRange: ClosedRange<Double> = 0.5 ... 2
 
     /// Hull repair defaults. Ian (2026-12-14, later the same day): "I don't
     /// want the health to completely regenerate. I just want it to
@@ -543,6 +559,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.limitedFuel = limitedFuel
         configuration.fuelCoastRegen = fuelCoastRegen
         configuration.fuelLapTopUp = fuelLapTopUp
+        configuration.airHang = Self.clamped(jumpFloat ?? Self.defaultJumpFloat, to: Self.jumpFloatRange, fallback: Self.defaultJumpFloat)
+        configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         glideMode?.apply(
             to: &configuration,
             start: Self.clamped(glideStart ?? 1, to: GlideMode.startRange, fallback: 1),
@@ -584,7 +602,31 @@ public final class TrackTuningStore {
     public var rivalPace: Double { didSet { defaults.set(rivalPace, forKey: Keys.rivalPace) } }
     public var glideStart: Double { didSet { defaults.set(glideStart, forKey: Keys.glideStart) } }
     public var glideBuildup: Double { didSet { defaults.set(glideBuildup, forKey: Keys.glideBuildup) } }
-    public var glideMode: GlideMode? { didSet { defaults.set(glideMode?.rawValue, forKey: Keys.glideMode) } }
+    /// The flight picked for the view being raced. The 3D view keeps its own
+    /// and starts on Float (Ian 2026-12-26: "for the 3d version i felt like
+    /// float was a better speed"); the flat view starts on Classic.
+    public var glideMode: GlideMode? {
+        didSet {
+            if view3D { defaults.set(glideMode?.rawValue ?? "classic", forKey: Keys.glideMode3D) }
+            else { defaults.set(glideMode?.rawValue, forKey: Keys.glideMode) }
+        }
+    }
+    @ObservationIgnored private var view3D: Bool
+
+    /// The 3D view was turned on or off: take up that view's flight.
+    public func use(view3D on: Bool) {
+        guard on != view3D else { return }
+        view3D = on
+        glideMode = Self.flight(defaults, view3D: on)
+    }
+
+    private static func flight(_ defaults: UserDefaults, view3D: Bool) -> GlideMode? {
+        guard view3D else { return defaults.string(forKey: Keys.glideMode).flatMap(GlideMode.init(rawValue:)) }
+        guard let saved = defaults.string(forKey: Keys.glideMode3D) else { return .float }
+        return GlideMode(rawValue: saved)
+    }
+    public var jumpFloat: Double { didSet { defaults.set(jumpFloat, forKey: Keys.jumpFloat) } }
+    public var airTurn: Double { didSet { defaults.set(airTurn, forKey: Keys.airTurn) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
@@ -657,6 +699,9 @@ public final class TrackTuningStore {
         static let glideStart = "warble.glideStart1"
         static let glideBuildup = "warble.glideBuildup1"
         static let glideMode = "warble.glideMode1"
+        static let glideMode3D = "warble.glideMode3D1"
+        static let jumpFloat = "warble.jumpFloat1"
+        static let airTurn = "warble.airTurn1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
@@ -738,7 +783,10 @@ public final class TrackTuningStore {
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
         glideStart = TrackTuningSnapshot.clamped(read(Keys.glideStart, 1), to: GlideMode.startRange, fallback: 1)
         glideBuildup = TrackTuningSnapshot.clamped(read(Keys.glideBuildup, 1), to: GlideMode.buildupRange, fallback: 1)
-        glideMode = defaults.string(forKey: Keys.glideMode).flatMap(GlideMode.init(rawValue:))
+        view3D = defaults.bool(forKey: "warble.view3D")
+        glideMode = Self.flight(defaults, view3D: defaults.bool(forKey: "warble.view3D"))
+        jumpFloat = TrackTuningSnapshot.clamped(read(Keys.jumpFloat, TrackTuningSnapshot.defaultJumpFloat), to: TrackTuningSnapshot.jumpFloatRange, fallback: TrackTuningSnapshot.defaultJumpFloat)
+        airTurn = TrackTuningSnapshot.clamped(read(Keys.airTurn, TrackTuningSnapshot.defaultAirTurn), to: TrackTuningSnapshot.airTurnRange, fallback: TrackTuningSnapshot.defaultAirTurn)
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
@@ -868,7 +916,9 @@ public final class TrackTuningStore {
             selfRepairRate: selfRepairRate,
             limitedFuel: limitedFuel,
             fuelCoastRegen: fuelCoastRegen,
-            fuelLapTopUp: fuelLapTopUp
+            fuelLapTopUp: fuelLapTopUp,
+            jumpFloat: jumpFloat == TrackTuningSnapshot.defaultJumpFloat ? nil : jumpFloat,
+            airTurn: airTurn == TrackTuningSnapshot.defaultAirTurn ? nil : airTurn
         )
     }
 
@@ -880,7 +930,9 @@ public final class TrackTuningStore {
         races = fallback.races
         rivalCount = fallback.rivalCount
         rivalPace = fallback.rivalPace
-        glideMode = nil
+        glideMode = view3D ? .float : nil
+        jumpFloat = TrackTuningSnapshot.defaultJumpFloat
+        airTurn = TrackTuningSnapshot.defaultAirTurn
         glideStart = 1
         glideBuildup = 1
         terminalSpeed = fallback.terminalSpeed

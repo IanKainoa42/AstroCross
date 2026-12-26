@@ -160,6 +160,8 @@ import simd
         128: guestFlightFingerprint,
         // 129: the wire fixtures cover hull parts on `.profile` (wire 99). Physics, tracks and flight are unchanged.
         129: hullPartsFingerprint,
+        // 130: hops off a berm's lip float: twice the hang, the climb turned round over the flight instead of cut at the lip and kicked back at the landing, looser steering in the air.
+        130: floatJumpFingerprint,
     ]
 
     #if DEBUG
@@ -211,6 +213,7 @@ import simd
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     private static let guestFlightFingerprint = "88d10cc03be499aa"
     private static let hullPartsFingerprint = "934249059a47d21a"
+    private static let floatJumpFingerprint = "dfd222fc26155ed3"
     #else
     private static let grindForkOnWireFingerprint = "0dc3b3ccce32a41d"
     private static let bermDeckLaunchFingerprint = "40379aa2668384f4"
@@ -222,6 +225,7 @@ import simd
     private static let lipSkimArcFingerprint = "8c5f820fb3cf28fd"
     private static let guestFlightFingerprint = "5abfe59e9151252f"
     private static let hullPartsFingerprint = "bfe2b60f5cb6bea9"
+    private static let floatJumpFingerprint = "f8ceb554a703f3a4"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

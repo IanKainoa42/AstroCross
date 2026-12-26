@@ -140,7 +140,11 @@ extension TrackEngine {
 
     static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration
-        let turnRate = configuration.torqueRate * configuration.turnBoost
+        // In the air the nose comes round a little quicker and the edge has
+        // less to bite on (Ian 2026-12-26: "a little looser than on the ground").
+        let flying = ship.bermAirborne != nil
+        let turnRate = configuration.torqueRate * configuration.turnBoost * (flying ? configuration.airTurn : 1)
+        let wallGrip = flying ? max(wallGrip, configuration.airSlip) : wallGrip
         var car = ship
         guard !car.wrecked else {
             car.velocity = .zero

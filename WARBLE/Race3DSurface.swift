@@ -318,7 +318,7 @@ struct Race3DSurface: Sendable {
         return out
     }
 
-    private static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
+    static func smoothstep(_ a: Double, _ b: Double, _ x: Double) -> Double {
         guard b > a else { return x < a ? 0 : 1 }
         let t = min(1, max(0, (x - a) / (b - a)))
         return t * t * (3 - 2 * t)
