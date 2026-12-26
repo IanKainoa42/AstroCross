@@ -34,7 +34,12 @@ extension TrackGeometry {
             }
         }
         guard points.count >= 2 else { return nil }
-        let fallback = min(1.5, max(0.15, island.grindZone ?? 0.55)) * 0.32
-        return CentreSpinePolyline(points: points, grindHalf: max(maxGrind, fallback), sampleIndex: midSample)
+        return CentreSpinePolyline(points: points, grindHalf: max(maxGrind, Self.spineTop(island)), sampleIndex: midSample)
+    }
+
+    /// Half the flat top of a spine, the part a ship grinds: the island's
+    /// `grindZone` as a share of its width.
+    static func spineTop(_ island: TrackBlueprint.Island) -> Double {
+        island.width / 2 * min(0.85, max(0.15, island.grindZone ?? 0.55))
     }
 }

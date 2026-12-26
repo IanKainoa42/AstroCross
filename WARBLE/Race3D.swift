@@ -43,7 +43,14 @@ final class Race3DStage {
     static let fieldOfView = 13.1
     /// The sun shines this way: low across the road from the camera's left,
     /// so slopes and banks take light on one side and lose it on the other.
-    static let sunlight = simd_normalize(SIMD3<Float>(0.85, 0.3, -0.6))
+    nonisolated static let sunlight = simd_normalize(SIMD3<Float>(0.85, 0.3, -0.6))
+    nonisolated static let filllight = simd_normalize(SIMD3<Float>(-0.7, 0.5, -0.7))
+    nonisolated private static let sunPower: Float = 1500, fillPower: Float = 220, ambientPower: Float = 150
+
+    /// How much of the scene's light a face gets, 1 for a plain white one.
+    nonisolated static func daylight(_ normal: SIMD3<Float>) -> Float {
+        (ambientPower + sunPower * max(0, -simd_dot(normal, sunlight)) + fillPower * max(0, -simd_dot(normal, filllight))) / 1000
+    }
 
     let scene = SCNScene()
     let cameraNode = SCNNode()
@@ -78,8 +85,13 @@ final class Race3DStage {
         var trailLife = Array(repeating: 0.0, count: TrackScene.ghostsPerShip), trailNext = 0
         /// How far a bolt has it tumbling, radians.
         var roll = 0.0
+        /// The round peg underneath that runs in an inside berm's slot, and
+        /// how far down it is, in ship radii.
+        let peg: SCNNode
+        var pegDrop = 0.0
 
-        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor, trail: [SCNNode]) {
+        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor, trail: [SCNNode], peg: SCNNode) {
+            self.peg = peg
             (self.node, self.model, self.flame, self.light) = (node, model, flame, light)
             self.parts = parts
             (self.unit, self.hull, self.tint, self.colour, self.trail) = (unit, hull, tint, colour, trail)
@@ -115,7 +127,7 @@ final class Race3DStage {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 150
+        ambient.light?.intensity = CGFloat(Self.ambientPower)
         ambient.light?.color = UIColor(red: 0.75, green: 0.85, blue: 1, alpha: 1)
         scene.rootNode.addChildNode(ambient)
 
@@ -123,14 +135,14 @@ final class Race3DStage {
         let fill = SCNNode()
         fill.light = SCNLight()
         fill.light?.type = .directional
-        fill.light?.intensity = 220
+        fill.light?.intensity = CGFloat(Self.fillPower)
         fill.light?.color = UIColor(red: 0.55, green: 0.7, blue: 1, alpha: 1)
-        fill.look(at: SCNVector3(-0.7, 0.5, -0.7), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        fill.look(at: SCNVector3(Self.filllight.x, Self.filllight.y, Self.filllight.z), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
         scene.rootNode.addChildNode(fill)
 
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 1500
+        light.intensity = CGFloat(Self.sunPower)
         light.color = UIColor(red: 1, green: 0.95, blue: 0.87, alpha: 1)
         light.maximumShadowDistance = 4000
         light.castsShadow = true
@@ -223,6 +235,15 @@ final class Race3DStage {
             transform.columns.2 = SIMD4(SIMD3<Float>(up), 0)
             transform.columns.3 = SIMD4(Float(car.position.x * s), Float(car.position.y * s), Float(lift * s), 1)
             ship.node.simdTransform = transform
+            // The peg slides down into a slot and back up out of it.
+            let tumbling = abs(ship.roll) > 0.3 || car.wrecked
+            let down = tumbling ? 0 : max(0, (surface.pegDrop(i, here) * (1 - share) + surface.pegDrop(next, there) * share - air) / configuration.shipRadius)
+            ship.pegDrop += (down - ship.pegDrop) * (1 - exp(-dt * 25))
+            // Its top stays inside the hull; only the tip runs down.
+            let tip = 0.12 - ship.pegDrop
+            ship.peg.simdPosition.z = Float(tip * configuration.shipRadius * s)
+            ship.peg.simdScale.z = Float(0.42 - tip)
+            ship.peg.isHidden = tumbling
             ship.node.opacity = car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while
             // one is wound up, and flickering as much as the hull's own does.
@@ -564,6 +585,27 @@ final class Race3DStage {
 
     // MARK: Ships
 
+    /// A round-ended steel peg one ship radius long, its tip at zero, with a
+    /// band of the pilot's light.
+    private static func peg(radius: CGFloat, tint: UIColor) -> SCNNode {
+        let node = SCNNode(), thick = radius * CGFloat(Race3DSurface.pegRadius)
+        let steel = SCNCapsule(capRadius: thick, height: radius)
+        steel.firstMaterial?.lightingModel = .blinn
+        steel.firstMaterial?.diffuse.contents = UIColor(white: 0.75, alpha: 1)
+        steel.firstMaterial?.specular.contents = UIColor.white
+        let band = SCNCylinder(radius: thick * 1.1, height: radius * 0.16)
+        band.firstMaterial?.lightingModel = .constant
+        band.firstMaterial?.diffuse.contents = Race3DHull.mix(tint, .white, 0.4)
+        for (shape, z) in [(steel as SCNGeometry, radius * 0.5), (band, radius * 0.5)] {
+            let part = SCNNode(geometry: shape)
+            // A capsule stands along y: turn it to the ship's up.
+            part.eulerAngles.x = .pi / 2
+            part.position.z = Float(z)
+            node.addChildNode(part)
+        }
+        return node
+    }
+
     private func buildShips(count: Int, hulls: [Hull], parts: [Int: [String]], colorSeat: Int, radius: Double) {
         shipLayer.childNodes.forEach { $0.removeFromParentNode() }
         ships = (0 ..< count).map { car in
@@ -623,8 +665,23 @@ final class Race3DStage {
                 ringNode.castsShadow = false
                 node.addChildNode(ringNode)
             }
+            if car == 0 {
+                // The pilot's own magnets really light the road: one lamp, not
+                // ten, because every one is paid for on every lit pixel.
+                let lamp = SCNNode()
+                lamp.light = SCNLight()
+                lamp.light?.type = .omni
+                lamp.light?.color = tint
+                lamp.light?.intensity = 1400
+                lamp.light?.attenuationStartDistance = CGFloat(radius * Self.scale)
+                lamp.light?.attenuationEndDistance = CGFloat(radius * Self.scale * 6)
+                lamp.simdPosition.z = Float(radius * Self.scale * 1.1)
+                body.addChildNode(lamp)
+            }
+            let peg = Self.peg(radius: CGFloat(radius * Self.scale), tint: tint)
+            body.addChildNode(peg)
             shipLayer.addChildNode(body)
-            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail)
+            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail, peg: peg)
             shipLayer.addChildNode(ship.tag.node)
             return ship
         }

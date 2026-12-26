@@ -176,13 +176,20 @@ extension TrackEngine {
             _ = bowl(&car, side: riding.side, placement: placement, width: riding.width, limit: riding.limit, reach: riding.reach, track: track, configuration: configuration)
         }
         let lipSkim = car.bermAirborne != nil
-        if !lipSkim { spine(&car, placement: placement, track: track, configuration: configuration) }
+        // On something green: a spine's flat top, a berm's lip or its rail.
+        var onGrind = !lipSkim && spine(&car, placement: placement, track: track, configuration: configuration)
+        if !lipSkim, bowled {
+            let lip = limit - bermDeckWidth(side: side, index: placement.sampleIndex, track: track, configuration: configuration)
+            let along = abs(simd_dot(car.velocity, placement.tangent))
+            onGrind = onGrind || (abs(abs(placement.offset) - lip) < configuration.shipRadius * 0.35 && along > 0.9 * car.speed)
+        }
         // The bowl hands back on the way down what it took on the way up:
         // the berm's cap must not take that back.
         bermCap = max(bermCap, car.speed)
         if !lipSkim {
         if !bowled {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
+            softLanding(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
         if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
@@ -210,15 +217,7 @@ extension TrackEngine {
                 }
             }
             if b > 0, car.speed > bermCap { car.velocity *= bermCap / car.speed }
-            // Berm drive: riding along a berm's rail adds a little speed, up
-            // to the cap (bermDrive x thrust per second at a full berm).
-            let onCoping = bowled && abs(abs(placement.offset) - limit) < configuration.shipRadius * 0.35
-            let grindBoost = TrackGrind.step(state: &car.grind, onRail: onCoping, steer: car.steerInput, stepDuration: configuration.stepDuration)
-            if grindBoost, car.speed < topCap, car.speed > 1e-6 {
-                let boosted = min(topCap, car.speed + TrackGrind.grindBoostAccel * configuration.stepDuration)
-                car.velocity *= boosted / car.speed
-                bermCap = max(bermCap, car.speed)
-            }
+            if bowled { onGrind = true }
             // A plain rail scrapes. A berm carries.
             if jump == .clear {
                 car.velocity *= 1 - min(1, configuration.railScrape * (1 - b) * configuration.stepDuration)
@@ -229,6 +228,11 @@ extension TrackEngine {
         } else {
             car.railContact = false
         }
+        }
+        if TrackGrind.step(state: &car.grind, onRail: onGrind && !car.wrecked, steer: car.steerInput, stepDuration: configuration.stepDuration),
+           car.speed < topCap, car.speed > 1e-6 {
+            car.velocity *= min(topCap, car.speed + TrackGrind.grindBoostAccel * configuration.stepDuration) / car.speed
+            bermCap = max(bermCap, car.speed)
         }
         if lipSkim {
             car.railContact = false
@@ -1075,6 +1079,49 @@ extension TrackEngine {
         car.velocity = velocity
     }
 
+    /// How far off a jump's wall a thrown ship starts to settle, in ship
+    /// radii, the drop it still touches down with, and the most its drop is
+    /// slowed (units a second, a second): a harder one still lands hard.
+    static let landingDepth = 4.0
+    static let landingTouch = 0.12
+    static let landingBrake = 9.0
+    /// The share of its speed a ship crosses the road with to count as
+    /// coming down, not taking off, on a pocket's launch side.
+    static let landingCross = 0.2
+
+    /// A thrown ship settles onto the wall it lands on (Ian 2026-12-26, on the
+    /// jump pads: "a lot is jagged"). The throw off the lip was never the
+    /// jolt; the far wall was, turning the ship 20 to 50 degrees in one tick.
+    /// The drop is now slowed evenly over the last of the gap and what a
+    /// glance loses goes on along the wall, as a berm's cushion does.
+    static func softLanding(
+        _ car: inout CarState,
+        side: RailSide,
+        placement: TrackGeometry.Placement,
+        limit: Double,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation
+    ) {
+        // A pocket's launch side is also where most throws come down. A ship
+        // taking off runs along the road and needs the wall to throw it; one
+        // coming down is crossing the road. A ride line's cutout always throws.
+        let zone = track.jumpZone(side, at: placement.sampleIndex)
+        guard !car.wrecked, zone != .clear, !track.rideOpens(side, at: placement.sampleIndex) else { return }
+        if zone == .pad, simd_dot(car.velocity, placement.normal) * side.sign < landingCross * car.speed { return }
+        let gap = limit - abs(placement.offset), radius = configuration.shipRadius
+        guard gap > 0.02 * radius, gap < landingDepth * radius, simd_dot(car.velocity, placement.tangent) > 0 else { return }
+        let outward = track.railOutward(side, at: placement, deformation: deformation)
+        let into = simd_dot(car.velocity, outward), speed = car.speed
+        guard into > landingTouch, speed > 1e-9 else { return }
+        let brake = min(landingBrake, (into * into - landingTouch * landingTouch) / (2 * gap))
+        let left = max(landingTouch, into - brake * configuration.stepDuration)
+        let along = car.velocity - outward * into, alongSpeed = simd_length(along)
+        guard alongSpeed > 1e-9 else { car.velocity = outward * left; return }
+        let kept = (speed * speed - left * left).squareRoot()
+        car.velocity = outward * left + along / alongSpeed * (alongSpeed + (kept - alongSpeed) * alongSpeed / speed)
+    }
+
     /// A ship meeting an island's surface (normal pointing out of it): the
     /// part along the surface is kept as a rail keeps it (headOnSpeedKept
     /// nose-first), the part into it bounces back by the rail restitution,
@@ -1291,26 +1338,29 @@ extension TrackEngine {
         if pastJoin { car.forkBranch = 0 }
     }
 
-    static func spine(_ car: inout CarState, placement: TrackGeometry.Placement, track: TrackGeometry, configuration: TrackConfiguration) {
+    /// A spine draws a ship up its faces and holds it, softly, along its flat
+    /// top. True while the ship is on that top.
+    static func spine(_ car: inout CarState, placement: TrackGeometry.Placement, track: TrackGeometry, configuration: TrackConfiguration) -> Bool {
         let index = placement.sampleIndex
-        guard track.spineFace.indices.contains(index), track.spineFace[index] > 0.01 else { return }
+        guard !car.wrecked, track.spineFace.indices.contains(index), track.spineFace[index] > 0.01 else { return false }
         let face = track.spineFace[index]
         let spineAcross = track.spineOffset.indices.contains(index) ? track.spineOffset[index] : 0
         let lateral = abs(placement.offset - spineAcross)
         let reach = max(track.spineReach[index], track.spineGrind[index])
-        guard lateral < reach else { return }
+        guard lateral < reach else { return false }
+        let top = track.spineGrind[index]
         let toward = placement.normal * (placement.offset >= spineAcross ? -1.0 : 1.0)
-        let lateralT = 1 - TrackGeometry.smoothstep(track.spineGrind[index], reach, lateral)
+        let lateralT = 1 - TrackGeometry.smoothstep(top, reach, lateral)
         if lateralT > 0.02 {
-            car.velocity += toward * (face * lateralT * configuration.bermBowlSlope * 0.35 * configuration.stepDuration)
+            // Easing to nothing at the middle: a full pull that flips sides
+            // there shook the ship.
+            let share = top > 1e-9 ? min(1, lateral / top) : 1
+            car.velocity += toward * (face * lateralT * share * configuration.bermBowlSlope * 0.35 * configuration.stepDuration)
         }
-        let grindHalf = track.spineGrind[index]
-        let onGrind = abs(placement.offset) < grindHalf
-        if TrackGrind.step(state: &car.grind, onRail: onGrind, steer: car.steerInput, stepDuration: configuration.stepDuration),
-           car.speed > 1e-6 {
-            let topCap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap)
-            let boosted = min(topCap, car.speed + TrackGrind.grindBoostAccel * configuration.stepDuration)
-            car.velocity *= boosted / car.speed
-        }
+        guard lateral < top else { return false }
+        // Along the top the sideways drift settles, unless it is steered.
+        let across = simd_dot(car.velocity, placement.normal)
+        if abs(car.steerInput) < 0.1 { car.velocity -= placement.normal * (across * min(1, 6 * configuration.stepDuration)) }
+        return abs(simd_dot(car.velocity, placement.tangent)) > 0.9 * car.speed
     }
 }

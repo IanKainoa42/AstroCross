@@ -560,7 +560,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var spine: Bool?
         /// Spine face slope, a share of the race tuning's berm slope (1 = stock).
         public var faceSlope: Double?
-        /// Width of the grind band on the spine's top, a share of the ship hull.
+        /// The spine's flat top, the part a ship grinds, as a share of its width.
         public var grindZone: Double?
 
         public var isSpine: Bool { spine == true }

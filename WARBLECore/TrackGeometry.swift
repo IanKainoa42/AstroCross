@@ -917,8 +917,10 @@ public struct TrackGeometry: Equatable, Sendable {
             let lead = min(Self.bermLead, half * 0.45)
             let extent = half + lead
             let face = min(2, max(0, island.faceSlope ?? 1))
-            let grind = min(1.5, max(0.15, island.grindZone ?? 0.55)) * scale
-            let lateralHalf = max(island.width / 2, grind * 0.45)
+            // The flat top is a share of the spine's own width (it was sized
+            // off the road and covered all of it); the faces run out past it.
+            let grind = Self.spineTop(island)
+            let lateralHalf = island.width / 2 + 2 * TrackConfiguration.unitShipRadius
             let across = max(-1, min(1, island.across))
             for sample in samples.indices {
                 var along = samples[sample].arcLength / running * laid.length

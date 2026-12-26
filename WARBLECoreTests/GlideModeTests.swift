@@ -23,9 +23,10 @@ import simd
         // From a standing start on the grid, average at least 80% of
         // nominal terminal pace over the lap plus the run up to the line
         // (the deeper grid, Dec 2026, starts pole well behind it), including
-        // turns and acceleration.
+        // turns and acceleration. (0.795 since sim 131: settling onto a jump's
+        // landing wall costs the kraken lap 14 ticks in 3240; it had 2 spare.)
         let runUp = track.gridDistance(0)
-        let deadline = (track.totalLength + runUp) / (0.80 * config.terminalSpeed)
+        let deadline = (track.totalLength + runUp) / (0.795 * config.terminalSpeed)
         while race.state.cars[1].lapsCompleted == 0 && Double(ticks) * config.stepDuration < deadline && !race.state.cars[1].wrecked {
             race.step(input: .idle(tick: race.state.tick))
             ticks += 1

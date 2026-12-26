@@ -92,7 +92,10 @@ struct Race3DMesh {
 /// off the main thread, then handed over and never touched here again.
 final class Race3DCourse: @unchecked Sendable {
     /// Road strips across the track, bunched toward the rails where berms are.
-    static let columns = 16
+    static let columns = 24
+    /// Whatever can be ground: a berm's lip, the rail over it, a spine's flat
+    /// top (Ian 2026-12-26: "green's a good color for grinding").
+    static let grind = SIMD3<Float>(0.02, 0.9, 0.2)
     static let spanSize = 96
     /// The ground's dot grid lies this far under the lowest road, in scene units.
     static let groundDrop: Float = 20
@@ -136,6 +139,8 @@ final class Race3DCourse: @unchecked Sendable {
         layPaint()
         solids = Array(repeating: Race3DMesh(), count: spans.count)
         layRidges()
+        layDecks()
+        laySlots()
         layRamps()
         layIslands()
         for index in spans.indices { hang(solids[index], .lit, on: index, shadow: true) }
@@ -242,7 +247,7 @@ final class Race3DCourse: @unchecked Sendable {
                 // The road is dark tarmac; lift it so a lit face is not black.
                 // Panel seams across and along the road: under a tilted camera
                 // they bend with the surface, so its shape shows.
-                let seam: Float = (i % 8 == 0 || (j % 4 == 0 && j != 0 && j != columns)) ? 1.5 : 1
+                let seam: Float = (i % 8 == 0 || (j % 6 == 0 && j != 0 && j != columns)) ? 1.5 : 1
                 colours.append(SIMD4((c * 1.6 + 0.006) * seam, 1))
             }
         }
@@ -261,6 +266,8 @@ final class Race3DCourse: @unchecked Sendable {
                 let n = simd_cross(across, along)
                 let up = n.z < 0 ? -n : n
                 normals.append(simd_length_squared(up) > 1e-12 ? simd_normalize(up) : SIMD3(0, 0, 1))
+                let k = i * (columns + 1) + j
+                colours[k] *= SIMD4(SIMD3(repeating: relief(normals[k], i)), 1)
             }
         }
         var start = 0
@@ -277,7 +284,29 @@ final class Race3DCourse: @unchecked Sendable {
             }
             for k in 0 ..< UInt32(range.count) {
                 let a = k * UInt32(columns + 1), b = a + UInt32(columns + 1)
-                for j in 0 ..< UInt32(columns) { mesh.indices += [a + j, b + j, b + j + 1, a + j, b + j + 1, a + j + 1] }
+                let i = wrap(range.lowerBound + Int(k)), n = wrap(i + 1)
+                let cuts = track.insideLanes.indices.filter { surface.slot($0, i).half > 0 || surface.slot($0, n).half > 0 }
+                for j in 0 ..< UInt32(columns) {
+                    if cuts.isEmpty { mesh.indices += [a + j, b + j, b + j + 1, a + j, b + j + 1, a + j + 1]; continue }
+                    // The road is cut away over a slot, along its own edges.
+                    func corner(_ v: UInt32, _ m: Int, _ t: Double, _ j: UInt32) -> Corner {
+                        Corner(position: mesh.positions[Int(v)], colour: mesh.colours[Int(v)], normal: lit[Int(v)], along: t, offset: across(m, Int(j)))
+                    }
+                    var pieces = [[corner(a + j, i, 0, j), corner(b + j, n, 1, j), corner(b + j + 1, n, 1, j + 1), corner(a + j + 1, i, 0, j + 1)]]
+                    for lane in cuts {
+                        let at = cutLine(lane, i, n)
+                        pieces = pieces.flatMap { piece in
+                            [Self.clip(piece) { at.low($0.along) - $0.offset }, Self.clip(piece) { $0.offset - at.high($0.along) }]
+                        }.filter { $0.count > 2 }
+                    }
+                    for piece in pieces {
+                        let first = UInt32(mesh.positions.count)
+                        mesh.positions += piece.map(\.position)
+                        mesh.colours += piece.map(\.colour)
+                        lit += piece.map(\.normal)
+                        for v in 1 ..< UInt32(piece.count - 1) { mesh.indices += [first, first + v, first + v + 1] }
+                    }
+                }
             }
             let holder = SCNNode()
             let tier = track.tier(range.lowerBound)
@@ -287,6 +316,66 @@ final class Race3DCourse: @unchecked Sendable {
             root.addChildNode(holder)
             spans.append(Span(range: range, tier: tier, node: holder))
         }
+    }
+
+    /// Where strip edge `j` of the road runs at a sample.
+    private func across(_ i: Int, _ j: Int) -> Double {
+        -surface.right[i] + (surface.left[i] + surface.right[i]) * (0.5 - 0.5 * cos(Double.pi * Double(j) / Double(Self.columns)))
+    }
+
+    private struct Corner {
+        var position: SIMD3<Float>, colour: SIMD4<Float>, normal: SIMD3<Float>
+        /// 0...1 from one sample to the next, and how far across the road.
+        var along: Double, offset: Double
+    }
+
+    /// The part of a flat piece of road where `inside` is not negative.
+    private static func clip(_ piece: [Corner], _ inside: (Corner) -> Double) -> [Corner] {
+        var out: [Corner] = []
+        for k in piece.indices {
+            let a = piece[k], b = piece[(k + 1) % piece.count], da = inside(a), db = inside(b)
+            if da >= 0 { out.append(a) }
+            guard (da >= 0) != (db >= 0) else { continue }
+            let t = da / (da - db), f = Float(t)
+            out.append(Corner(position: a.position + (b.position - a.position) * f, colour: a.colour + (b.colour - a.colour) * f,
+                              normal: simd_normalize(a.normal + (b.normal - a.normal) * f), along: a.along + (b.along - a.along) * t,
+                              offset: a.offset + (b.offset - a.offset) * t))
+        }
+        return out
+    }
+
+    /// The middle of a lane's slot. Past its ends the lane's own offset falls
+    /// back to the centreline, so a slot closes where it last ran.
+    private func slotMiddle(_ lane: Int, _ i: Int, beside other: Int) -> Double {
+        track.insideLanes[lane].offset[surface.slot(lane, i).half > 0 ? i : other]
+    }
+
+    /// Both edges of a slot between two samples.
+    private func cutLine(_ lane: Int, _ i: Int, _ n: Int) -> (low: (Double) -> Double, high: (Double) -> Double) {
+        let a = slotMiddle(lane, i, beside: n), b = slotMiddle(lane, n, beside: i), p = surface.slot(lane, i).half, q = surface.slot(lane, n).half
+        return ({ (a - p) * (1 - $0) + (b - q) * $0 }, { (a + p) * (1 - $0) + (b + q) * $0 })
+    }
+
+    /// Light that always shows the ground's shape (Ian 2026-12-26: "I still
+    /// wish that the lighting was just always benefiting the terrain"). One sun
+    /// flatters the banks that face it and flattens the rest, so each face's
+    /// colour makes up the difference between what the scene's lights give it
+    /// and a light that rakes the road from where it stands: brighter the
+    /// steeper a bank is, whichever way it faces, a climb lighter than the
+    /// flat and a drop darker. The sun is left with the shadows.
+    private func relief(_ normal: SIMD3<Float>, _ i: Int) -> Float {
+        let sample = track.samples[i]
+        let across = abs(normal.x * Float(sample.normal.x) + normal.y * Float(sample.normal.y))
+        let climb = -(normal.x * Float(sample.tangent.x) + normal.y * Float(sample.tangent.y))
+        let want = 0.72 + 1.5 * across + (climb > 0 ? 1.2 : 0.9) * climb
+        return min(2.6, max(0.25, want / Race3DStage.daylight(normal)))
+    }
+
+    /// A lit face of something standing on the road, under the same light.
+    private func face(_ mesh: inout Race3DMesh, _ i: Int, _ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, _ colour: SIMD3<Float>) {
+        let n = simd_cross(c - a, d - b)
+        guard simd_length_squared(n) > 1e-12 else { return }
+        mesh.quad(a, b, c, d, colour * relief(simd_normalize(n.z < 0 ? -n : n), i))
     }
 
     /// Alternate panels along the road, `share` 0...1 of the way to full.
@@ -315,7 +404,7 @@ final class Race3DCourse: @unchecked Sendable {
                 for i in 0 ..< count { tall[i] = (source[wrap(i - 1)] + source[i] + source[wrap(i + 1)]) / 3 }
             }
             func ink(_ i: Int) -> SIMD3<Float> {
-                masks.teeth[s][i] ? inks.teeth : masks.jumps[s][i] ? inks.jumps : masks.bumps[s][i] ? inks.kicker : inks.rails
+                masks.teeth[s][i] ? inks.teeth : masks.jumps[s][i] ? inks.jumps : masks.bumps[s][i] ? inks.kicker : surface.lip(side, i) != nil ? Self.grind : inks.rails
             }
             func section(_ i: Int) -> [SIMD3<Float>] {
                 let half = side == .left ? surface.left[i] : -surface.right[i]
@@ -434,7 +523,7 @@ final class Race3DCourse: @unchecked Sendable {
                 // The centre dashes.
                 if (i / 6).isMultiple(of: 2) {
                     let half = radius * 0.09
-                    strip(-half, half, next: -half, half, dash)
+                    if !surface.isCut(i, 0), !surface.isCut(n, 0) { strip(-half, half, next: -half, half, dash) }
                 }
                 for side in RailSide.allCases {
                     func edge(_ m: Int, _ inset: Double) -> Double {
@@ -462,7 +551,7 @@ final class Race3DCourse: @unchecked Sendable {
         let columns = max(1, Int(((left + right) / square).rounded()))
         for column in 0 ..< columns {
             let a = -right + (left + right) * Double(column) / Double(columns), b = -right + (left + right) * Double(column + 1) / Double(columns)
-            for row in 0 ..< 3 {
+            for row in 0 ..< 3 where !surface.isCut(0, (a + b) / 2) {
                 let back = Double(row) * square - square * 1.5
                 func corner(_ across: Double, _ along: Double) -> SIMD3<Float> {
                     spot(at: track.samples[0].point + track.samples[0].normal * across + track.samples[0].tangent * along, near: 0, lift: 0.08)
@@ -501,31 +590,90 @@ final class Race3DCourse: @unchecked Sendable {
             for i in spans[index].range where keep(i) || keep(wrap(i + 1)) {
                 let n = wrap(i + 1), a = section(i), b = section(n)
                 for k in 0 ..< a.count - 1 {
-                    solids[index].quad(spot(i, a[k].0, lift: a[k].1), spot(n, b[k].0, lift: b[k].1),
+                    face(&solids[index], i, spot(i, a[k].0, lift: a[k].1), spot(n, b[k].0, lift: b[k].1),
                                        spot(n, b[k + 1].0, lift: b[k + 1].1), spot(i, a[k + 1].0, lift: a[k + 1].1), colour(i, k))
                 }
             }
         }
     }
 
-    /// Spines and inside berms: panelled sides sweeping up to a sharp crest,
-    /// the same curve the ships ride (`Race3DSurface.ridge`).
+    /// Spines: a berm's panelled face up each side, in a berm's colours, to a
+    /// flat green top (`Race3DSurface.spineRise`).
     private func layRidges() {
-        let sides = [1, 0.8, 0.6, 0.42, 0.26, 0.12, 0]
-        let across = sides.map { -$0 } + sides.reversed().dropFirst()
-        func ridge(_ ink: SIMD3<Float>, _ line: [Double], _ shape: (Int) -> (height: Double, reach: Double)) {
-            extrude({ shape($0).height > 0 }, { i in
-                let s = shape(i)
-                return across.map { (line[i] + $0 * s.reach, 0.03 + s.height * Race3DSurface.ridge(abs($0))) }
-            }, { i, k in
-                // Brighter up the face.
-                let up = 1 - Float(abs(across[k] + across[k + 1]) / 2)
-                return ink * (0.35 + 0.75 * up) * Self.panel(i, 1)
-            })
+        let climb = stride(from: 0.0, through: 1, by: 1.0 / 7).map { $0 }
+        extrude({ surface.spine($0).height > 0 }, { i in
+            let s = surface.spine(i), middle = track.spineOffset[i]
+            let half = climb.map { t in (s.reach + (s.top - s.reach) * t, 0.03 + s.height * t * t) }
+            return half.map { (middle - $0.0, $0.1) } + half.reversed().map { (middle + $0.0, $0.1) }
+        }, { i, k in
+            if k == climb.count - 1 { return Self.grind * 0.55 * Self.panel(i, 1) }
+            let up = Double(k < climb.count ? k : 2 * climb.count - 2 - k) / Double(climb.count - 1)
+            let ink = simd_mix(inks.road, inks.berm, SIMD3(repeating: Float(0.6 * min(1, 0.25 + up))))
+            return (ink * 1.6 + 0.006) * Self.panel(i, min(1, 0.3 + up))
+        })
+    }
+
+    /// The flat deck on top of a berm, and the green line along its lip.
+    private func layDecks() {
+        let plate = SIMD3<Float>(0.09, 0.1, 0.14), steps = 8
+        for side in RailSide.allCases {
+            for index in spans.indices {
+                for i in spans[index].range {
+                    let n = wrap(i + 1)
+                    guard let a = surface.lip(side, i), let b = surface.lip(side, n) else { continue }
+                    func rail(_ m: Int) -> Double { side == .left ? surface.left[m] : -surface.right[m] }
+                    func at(_ m: Int, _ lip: Double, _ share: Double, _ lift: Double) -> SIMD3<Float> {
+                        spot(m, lip + (rail(m) - lip) * share, lift: lift)
+                    }
+                    guard min(a.deck, b.deck) > radius * 0.2 else { continue }
+                    for k in 0 ..< steps {
+                        let p = Double(k) / Double(steps), q = Double(k + 1) / Double(steps)
+                        face(&solids[index], i, at(i, a.offset, p, 0.05), at(n, b.offset, p, 0.05), at(n, b.offset, q, 0.05), at(i, a.offset, q, 0.05),
+                             plate * Self.panel(i, 1))
+                    }
+                    // A round bar along the edge the ship locks onto.
+                    let wide = 0.16 * radius
+                    for (o0, l0, o1, l1) in [(-1.0, 0.0, -0.6, 0.16), (-0.6, 0.16, 0.6, 0.16), (0.6, 0.16, 1.0, 0.0)] {
+                        solids[index].quad(spot(i, a.offset + o0 * wide, lift: l0 + 0.05), spot(n, b.offset + o0 * wide, lift: l0 + 0.05),
+                                           spot(n, b.offset + o1 * wide, lift: l1 + 0.05), spot(i, a.offset + o1 * wide, lift: l1 + 0.05), Self.grind)
+                    }
+                }
+            }
         }
-        ridge(simd_mix(inks.berm, SIMD3(0.16, 0.17, 0.26), SIMD3(repeating: 0.35)) * 1.5, track.spineOffset) { self.surface.spine($0) }
+    }
+
+    /// Inside berms: a round-bottomed slot between two raised lips, dark
+    /// toward its floor so its depth reads from the camera's side.
+    private func laySlots() {
+        let q = [1, 0.94, 0.8, 0.55, 0.25]
+        let across = q.map { -$0 } + [0] + q.reversed()
         for lane in track.insideLanes.indices {
-            ridge(inks.inside, track.insideLanes[lane].offset) { self.surface.fin(lane, $0) }
+            for index in spans.indices {
+                for i in spans[index].range {
+                    let n = wrap(i + 1), a = surface.slot(lane, i), b = surface.slot(lane, n)
+                    guard a.half > 0 || b.half > 0 else { continue }
+                    let from = slotMiddle(lane, i, beside: n), to = slotMiddle(lane, n, beside: i)
+                    func at(_ m: Int, _ middle: Double, _ s: (depth: Double, half: Double), _ k: Int) -> SIMD3<Float> {
+                        spot(m, middle + across[k] * s.half, lift: 0.05 - s.depth / radius * (1 - across[k] * across[k]).squareRoot())
+                    }
+                    for k in 0 ..< across.count - 1 {
+                        let up = Float(abs(across[k] + across[k + 1]) / 2)
+                        solids[index].quad(at(i, from, a, k), at(n, to, b, k), at(n, to, b, k + 1), at(i, from, a, k + 1),
+                                           inks.inside * (0.12 + 0.75 * up * up) * Self.panel(i, 1))
+                    }
+                    // The lip, a hair wider than the cut so no gap shows.
+                    for side in [-1.0, 1.0] {
+                        func edge(_ m: Int, _ middle: Double, _ half: Double, _ out: Double, _ lift: Double) -> SIMD3<Float> {
+                            spot(m, middle + side * (half + out * radius), lift: lift)
+                        }
+                        let ink = inks.inside * 1.5
+                        for (o0, l0, o1, l1) in [(0.0, 0.05, 0.1, 0.12), (0.1, 0.12, 0.26, 0.0)] {
+                            let p = edge(i, from, a.half, o0, l0), r = edge(n, to, b.half, o0, l0), s = edge(n, to, b.half, o1, l1), t = edge(i, from, a.half, o1, l1)
+                            if side > 0 { solids[index].quad(p, r, s, t, ink) } else { solids[index].quad(t, s, r, p, ink) }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -655,17 +803,6 @@ final class Race3DCourse: @unchecked Sendable {
                 let level = field.segmentLevel(kind.rawValue, i)
                 let n = wrap(i + 1)
                 let colour = colours[kind.rawValue] * (0.35 + 0.9 * level)
-                // Two strips up a ridge's sides, just under its crest.
-                func glow(_ line: [Double], _ shape: (Int) -> (height: Double, reach: Double)) {
-                    let a = shape(i), b = shape(n)
-                    guard a.height > 0.1, b.height > 0.1 else { return }
-                    for sign in [-1.0, 1.0] {
-                        func edge(_ m: Int, _ s: (height: Double, reach: Double), _ q: Double) -> SIMD3<Float> {
-                            spot(m, line[m] + sign * q * s.reach, lift: 0.1 + s.height * Race3DSurface.ridge(q))
-                        }
-                        mesh.quad(edge(i, a, 0.42), edge(n, b, 0.42), edge(n, b, 0.26), edge(i, a, 0.26), colour)
-                    }
-                }
                 switch kind {
                 case .bermLeft, .bermRight:
                     let side: RailSide = kind == .bermLeft ? .left : .right
@@ -678,10 +815,22 @@ final class Race3DCourse: @unchecked Sendable {
                     mesh.quad(edge(i, offsets[i] - half), edge(i, offsets[i] + half), edge(n, offsets[i] + half), edge(n, offsets[i] - half), colour * 0.7)
                 case .centre:
                     guard track.insideLanes.indices.contains(lanes[i]) else { continue }
-                    let lane = lanes[i]
-                    glow(track.insideLanes[lane].offset) { self.surface.fin(lane, $0) }
+                    // Both lips of the slot light up.
+                    let lane = lanes[i], a = surface.slot(lane, i), b = surface.slot(lane, n)
+                    guard a.half > 0, b.half > 0 else { continue }
+                    let line = track.insideLanes[lane].offset
+                    for side in [-1.0, 1.0] {
+                        func edge(_ m: Int, _ half: Double, _ out: Double) -> SIMD3<Float> { spot(m, line[m] + side * (half + out * radius), lift: 0.16) }
+                        mesh.quad(edge(i, a.half, -0.04), edge(n, b.half, -0.04), edge(n, b.half, 0.24), edge(i, a.half, 0.24), colour)
+                    }
                 case .spine:
-                    glow(track.spineOffset) { self.surface.spine($0) }
+                    // The green top lights up under a ship on it.
+                    let a = surface.spine(i), b = surface.spine(n)
+                    guard a.height > 0.1, b.height > 0.1 else { continue }
+                    func edge(_ m: Int, _ s: (height: Double, top: Double, reach: Double), _ q: Double) -> SIMD3<Float> {
+                        spot(m, track.spineOffset[m] + q * s.top, lift: 0.1 + s.height)
+                    }
+                    mesh.quad(edge(i, a, -0.8), edge(n, b, -0.8), edge(n, b, 0.8), edge(i, a, 0.8), Self.grind * (0.3 + 0.9 * level))
                 }
             }
         }
