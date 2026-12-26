@@ -112,7 +112,6 @@ struct Race3DHull {
             sphere.firstMaterial?.shininess = 0.8
             let dome = SCNNode(geometry: sphere)
             dome.simdScale = glass.radii
-            dome.simdOrientation = glass.turn
             dome.simdPosition = glass.at
             node.addChildNode(dome)
         }
@@ -134,7 +133,7 @@ struct Race3DHull {
             let centre = SIMD3<Float>(place.at.x * 1.2, place.at.y * 1.1, 0)
             for k in 0 ..< steps {
                 let a = Float(k) / Float(steps) * 2 * .pi, b = Float(k + 1) / Float(steps) * 2 * .pi
-                let u = SIMD3<Float>(cos(a), sin(a), 0) * place.size, v = SIMD3<Float>(cos(b), sin(b), 0) * place.size
+                let u = SIMD3<Float>(cos(a), sin(a), 0), v = SIMD3<Float>(cos(b), sin(b), 0)
                 for (inner, outer) in zip(bands, bands.dropFirst()) {
                     mesh.quad(centre + u * inner.r, centre + v * inner.r, centre + v * outer.r, centre + u * outer.r, inner.c, outer.c)
                 }
@@ -155,8 +154,8 @@ struct Race3DHull {
             cone.firstMaterial?.diffuse.contents = UIColor(red: 0.55, green: 0.8, blue: 1, alpha: 1)
             let flame = SCNNode(geometry: cone)
             // A cone's axis is +y with the point up: turn the point to the tail.
-            flame.simdOrientation = jet.turn * simd_quatf(angle: .pi, axis: SIMD3(1, 0, 0))
-            flame.simdPosition = jet.at - jet.turn.act(SIMD3(0, jet.length / 2, 0))
+            flame.eulerAngles.x = .pi
+            flame.simdPosition = jet.at - SIMD3(0, jet.length / 2, 0)
             flame.castsShadow = false
             node.addChildNode(flame)
         }

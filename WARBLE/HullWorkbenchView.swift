@@ -4,8 +4,8 @@ import WARBLECore
 import simd
 
 /// The Hull Workbench (Ian 2026-12-25: "put together the parts and pieces for
-/// the hulls"): the raced 3D hull on a turntable, with every part unlocked
-/// and free to size, move and turn. A design tool, not the players' shop.
+/// the hulls"): the raced 3D hull on a turntable, with every part unlocked.
+/// Each part fits one way (Ian 2026-12-25). A design tool, not the players' shop.
 /// Looks only. Edits save as they are made; the equipped build is on the
 /// pilot's own ship in the 3D race view.
 struct HullWorkbenchView: View {
@@ -67,12 +67,6 @@ struct HullWorkbenchView: View {
                     buildSection
                     hullSection
                     partSection
-                    if part.isBare {
-                        Text("Nothing is bolted on here. Pick a part to size and move it.")
-                            .font(.caption).foregroundStyle(.white.opacity(0.6))
-                    } else {
-                        fitSection
-                    }
                 }
                 .padding(14)
             }
@@ -233,55 +227,8 @@ struct HullWorkbenchView: View {
             chips(HullMount.allCases, name: { $0.rawValue.capitalized }, isOn: { $0 == mount }, id: { "workbench-mount-\($0.rawValue)" }) { mount = $0 }
             title("PART")
             chips(HullPartCatalog.parts(for: mount), name: \.name, isOn: { $0 == part }, id: { "workbench-\($0.id)" }) { chosen in
-                edit { $0[mount].part = chosen.id }
+                edit { $0.bolt(chosen) }
             }
-        }
-    }
-
-    private var fitSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                title("FIT")
-                Spacer()
-                Button("Reset") { edit { $0[mount] = PartFit(part: part.id) } }
-                    .font(.caption.weight(.bold))
-                    .disabled(build[mount] == PartFit(part: part.id))
-                    .opacity(build[mount] == PartFit(part: part.id) ? 0.35 : 1)
-                    .accessibilityIdentifier("workbench-reset")
-            }
-            if mount.isPaired {
-                Picker("Sides", selection: Binding(get: { build[mount].sides }, set: { sides in edit { $0[mount].sides = sides } })) {
-                    Text("Mirrored").tag(PartFit.Sides.both)
-                    Text("Left").tag(PartFit.Sides.left)
-                    Text("Right").tag(PartFit.Sides.right)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("workbench-sides")
-            }
-            slider("Size", \.size, PartFit.sizes) { "\(Int(($0 * 100).rounded()))%" }
-            slider(mount.isPaired ? "In / out" : "Left / right", \.out, PartFit.outs, reading: distance)
-            slider("Back / forward", \.along, PartFit.alongs, reading: distance)
-            slider("Down / up", \.up, PartFit.ups, reading: distance)
-            slider("Swing", \.turn, PartFit.angles) { "\(Int($0.rounded()))°" }
-            slider("Tilt", \.tilt, PartFit.angles) { "\(Int($0.rounded()))°" }
-        }
-    }
-
-    private func distance(_ value: Double) -> String { String(format: "%+.1f", value) }
-
-    private func slider(_ name: String, _ key: WritableKeyPath<PartFit, Double>, _ range: ClosedRange<Double>, reading: @escaping (Double) -> String) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(name)
-                Spacer()
-                Text(reading(build[mount][keyPath: key])).monospacedDigit().foregroundStyle(.white.opacity(0.7))
-            }
-            .font(.caption)
-            Slider(value: Binding(get: { build[mount][keyPath: key] }, set: { build[mount][keyPath: key] = $0 }), in: range) { editing in
-                // One drag is one undo step, saved as the finger lifts.
-                if editing { remember() } else { store.save(build) }
-            }
-            .accessibilityLabel(name)
         }
     }
 
@@ -448,7 +395,7 @@ private struct HullTurntable: UIViewRepresentable {
             let model = Race3DHull(build.hull, build: build)
             let fresh = shown?.build.hull != build.hull || shown?.paint != paint
             if fresh { swap(&frame, for: model.frameNode(tint: tint)) }
-            for each in HullMount.allCases where fresh || shown?.build[each] != build[each] {
+            for each in HullMount.allCases where fresh || shown?.build.part(on: each) != build.part(on: each) {
                 var node = mounts[each] ?? SCNNode()
                 swap(&node, for: model.mountNode(each, tint: tint))
                 mounts[each] = node
