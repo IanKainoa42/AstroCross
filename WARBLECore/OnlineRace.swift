@@ -771,19 +771,24 @@ public enum MatchDoor: Equatable, Sendable {
 
 
 /// The pilot's input preferences, locked online: every board steers the same
-/// way (not inverted, full strength) and holds its own burn (no auto-thrust),
-/// whatever its Settings say (Ian, 2026-12-15). Solo keeps the pilot's own.
+/// way (not inverted, full strength) and holds its own burn (no auto-thrust,
+/// no no-coast), whatever its Settings say (Ian, 2026-12-15). Solo keeps the
+/// pilot's own.
 public enum OnlineInputRules {
     public static let invertSteering = false
     public static let steeringStrength = 1.0
     public static let autoThrust = false
+    public static let noCoast = false
 
     public static func preferences(
         invertSteering: Bool,
         steeringStrength: Double,
         autoThrust: Bool,
-        online: Bool
-    ) -> (invertSteering: Bool, steeringStrength: Double, autoThrust: Bool) {
-        online ? (Self.invertSteering, Self.steeringStrength, Self.autoThrust) : (invertSteering, steeringStrength, autoThrust)
+        online: Bool,
+        noCoast: Bool = false
+    ) -> (invertSteering: Bool, steeringStrength: Double, autoThrust: Bool, noCoast: Bool) {
+        online
+            ? (Self.invertSteering, Self.steeringStrength, Self.autoThrust, Self.noCoast)
+            : (invertSteering, steeringStrength, autoThrust, noCoast)
     }
 }
