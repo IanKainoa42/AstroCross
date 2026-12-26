@@ -270,6 +270,29 @@ extension TrackGeometry {
         return insideDirection(index, lean: centerOffset(at: next) - centerOffset(at: index))
     }
 
+    /// A cut never runs into an island: it holds a ship by the nose, so it
+    /// would carry one straight into the block and pin it there (Bristler).
+    /// It closes far enough short for a ship to steer round.
+    mutating func closeCutsAtIslands() {
+        for block in blocks {
+            let clear = block.radius + 1.5 * Self.racingRadius
+            for lane in insideLanes.indices {
+                let blocked = samples.indices.filter { i in
+                    let at = samples[i].point + samples[i].normal * insideLanes[lane].offset[i]
+                    return sameLevel(i, block.sampleIndex) && simd_distance(block.closest(to: at), at) < clear
+                }
+                guard !blocked.isEmpty else { continue }
+                for i in samples.indices where insideLanes[lane].strength[i] > 0 {
+                    let gap = blocked.map { other -> Double in
+                        let apart = abs(samples[i].arcLength - samples[other].arcLength)
+                        return min(apart, totalLength - apart)
+                    }.min()!
+                    insideLanes[lane].strength[i] *= Self.smoothstep(0.35, 0.9, gap)
+                }
+            }
+        }
+    }
+
     /// Which way one lane's inside berm runs at a sample.
     public func insideBermDirection(lane: Int, at index: Int) -> SIMD2<Double> {
         let next = (index + 1) % samples.count

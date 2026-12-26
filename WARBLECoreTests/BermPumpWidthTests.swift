@@ -116,7 +116,7 @@ import simd
     func pumpIsBoundedByTheClimb() {
         for pump in [0.25, 0.6] {
             let c = Self.config { $0.bermPump = pump }
-            let run = Self.descend(from: 1, lateral: 0.05, configuration: c)
+            let run = Self.descend(from: 0.95, lateral: 0.05, configuration: c)
             let most = pump * c.bermBowlReturn * run.climb
             #expect(run.forward <= most * 1.02, "pump \(pump): \(run.forward) vs bound \(most)")
             #expect(run.forward > most * 0.9, "pump \(pump): \(run.forward) vs bound \(most)")

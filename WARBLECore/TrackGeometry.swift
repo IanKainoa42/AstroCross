@@ -123,7 +123,7 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Every inside berm on its own, so two can run side by side: the
     /// painted one down the middle first, then each drawn line.
     /// `centerBerm`/`centerOffset` are the strongest of them at a sample.
-    public let insideLanes: [InsideLane]
+    public internal(set) var insideLanes: [InsideLane]
     /// Where leaving a pocket's berm throws a ship, sample by sample.
     public let toss: [Toss?]
     /// The curve each jump flies, keyed by the sample of the pocket it lands
@@ -955,6 +955,7 @@ public struct TrackGeometry: Equatable, Sendable {
             laidLength: laid.length
         )
         autoScenery = Scenery.generated(for: self)
+        closeCutsAtIslands()
         if !blueprint.rhythms.isEmpty {
             tossCurves = TrackEngine.layTossCurves(on: self)
             tossCurveList = tossCurves.sorted { $0.key < $1.key }.map(\.value)

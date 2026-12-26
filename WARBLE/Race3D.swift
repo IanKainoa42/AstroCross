@@ -85,13 +85,10 @@ final class Race3DStage {
         var trailLife = Array(repeating: 0.0, count: TrackScene.ghostsPerShip), trailNext = 0
         /// How far a bolt has it tumbling, radians.
         var roll = 0.0
-        /// The round peg underneath that runs in an inside berm's slot, and
-        /// how far down it is, in ship radii.
-        let peg: SCNNode
-        var pegDrop = 0.0
+        /// Which way its deck faces, eased so no edge snaps it.
+        var up = SIMD3<Double>(0, 0, 1)
 
-        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor, trail: [SCNNode], peg: SCNNode) {
-            self.peg = peg
+        init(node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor, trail: [SCNNode]) {
             (self.node, self.model, self.flame, self.light) = (node, model, flame, light)
             self.parts = parts
             (self.unit, self.hull, self.tint, self.colour, self.trail) = (unit, hull, tint, colour, trail)
@@ -212,12 +209,18 @@ final class Race3DStage {
             let here = Self.offset(of: car, at: i, on: surface), there = Self.offset(of: car, at: next, on: surface)
             let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
             let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
-            // Leaving the lip, the hull levels out as it rises.
-            let level = Race3DSurface.smoothstep(0, configuration.shipRadius, air)
-            let up = simd_normalize(lean * (1 - level) + SIMD3(0, 0, 1) * level)
-            // A grind rocks the nose about the rail.
-            let heading = car.heading + car.grind.tilt * (car.grind.balanced ? 0.68 : 0.42)
-            let nose = SIMD3(cos(heading), sin(heading), 0)
+            // Off the lip the hull runs on along the face, up and back down.
+            // On a rail it lies flat, leaning the way it is about to fall.
+            var want = lean
+            let abreast = SIMD3(track.samples[i].normal, 0)
+            if let side = car.bermAirborne?.side {
+                want = SIMD3(0, 0, cos(Race3DSurface.airLean)) - abreast * (side.sign * sin(Race3DSurface.airLean))
+            } else if car.grind.active {
+                want = simd_normalize(SIMD3(0, 0, 1) + abreast * tan(0.7 * car.grind.tilt))
+            }
+            ship.up += (want - ship.up) * (1 - exp(-dt * (car.bermAirborne != nil || car.grind.active ? 14 : 40)))
+            let up = simd_length_squared(ship.up) > 1e-6 ? simd_normalize(ship.up) : lean
+            let nose = SIMD3(cos(car.heading), sin(car.heading), 0)
             let forward = simd_normalize(nose - up * simd_dot(nose, up))
             let across = simd_cross(forward, up)
             // The hull's own magnets carry it: its zero is the road.
@@ -235,15 +238,12 @@ final class Race3DStage {
             transform.columns.2 = SIMD4(SIMD3<Float>(up), 0)
             transform.columns.3 = SIMD4(Float(car.position.x * s), Float(car.position.y * s), Float(lift * s), 1)
             ship.node.simdTransform = transform
-            // The peg slides down into a slot and back up out of it.
-            let tumbling = abs(ship.roll) > 0.3 || car.wrecked
-            let down = tumbling ? 0 : max(0, (surface.pegDrop(i, here) * (1 - share) + surface.pegDrop(next, there) * share - air) / configuration.shipRadius)
-            ship.pegDrop += (down - ship.pegDrop) * (1 - exp(-dt * 25))
-            // Its top stays inside the hull; only the tip runs down.
-            let tip = 0.12 - ship.pegDrop
-            ship.peg.simdPosition.z = Float(tip * configuration.shipRadius * s)
-            ship.peg.simdScale.z = Float(0.42 - tip)
-            ship.peg.isHidden = tumbling
+            // The rail is electric: it crackles under a ship on it.
+            if car.grind.active, sees(car.position), Double.random(in: 0 ..< 1) < dt * (car.grind.spine ? 14 : 2) {
+                let tangent = track.samples[i].tangent, r = configuration.shipRadius
+                let from = car.position + tangent * (r * .random(in: -1.6 ... 0)), to = from + tangent * (r * .random(in: 1.2 ... 2.6)) + track.samples[i].normal * (r * .random(in: -0.7 ... 0.7))
+                effects.flash(from: from, to: to, colour: UIColor(red: 0.45, green: 1, blue: 0.8, alpha: 1), jagged: true, life: 0.12)
+            }
             ship.node.opacity = car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while
             // one is wound up, and flickering as much as the hull's own does.
@@ -585,27 +585,6 @@ final class Race3DStage {
 
     // MARK: Ships
 
-    /// A round-ended steel peg one ship radius long, its tip at zero, with a
-    /// band of the pilot's light.
-    private static func peg(radius: CGFloat, tint: UIColor) -> SCNNode {
-        let node = SCNNode(), thick = radius * CGFloat(Race3DSurface.pegRadius)
-        let steel = SCNCapsule(capRadius: thick, height: radius)
-        steel.firstMaterial?.lightingModel = .blinn
-        steel.firstMaterial?.diffuse.contents = UIColor(white: 0.75, alpha: 1)
-        steel.firstMaterial?.specular.contents = UIColor.white
-        let band = SCNCylinder(radius: thick * 1.1, height: radius * 0.16)
-        band.firstMaterial?.lightingModel = .constant
-        band.firstMaterial?.diffuse.contents = Race3DHull.mix(tint, .white, 0.4)
-        for (shape, z) in [(steel as SCNGeometry, radius * 0.5), (band, radius * 0.5)] {
-            let part = SCNNode(geometry: shape)
-            // A capsule stands along y: turn it to the ship's up.
-            part.eulerAngles.x = .pi / 2
-            part.position.z = Float(z)
-            node.addChildNode(part)
-        }
-        return node
-    }
-
     private func buildShips(count: Int, hulls: [Hull], parts: [Int: [String]], colorSeat: Int, radius: Double) {
         shipLayer.childNodes.forEach { $0.removeFromParentNode() }
         ships = (0 ..< count).map { car in
@@ -678,10 +657,8 @@ final class Race3DStage {
                 lamp.simdPosition.z = Float(radius * Self.scale * 1.1)
                 body.addChildNode(lamp)
             }
-            let peg = Self.peg(radius: CGFloat(radius * Self.scale), tint: tint)
-            body.addChildNode(peg)
             shipLayer.addChildNode(body)
-            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail, peg: peg)
+            let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail)
             shipLayer.addChildNode(ship.tag.node)
             return ship
         }

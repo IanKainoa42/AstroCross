@@ -502,18 +502,10 @@ struct TrackPhysicsTests {
 
     @Test(
         "A rhythm section at full burn throws the ship off the rail",
-        arguments: [("serpent", 0), ("oval", 0), ("wedge", 0), ("claw", 23)]
+        arguments: [("serpent", 0), ("claw", 23)]
     )
     func rhythm(id: String, piece: Int) {
         var race = engine(id)
-        // Wedge E's authored replacement has no rhythm on piece zero.
-        // Exercise the original wedge's kicker layout in this physics lab.
-        if id == "wedge" {
-            let blueprint = TrackCatalog.sourceBlueprints.first { $0.id == id }!
-            var configuration = TrackConfiguration()
-            configuration.rivalCount = 0
-            race = TrackEngine(track: TrackGeometry(blueprint: blueprint), configuration: configuration, laps: 2)
-        }
         let track = race.track
         let span = track.pieceSpans[piece]
         let startArc = span.lowerBound + 0.05
@@ -547,6 +539,15 @@ struct TrackPhysicsTests {
         // and out into the road rather than all the way to the far wall.
         #expect(peakLateral > 0.4, "\(id): the kicker never threw the ship off the rail")
         #expect(race.state.player.damage == 0, "\(id): riding a rhythm section should not wreck the hull")
+    }
+
+    /// Ian 2026-12-26: "completely get rid of kickers. I think they're dumb."
+    /// The cases stay, so a saved track that has them still opens.
+    @Test("Kickers press no rail")
+    func kickersAreGone() {
+        for warble in [TrackBlueprint.Warble.alternating(wavelength: 0.5, depth: 0.1), .whoops(wavelength: 0.5, depth: 0.1)] {
+            #expect(stride(from: 0, through: 4, by: 0.05).allSatisfy { TrackGeometry.kick(warble, at: $0, along: 4) == (0, 0) })
+        }
     }
 
     @Test("Hugging a toothed wall is a nose-first hit that throws the ship off it")
@@ -1441,12 +1442,12 @@ struct BermTests {
         #expect(released.state.deformation.deepest == 0)
     }
 
-    @Test("Stuffing a Gravity Berm nose first earns no drive and leaves the rail straight")
+    @Test("Nose first into a Gravity Berm is a jump, not a crash, and leaves the rail straight")
     func squareHit() {
         let (bank, _, _) = ride(bank: true, noseFirst: true)
         let (plain, _, _) = ride(bank: false, noseFirst: true)
-        #expect(bank.state.player.speed < 1.2)
-        #expect(bank.state.player.damage > 0)
+        #expect(bank.state.player.damage == 0)
+        #expect(plain.state.player.damage > 0)
         // The berm cushions the dive (wire v79), so it lands softer, not harder.
         #expect(bank.state.player.damage < plain.state.player.damage)
         #expect(bank.state.deformation.deepest == 0)

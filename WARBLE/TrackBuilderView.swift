@@ -577,11 +577,6 @@ public struct TrackBuilderView: View {
         return false
     }
 
-    func isKickers(_ warble: TrackBlueprint.Warble?) -> Bool {
-        if case .alternating = warble { return true }
-        return false
-    }
-
     var selectedIndex: Int? {
         blueprint.pieces.firstIndex { $0.id == selectedPieceID }
     }

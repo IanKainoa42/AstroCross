@@ -255,13 +255,11 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Rut steer", value: $tuning.insideBermSteer, range: 0 ... 8, step: 0.25, detail: "How fast it lines your nose up with the rut once you're in.")
                     }
                 }
-                GroupBox("Rails & Kickers") {
+                GroupBox("Rails") {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1, detail: "How hard a plain rail pulls a riding ship against it.")
                         TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
                         TuningSlider(title: "Flat berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "Only berms with no bowl (hairpins, or Slope 0 in the builder): how much of a rail bounce they soak up.")
-                        TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
-                        TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
                     }
                 }
                 GroupBox("Slow-mo look") {
@@ -437,7 +435,7 @@ struct RaceTuningView: View {
                 Drift grip is how hard your nose pulls your path round a turn: \
                 zero is pure ice, and the tail always hangs out further than \
                 the nose. A glance settles you onto the rail and turns your nose with it, for \
-                free; kickers still throw you across. With hull damage \
+                free. With hull damage \
                 on, nose-first hits cost hull: each one takes thrust and steering \
                 further toward the wreck floor, until a repair (below) mends it. Turn rate is how fast every ship swings its nose. Rails \
                 only bend outward, harder the faster and squarer the hit, never \

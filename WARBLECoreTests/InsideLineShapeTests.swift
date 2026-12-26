@@ -75,6 +75,20 @@ import simd
         #expect(TrackGeometry.curveStep < 0.01)
     }
 
+    /// Bristler's island stood on its cut, and the cut drove ships into it.
+    @Test func aCutClosesShortOfAnIsland() {
+        for track in TrackCatalog.onlineTracks.map({ TrackCatalog.track(id: $0.id) }) {
+            for block in track.blocks {
+                for lane in track.insideLanes {
+                    for i in track.samples.indices where lane.strength[i] > 0.05 && track.sameLevel(i, block.sampleIndex) {
+                        let at = track.samples[i].point + track.samples[i].normal * lane.offset[i]
+                        #expect(simd_distance(block.closest(to: at), at) > block.radius + TrackGeometry.racingRadius, "\(track.id) @\(i)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test func theInsideBermGivesAPinchMoreSpeed() {
         let t = TrackGeometry(blueprint: TrackBlueprint(id: "zz_speed", name: "Speed", blurb: "", pieces: [
             .straight(4.0, 0.45), .left(1.2, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45),
