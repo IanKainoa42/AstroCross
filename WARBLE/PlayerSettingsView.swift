@@ -31,7 +31,6 @@ struct PlayerSettingsView: View {
     /// analogue strip, and a stored 2.0 has no place on this slider.
     @AppStorage("steeringStrength") private var steeringStrength = 1.0
     @AppStorage("autoThrust") private var autoThrust = false
-    @AppStorage("noCoastThrust") private var noCoastThrust = false
     @AppStorage("invertSteering") private var invertSteering = false
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
@@ -278,10 +277,7 @@ struct PlayerSettingsView: View {
                         Toggle("Auto-Accelerate", isOn: $autoThrust)
                             .tint(.cyan)
                             .accessibilityIdentifier("auto-thrust-toggle")
-                        Toggle("No Coast", isOn: $noCoastThrust)
-                            .tint(.cyan)
-                            .accessibilityIdentifier("no-coast-toggle")
-                        Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. No Coast is a solo test: after the launch the burn stays on and the pad cannot lift it. These only change your own pads, never the ship, and stay off online.")
+                        Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. These only change your own pads, never the ship, and stay off online.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
@@ -357,7 +353,6 @@ struct PlayerSettingsView: View {
                     cameraFollowSpeed = PreferenceDefaults.cameraFollowSpeed
                     steeringStrength = 1.0
                     autoThrust = false
-                    noCoastThrust = false
                     invertSteering = false
                     largeControls = false
                     leftHanded = false
