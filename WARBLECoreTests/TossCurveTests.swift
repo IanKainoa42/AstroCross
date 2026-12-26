@@ -127,7 +127,9 @@ struct TossCurveTests {
                 let previous = race.state.player
                 race.step(input: PlayerInput(tick: race.state.tick, torque: 0, thrust: false))
                 let car = race.state.player
-                if race.lastTakeoff != nil { releases += 1 }
+                // Only this pocket's: a slow ship settling beside the far face
+                // (sim 131) can go off that pocket's own lip untouched.
+                if race.lastTakeoff == pin.side { releases += 1 }
                 if path.isEmpty {
                     // The release is the engine's takeoff: the tick the ship
                     // comes half a hull off the lip it rode (as before build

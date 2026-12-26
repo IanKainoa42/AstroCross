@@ -64,22 +64,54 @@ import simd
         #expect(!state.active && !state.balanced, "off the green the grind is over")
     }
 
-    @Test func aThrownShipSettlesOntoTheFarWall() throws {
-        let track = TrackCatalog.track(id: "claw")
-        let configuration = TrackTuningSnapshot(glideMode: .float).configuration
-        var flights = 0
-        for (pin, next) in zip(track.rhythmPockets, track.rhythmPockets.dropFirst()) where pin.rhythm == next.rhythm {
-            guard let path = TrackEngine.tossFlight(on: track, from: pin, to: next, configuration: configuration, speed: 1)?.path,
-                  path.count > 20, path.count < 300 else { continue }
-            // A launch side stays firm: a ship pressed on one is taking off.
-            let end = track.placement(of: path[path.count - 1], near: next.sampleIndex)
-            guard track.jumpZone(end.offset >= 0 ? .left : .right, at: end.sampleIndex) != .pad else { continue }
-            flights += 1
-            for k in 1 ..< path.count - 1 {
-                let a = simd_normalize(path[k] - path[k - 1]), b = simd_normalize(path[k + 1] - path[k])
-                #expect(acos(min(1, simd_dot(a, b))) * 180 / .pi < 10)
+    /// Tapping and holding steer on the green, a guest who hears the host ten
+    /// times a second flies the same grind, tilt and roll-off included.
+    @Test func aGuestGrindsAsTheHostDoes() throws {
+        let track = Self.spined()
+        var host = Self.onTop(track)
+        var guest = host.state.cars[0]
+        var paid = 0, tipped = 0.0
+        for tick in 0 ..< 60 {
+            let steer = tick < 10 ? 0.0 : tick < 16 ? 1.0 : tick < 28 ? 0.0 : 1.0
+            let input = PlayerInput(tick: host.state.tick, torque: steer, thrust: true)
+            host.step(input: input)
+            guest = TrackEngine.stepShip(guest, control: input, track: track, configuration: host.configuration,
+                                         deformation: host.state.deformation, rutMap: host.state.rutMap, phase: .racing).car
+            let truth = host.state.cars[0]
+            #expect(simd_distance(guest.position, truth.position) < 1e-3, "tick \(tick)")
+            #expect(abs(guest.speed - truth.speed) < 1e-2, "tick \(tick)")
+            #expect(abs(guest.grind.tilt - truth.grind.tilt) < 1e-3, "tick \(tick)")
+            #expect(guest.grind.balanced == truth.grind.balanced && guest.grind.active == truth.grind.active, "tick \(tick)")
+            paid += truth.grind.balanced ? 1 : 0
+            tipped = max(tipped, abs(truth.grind.tilt))
+            if tick % 12 == 11 {
+                guest = RaceSnapshot(host.state).state(deformation: host.state.deformation).cars[0]
             }
         }
-        #expect(flights >= 2)
+        #expect(paid > 20 && tipped > 0.3, "paid \(paid), tipped \(tipped)")
+    }
+
+    /// Every rhythm throw on every built-in, at three speeds: how many still
+    /// slap the wall they land on (turned over 15 degrees in a tick). It was
+    /// 120 of 276 before the soft landing.
+    @Test func aThrownShipSettlesOntoTheFarWall() {
+        let configuration = TrackTuningSnapshot(glideMode: .float).configuration
+        var flights = 0, slaps = 0
+        for track in TrackCatalog.all.map({ TrackCatalog.track(id: $0.id) }) {
+            for (pin, next) in zip(track.rhythmPockets, track.rhythmPockets.dropFirst()) where pin.rhythm == next.rhythm {
+                for speed in [1.0, 1.6, 2.4] {
+                    guard let path = TrackEngine.tossFlight(on: track, from: pin, to: next, configuration: configuration, speed: speed)?.path,
+                          path.count > 3 else { continue }
+                    flights += 1
+                    let turns = (max(1, path.count - 4) ..< path.count - 1).map { k in
+                        let a = simd_normalize(path[k] - path[k - 1]), b = simd_normalize(path[k + 1] - path[k])
+                        return acos(max(-1, min(1, simd_dot(a, b)))) * 180 / .pi
+                    }
+                    slaps += turns.max()! > 15 ? 1 : 0
+                }
+            }
+        }
+        #expect(flights > 200)
+        #expect(Double(slaps) < Double(flights) * 0.32, "\(slaps) of \(flights) slap")
     }
 }

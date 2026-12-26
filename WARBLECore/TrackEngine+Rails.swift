@@ -1085,6 +1085,9 @@ extension TrackEngine {
     static let landingDepth = 4.0
     static let landingTouch = 0.12
     static let landingBrake = 9.0
+    /// The share of its speed a ship crosses the road with to count as
+    /// coming down, not taking off, on a pocket's launch side.
+    static let landingCross = 0.2
 
     /// A thrown ship settles onto the wall it lands on (Ian 2026-12-26, on the
     /// jump pads: "a lot is jagged"). The throw off the lip was never the
@@ -1100,10 +1103,12 @@ extension TrackEngine {
         configuration: TrackConfiguration,
         deformation: RailDeformation
     ) {
-        // Never the launch side of a pocket or a ride line's cutout: a ship
-        // pressed onto those is taking off, and needs the wall to throw it.
+        // A pocket's launch side is also where most throws come down. A ship
+        // taking off runs along the road and needs the wall to throw it; one
+        // coming down is crossing the road. A ride line's cutout always throws.
         let zone = track.jumpZone(side, at: placement.sampleIndex)
-        guard !car.wrecked, zone != .clear, zone != .pad, !track.rideOpens(side, at: placement.sampleIndex) else { return }
+        guard !car.wrecked, zone != .clear, !track.rideOpens(side, at: placement.sampleIndex) else { return }
+        if zone == .pad, simd_dot(car.velocity, placement.normal) * side.sign < landingCross * car.speed { return }
         let gap = limit - abs(placement.offset), radius = configuration.shipRadius
         guard gap > 0.02 * radius, gap < landingDepth * radius, simd_dot(car.velocity, placement.tangent) > 0 else { return }
         let outward = track.railOutward(side, at: placement, deformation: deformation)
