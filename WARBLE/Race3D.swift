@@ -24,8 +24,9 @@ import simd
 
 @MainActor
 final class Race3DStage {
-    /// Camera tilt from straight down (Ian picked 35 of 0 / 35 / 55).
-    static let tiltDegrees = 35.0
+    /// Camera tilt from straight down (Ian 2026-12-25: 35 was too much, more
+    /// top-down; much under 20 and heights stop showing).
+    static let tiltDegrees = 20.0
     /// Scene units per world unit, so a ship is a few units across.
     static let scale = 100.0
     /// Camera distance from the ship it follows, in ship radii.
@@ -159,10 +160,10 @@ final class Race3DStage {
             cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt) * reach, cos(tilt) * reach)
             sun.simdPosition = eased + SIMD3(-0.55, 0.45, 1) * reach
 
-            // A deck over the pilot turns to glass until they are out from
+            // A road over the pilot turns to glass until they are out from
             // under it.
-            let over = course.covering(pilot.position, height: surface.base[i], tier: track.tier(i), tilt: Double(tilt))
-            for (index, span) in course.spans.enumerated() where span.tier > 0 {
+            let over = course.covering(pilot.position, at: i, tilt: Double(tilt))
+            for (index, span) in course.spans.enumerated() {
                 let goal: CGFloat = over.contains(index) ? 0.28 : 1
                 let now = span.node.opacity
                 if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * 0.2 }
@@ -321,7 +322,7 @@ final class Race3DStage {
         }
         let middle = (low + high) / 2
         let grid = plane(CGFloat(cells.x * step * s), CGFloat(cells.y * step * s), dot,
-                         at: SIMD3(Float(middle.x * s), Float(middle.y * s), floor - 20), order: -9)
+                         at: SIMD3(Float(middle.x * s), Float(middle.y * s), floor - Race3DCourse.groundDrop), order: -9)
         if let diffuse = grid.geometry?.firstMaterial?.diffuse {
             diffuse.wrapS = .repeat
             diffuse.wrapT = .repeat
