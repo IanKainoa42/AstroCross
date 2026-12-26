@@ -27,6 +27,13 @@ final class Race3DStage {
     /// Camera tilt from straight down (Ian 2026-12-25: 35 was too much, more
     /// top-down; much under 20 and heights stop showing).
     static let tiltDegrees = 20.0
+    /// Ian 2026-12-25: "give me an angle and zoom slider".
+    static let angleKey = "warble.view3DAngle1", zoomKey = "warble.view3DZoom1"
+    static let angleRange = 0.0 ... 60.0, zoomRange = 0.5 ... 2.5
+    private static func preference(_ key: String, _ stock: Double, in range: ClosedRange<Double>) -> Double {
+        guard UserDefaults.standard.object(forKey: key) != nil else { return stock }
+        return min(range.upperBound, max(range.lowerBound, UserDefaults.standard.double(forKey: key)))
+    }
     /// Scene units per world unit, so a ship is a few units across.
     static let scale = 100.0
     /// Camera distance from the ship it follows, in ship radii.
@@ -155,7 +162,12 @@ final class Race3DStage {
             let target = SIMD3<Float>(Float(pilot.position.x * s), Float(pilot.position.y * s), Float(surface.base[i] * s))
             let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
             focus = eased
-            let tilt = Float(Self.tiltDegrees * .pi / 180)
+            let tilt = Float(Self.preference(Self.angleKey, Self.tiltDegrees, in: Self.angleRange) * .pi / 180)
+            cameraNode.eulerAngles.x = tilt
+            // Zoom is the lens, not the distance: a nearer camera would fly
+            // into the high roads of a tall track.
+            let zoom = Self.preference(Self.zoomKey, 1, in: Self.zoomRange)
+            cameraNode.camera?.fieldOfView = CGFloat(2 * atan(tan(Self.fieldOfView * .pi / 360) / zoom) * 180 / .pi)
             let reach = Float(Self.cameraDistance * configuration.shipRadius * s)
             cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt) * reach, cos(tilt) * reach)
             sun.simdPosition = eased + SIMD3(-0.55, 0.45, 1) * reach
@@ -417,6 +429,50 @@ struct Race3DView: UIViewRepresentable {
         } else {
             view.preferredFramesPerSecond = ProcessInfo.processInfo.isLowPowerModeEnabled ? 60 : 120
         }
+    }
+}
+
+/// The 3D camera's two sliders, in Player Settings and over a paused race.
+struct Race3DCameraSliders: View {
+    @AppStorage(Race3DStage.angleKey) private var angle = Race3DStage.tiltDegrees
+    @AppStorage(Race3DStage.zoomKey) private var zoom = 1.0
+    var details = true
+
+    var body: some View {
+        TuningSlider(title: "3D Camera Angle", value: $angle, range: Race3DStage.angleRange, step: 1,
+                     readout: { "\(Int($0.rounded()))°" },
+                     detail: details ? "0° looks straight down. More leans the camera back and shows more height." : nil)
+        TuningSlider(title: "3D Camera Zoom", value: $zoom, range: Race3DStage.zoomRange, step: 0.05,
+                     readout: { $0.formatted(.number.precision(.fractionLength(2))) + "×" },
+                     detail: details ? "Higher is closer to your ship." : nil)
+    }
+}
+
+/// The sliders over the paused race itself, so each drag shows at once.
+struct Race3DCameraPanel: View {
+    let redraw: () -> Void
+    let done: () -> Void
+    @AppStorage(Race3DStage.angleKey) private var angle = Race3DStage.tiltDegrees
+    @AppStorage(Race3DStage.zoomKey) private var zoom = 1.0
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Race3DCameraSliders(details: false)
+            Button("Reset") { angle = Race3DStage.tiltDegrees; zoom = 1 }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("camera-3d-reset")
+            Button("Done", action: done)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("camera-3d-done")
+        }
+        .font(.subheadline.weight(.semibold))
+        .tint(.cyan)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 18))
+        .frame(maxWidth: 720)
+        .onChange(of: angle) { redraw() }
+        .onChange(of: zoom) { redraw() }
     }
 }
 

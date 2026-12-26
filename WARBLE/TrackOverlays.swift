@@ -8,6 +8,8 @@ struct RacePauseOverlay: View {
     let restart: () -> Void
     /// Hides this card and lets the pads be dragged over the paused race.
     let arrangePads: () -> Void
+    /// Hides this card for the 3D camera's sliders. Nil without the 3D view.
+    let camera: (() -> Void)?
     /// Set on a test drive.
     let builder: (() -> Void)?
     let leave: () -> Void
@@ -25,6 +27,12 @@ struct RacePauseOverlay: View {
                         ToolbarItem(placement: .primaryAction) {
                             Button("Arrange Pads", action: arrangePads)
                                 .accessibilityIdentifier("arrange-pads-paused")
+                        }
+                        if let camera {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("Camera", action: camera)
+                                    .accessibilityIdentifier("camera-3d-paused")
+                            }
                         }
                         if let builder {
                             ToolbarItem(placement: .primaryAction) {
