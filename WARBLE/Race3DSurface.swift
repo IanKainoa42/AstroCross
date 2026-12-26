@@ -17,13 +17,14 @@ struct Race3DSurface: Sendable {
     private(set) var right: [Double]
     private var bowlLeft: [(foot: Double, depth: Double, strength: Double)?]
     private var bowlRight: [(foot: Double, depth: Double, strength: Double)?]
-    private var padCentres: [SIMD2<Double>]
-    /// Slopes and pads down the road really lower it, on walls to the ground.
-    let isTall: Bool
     /// Each inside berm eased to nothing at its two ends.
     private var insideEnds: [[Double]]
     /// Each slope pad's tilt, eased in from the flat road at both ends.
     private var padEnds: [[Double]]
+    /// How far a spine's sides reach from its crest.
+    private let spineFoot: Double
+    /// 0...1 up the ramp against each rail (`RailSide` order): kickers, teeth and jumps.
+    private(set) var ramps: [[Double]]
     /// The cross slope, eased along the road so a slope does not start as a step.
     private(set) var cross: [Double]
 
@@ -31,24 +32,24 @@ struct Race3DSurface: Sendable {
     static let tierLift = 3.2
     /// Road tilt per unit of slope pull (rise over run).
     static let crossGrade = 0.3
-    static let alongGrade = 0.22
     static let padGrade = 0.3
-    /// Tall tracks (Ian 2026-12-25, after 'the pads that I put down... it's got
-    /// to actually lower'): the first three to fly before the rest follow.
-    static let tallTracks: Set<String> = ["meollow", "croikey", "gatepick"]
-    /// A tall track's steepest grade per unit of pull. A track with long
-    /// slopes gets less, so its lap stays within `tallRange` ship radii: the
-    /// camera rides 47 up, and a road much nearer it would fill the screen.
+    /// Every track is tall (Ian 2026-12-25: "if you could see the slope
+    /// visibly, you don't need arrows"): slopes and pads down the road really
+    /// lower it, on walls to the ground. This is the steepest grade per unit
+    /// of pull. A track with long slopes gets less, so its lap stays within
+    /// `tallRange` ship radii.
     static let tallGrade = 0.45
     static let tallRange = 30.0
     /// Heights of the lip of an outside berm, an inside berm's ridge, a
     /// hairpin's hill and a bank turn's bank, in ship radii.
-    static let bermHeight = 1.7
-    static let insideHeight = 0.5
-    static let hillHeight = 1.6
-    static let bankHeight = 1.3
-    /// The coping of a spine down the middle of the road, in ship radii.
-    static let spineHeight = 1.2
+    static let bermHeight = 3.4
+    static let insideHeight = 2.0
+    static let hillHeight = 3.5
+    static let bankHeight = 2.9
+    /// The crest of a spine down the middle of the road, and of the ramps
+    /// standing against a pressed-in rail, in ship radii.
+    static let spineHeight = 2.6
+    static let rampHeight = 1.6
     /// Air a deck keeps over the road it crosses, slab included, in ship
     /// radii: the slab is 1.1 thick and a ship stands about 1.2 tall.
     static let clearance = 2.8
@@ -56,7 +57,6 @@ struct Race3DSurface: Sendable {
     init(track: TrackGeometry, configuration: TrackConfiguration) {
         self.track = track
         unit = configuration.shipRadius
-        isTall = Self.tallTracks.contains(track.id)
         let count = track.samples.count
         left = (0 ..< count).map { track.halfWidth(.left, index: $0) }
         right = (0 ..< count).map { track.halfWidth(.right, index: $0) }
@@ -71,17 +71,15 @@ struct Race3DSurface: Sendable {
             var pull = track.slopeAlong.indices.contains(i) ? track.slopeAlong[i] : 0
             // A pad lowers the whole road by the share of its pull that
             // points down it; the rest stays a tilted patch (`height`).
-            if isTall {
-                for (index, pad) in track.pads.enumerated() where pad.warp == 0 && pad.weights[i] > 0 {
-                    pull += pad.weights[i] * pad.depth * simd_dot(track.padDirection(index, at: i), track.samples[i].tangent)
-                }
+            for (index, pad) in track.pads.enumerated() where pad.warp == 0 && pad.weights[i] > 0 {
+                pull += pad.weights[i] * pad.depth * simd_dot(track.padDirection(index, at: i), track.samples[i].tangent)
             }
             sum -= max(-2, min(2, pull)) * track.segmentLength[i]
         }
         // The lap ends at the height it began: climb back evenly all the way.
         along = (0 ..< count).map { along[$0] - sum * track.samples[$0].arcLength / total }
         let range = ((along.max() ?? 0) - (along.min() ?? 0)) / configuration.shipRadius
-        let grade = isTall ? min(Self.tallGrade, Self.tallRange / max(range, 1e-9)) : Self.alongGrade
+        let grade = min(Self.tallGrade, Self.tallRange / max(range, 1e-9))
         base = (0 ..< count).map { i in
             let deck = track.deck.indices.contains(i) ? track.deck[i] : 0
             return deck * Self.tierLift * configuration.shipRadius + along[i] * grade
@@ -128,9 +126,13 @@ struct Race3DSurface: Sendable {
         bowlRight = grown(bowlRight)
         insideEnds = track.insideLanes.map { Self.taper($0.strength.map { $0 > 0.001 }, reach: reach * 2) }
         padEnds = track.pads.map { Self.taper($0.weights.map { $0 > 0.001 }, reach: reach * 3) }
-        padCentres = track.pads.map { pad in
-            let i = min(max(0, pad.centre), count - 1)
-            return track.samples[i].point + track.samples[i].normal * track.offset(across: pad.across, at: i)
+        let half = (track.blueprint.islands.first { $0.isSpine }?.width ?? 0.2) / 2
+        spineFoot = half + configuration.shipRadius
+        let masks = TrackScene.kickers(on: track)
+        ramps = RailSide.allCases.map { side in
+            let s = side.rawValue
+            let on = (0 ..< count).map { masks.teeth[s][$0] || masks.jumps[s][$0] || masks.bumps[s][$0] }
+            return Self.taper(on, reach: 5)
         }
         if track.topTier > 0 { clearBridges() }
     }
@@ -170,7 +172,7 @@ struct Race3DSurface: Sendable {
                     guard abs(simd_dot(gap, track.samples[j].tangent)) <= track.segmentLength[j] * 1.2 else { continue }
                     let under = simd_dot(gap, track.samples[j].normal)
                     guard under < left[j], under > -right[j], separation(i, j) > 0.6 else { continue }
-                    let here = local ?? (height(i, offset) - base[i])
+                    let here = local ?? (road(i, offset) - base[i])
                     local = here
                     let need = Self.clearance * unit + height(j, under) - base[j] - here
                     let pair = Pair(upper: i / 8, lower: j / 8)
@@ -212,26 +214,26 @@ struct Race3DSurface: Sendable {
         return min(gap, track.totalLength - gap)
     }
 
-    /// Height of the road surface at a sample, `offset` from the centreline
-    /// (positive toward the left rail).
-    func height(_ i: Int, _ offset: Double) -> Double {
+    /// Height of what a ship rides at a sample, `offset` from the centreline
+    /// (positive toward the left rail): the road and what stands on it.
+    func height(_ i: Int, _ offset: Double) -> Double { road(i, offset) + solid(i, offset) * unit }
+
+    /// The road alone.
+    func road(_ i: Int, _ offset: Double) -> Double {
         var h = base[i]
         // A cross slope pulls toward the side that is lower.
         h -= cross[i] * offset * Self.crossGrade
         // A pad is a patch of road tilted the way it pulls.
         if !track.pads.isEmpty {
             let across = track.across(offset: offset, at: i)
-            let here = track.samples[i].point + track.samples[i].normal * offset
             for (index, pad) in track.pads.enumerated() where pad.warp == 0 {
                 let weight = pad.weights[i]
                 guard weight > 0 else { continue }
                 let side = 1 - Self.smoothstep(max(0, pad.half - 0.2), pad.half, abs(across - pad.across))
                 guard side > 0 else { continue }
                 let direction = track.padDirection(index, at: i)
-                // On a tall track the road itself already falls (`base`).
-                let run = isTall
-                    ? simd_dot(direction, track.samples[i].normal) * (offset - track.offset(across: pad.across, at: i))
-                    : simd_dot(here - padCentres[index], direction)
+                // Down the road, the road itself already falls (`base`).
+                let run = simd_dot(direction, track.samples[i].normal) * (offset - track.offset(across: pad.across, at: i))
                 h -= weight * padEnds[index][i] * side * min(TrackBlueprint.slopeMaxDepth, pad.depth) * Self.padGrade * run
             }
         }
@@ -247,24 +249,54 @@ struct Race3DSurface: Sendable {
         // A hairpin's hill and a bank turn's bank rise toward the outside.
         h += rise(track.hairpinHill, i, offset) * Self.hillHeight * unit
         h += rise(track.bankTurn, i, offset) * Self.bankHeight * unit
-        // An inside berm is a ridge along its line.
-        for (number, lane) in track.insideLanes.enumerated() where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
-            let half = max(1e-6, 0.35 * track.lineWidth[i] * lane.thickness(at: i))
-            let q = abs(offset - lane.offset[i]) / half
-            if q < 1 {
-                let k = 1 - q * q
-                h += Self.insideHeight * unit * min(1, lane.strength[i]) * insideEnds[number][i] * k * k
-            }
-        }
-        h += Self.spineHeight * unit * spine(i, offset)
         return h
     }
 
-    /// 0...1 up the centre spine: flat along its coping, falling to the road.
-    private func spine(_ i: Int, _ offset: Double) -> Double {
-        guard track.spineFace.indices.contains(i), track.spineFace[i] > 0.01 else { return 0 }
-        let reach = max(track.spineReach[i], track.spineGrind[i])
-        return min(1, track.spineFace[i]) * (1 - Self.smoothstep(track.spineGrind[i] * 0.4, reach, abs(offset - track.spineOffset[i])))
+    // MARK: What stands on the road
+
+    /// A ridge's side, 0 at its crest to 1 at its foot: steep at the top and
+    /// running out flat, like two half-pipes back to back (Ian 2026-12-25:
+    /// no block along the top).
+    static func ridge(_ q: Double) -> Double { q >= 1 ? 0 : pow(1 - q, 2) }
+
+    /// A spine's crest height in ship radii, and how far its sides reach.
+    func spine(_ i: Int) -> (height: Double, reach: Double) {
+        guard track.spineFace.indices.contains(i), track.spineFace[i] > 0.02 else { return (0, unit * 0.2) }
+        let face = min(1, track.spineFace[i])
+        return (Self.spineHeight * face, spineFoot * (0.25 + 0.75 * face))
+    }
+
+    /// The same for an inside berm.
+    func fin(_ lane: Int, _ i: Int) -> (height: Double, reach: Double) {
+        let line = track.insideLanes[lane]
+        guard line.strength.indices.contains(i), line.strength[i] > 0.02 else { return (0, unit * 0.2) }
+        let s = min(1, line.strength[i]) * insideEnds[lane][i]
+        return (Self.insideHeight * s, max(unit * 0.2, 0.35 * track.lineWidth[i] * line.thickness(at: i) * 0.9 * sqrt(s)))
+    }
+
+    /// The ramp against a rail, `inside` ship radii in from it: from the road
+    /// 1.2 in to its top just past the rail.
+    func ramp(_ side: RailSide, _ i: Int, inside: Double) -> Double {
+        let up = ramps[side.rawValue][i]
+        return up > 0 ? Self.rampHeight * up * min(1, max(0, (1.2 - inside) / 1.5)) : 0
+    }
+
+    /// Height over the road of whatever solid is there, in ship radii.
+    func solid(_ i: Int, _ offset: Double) -> Double {
+        let crest = spine(i)
+        var h = crest.height > 0 ? crest.height * Self.ridge(abs(offset - track.spineOffset[i]) / crest.reach) : 0
+        for lane in track.insideLanes.indices {
+            let line = fin(lane, i)
+            if line.height > 0 { h = max(h, line.height * Self.ridge(abs(offset - track.insideLanes[lane].offset[i]) / line.reach)) }
+        }
+        return max(h, ramp(.left, i, inside: (left[i] - offset) / unit), ramp(.right, i, inside: (offset + right[i]) / unit))
+    }
+
+    /// Where a ship's hull rests: across a hollow or against a ridge it
+    /// spans from edge to edge, never sinking its wings into the sides.
+    func ride(_ i: Int, _ offset: Double) -> Double {
+        let lo = max(-right[i], offset - unit * 0.8), hi = min(left[i], offset + unit * 0.8)
+        return max(height(i, offset), (height(i, lo) + height(i, hi)) / 2)
     }
 
     /// 0 at the ends of every run of `on`, easing up to 1 within `reach`
@@ -305,7 +337,7 @@ struct Race3DSurface: Sendable {
     /// The surface's upward normal under a ship.
     func normal(_ i: Int, _ offset: Double) -> SIMD3<Double> {
         let count = track.samples.count
-        let step = unit * 0.5
+        let step = unit * 0.8
         let lo = max(-right[i], offset - step), hi = min(left[i], offset + step)
         let across = hi > lo ? (height(i, hi) - height(i, lo)) / (hi - lo) : 0
         let next = (i + 1) % count, back = (i + count - 1) % count
@@ -317,18 +349,12 @@ struct Race3DSurface: Sendable {
     }
 
     /// What the road is at a spot, as how much of each feature's colour to mix in.
-    func feature(_ i: Int, _ offset: Double) -> (slope: Double, berm: Double, inside: Double, hill: Double, bank: Double, spine: Double) {
+    func feature(_ i: Int, _ offset: Double) -> (slope: Double, berm: Double, hill: Double, bank: Double) {
         var slope = min(1, simd_length(track.slopeVector(at: i)) * 0.6)
         if !track.pads.isEmpty { slope = max(slope, min(1, simd_length(track.padPull(at: i, offset: offset)) * 0.6)) }
         var berm = 0.0
         if let bowl = bowlLeft[i] { berm = max(berm, bowl.strength * min(1, max(0, (offset - bowl.foot) / bowl.depth))) }
         if let bowl = bowlRight[i] { berm = max(berm, bowl.strength * min(1, max(0, (-offset - bowl.foot) / bowl.depth))) }
-        var inside = 0.0
-        for (number, lane) in track.insideLanes.enumerated() where lane.strength.indices.contains(i) && lane.strength[i] > 0.001 {
-            let half = max(1e-6, 0.35 * track.lineWidth[i] * lane.thickness(at: i))
-            let q = abs(offset - lane.offset[i]) / half
-            if q < 1 { inside = max(inside, min(1, lane.strength[i]) * insideEnds[number][i] * (1 - q * q)) }
-        }
-        return (slope, berm, inside, rise(track.hairpinHill, i, offset), rise(track.bankTurn, i, offset), spine(i, offset))
+        return (slope, berm, rise(track.hairpinHill, i, offset), rise(track.bankTurn, i, offset))
     }
 }

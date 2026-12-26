@@ -177,6 +177,8 @@ final class TrackScene: SKScene {
     var aimReady = false
     /// The pilot's beam pad is down: the preview lights up.
     var beamOn = false
+    /// How far the drawn beam reaches this frame, for the 3D view; nil with no cone up.
+    var aimEnd: SIMD2<Double>?
 
     // MARK: - LED shells
 
