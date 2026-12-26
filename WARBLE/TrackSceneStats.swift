@@ -40,6 +40,16 @@ final class BackdropStats {
         return UIFont(descriptor: black, size: size)
     }
 
+    /// The picture each texture was made from, so the 3D view can hang the
+    /// same ones without reading a texture back off the GPU.
+    static let images = NSMapTable<SKTexture, UIImage>.weakToStrongObjects()
+
+    private static func texture(_ image: UIImage) -> SKTexture {
+        let texture = SKTexture(image: image)
+        images.setObject(image, forKey: texture)
+        return texture
+    }
+
     /// 5× the SwiftUI HUD's sizes, two stats to a row.
     static let scale: CGFloat = 5
     let node = SKNode()
@@ -231,7 +241,7 @@ final class BackdropStats {
             ]) { $1 }
             let text = NSAttributedString(string: String(key.character), attributes: attributes)
             let (image, anchor) = render(text)
-            let glyph = Glyph(texture: SKTexture(image: image), anchor: anchor, advance: text.size().width)
+            let glyph = Glyph(texture: BackdropStats.texture(image), anchor: anchor, advance: text.size().width)
             glyphCache[key] = glyph
             return glyph
         }
@@ -255,7 +265,7 @@ final class BackdropStats {
                 return
             }
             let (image, anchor) = Self.render(text)
-            sprite.texture = SKTexture(image: image)
+            sprite.texture = BackdropStats.texture(image)
             sprite.size = image.size
             sprite.anchorPoint = anchor
         }

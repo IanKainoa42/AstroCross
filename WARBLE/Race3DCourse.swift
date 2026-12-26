@@ -107,6 +107,8 @@ final class Race3DCourse: @unchecked Sendable {
     let configuration: TrackConfiguration
     let surface: Race3DSurface
     let root = SCNNode()
+    /// How wide, deep and tall the whole lap is, in world units.
+    private(set) var extent = SIMD3<Double>.zero
     private(set) var spans: [Span] = []
     /// The lowest road anywhere, in scene units: the sky hangs below it, and
     /// a tall track's walls stand on the ground `groundDrop` under it.
@@ -245,6 +247,9 @@ final class Race3DCourse: @unchecked Sendable {
             }
         }
         floor = Float((heights.min() ?? 0) * scale)
+        var low = track.samples[0].point, high = low
+        for sample in track.samples { low = simd_min(low, sample.point); high = simd_max(high, sample.point) }
+        extent = SIMD3(high - low, (heights.max() ?? 0) - (heights.min() ?? 0))
         // Normals over the whole lap, so no seam shows between two spans.
         func at(_ i: Int, _ j: Int) -> SIMD3<Float> { positions[wrap(i) * (columns + 1) + j] }
         var normals: [SIMD3<Float>] = []
