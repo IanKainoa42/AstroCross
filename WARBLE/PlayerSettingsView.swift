@@ -221,6 +221,7 @@ struct PlayerSettingsView: View {
                         Text("A real 3D track and ships, seen from a tilted camera. Early: weapons, jumps and effects are not drawn in it yet.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if view3D { Race3DCameraSliders() }
 
                         Divider()
 
@@ -351,6 +352,8 @@ struct PlayerSettingsView: View {
                     screenShake = true
                     ianMazeCoverage = Double(TrackScene.coverageDefault)
                     cameraFollowAmount = 1
+                    UserDefaults.standard.removeObject(forKey: Race3DStage.angleKey)
+                    UserDefaults.standard.removeObject(forKey: Race3DStage.zoomKey)
                     cameraFollowSpeed = PreferenceDefaults.cameraFollowSpeed
                     steeringStrength = 1.0
                     autoThrust = false

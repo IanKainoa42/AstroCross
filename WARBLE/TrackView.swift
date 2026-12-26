@@ -27,6 +27,8 @@ struct TrackView: View {
     @AppStorage("arrangePads") private var arrangingPads = false
     /// The real 3D race view (phase 1, off by default).
     @AppStorage("warble.view3D") private var view3D = false
+    /// The 3D camera's sliders are up over the paused race.
+    @State private var settingCamera = false
     @Environment(\.scenePhase) private var scenePhase
     /// Spectating: the ship the camera is on, and whether a drag took it off.
     @State private var watched = 0
@@ -241,12 +243,19 @@ struct TrackView: View {
                 }
                 // Out of the way while the pads are being arranged over the
                 // paused race; DONE on the pads brings it back.
-                if session.isPaused, session.phase != .finished, !arrangingPads {
+                if session.isPaused, session.phase != .finished, settingCamera {
+                    // Clear glass in front of the pads: a miss is not a burn.
+                    Color.clear.contentShape(Rectangle()).ignoresSafeArea()
+                    Race3DCameraPanel(redraw: { session.scene.showStage3D() }, done: { settingCamera = false })
+                        .padding(.bottom, 8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                } else if session.isPaused, session.phase != .finished, !arrangingPads {
                     RacePauseOverlay(
                         tuning: tuning,
                         resume: applyAndResume,
                         restart: { session.apply(tuning.soloSnapshot) },
                         arrangePads: { arrangingPads = true },
+                        camera: view3D ? { settingCamera = true } : nil,
                         builder: backToBuilder.map { _ in toBuilder },
                         leave: { showLeaveConfirmation = true }
                     )
