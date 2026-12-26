@@ -49,4 +49,25 @@ struct HullBuildTests {
         #expect(build.part(on: .wings) == HullMount.wings.stock)
         #expect(build.part(on: .jets).id == "jet_torch")
     }
+
+    @Test("Another pilot's parts come off the wire as they were bolted on")
+    func partsRoundTrip() throws {
+        var build = HullBuild(name: "Secret name", hull: .manta)
+        build.bolt(HullPartCatalog.parts(for: .jets)[1])
+        build.bolt(HullPartCatalog.parts(for: .wings)[2])
+        build.bolt(HullMount.nose.stock)
+        #expect(build.parts == ["wing_glide", "jet_torch"])
+        let payload = WirePayload.profile(seat: 1, hull: .manta, parts: build.parts)
+        let data = try WireCodec().encode(WireEnvelope(sequence: 1, payload: payload))
+        #expect(try WireCodec().decode(data).payload == payload)
+        let seen = HullBuild(hull: .manta, parts: build.parts)
+        #expect(HullMount.allCases.allSatisfy { seen.part(on: $0) == build.part(on: $0) })
+    }
+
+    @Test("Junk part ids are dropped and a mount takes one part")
+    func junkParts() {
+        #expect(HullBuild(hull: .lancet, parts: ["", "wing_from_the_future", "wing_stock"]).parts.isEmpty)
+        let crowded = HullBuild(hull: .lancet, parts: HullPartCatalog.all.map(\.id)).parts
+        #expect(crowded.count <= HullMount.allCases.count)
+    }
 }

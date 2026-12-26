@@ -172,14 +172,15 @@ struct SnapshotStreamTests {
         let codec = WireCodec()
         let old = try codec.encode(WireEnvelope(version: 62, sequence: 1, payload: .hello))
         #expect(throws: WireProtocolError.unsupportedVersion(62)) { try codec.decode(old) }
-        let newer = try codec.encode(WireEnvelope(version: 99, sequence: 2, payload: .hello))
-        #expect(throws: WireProtocolError.unsupportedVersion(99)) { try codec.decode(newer) }
+        let next = WireEnvelope.currentVersion + 1
+        let newer = try codec.encode(WireEnvelope(version: next, sequence: 2, payload: .hello))
+        #expect(throws: WireProtocolError.unsupportedVersion(next)) { try codec.decode(newer) }
         #expect(throws: WireProtocolError.malformed) { try codec.decode(Data([1, 2, 3])) }
         let olderNeedsUpdate = ConnectionFailureReason.wireMismatch(
             peerName: "Ada", peerVersion: 62, localVersion: WireEnvelope.currentVersion)
         #expect(olderNeedsUpdate.userMessage.lowercased().contains("update"))
         let weNeedUpdate = ConnectionFailureReason.wireMismatch(
-            peerName: "Ada", peerVersion: 99, localVersion: WireEnvelope.currentVersion)
+            peerName: "Ada", peerVersion: next, localVersion: WireEnvelope.currentVersion)
         #expect(weNeedUpdate.userMessage.lowercased().contains("newer"))
         #expect(weNeedUpdate.userMessage.lowercased().contains("update"))
     }

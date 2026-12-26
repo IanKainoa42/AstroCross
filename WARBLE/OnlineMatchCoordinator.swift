@@ -205,6 +205,8 @@ final class OnlineMatchCoordinator: NSObject,
     /// Every pilot's hull, by host car, as they said it. A pilot who has not
     /// said yet, and every bot, takes the grid order (`Hull.grid`).
     var hulls: [Int: Hull] = [:]
+    /// The workbench parts on each pilot's hull, by host car (3D view only).
+    var hullParts: [Int: [String]] = [:]
     /// Rolling on-device log of Game Center events, oldest session first,
     /// including session headers. Survives a new match and an app relaunch.
     var eventLog: [String] = []

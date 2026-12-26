@@ -51,6 +51,8 @@ import Testing
         // 97: snapshots add grind tilt and fork/berm-airborne words per car.
         97: "078d8adbb9c7159f",
         98: "246a49a5048dfb10",
+        // 99: `.profile` carries the workbench parts on a pilot's hull.
+        99: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -74,6 +76,7 @@ import Testing
         96: "aff931b06674e1e5",
         97: "aff931b06674e1e5",
         98: "aff931b06674e1e5",
+        99: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -107,6 +110,7 @@ import Testing
         // 97: grind and fork/berm-airborne on the snapshot.
         97: "b3013c2584ee33d3",
         98: "1c82cce3dc6ff943",
+        99: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
