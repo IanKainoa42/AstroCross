@@ -83,6 +83,8 @@ struct HullWorkbenchView: View {
         .foregroundStyle(.white)
         .tint(.cyan)
         .preferredColorScheme(.dark)
+        .onChange(of: build.hull) { if isEquipped { note = flyThis() } }
+        .onChange(of: paint) { if isEquipped { flyThis() } }
         .confirmationDialog("Delete \"\(build.name)\"?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deleteBuild() }
         } message: {
@@ -169,12 +171,20 @@ struct HullWorkbenchView: View {
             view3D = true
             words += " 3D View is now on (Player Settings)."
         }
-        if HullEntitlements.shared.isUnlocked(build.hull) {
-            PilotProfileStore.shared.selectedHull = build.hull
-        } else {
-            words += " \(build.hull.spec.name) is locked, so the parts go on the hull you fly now."
-        }
+        if let locked = flyThis() { words += " " + locked }
         note = words
+    }
+
+    /// The equipped build's hull and paint are what the pilot races. Says so
+    /// when the hull is one they do not own.
+    @discardableResult
+    private func flyThis() -> String? {
+        UserDefaults.standard.set(paint, forKey: "playerShipColor")
+        guard HullEntitlements.shared.isUnlocked(build.hull) else {
+            return "\(build.hull.spec.name) is locked, so the parts go on the hull you fly now."
+        }
+        PilotProfileStore.shared.selectedHull = build.hull
+        return nil
     }
 
     // MARK: Hull and parts
