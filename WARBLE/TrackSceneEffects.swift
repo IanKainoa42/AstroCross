@@ -367,9 +367,11 @@ extension TrackScene {
         guard aimReady, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
             aimNode.isHidden = true
             aimMark.isHidden = true
+            aimEnd = nil
             return
         }
         let cast = TrackEngine.castRope(from: 0, charge: 1, state: snapshot, track: track, configuration: configuration)
+        aimEnd = cast.end
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let side = SIMD2(-nose.y, nose.x)
         let length = max(0.01, simd_dot(cast.end - car.position, nose))

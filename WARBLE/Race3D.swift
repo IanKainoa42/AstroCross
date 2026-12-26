@@ -24,11 +24,11 @@ import simd
 
 @MainActor
 final class Race3DStage {
-    /// Camera tilt from straight down (Ian 2026-12-25: 35 was too much, more
-    /// top-down; much under 20 and heights stop showing).
-    static let tiltDegrees = 20.0
+    /// Camera tilt from straight down, through a long lens (Ian 2026-12-25,
+    /// off the look sheet: "I like the 45 degrees", "long lens no blur").
+    static let tiltDegrees = 45.0
     /// Ian 2026-12-25: "give me an angle and zoom slider".
-    static let angleKey = "warble.view3DAngle1", zoomKey = "warble.view3DZoom1"
+    static let angleKey = "warble.view3DAngle2", zoomKey = "warble.view3DZoom2"
     static let angleRange = 0.0 ... 60.0, zoomRange = 0.5 ... 2.5
     private static func preference(_ key: String, _ stock: Double, in range: ClosedRange<Double>) -> Double {
         guard UserDefaults.standard.object(forKey: key) != nil else { return stock }
@@ -37,8 +37,11 @@ final class Race3DStage {
     /// Scene units per world unit, so a ship is a few units across.
     static let scale = 100.0
     /// Camera distance from the ship it follows, in ship radii.
-    static let cameraDistance = 50.0
-    static let fieldOfView = 38.0
+    static let cameraDistance = 150.0
+    static let fieldOfView = 13.1
+    /// The sun shines this way: low across the road from the camera's left,
+    /// so slopes and banks take light on one side and lose it on the other.
+    static let sunlight = simd_normalize(SIMD3<Float>(0.85, 0.3, -0.6))
 
     let scene = SCNScene()
     let cameraNode = SCNNode()
@@ -48,13 +51,15 @@ final class Race3DStage {
     private let skyNode = SCNNode()
     private let lightNode = SCNNode()
     private var lightMaterial: SCNMaterial?
-    private let pullArrow = SCNNode()
+    private let bolts = SCNNode(), beams = SCNNode()
     private var course: Race3DCourse?
     private var laying: Task<Void, Never>?
     private var ledColours: [SIMD3<Float>] = []
     private var builtKey = ""
     private var ships: [(node: SCNNode, flame: SCNNode, light: SCNNode, unit: Float, hull: Hull, tint: Int)] = []
     private var focus: SIMD3<Float>?
+    /// The pilot's own shape, drawn over whatever hides them.
+    private var ghost = SCNNode()
 
     init() {
         scene.background.contents = UIColor(red: 0.024, green: 0.027, blue: 0.047, alpha: 1)
@@ -63,14 +68,13 @@ final class Race3DStage {
         lightNode.castsShadow = false
         lightNode.renderingOrder = 90
         scene.rootNode.addChildNode(lightNode)
-        pullArrow.castsShadow = false
-        pullArrow.isHidden = true
-        scene.rootNode.addChildNode(pullArrow)
+        scene.rootNode.addChildNode(bolts)
+        scene.rootNode.addChildNode(beams)
         scene.rootNode.addChildNode(shipLayer)
 
         let camera = SCNCamera()
         camera.fieldOfView = Self.fieldOfView
-        camera.zNear = 1
+        camera.zNear = 10
         camera.zFar = 6000
         cameraNode.camera = camera
         cameraNode.eulerAngles.x = Float(Self.tiltDegrees * .pi / 180)
@@ -79,12 +83,24 @@ final class Race3DStage {
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 420
+        ambient.light?.intensity = 150
+        ambient.light?.color = UIColor(red: 0.75, green: 0.85, blue: 1, alpha: 1)
         scene.rootNode.addChildNode(ambient)
+
+        // A weak cool light from the other side, so a shaded face still has a shape.
+        let fill = SCNNode()
+        fill.light = SCNLight()
+        fill.light?.type = .directional
+        fill.light?.intensity = 220
+        fill.light?.color = UIColor(red: 0.55, green: 0.7, blue: 1, alpha: 1)
+        fill.look(at: SCNVector3(-0.7, 0.5, -0.7), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        scene.rootNode.addChildNode(fill)
 
         let light = SCNLight()
         light.type = .directional
-        light.intensity = 900
+        light.intensity = 1500
+        light.color = UIColor(red: 1, green: 0.95, blue: 0.87, alpha: 1)
+        light.maximumShadowDistance = 4000
         light.castsShadow = true
         light.shadowColor = UIColor(white: 0, alpha: 0.55)
         light.shadowRadius = 4
@@ -93,8 +109,7 @@ final class Race3DStage {
         light.orthographicScale = 60
         light.automaticallyAdjustsShadowProjection = true
         sun.light = light
-        // From the upper left of the screen, well above the road.
-        sun.look(at: SCNVector3(0.55, -0.45, -1), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
+        sun.look(at: SCNVector3(Self.sunlight.x, Self.sunlight.y, Self.sunlight.z), up: SCNVector3(0, 1, 0), localFront: SCNVector3(0, 0, -1))
         scene.rootNode.addChildNode(sun)
     }
 
@@ -109,7 +124,7 @@ final class Race3DStage {
     }
 
     /// Draw one frame of the race.
-    func show(_ state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, hulls: [Hull], colorSeat: Int, lights: Lights) {
+    func show(_ state: TrackState, track: TrackGeometry, configuration: TrackConfiguration, hulls: [Hull], colorSeat: Int, lights: Lights, aim: SIMD2<Double>?) {
         let key = "\(track.id)|\(track.samples.count)|\(track.totalLength)|\(configuration.shipRadius)"
         if key != builtKey {
             builtKey = key
@@ -134,7 +149,7 @@ final class Race3DStage {
             let i = min(max(0, car.sampleIndex), count - 1)
             let offset = Self.offset(of: car, at: i, on: surface)
             let air = car.bermAirborne?.height ?? 0
-            let ground = surface.height(i, offset)
+            let ground = surface.ride(i, offset)
             let up = air > 0 ? SIMD3<Double>(0, 0, 1) : surface.normal(i, offset)
             let nose = SIMD3(cos(car.heading), sin(car.heading), 0)
             let forward = simd_normalize(nose - up * simd_dot(nose, up))
@@ -170,7 +185,7 @@ final class Race3DStage {
             cameraNode.camera?.fieldOfView = CGFloat(2 * atan(tan(Self.fieldOfView * .pi / 360) / zoom) * 180 / .pi)
             let reach = Float(Self.cameraDistance * configuration.shipRadius * s)
             cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt) * reach, cos(tilt) * reach)
-            sun.simdPosition = eased + SIMD3(-0.55, 0.45, 1) * reach
+            sun.simdPosition = eased - Self.sunlight * reach
 
             // A road over the pilot turns to glass until they are out from
             // under it.
@@ -180,8 +195,12 @@ final class Race3DStage {
                 let now = span.node.opacity
                 if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * 0.2 }
             }
-            showPull(under: pilot, at: i, on: surface, radius: configuration.shipRadius)
+            // Behind their own berm the pilot's ship shows through as a shape.
+            let lift = surface.ride(i, Self.offset(of: pilot, at: i, on: surface)) + configuration.shipRadius * 0.5
+            let hidden = !pilot.wrecked && course.hides(pilot.position, at: i, lift: lift, tilt: Double(tilt))
+            ghost.opacity += ((hidden ? 0.45 : 0) - ghost.opacity) * 0.25
         }
+        showWeapons(state, aim: aim, on: surface, radius: configuration.shipRadius, hulls: hulls, colorSeat: colorSeat)
         let lit = course.lights(lights.field, offsets: lights.offsets, lanes: lights.lanes, colours: ledColours)
         let glow = lit.isEmpty ? nil : lit.geometry(.paint)
         // One material for every frame's mesh, so nothing is set up again.
@@ -197,35 +216,83 @@ final class Race3DStage {
         return min(surface.left[i], max(-surface.right[i], simd_dot(car.position - sample.point, sample.normal)))
     }
 
-    /// On a slope, the pilot's ship wears an arrow pointing the way it is
-    /// being pulled, lying along the slope itself.
-    private func showPull(under car: CarState, at i: Int, on surface: Race3DSurface, radius: Double) {
-        let pull = surface.track.slopeVector(at: i), felt = simd_length(pull)
-        pullArrow.isHidden = felt <= TrackScene.slopeMarkFloor || car.wrecked
-        guard !pullArrow.isHidden else { return }
-        let offset = Self.offset(of: car, at: i, on: surface)
-        let up = surface.normal(i, offset)
-        let flat = SIMD3(pull.x / felt, pull.y / felt, 0)
-        let along = simd_normalize(flat - up * simd_dot(flat, up))
-        let side = simd_cross(up, along)
-        let size = Float(0.75 + 0.45 * min(1, felt))
-        let s = Self.scale
-        var transform = matrix_identity_float4x4
-        transform.columns.0 = SIMD4(SIMD3<Float>(along) * size, 0)
-        transform.columns.1 = SIMD4(SIMD3<Float>(side) * size, 0)
-        transform.columns.2 = SIMD4(SIMD3<Float>(up) * size, 0)
-        transform.columns.3 = SIMD4(Float(car.position.x * s), Float(car.position.y * s), Float((surface.height(i, offset) + radius * 0.5) * s), 1)
-        pullArrow.simdTransform = transform
-        pullArrow.opacity = CGFloat(0.45 + 0.5 * min(1, felt))
+    // MARK: Weapons
+
+    /// Bolts and beams as thin lasers: a white core in a coloured glow (9B).
+    /// `aim` is where the pilot's held beam reaches while it holds nothing.
+    private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, radius: Double, hulls: [Hull], colorSeat: Int) {
+        let s = Self.scale, r = Float(radius * s), count = surface.track.samples.count
+        func place(_ p: SIMD2<Double>, near i: Int) -> SIMD3<Float> {
+            let i = min(max(0, i), count - 1), sample = surface.track.samples[i]
+            let offset = min(surface.left[i], max(-surface.right[i], simd_dot(p - sample.point, sample.normal)))
+            return SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.ride(i, offset) + radius * 0.7) * s))
+        }
+        for (k, bolt) in state.bolts.enumerated() {
+            let speed = simd_length(bolt.velocity)
+            let along = speed > 1e-6 ? bolt.velocity / speed * radius * 1.6 : SIMD2(radius, 0)
+            let primary = Self.hull(bolt.owner, hulls, colorSeat).look.primary
+            Self.laser(bolts, k, from: place(bolt.position - along, near: bolt.sampleIndex), to: place(bolt.position + along, near: bolt.sampleIndex),
+                       thick: r * 0.08, glow: UIColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1), opacity: 1)
+        }
+        Self.trim(bolts, to: state.bolts.count)
+        let cyan = UIColor(red: 0.1, green: 0.8, blue: 1, alpha: 1)
+        var used = 0
+        for rope in state.ropes where state.cars.indices.contains(rope.owner) {
+            let owner = state.cars[rope.owner], end: SIMD3<Float>
+            switch rope.target {
+            case .car(let target):
+                guard state.cars.indices.contains(target) else { continue }
+                end = place(state.cars[target].position, near: state.cars[target].sampleIndex)
+            case .wall(let anchor):
+                end = place(anchor, near: surface.track.placement(of: anchor, near: owner.sampleIndex).sampleIndex)
+            }
+            Self.laser(beams, used, from: place(owner.position, near: owner.sampleIndex), to: end, thick: r * 0.06, glow: cyan, opacity: 1)
+            used += 1
+        }
+        if let aim, let pilot = state.cars.first {
+            Self.laser(beams, used, from: place(pilot.position, near: pilot.sampleIndex),
+                       to: place(aim, near: surface.track.placement(of: aim, near: pilot.sampleIndex).sampleIndex), thick: r * 0.04, glow: cyan, opacity: 0.45)
+            used += 1
+        }
+        Self.trim(beams, to: used)
     }
 
-    private static func arrow(radius: Float, colour: SIMD3<Float>) -> SCNGeometry {
-        var mesh = Race3DMesh()
-        let tail = radius * 1.5, tip = radius * 3.4, head = radius * 0.8, half = radius * 0.14
-        func p(_ x: Float, _ y: Float) -> SIMD3<Float> { SIMD3(x, y, 0) }
-        mesh.quad(p(tail, -half), p(tip - head, -half), p(tip - head, half), p(tail, half), colour)
-        mesh.quad(p(tip - head, -head * 0.75), p(tip, 0), p(tip, 0), p(tip - head, head * 0.75), colour)
-        return mesh.geometry(.flat)
+    /// Stretches the `k`th laser under `layer` between two points, making it
+    /// the first time that many are up at once.
+    private static func laser(_ layer: SCNNode, _ k: Int, from a: SIMD3<Float>, to b: SIMD3<Float>, thick: Float, glow: UIColor, opacity: CGFloat) {
+        while layer.childNodes.count <= k {
+            let node = SCNNode()
+            for wide in [1.0, 2.8] {
+                let rod = SCNCylinder(radius: wide, height: 1)
+                rod.radialSegmentCount = 8
+                rod.firstMaterial?.lightingModel = .constant
+                if wide > 1 {
+                    rod.firstMaterial?.blendMode = .add
+                    rod.firstMaterial?.transparency = 0.6
+                    rod.firstMaterial?.writesToDepthBuffer = false
+                } else {
+                    rod.firstMaterial?.diffuse.contents = UIColor.white
+                }
+                let part = SCNNode(geometry: rod)
+                part.castsShadow = false
+                part.renderingOrder = 80
+                node.addChildNode(part)
+            }
+            layer.addChildNode(node)
+        }
+        let node = layer.childNodes[k], run = b - a, length = simd_length(run)
+        node.isHidden = length < 0.01
+        guard !node.isHidden else { return }
+        node.opacity = opacity
+        let shine = node.childNodes[1].geometry?.firstMaterial?.diffuse
+        if shine?.contents as? UIColor != glow { shine?.contents = glow }
+        let along = run / length
+        let side = simd_normalize(simd_cross(along, abs(along.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0))), up = simd_cross(side, along)
+        node.simdTransform = simd_float4x4(SIMD4(side * thick, 0), SIMD4(run, 0), SIMD4(up * thick, 0), SIMD4((a + b) / 2, 1))
+    }
+
+    private static func trim(_ layer: SCNNode, to used: Int) {
+        for (k, node) in layer.childNodes.enumerated() where k >= used { node.isHidden = true }
     }
 
     private static func hull(_ car: Int, _ hulls: [Hull], _ colorSeat: Int) -> Hull {
@@ -242,12 +309,10 @@ final class Race3DStage {
         focus = nil
         trackNode.childNodes.forEach { $0.removeFromParentNode() }
         lightNode.geometry = nil
-        pullArrow.isHidden = true
         let inks = Race3DInks()
         ledColours = TrackScene.ledColours.map(Race3DMesh.rgb)
         // The 2D slope trail is darker than its road; on a lit one it read as soot.
-        ledColours[TrackScene.LED.slope.rawValue] = inks.mark
-        pullArrow.geometry = Self.arrow(radius: Float(configuration.shipRadius * Self.scale), colour: inks.mark)
+        ledColours[TrackScene.LED.slope.rawValue] = Race3DMesh.rgb(FeatureInk.lifted(FeatureInk.slope, by: 0.45))
         hangSky(track: track)
         let key = builtKey, scale = Self.scale
         laying = Task { [weak self] in
@@ -363,6 +428,23 @@ final class Race3DStage {
             node.addChildNode(light)
 
             if car == 0 {
+                let path = UIBezierPath()
+                for (k, p) in model.outline.enumerated() {
+                    let at = CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))
+                    if k == 0 { path.move(to: at) } else { path.addLine(to: at) }
+                }
+                path.close()
+                let shape = SCNShape(path: path, extrusionDepth: 0)
+                shape.firstMaterial?.lightingModel = .constant
+                shape.firstMaterial?.diffuse.contents = tint
+                shape.firstMaterial?.isDoubleSided = true
+                shape.firstMaterial?.readsFromDepthBuffer = false
+                shape.firstMaterial?.writesToDepthBuffer = false
+                ghost = SCNNode(geometry: shape)
+                ghost.castsShadow = false
+                ghost.renderingOrder = 95
+                ghost.opacity = 0
+                node.addChildNode(ghost)
                 let ring = SCNTorus(ringRadius: CGFloat(extent) * 1.25, pipeRadius: 0.6)
                 ring.firstMaterial?.lightingModel = .constant
                 ring.firstMaterial?.diffuse.contents = UIColor(red: 0.3, green: 0.86, blue: 1, alpha: 0.7)
@@ -481,6 +563,6 @@ extension TrackScene {
     func showStage3D() {
         guard let stage3D, let snapshot else { return }
         stage3D.show(snapshot, track: track, configuration: configuration, hulls: hulls, colorSeat: colorSeat,
-                     lights: .init(field: ledField, offsets: ledOffset, lanes: ledLane))
+                     lights: .init(field: ledField, offsets: ledOffset, lanes: ledLane), aim: beamOn ? aimEnd : nil)
     }
 }
