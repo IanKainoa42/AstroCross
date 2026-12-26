@@ -3,7 +3,7 @@ import WARBLECore
 import simd
 
 /// Every part the workbench can bolt on, as shapes. Each is drawn once, about
-/// its own mount with +x outward, +y the nose and z up, then placed, sized
+/// its own mount with +x outward, +y the nose and z up, then placed
 /// and mirrored onto the hull; anything that has to follow the hull reads its
 /// outline, so one part fits all eight.
 extension Race3DHull {
@@ -22,39 +22,35 @@ extension Race3DHull {
     /// Shaded shapes, lamps, glass domes, and where any flames come out.
     struct Piece {
         var solid = Race3DMesh(), lit = Race3DMesh()
-        var glass: [(at: SIMD3<Float>, radii: SIMD3<Float>, turn: simd_quatf)] = []
-        var jets: [(at: SIMD3<Float>, width: Float, length: Float, turn: simd_quatf)] = []
+        var glass: [(at: SIMD3<Float>, radii: SIMD3<Float>)] = []
+        var jets: [(at: SIMD3<Float>, width: Float, length: Float)] = []
 
         mutating func add(_ other: Piece, at place: Place = Place()) {
             solid.add(other.solid, place)
             lit.add(other.lit, place)
-            glass += other.glass.map { (place.point($0.at), $0.radii * place.size, place.turn * $0.turn) }
-            jets += other.jets.map { (place.point($0.at), $0.width * place.size, $0.length * place.size, place.turn * $0.turn) }
+            glass += other.glass.map { (place.point($0.at), $0.radii) }
+            jets += other.jets.map { (place.point($0.at), $0.width, $0.length) }
         }
 
         mutating func dome(_ at: SIMD3<Float>, _ radii: SIMD3<Float>) {
-            glass.append((at, radii, simd_quatf(angle: 0, axis: SIMD3(0, 0, 1))))
+            glass.append((at, radii))
         }
 
         mutating func jet(_ at: SIMD3<Float>, width: Float, length: Float) {
-            jets.append((at, width, length, simd_quatf(angle: 0, axis: SIMD3(0, 0, 1))))
+            jets.append((at, width, length))
         }
     }
 
     /// Where one copy of a part goes. `side` -1 draws it mirrored.
     struct Place {
         var at = SIMD3<Float>.zero
-        var turn = simd_quatf(angle: 0, axis: SIMD3(0, 0, 1))
-        var size: Float = 1
         var side: Float = 1
 
-        func point(_ p: SIMD3<Float>) -> SIMD3<Float> { at + turn.act(SIMD3(p.x * side, p.y, p.z) * size) }
+        func point(_ p: SIMD3<Float>) -> SIMD3<Float> { at + SIMD3(p.x * side, p.y, p.z) }
     }
 
-    /// Every spot a mount's part is bolted to, moved by its fit.
+    /// Every spot a mount's part is bolted to; the left one of a pair mirrored.
     func places(_ mount: HullMount) -> [Place] {
-        let fit = build[mount]
-        let bare = build.part(on: mount).isBare
         let at: [SIMD3<Float>] = switch mount {
         case .wings: spots.wingTips
         case .jets: spots.engines
@@ -64,17 +60,7 @@ extension Race3DHull {
         case .tail: [spots.tail]
         case .canopy: [spots.canopy]
         }
-        let turn = Float(fit.turn * .pi / 180), tilt = Float(fit.tilt * .pi / 180)
-        return at.compactMap { spot in
-            let side: Float = mount.isPaired && spot.x < 0 ? -1 : 1
-            if mount.isPaired, !bare, fit.sides == (side < 0 ? .right : .left) { return nil }
-            let swing = simd_quatf(angle: -turn * side, axis: SIMD3(0, 0, 1))
-            let lean = mount == .wings
-                ? simd_quatf(angle: -tilt * side, axis: SIMD3(0, 1, 0))
-                : simd_quatf(angle: tilt, axis: SIMD3(1, 0, 0))
-            return Place(at: spot + SIMD3(Float(fit.out) * side, Float(fit.along), Float(fit.up)),
-                         turn: swing * lean, size: Float(fit.size), side: side)
-        }
+        return at.map { Place(at: $0, side: $0.x < 0 ? -1 : 1) }
     }
 
     /// The part on a mount, every copy of it, placed.

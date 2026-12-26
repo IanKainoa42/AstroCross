@@ -6,8 +6,6 @@ public enum HullMount: String, Codable, CaseIterable, Sendable, Identifiable {
     case wings, jets, armor, nose, tail, canopy, magnets
 
     public var id: String { rawValue }
-    /// Bolted on in left and right pairs, so it can be flown on one side only.
-    public var isPaired: Bool { self == .wings || self == .jets || self == .magnets }
     /// The part every hull carries until something else is bolted on.
     public var stock: HullPart { HullPartCatalog.parts(for: self)[0] }
 }
@@ -16,7 +14,7 @@ public struct HullPart: Equatable, Sendable, Identifiable {
     public var id: String
     public var mount: HullMount
     public var name: String
-    /// Stock on this mount is a bare hull: nothing to size or move.
+    /// Stock on this mount is a bare hull.
     public var isBare = false
 
     public var isStock: Bool { id == mount.stock.id }
@@ -63,49 +61,6 @@ public enum HullPartCatalog {
     public static func parts(for mount: HullMount) -> [HullPart] { byMount[mount] ?? [] }
 }
 
-/// One mount's part and how it is fitted. Lengths are in the hull outline's
-/// units, angles in degrees; a pair is set once and mirrored.
-public struct PartFit: Codable, Equatable, Sendable {
-    public enum Sides: String, Codable, CaseIterable, Sendable { case both, left, right }
-
-    public static let sizes = 0.5 ... 1.8
-    public static let outs = -8.0 ... 8.0
-    public static let alongs = -12.0 ... 12.0
-    public static let ups = -5.0 ... 8.0
-    public static let angles = -60.0 ... 60.0
-
-    public var part: String
-    public var size = 1.0
-    /// Away from the centre line on a pair, to the right on a single part.
-    public var out = 0.0
-    /// Toward the nose.
-    public var along = 0.0
-    public var up = 0.0
-    /// Swung flat, like a wing swept back.
-    public var turn = 0.0
-    /// Wing tips up on wings, front up on anything else.
-    public var tilt = 0.0
-    public var sides = Sides.both
-
-    public init(part: String) { self.part = part }
-
-    /// Any field a build was saved without reads as untouched.
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        part = try c.decode(String.self, forKey: .part)
-        func value(_ key: CodingKeys, _ range: ClosedRange<Double>, _ stock: Double) throws -> Double {
-            min(range.upperBound, max(range.lowerBound, try c.decodeIfPresent(Double.self, forKey: key) ?? stock))
-        }
-        size = try value(.size, Self.sizes, 1)
-        out = try value(.out, Self.outs, 0)
-        along = try value(.along, Self.alongs, 0)
-        up = try value(.up, Self.ups, 0)
-        turn = try value(.turn, Self.angles, 0)
-        tilt = try value(.tilt, Self.angles, 0)
-        sides = (try? c.decodeIfPresent(Sides.self, forKey: .sides)) ?? .both
-    }
-}
-
 /// A named set of parts on a hull. Looks only: nothing in the simulation or
 /// on the wire reads one.
 public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
@@ -113,8 +68,11 @@ public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
     public var name: String
     public var hull: Hull
     /// Keyed by mount name, so a mount this version has never heard of is
-    /// carried along instead of losing the build.
-    private var fits: [String: PartFit] = [:]
+    /// carried along instead of losing the build. Build 187 also saved a size
+    /// and angles in here; they are ignored.
+    private var fits: [String: Bolted] = [:]
+
+    private struct Bolted: Codable, Equatable, Sendable { var part: String }
 
     public init(id: UUID = UUID(), name: String, hull: Hull) {
         self.id = id
@@ -127,19 +85,17 @@ public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
         id = try c.decode(UUID.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
         hull = (try? c.decode(Hull.self, forKey: .hull)) ?? .default
-        fits = try c.decodeIfPresent([String: PartFit].self, forKey: .fits) ?? [:]
-    }
-
-    public subscript(mount: HullMount) -> PartFit {
-        get { fits[mount.rawValue] ?? PartFit(part: mount.stock.id) }
-        set { fits[mount.rawValue] = newValue }
+        fits = try c.decodeIfPresent([String: Bolted].self, forKey: .fits) ?? [:]
     }
 
     /// The part on a mount; one that no longer exists reads as stock.
     public func part(on mount: HullMount) -> HullPart {
-        let id = self[mount].part
+        let id = fits[mount.rawValue]?.part
         return HullPartCatalog.parts(for: mount).first { $0.id == id } ?? mount.stock
     }
+
+    /// Every part fits one way only (Ian 2026-12-25): no sizing, no turning.
+    public mutating func bolt(_ part: HullPart) { fits[part.mount.rawValue] = Bolted(part: part.id) }
 }
 
 /// The workbench's saved builds and the one on the pilot's ship.

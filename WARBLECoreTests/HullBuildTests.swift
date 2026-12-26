@@ -26,9 +26,7 @@ struct HullBuildTests {
         let defaults = scratch()
         let store = HullBuildStore(defaults: defaults)
         var build = HullBuild(name: "Test", hull: .hornet)
-        build[.wings].part = "wing_razor"
-        build[.wings].turn = -20
-        build[.wings].sides = .left
+        build.bolt(HullPartCatalog.parts(for: .wings)[3])
         store.save(build)
         store.equip(build.id)
         let again = HullBuildStore(defaults: defaults)
@@ -44,12 +42,11 @@ struct HullBuildTests {
     func tolerant() throws {
         let json = """
         {"id":"\(UUID().uuidString)","name":"Old","hull":"gone","fits":{
-        "wings":{"part":"wing_retired","size":99},"antenna":{"part":"x"},"jets":{"part":"jet_torch"}}}
+        "wings":{"part":"wing_retired","size":99},"antenna":{"part":"x"},"jets":{"part":"jet_torch","size":1.4,"turn":20}}}
         """
         let build = try JSONDecoder().decode(HullBuild.self, from: Data(json.utf8))
         #expect(build.hull == .default)
         #expect(build.part(on: .wings) == HullMount.wings.stock)
-        #expect(build[.wings].size == PartFit.sizes.upperBound)
         #expect(build.part(on: .jets).id == "jet_torch")
     }
 }
