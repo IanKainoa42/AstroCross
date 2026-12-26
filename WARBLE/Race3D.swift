@@ -288,9 +288,9 @@ final class Race3DStage {
         let watching = view.spectating, count = track.samples.count
         let subject = watching && state.cars.indices.contains(view.focusCar) ? state.cars[view.focusCar] : pilot
         var spot = subject.position, i = min(max(0, subject.sampleIndex), count - 1)
-        if watching {
+        if watching, view.freeLook {
             spot = view.watchedPlace
-            if view.freeLook { i = track.placement(of: spot).sampleIndex }
+            i = track.placement(of: spot).sampleIndex
         }
         let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float(surface.base[i] * s))
         let eased = focus.map { $0 + (target - $0) * 0.2 } ?? target
