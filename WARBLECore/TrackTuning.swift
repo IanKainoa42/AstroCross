@@ -360,7 +360,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// Ian 2026-12-27: a berm's face has "a little more friction than the
     /// regular floor", so a ship can bank off it. Radians a second the face
     /// turns travel onto the nose at its top; 0 is the bare floor.
-    public static let defaultBermFaceGrip = 3.0
+    public static let defaultBermFaceGrip = 2.0
     public static let bermFaceGripRange: ClosedRange<Double> = 0 ... 10
 
     /// Hull repair defaults. Ian (2026-12-14, later the same day): "I don't
@@ -429,9 +429,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let defaultBermPump = 0.35
     /// Snowboard-style carving defaults (Ian 2026-12-22: 0.1 is the vibe he
     /// was going for): a light edge buildup and a light sideways scrub.
-    public static let defaultCarveEdgeBuild = 0.1
+    public static let defaultCarveEdgeBuild = 0.15
     public static let carveEdgeBuildRange: ClosedRange<Double> = 0 ... 4.0
-    public static let defaultCarveScrub = 0.1
+    public static let defaultCarveScrub = 0.15
     public static let carveScrubRange: ClosedRange<Double> = 0 ... 3.0
     /// Impact soak (since sim 99): the most of the speed into a rail, a jump
     /// face or a landing a hit soaks instead of bouncing back, reached by a
@@ -712,7 +712,7 @@ public final class TrackTuningStore {
         static let glideMode3D = "warble.glideMode3D2"
         static let jumpFloat = "warble.jumpFloat2"
         static let airTurn = "warble.airTurn1"
-        static let bermFaceGrip = "warble.bermFaceGrip1"
+        static let bermFaceGrip = "warble.bermFaceGrip2"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
@@ -726,8 +726,8 @@ public final class TrackTuningStore {
         static let drift = "warble.drift.v4"
         // carveEdgeBuild2 / carveScrub2 (2026-12-22): the 0.1 carve defaults
         // reach players who had 1.1 and 1.2 saved.
-        static let carveEdgeBuild = "warble.carveEdgeBuild2"
-        static let carveScrub = "warble.carveScrub2"
+        static let carveEdgeBuild = "warble.carveEdgeBuild3"
+        static let carveScrub = "warble.carveScrub3"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.
         static let glanceBounce = "warble.glanceBounce4"

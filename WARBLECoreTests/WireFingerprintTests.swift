@@ -170,6 +170,8 @@ import simd
         133: crashFlatFingerprint,
         // 134: a berm face grips; a jump may land on the next berm; rails neither pin nor hurt at their end; jump boosts halved.
         134: bermGripFingerprint,
+        // 135: a berm's lip stands at 45 degrees; face grip 2; carve build and scrub 0.15.
+        135: lip45Fingerprint,
     ]
 
     #if DEBUG
@@ -251,6 +253,11 @@ import simd
     private static let bermGripFingerprint = "8f9bf3fd54b9b252"
     #else
     private static let bermGripFingerprint = "1584cb64a32d2313"
+    #endif
+    #if DEBUG
+    private static let lip45Fingerprint = "cfde6962e8d3ad78"
+    #else
+    private static let lip45Fingerprint = "7455327f230c032b"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

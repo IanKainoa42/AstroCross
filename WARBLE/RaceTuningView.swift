@@ -27,7 +27,7 @@ struct RaceTuningView: View {
             .accessibilityIdentifier("air-turn-slider")
         TuningSlider(title: "Berm face grip", value: $tuning.bermFaceGrip, range: TrackTuningSnapshot.bermFaceGripRange, step: 0.5,
                      readout: { $0.formatted(.number.precision(.fractionLength(1))) },
-                     detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 3.")
+                     detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 2.")
             .accessibilityIdentifier("berm-face-grip-slider")
     }
 

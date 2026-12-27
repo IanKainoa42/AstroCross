@@ -47,7 +47,7 @@ struct Race3DSurface: Sendable {
     /// The lip rail: level with the race floor, at the top of every berm.
     static let lipRail = (width: 1.05, height: 0.05)
     /// How far a jumping hull lies along the face's own line (65 degrees).
-    static let airLean = 0.8 * 55 * Double.pi / 180
+    static let airLean = 0.8 * 45 * Double.pi / 180
     /// An inside berm is a thin cut in the floor: its depth and half width.
     static let slotDepth = 0.05
     static let slotHalf = 0.125
@@ -283,9 +283,10 @@ struct Race3DSurface: Sendable {
         // 55 degrees since b198 (Ian: "lower it down 10 degrees and make it
         // taller"): a shorter curve and a longer straight wall.
         let t = min(1, max(0, t)), bend = 0.6
-        let arc = 1.3653 * min(t, bend)
-        let rise = 0.7324 * (1 - (1 - arc * arc).squareRoot()) + max(0, t - bend) * 1.4281
-        return rise * min(depth, Self.bermHeight * unit / 0.8836)
+        // 45 degrees since b203 (Ian 2026-12-27: "lower the berm angle 10 degrees").
+        let arc = 1.1785 * min(t, bend)
+        let rise = 0.8485 * (1 - (1 - arc * arc).squareRoot()) + max(0, t - bend) * 1.0
+        return rise * min(depth, Self.bermHeight * unit / 0.6485)
     }
 
     /// A berm's lip across the road at a sample and the width of the flat deck
