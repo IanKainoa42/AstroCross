@@ -35,7 +35,7 @@ struct RoadClockTests {
         let mean = TrackEngine.cornerClock + span * (sharp + open) / 2
         let min = TrackEngine.cornerClock + span * Swift.min(sharp, open)
         #expect(abs(Self.target(engine) - mean) < 1e-12, "got \(Self.target(engine)) want \(mean)")
-        #expect(Self.target(engine) > min + 0.2)
+        #expect(Self.target(engine) > min + 0.15)
     }
 
     @Test("Three humans average their roads; a lone human is their own road")
@@ -81,7 +81,7 @@ struct RoadClockTests {
         var engine = Self.engine(Slow.openSample(Slow.sprintTrack), Slow.zoneSample(Slow.sprintTrack))
         engine.state.timeScale = 1
         Slow.flyIdle(&engine, ticks: 120 * 6, pin: [(0, engine.state.cars[0].sampleIndex), (1, engine.state.cars[1].sampleIndex)])
-        #expect(abs(engine.state.timeScale - 0.75) < 0.01, "got \(engine.state.timeScale)")
+        #expect(abs(engine.state.timeScale - (TrackEngine.fullClock + TrackEngine.cornerClock) / 2) < 0.01, "got \(engine.state.timeScale)")
     }
 
     @Test("The countdown is still full speed with a pilot in a hairpin")

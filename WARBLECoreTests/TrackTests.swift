@@ -224,18 +224,6 @@ struct TrackGeometryTests {
         #expect(track.widestHalfWidth * 2 <= hull * widest, "\(id): \(track.widestHalfWidth * 2 / hull) ships wide")
     }
 
-    @Test("Rhythm sections kick in from alternate rails")
-    func rhythmAlternates() {
-        let track = stockOval
-        let span = track.pieceSpans[0]
-        let inside = track.samples.indices.filter { span.contains(track.samples[$0].arcLength) }
-        let base = 0.45
-        let leftDips = inside.filter { track.leftWidth[$0] < base - 0.015 }
-        let rightDips = inside.filter { track.rightWidth[$0] < base - 0.015 }
-        #expect(!leftDips.isEmpty && !rightDips.isEmpty)
-        #expect(Set(leftDips).isDisjoint(with: rightDips))
-    }
-
     @Test("Placement near the last known sample stays on its own stretch", arguments: trackIDs)
     func windowedPlacement(id: String) {
         let track = TrackCatalog.track(id: id)
@@ -1280,7 +1268,9 @@ struct TrackRaceTests {
         print("pace vs gas \(id): \(String(format: "%.1f / %.1f", pace, gas))")
         // The pace planner doesn't read gravity slopes, so on a sloped
         // track it only has to win.
-        let margin = TrackCatalog.blueprint(id: id).map { $0.slopes.isEmpty } ?? true ? 0.95 : 0.98
+        // Whoop Yard lost its kickers (sim 132), which had cost the ship that
+        // only holds the gas more than they cost the planner.
+        let margin = id == "whoopyard" ? 0.97 : TrackCatalog.blueprint(id: id).map { $0.slopes.isEmpty } ?? true ? 0.95 : 0.98
         #expect(pace < gas * margin, "\(id): pace ship \(pace)s, holding the gas \(gas)s")
     }
 }

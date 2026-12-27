@@ -76,8 +76,8 @@ public struct SlowMoLook: Equatable, Sendable {
     /// this keeps climbing the whole way so a gentle bend and a hairpin differ.
     public static func depth(timeScale: Double) -> Double {
         guard timeScale.isFinite else { return 0 }
-        let span = 1 - TrackEngine.cornerClock
-        return min(1, max(0, (1 - timeScale) / span))
+        let span = TrackEngine.fullClock - TrackEngine.cornerClock
+        return min(1, max(0, (TrackEngine.fullClock - timeScale) / span))
     }
 
     /// Depth to opacity. The curve starts gently (a shallow slow-mo is a hint)

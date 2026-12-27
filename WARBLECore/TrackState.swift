@@ -800,7 +800,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// The clock on this track's straightest road. The sharpest bend is
     /// `TrackEngine.cornerClock` (half speed); everything between is the
     /// road's own bend, not a straight-or-not switch.
-    public var sprintSpeed = 1.0
+    public var sprintSpeed = TrackEngine.fullClock
     public var sprintStraights = false
     /// Time constant of the clock's follow, game seconds. The road's own
     /// blur (`TrackGeometry.sprintBlur`) does most of the fading; this

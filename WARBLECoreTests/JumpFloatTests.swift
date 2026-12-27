@@ -41,13 +41,14 @@ import simd
     }
 
     @Test func heightAndTimeComeFromTheSpeedAtTheLip() throws {
-        let slow = try #require(Self.hop(5)), fast = try #require(Self.hop(10))
+        let slow = try #require(Self.hop(7)), fast = try #require(Self.hop(14)), mid = try #require(Self.hop(10))
         #expect(abs(fast.apex / slow.apex - 4) < 0.4, "\(slow.apex) then \(fast.apex)")
         #expect(abs(fast.hang / slow.hang - 2) < 0.2)
         // Neither the speed along the road nor the engine has a say.
         let quick = try #require(Self.hop(10, along: 1.6)), burning = try #require(Self.hop(10, aim: -0.8, thrust: true))
-        #expect(abs(quick.apex - fast.apex) < 0.1 && abs(burning.apex - fast.apex) < 0.1)
-        #expect(Self.hop(1.5) == nil, "a slow climb takes the lip rail")
+        #expect(abs(quick.apex - mid.apex) < 0.1 && abs(burning.apex - mid.apex) < 0.1)
+        // Under the floor (6) a climb is not a jump: it takes the lip rail.
+        #expect(Self.hop(1.5) == nil && Self.hop(5) == nil, "a slow climb takes the lip rail")
     }
 
     @Test func theFlightRunsStraightOnFromTheLipAndBackToIt() throws {
@@ -67,18 +68,19 @@ import simd
         let radius = TrackTuningSnapshot(glideMode: .float).configuration.shipRadius
         func along(_ hop: Hop) -> Double { simd_dot(hop.landed.velocity, BermRig.track.samples[BermRig.start].tangent) }
         func inward(_ hop: Hop) -> Double { simd_dot(hop.landed.velocity, BermRig.track.samples[BermRig.start].normal) }
-        let onward = try #require(Self.hop(8)), angled = try #require(Self.hop(8, aim: .pi / 4)), square = try #require(Self.hop(8, aim: .pi / 2))
+        // Slow along the road, so the landing stays under its ceiling.
+        let onward = try #require(Self.hop(8, along: 0.6)), angled = try #require(Self.hop(8, along: 0.6, aim: .pi / 4)), square = try #require(Self.hop(8, along: 0.6, aim: .pi / 2))
         let took = 8 * radius
-        #expect(abs(along(onward) - 1 - took) < 0.08, "\(along(onward))")
-        #expect(abs(inward(angled) - took * 0.707) < 0.08 && abs(along(angled) - 1 - took * 0.707) < 0.08, "\(inward(angled)) \(along(angled)) \(took)")
-        #expect(abs(inward(square) - took) < 0.08 && abs(along(square) - 1) < 0.08, "\(inward(square)) \(along(square))")
+        #expect(abs(along(onward) - 0.6 - took) < 0.08, "\(along(onward))")
+        #expect(abs(inward(angled) - took * 0.707) < 0.08 && abs(along(angled) - 0.6 - took * 0.707) < 0.08, "\(inward(angled)) \(along(angled)) \(took)")
+        #expect(abs(inward(square) - took) < 0.08 && abs(along(square) - 0.6) < 0.08, "\(inward(square)) \(along(square))")
         // Aimed off the outside, it is never carried over the back.
         #expect(inward(try #require(Self.hop(8, aim: -1))) > -1e-6)
     }
 
     @Test func jumpFloatStretchesTheHang() throws {
         let quick = try #require(Self.hop(8, float: 1)), stock = try #require(Self.hop(8))
-        #expect(abs(stock.hang / quick.hang - 2) < 0.2)
+        #expect(abs(stock.hang / quick.hang - 1.4) < 0.15, "\(stock.hang) \(quick.hang)")
     }
 
     @Test func aShipTurnsALittleLooserInTheAir() {

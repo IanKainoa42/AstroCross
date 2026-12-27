@@ -24,9 +24,12 @@ import simd
         // back before the rail instead of letting it top the lip and grind, so these
         // laps got faster. Was (game s, hits): itzakadoozie 114.94/18, wigglywoo
         // 37.43/21, floopfinity 46.6/12.
-        ("itzakadoozie", 111.05, 12, false),
-        ("wigglywoo", 33.47, 9, false),
-        ("floopfinity", 44.3, 15, false),
+        // 2026-12-26 (sim 132, the dial-in sheet): kickers are gone, so the
+        // autopilot no longer zigzags off them. Was itzakadoozie 111.05,
+        // wigglywoo 33.47, floopfinity 44.3.
+        ("itzakadoozie", 65.5, 12, false),
+        ("wigglywoo", 29.24, 9, false),
+        ("floopfinity", 36.58, 15, false),
     ]
 
     struct Run { var game: Double; var hits: Int; var wrecked: Bool; var finished: Bool }

@@ -242,7 +242,7 @@ final class Race3DStage {
             if car.grind.active, sees(car.position), Double.random(in: 0 ..< 1) < dt * (car.grind.spine ? 14 : 2) {
                 let tangent = track.samples[i].tangent, r = configuration.shipRadius
                 let from = car.position + tangent * (r * .random(in: -1.6 ... 0)), to = from + tangent * (r * .random(in: 1.2 ... 2.6)) + track.samples[i].normal * (r * .random(in: -0.7 ... 0.7))
-                effects.flash(from: from, to: to, colour: UIColor(red: 0.45, green: 1, blue: 0.8, alpha: 1), jagged: true, life: 0.12)
+                effects.flash(from: from, to: to, colour: UIColor(red: 0.45, green: 1, blue: 0.8, alpha: 1), jagged: true, thin: true, life: 0.12)
             }
             ship.node.opacity = car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while

@@ -96,9 +96,8 @@ import simd
         let configuration = TrackTuningSnapshot.defaults.configuration
         let i = t.sampleIndex(atArcLength: t.arcLength(of: .init(piece: 0, along: 0.5))!)
         let sample = t.samples[i]
-        // Just over the old cap (burnTopSpeed x (1 + bermSpeedCap)): the
-        // line still drives it on, up to the new one.
-        let old = TrackEngine.raceTop(configuration) * (1 + configuration.bermSpeedCap)
+        // At top speed the cut still drives it on a little, up to its cap.
+        let old = TrackEngine.raceTop(configuration) * 0.98
         var car = CarState(position: sample.point, heading: atan2(sample.tangent.y, sample.tangent.x), sampleIndex: i, lapProgress: 0, lastProgress: 0)
         car.velocity = sample.tangent * (old * 1.01)
         let placement = t.placement(of: car.position, near: i)

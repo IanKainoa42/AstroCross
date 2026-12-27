@@ -137,6 +137,9 @@ extension TrackEngine {
         // Islands: steer round on the side with more road, from well
         // before one until its tail is past.
         let here = track.samples[placement.sampleIndex].arcLength
+        // Stalled nose-on to one, the aim point down the road is behind it:
+        // slide off it sideways first, or a ship pushes at it for good.
+        var sidestep: Double?
         for block in track.blocks where track.sameLevel(car.sampleIndex, block.sampleIndex) {
             var gap = track.samples[block.sampleIndex].arcLength - here
             gap -= track.totalLength * (gap / track.totalLength).rounded(.down)
@@ -145,8 +148,11 @@ extension TrackEngine {
             let clear = block.radius + configuration.shipRadius + islandMargin
             let low = block.offset - clear
             let high = block.offset + clear
-            guard aim > low, aim < high else { continue }
-            aim = room - high >= low + room ? high : low
+            if aim > low, aim < high { aim = room - high >= low + room ? high : low }
+            if gap > 0, car.speed < terminal * 0.15, placement.offset > low, placement.offset < high,
+               simd_distance(block.closest(to: car.position), car.position) < clear + configuration.shipRadius {
+                sidestep = aim >= high ? 1 : -1
+            }
         }
         aim = max(-room, min(room, aim))
         let target = targetSample.point + targetSample.normal * aim
@@ -162,6 +168,7 @@ extension TrackEngine {
             let lead = jump ? 0.5 : 0.35
             toward = simd_normalize(toward * (1 - lead) + targetSample.tangent * lead)
         }
+        if let sidestep { toward = placement.normal * sidestep }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         // Under the speed it wants, ask for more than that. Asking for
         // exactly `wanted` leaves only the sideways correction in the burn as

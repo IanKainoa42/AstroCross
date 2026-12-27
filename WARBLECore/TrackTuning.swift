@@ -350,7 +350,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
 
     /// Ian 2026-12-26: a jump "should float like someone snowboard racing",
     /// turning "a little looser than on the ground".
-    public static let defaultJumpFloat = 2.0
+    public static let defaultJumpFloat = 1.4
     public static let jumpFloatRange: ClosedRange<Double> = 1 ... 3
     public static let defaultAirTurn = 1.2
     public static let airTurnRange: ClosedRange<Double> = 0.5 ... 2
@@ -700,7 +700,7 @@ public final class TrackTuningStore {
         static let glideBuildup = "warble.glideBuildup1"
         static let glideMode = "warble.glideMode1"
         static let glideMode3D = "warble.glideMode3D1"
-        static let jumpFloat = "warble.jumpFloat1"
+        static let jumpFloat = "warble.jumpFloat2"
         static let airTurn = "warble.airTurn1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"

@@ -14,7 +14,8 @@ extension TrackScene {
     /// How slow the clock is: 0 at full speed, 1 at 70% or slower. Most of a
     /// race sits at 1, so every effect it drives is kept light.
     static func slowMotionDepth(timeScale: Double) -> Double {
-        min(1, max(0, (1 - timeScale) / 0.3))
+        // Measured against the race's own full speed, not the countdown's.
+        min(1, max(0, (1 - timeScale / TrackEngine.fullClock) / 0.3))
     }
 
     /// Race-view zoom leans in this far in slow motion; a sprint pulls back.
@@ -35,7 +36,7 @@ extension TrackScene {
         slowDepth = depth
         // Sparks, rings and smoke fly in the world, which runs on the shared clock.
         effectLayer.speed = CGFloat(shared)
-        SoundBank.shared.clockRate = Float(scale.squareRoot())
+        SoundBank.shared.clockRate = Float(min(1, scale / TrackEngine.fullClock).squareRoot())
         SpatialAudioCenter.shared.setSlowMotion(depth: depth)
         if snapshot.phase == .racing, depth < 0.5, !sprinting {
             sprinting = true

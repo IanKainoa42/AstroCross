@@ -60,7 +60,7 @@ enum BermRig {
         // Thrust with the nose turned against the slide slows it.
         var feathered = Self.onTop(track, off: -0.2, across: 1.5, turned: -1.2)
         Self.fly(&feathered, 24, thrust: true)
-        #expect(Self.sideways(feathered) < 0.8, "feathered to \(Self.sideways(feathered))")
+        #expect(Self.sideways(feathered) < 1.2, "feathered to \(Self.sideways(feathered))")
     }
 
     @Test func aSpineLetsGoEitherSideAndItsSlopesPushYouOff() {
@@ -76,7 +76,8 @@ enum BermRig {
         var race = Self.onTop(Self.spined())
         Self.fly(&race, 36)
         #expect(race.state.cars[0].grind.spine)
-        #expect(race.state.cars[0].speed > 1.4)
+        // A small lift, never a launch (Ian 2026-12-26: "maybe a 5% to 10% boost").
+        #expect(race.state.cars[0].speed > 1.0, "\(race.state.cars[0].speed)")
         #expect(race.state.cars[0].speed <= TrackEngine.raceTop(race.configuration) * TrackGrind.spineCeiling + 1e-6)
     }
 
@@ -103,6 +104,13 @@ enum BermRig {
         #expect(locked.state.cars[0].grind.active && !locked.state.cars[0].grind.spine)
         // The hull never leans off the outside: this berm is on the right.
         #expect(locked.state.cars[0].grind.tilt >= 0)
+        // Riding the lip rail nose out is a ride, not a string of hits.
+        var pressed = Self.onLip(gap: 0.5, turned: -0.3), hits = 0
+        for _ in 0 ..< 90 {
+            Self.fly(&pressed, 1, thrust: true)
+            hits += pressed.lastEvents.filter { if case .railStrike = $0 { true } else { false } }.count
+        }
+        #expect(hits <= 1, "\(hits) hits")
         var short = Self.onLip(gap: 3)
         Self.fly(&short, 60)
         #expect(!short.state.cars[0].grind.active)

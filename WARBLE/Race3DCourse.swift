@@ -168,8 +168,17 @@ final class Race3DCourse: @unchecked Sendable {
     /// A spot on the road, `lift` ship radii above it, in scene units.
     private func spot(_ i: Int, _ offset: Double, lift: Double = 0.05) -> SIMD3<Float> {
         let sample = track.samples[i]
-        let p = sample.point + sample.normal * offset
+        let p = sample.point + sample.normal * unfolded(i, offset)
         return SIMD3(Float(p.x * scale), Float(p.y * scale), Float((meshHeight(i, offset) + lift * radius) * scale))
+    }
+
+    /// Inside a bend tighter than the road is wide, lines drawn square to the
+    /// road cross over each other and the corner comes out crumpled. Stop
+    /// each one just short of the bend's own centre.
+    private func unfolded(_ i: Int, _ offset: Double) -> Double {
+        // Averaged along the road, so the stop is one even curve.
+        let bend = (-5 ... 5).reduce(0.0) { $0 + track.curvature[wrap(i + $1)] } / 11
+        return bend * offset > 0.85 ? 0.85 / bend : offset
     }
 
     /// The same for any point near sample `hint` on the map.
@@ -409,7 +418,7 @@ final class Race3DCourse: @unchecked Sendable {
             func section(_ i: Int) -> [SIMD3<Float>] {
                 let half = side == .left ? surface.left[i] : -surface.right[i]
                 let sample = track.samples[i]
-                let out = sample.point + sample.normal * (half + side.sign * thick)
+                let out = sample.point + sample.normal * unfolded(i, half + side.sign * thick)
                 let base = spot(i, half, lift: 0)
                 let outer = SIMD3(Float(out.x * scale), Float(out.y * scale), base.z)
                 let up = SIMD3<Float>(0, 0, Float(tall[i] * radius * scale))
@@ -492,7 +501,7 @@ final class Race3DCourse: @unchecked Sendable {
 
     /// The top of a wall under the road's underside, `out` past `offset`.
     private func wallTop(_ i: Int, _ offset: Double, out: Double, slab: Float) -> SIMD3<Float> {
-        let p = track.samples[i].point + track.samples[i].normal * (offset + out)
+        let p = track.samples[i].point + track.samples[i].normal * unfolded(i, offset + out)
         return SIMD3(Float(p.x * scale), Float(p.y * scale), spot(i, offset, lift: 0).z - slab)
     }
 
@@ -638,7 +647,11 @@ final class Race3DCourse: @unchecked Sendable {
                     }
                     let way = side.sign, size = Race3DSurface.lipRail
                     if !masks.jumps[side.rawValue][i], !masks.teeth[side.rawValue][i] {
-                        func bar(_ m: Int, _ share: Double, _ lift: Double) -> SIMD3<Float> { spot(m, rail(m) - way * size.width * radius * share, lift: lift) }
+                        // The rail thins to nothing where its berm runs out.
+                        func bar(_ m: Int, _ share: Double, _ lift: Double) -> SIMD3<Float> {
+                            let grown = surface.grown(side, m)
+                            return spot(m, rail(m) - way * size.width * radius * share * grown, lift: lift * grown)
+                        }
                         face(&solids[index], i, bar(i, 1, 0), bar(n, 1, 0), bar(n, 0.94, 0.05 + size.height), bar(i, 0.94, 0.05 + size.height), Self.grind)
                         face(&solids[index], i, bar(i, 0.94, 0.05 + size.height), bar(n, 0.94, 0.05 + size.height), bar(n, 0, 0.05 + size.height), bar(i, 0, 0.05 + size.height), Self.grind * 1.2)
                     }
@@ -700,9 +713,10 @@ final class Race3DCourse: @unchecked Sendable {
             let s = side.rawValue, way = side.sign
             extrude({ self.surface.ramps[s][$0] > 0 }, { i in
                 let edge = side == .left ? self.surface.left[i] : -self.surface.right[i]
-                let size = self.surface.rampSize(side, i), top = size.height * self.surface.ramps[s][i]
-                return [(edge - way * self.radius * size.width, 0.04), (edge + way * self.radius * 0.3, top + 0.04),
-                        (edge + way * self.radius * 0.6, top + 0.04), (edge + way * self.radius * 0.6, -0.5)]
+                let up = self.surface.ramps[s][i]
+                let size = self.surface.rampSize(side, i), top = size.height * up
+                return [(edge - way * self.radius * size.width * up, 0.04), (edge + way * self.radius * 0.3 * up, top + 0.04),
+                        (edge + way * self.radius * 0.6 * up, top + 0.04), (edge + way * self.radius * 0.6 * up, -0.5 * up)]
             }, { i, k in
                 let light = (i / 6).isMultiple(of: 2)
                 guard masks.teeth[s][i] else { return inks.jumps * (k == 0 ? (light ? 1 : 0.55) : 1.3) }

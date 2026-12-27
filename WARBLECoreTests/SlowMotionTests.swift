@@ -167,7 +167,7 @@ struct SlowMotionTests {
             last = engine.state.timeScale
         }
         #expect(abs(engine.state.timeScale - config.sprintSpeed) < 0.01)
-        #expect(config.sprintSpeed == 1)
+        #expect(config.sprintSpeed == TrackEngine.fullClock)
         for _ in 0 ..< settle {
             Self.flyIdle(&engine, ticks: 1, pin: [(0, open)])
             #expect(engine.state.timeScale <= last)

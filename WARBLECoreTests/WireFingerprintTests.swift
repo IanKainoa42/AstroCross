@@ -164,6 +164,8 @@ import simd
         130: floatJumpFingerprint,
         // 131: a grind lasts while the ship stays on the green (berm lip, rail, a spine's flat top, now sized off the spine); a thrown ship settles onto a jump's landing wall.
         131: grindFingerprint,
+        // 132: Ian's dial-in sheet: jumps run on along the berm's face, a berm's lip rail locks, a spine is a box you slide off, the inside berm is a cut that holds the nose, kickers are gone.
+        132: dialInFingerprint,
     ]
 
     #if DEBUG
@@ -230,6 +232,11 @@ import simd
     private static let hullPartsFingerprint = "bfe2b60f5cb6bea9"
     private static let floatJumpFingerprint = "f8ceb554a703f3a4"
     private static let grindFingerprint = "4324ca7f0e618859"
+    #endif
+    #if DEBUG
+    private static let dialInFingerprint = "b14e4668f98fce16"
+    #else
+    private static let dialInFingerprint = "090f3d4281f5c008"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

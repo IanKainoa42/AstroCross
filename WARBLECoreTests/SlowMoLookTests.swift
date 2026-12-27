@@ -4,9 +4,9 @@ import Testing
 
 @Suite struct SlowMoLookTests {
     @Test func depthFollowsTheClockAcrossItsWholeRange() {
-        #expect(SlowMoLook.depth(timeScale: 1) == 0)
+        #expect(SlowMoLook.depth(timeScale: TrackEngine.fullClock) == 0)
         #expect(SlowMoLook.depth(timeScale: 1.4) == 0)
-        #expect(abs(SlowMoLook.depth(timeScale: 0.75) - 0.5) < 1e-9)
+        #expect(abs(SlowMoLook.depth(timeScale: (TrackEngine.fullClock + TrackEngine.cornerClock) / 2) - 0.5) < 1e-9)
         #expect(SlowMoLook.depth(timeScale: TrackEngine.cornerClock) == 1)
         #expect(SlowMoLook.depth(timeScale: 0.1) == 1)
         #expect(SlowMoLook.depth(timeScale: .nan) == 0)

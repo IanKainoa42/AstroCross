@@ -229,6 +229,19 @@ extension TrackEngine {
             car.railContact = false
         }
         }
+        // Ridden off its end, a rail drops the ship hard. Stepping off the
+        // side of one that still runs on costs nothing.
+        if car.grind.active, !onSpine, lipGap == nil, !lipSkim, simd_dot(car.velocity, placement.tangent) > 0 {
+            let i = placement.sampleIndex
+            let ended = car.grind.spine
+                ? !(track.spineFace.indices.contains(i) && track.spineFace[i] > 0.25)
+                : track.berm(side, at: i) < 0.5
+            if ended {
+                car.velocity *= TrackGrind.endKeep
+                if configuration.damagePerHit > 0 { car.damage = min(1, car.damage + TrackGrind.endDamage) }
+                events.append(.railStrike(car: index, position: car.position, severity: 0.6, angle: 0, impactSpeed: car.speed))
+            }
+        }
         car.grind.spine = onSpine
         car.grind.active = onSpine || lipGap != nil
         car.grind.balanced = car.grind.active
@@ -692,7 +705,7 @@ extension TrackEngine {
             // A stock glide bowl takes 60% of top speed across the face
             // to crest, regardless of width. The height power below keeps
             // the foot gentle and concentrates the turn near the lip.
-            let crest = 0.6 * configuration.terminalSpeed * configuration.bermBowlSpeed / TrackTuningSnapshot.defaultBermBowlSpeed
+            let crest = 0.8 * configuration.terminalSpeed * configuration.bermBowlSpeed / TrackTuningSnapshot.defaultBermBowlSpeed
             return (curve(configuration) + 1) * face.slope / 3 * face.berm * crest * crest / (2 * face.depth)
         }
         let speed = bowlSpeed(configuration)
@@ -810,7 +823,8 @@ extension TrackEngine {
         guard !car.wrecked, car.landingSeconds <= 0, track.berm(side, at: i) >= 0.5, track.jumpZone(side, at: i) == .clear,
               configuration.bermBowlSlope > 0, !track.inHairpin[i], !throwsAhead(side: side, index: i, track: track) else { return nil }
         let gap = (limit - side.sign * placement.offset) / (lipReach * configuration.shipRadius)
-        guard gap < 1, abs(simd_dot(car.velocity, placement.tangent)) > 0.7 * car.speed else { return nil }
+        // Forward only: a rail is never ground against the lap.
+        guard gap < 1, simd_dot(car.velocity, placement.tangent) > 0.7 * car.speed else { return nil }
         return max(0, gap)
     }
 
@@ -968,7 +982,7 @@ extension TrackEngine {
     static let rutSlide = 0.49, rutSwing = 3.7
     /// The speed it adds, as a share of full-burn top speed a second, and how
     /// far past that top speed it may carry a ship.
-    static let rutSpeed = 0.65, rutCeiling = 1.25
+    static let rutSpeed = 0.65, rutCeiling = 1.08
 
     /// The inside (cyan) berm: a thin cut in the road that takes the ship by
     /// the nose and lets the tail slide out (Ian 2026-12-26: "when it grabs
@@ -1252,7 +1266,9 @@ extension TrackEngine {
 
         // One report per contact, plus one per fresh kick while grinding
         // along a rail, so a rhythm section sounds like rhythm.
-        if into > Self.strikeThreshold, !car.railContact || car.strikeCooldown == 0 {
+        // A ship riding a berm's lip rail is on it, not hitting it.
+        let riding = b > 0.5 && (car.railContact || car.grind.active)
+        if into > Self.strikeThreshold, !riding, !car.railContact || car.strikeCooldown == 0 {
             events.append(.railStrike(
                 car: index,
                 position: placement.closest + placement.normal * (side.sign * width),
@@ -1264,12 +1280,14 @@ extension TrackEngine {
         }
     }
 
-    /// A berm's lip stands at 65 degrees: what a flight rises for each unit it
+    /// A berm's lip stands at 55 degrees: what a flight rises for each unit it
     /// goes out over the edge.
-    static let lipRise = 2.1445
+    static let lipRise = 1.4281
     /// The slowest climb over the edge that is a jump and not a landing on the
-    /// lip rail, in ship radii a second at Float's pace.
-    static let jumpFloor = 3.0
+    /// lip rail, in ship radii a second at Float's pace. A third of top
+    /// speed still left at the edge: a jump is meant (Ian 2026-12-26: "I'm
+    /// trying to ride high underneath the rail, but I just take off").
+    static let jumpFloor = 6.0
     /// How fast a ship really races. Classic never gets near its full-burn top
     /// speed: a lap's median is about two thirds of it.
     static func raceTop(_ configuration: TrackConfiguration) -> Double {
@@ -1289,7 +1307,7 @@ extension TrackEngine {
     }
 
     /// The most a landing may leave a ship with, over its own top speed.
-    static let landingCeiling = 1.6
+    static let landingCeiling = 1.1
     /// How long what a landing gave back is safe from the face's soak.
     static let landingGrace = 0.35
 
@@ -1360,7 +1378,7 @@ extension TrackEngine {
         let face = min(1, track.spineFace[index])
         let side = gap >= 0 ? 1.0 : -1.0
         let onBar = lateral < top + (car.grind.spine ? spineHang * configuration.shipRadius : 0)
-        if face > 0.25, onBar, abs(simd_dot(car.velocity, placement.tangent)) > 0.5 * car.speed {
+        if face > 0.25, onBar, simd_dot(car.velocity, placement.tangent) > 0.5 * car.speed {
             car.grind.tilt = max(-1, min(1, gap / max(top, 1e-9))) * 0.6
             return true
         }

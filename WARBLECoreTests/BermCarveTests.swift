@@ -64,7 +64,9 @@ import simd
             // hand back is the price of not being thrown.
             // Sim 132: 6 climbs nearly to the lip and pays for it. The speed
             // the top of the face used to hand out is the lip rail's now.
-            #expect(run.exit > speed * (speed > 5 ? 0.65 : 0.78), "at \(speed) exit speed \(run.exit)")
+            // b198: the cut on the inside only tops a ship up to 8% over its top
+            // speed, so these far faster test ships get less back from it.
+            #expect(run.exit > speed * (speed > 5 ? 0.65 : speed > 4 ? 0.7 : 0.78), "at \(speed) exit speed \(run.exit)")
             #expect(run.rail == 0, "at \(speed) reached the rail")
         }
     }
@@ -300,8 +302,8 @@ import simd
                         for _ in 0 ..< 480 {
                             race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
                             let car = race.state.cars[0]
-                            // A jump or the lip rail pays its own way (sim 132).
-                            if car.wrecked || car.bermAirborne != nil || car.grind.active || car.landingSeconds > 0 { break }
+                            // A jump, the lip rail and a rut pay their own way (sim 132).
+                            if car.wrecked || car.inRut || car.bermAirborne != nil || car.grind.active || car.landingSeconds > 0 { break }
                             let height = TrackEngine.bowlHeight(of: car, track: track, configuration: configuration)
                             if height > 0.02 { entered = true }
                             if entered, height <= 0 || side.sign * car.railOffset < face.foot - 0.02 {
