@@ -106,13 +106,6 @@ extension TrackBuilderView {
 
                         if let warble = piece.warble {
                             switch warble {
-                            case .alternating:
-                                Text("KICKERS")
-                                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.yellow.opacity(0.3)))
-                                    .foregroundStyle(.yellow)
                             case let .teeth(side, _, _):
                                 Text("BUNKER \(side == .left ? "L" : "R")\((piece.toothStyle ?? .zigzag) == .zigzag ? "" : " · \((piece.toothStyle ?? .zigzag).title.uppercased())")")
                                     .font(.system(size: 9, weight: .heavy, design: .monospaced))
@@ -335,12 +328,6 @@ extension TrackBuilderView {
                 }
                 .buttonStyle(.bordered)
                 .tint(isTeethSide(piece.warble, .right) ? .orange : .white.opacity(0.3))
-
-                Button("Kickers") {
-                    update(piece.id) { $0.warble = .alternating(wavelength: 0.9, depth: 0.04) }
-                }
-                .buttonStyle(.bordered)
-                .tint(isKickers(piece.warble) ? .yellow : .white.opacity(0.3))
             }
             .font(.system(size: 11))
 

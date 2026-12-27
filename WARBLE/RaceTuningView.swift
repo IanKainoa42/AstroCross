@@ -244,24 +244,22 @@ struct RaceTuningView: View {
                         TuningSlider(title: "Impact soak", value: $tuning.impactSoak, range: TrackTuningSnapshot.impactSoakRange, step: 0.05, readout: { "\(Int(($0 * 100).rounded()))%" }, detail: "Most of a hit's speed into a wall, jump face or landing that is soaked instead of bounced back. Reached by a hard square hit; a glance or soft touch keeps it all, and speed along the wall is never touched.")
                         TuningSlider(title: "Soft impact", value: $tuning.impactSoft, range: TrackTuningSnapshot.impactSoftRange, step: 0.1, readout: { String(format: "%.1f", $0) }, detail: "Speed into the wall under which a hit soaks nothing.")
                         TuningSlider(title: "Hard impact", value: $tuning.impactHard, range: TrackTuningSnapshot.impactHardRange, step: 0.1, readout: { String(format: "%.1f", $0) }, detail: "Speed into the wall from which a square hit soaks the most.")
-                        TuningSlider(title: "Berm lip hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "Mint groove shows where the lip can pull you in. HOLD means active pull. RAIL means contact alone. Float, Flow and Surge turn this pull off.")
+                        TuningSlider(title: "Berm lip hold", value: $tuning.bermHold, range: 0 ... 4, step: 0.1, detail: "How firmly a berm holds a ship riding its rail through a corner. The mint lip rail itself always holds. Float, Flow and Surge turn this pull off.")
                         TuningSlider(title: "Berm drive", value: $tuning.bermDrive, range: 0 ... 0.3, step: 0.02, detail: "Extra along-the-rail speed when you do touch the rail on a berm.")
                     }
                 }
                 GroupBox("Ruts (cyan, inside)") {
                     VStack(spacing: 14) {
-                        TuningSlider(title: "Rut drive", value: $tuning.insideBermDrive, range: 0 ... 0.3, step: 0.02, detail: "Extra push along the line while you're in it, so you can pin it.")
-                        TuningSlider(title: "Rut hold", value: $tuning.insideBermHold, range: 0 ... 16, step: 0.5, detail: "How firmly it holds you on the line. It never costs speed. Point your nose out, or move out fast, to pop out.")
-                        TuningSlider(title: "Rut steer", value: $tuning.insideBermSteer, range: 0 ... 8, step: 0.25, detail: "How fast it lines your nose up with the rut once you're in.")
+                        TuningSlider(title: "Rut drive", value: $tuning.insideBermDrive, range: 0 ... 0.3, step: 0.02, detail: "How fast the cut adds speed while your nose is in it. 0 = none.")
+                        TuningSlider(title: "Rut hold", value: $tuning.insideBermHold, range: 0 ... 16, step: 0.5, detail: "0 turns the cuts off. Otherwise a cut takes your nose until you steer well off it.")
+                        TuningSlider(title: "Rut steer", value: $tuning.insideBermSteer, range: 0 ... 8, step: 0.25, detail: "How fast the tail swings out to its slide once your nose is in.")
                     }
                 }
-                GroupBox("Rails & Kickers") {
+                GroupBox("Rails") {
                     VStack(spacing: 14) {
                         TuningSlider(title: "Rail hold", value: $tuning.railHold, range: 0 ... 2.2, step: 0.1, detail: "How hard a plain rail pulls a riding ship against it.")
                         TuningSlider(title: "Rail scrape", value: $tuning.railScrape, range: 0 ... 1, step: 0.05, detail: "How much speed per second a plain rail scrapes off a ship riding it.")
                         TuningSlider(title: "Flat berm grab", value: $tuning.bermGrab, range: 0 ... 1, step: 0.05, detail: "Only berms with no bowl (hairpins, or Slope 0 in the builder): how much of a rail bounce they soak up.")
-                        TuningSlider(title: "Kicker launch force", value: $tuning.kickerLaunch, range: 0.2 ... 1.2, step: 0.05, detail: "How hard a kicker throws you across the track.")
-                        TuningSlider(title: "Kicker drive boost", value: $tuning.kickerDrive, range: 0 ... 0.4, step: 0.02, detail: "Forward speed gained taking alternating kickers in rhythm.")
                     }
                 }
                 GroupBox("Slow-mo look") {
@@ -437,7 +435,7 @@ struct RaceTuningView: View {
                 Drift grip is how hard your nose pulls your path round a turn: \
                 zero is pure ice, and the tail always hangs out further than \
                 the nose. A glance settles you onto the rail and turns your nose with it, for \
-                free; kickers still throw you across. With hull damage \
+                free. With hull damage \
                 on, nose-first hits cost hull: each one takes thrust and steering \
                 further toward the wreck floor, until a repair (below) mends it. Turn rate is how fast every ship swings its nose. Rails \
                 only bend outward, harder the faster and squarer the hit, never \

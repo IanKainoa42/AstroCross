@@ -24,6 +24,7 @@ struct Race3DSurface: Sendable {
     private var padEnds: [[Double]]
     /// 0...1 up the ramp against each rail (`RailSide` order): kickers, teeth and jumps.
     private(set) var ramps: [[Double]]
+    private var toothed: [[Bool]]
     /// The cross slope, eased along the road so a slope does not start as a step.
     private(set) var cross: [Double]
 
@@ -39,21 +40,27 @@ struct Race3DSurface: Sendable {
     /// `tallRange` ship radii.
     static let tallGrade = 0.45
     static let tallRange = 30.0
-    /// Heights of the lip of an outside berm, a hairpin's hill and a bank
-    /// turn's bank, in ship radii.
-    static let bermHeight = 3.4
-    /// An inside berm is a slot in the road (Ian 2026-12-26: "a slot cut out
-    /// that a peg can slide in and out of"): its depth, less than the slab is
-    /// thick, its half width, and the peg under each ship that runs in it.
-    static let slotDepth = 0.85
-    static let slotHalf = 0.85
-    static let pegRadius = 0.36
+    /// The numbers off Ian's dial-in sheet (2026-12-26), in ship radii. An
+    /// outside berm's face curves up to 65 degrees and ends in a short
+    /// straight wall; it is as tall as it is deep allows, 7.9 at the most.
+    static let bermHeight = 9.5
+    /// The lip rail: level with the race floor, at the top of every berm.
+    static let lipRail = (width: 1.05, height: 0.05)
+    /// How far a jumping hull lies along the face's own line (65 degrees).
+    static let airLean = 0.8 * 55 * Double.pi / 180
+    /// An inside berm is a thin cut in the floor: its depth and half width.
+    static let slotDepth = 0.05
+    static let slotHalf = 0.125
+    static let slotLip = 0.04
     static let hillHeight = 3.5
     static let bankHeight = 2.9
-    /// The flat top of a spine down the middle of the road, and the ramps
-    /// standing against a pressed-in rail, in ship radii.
-    static let spineHeight = 3.0
-    static let rampHeight = 1.6
+    /// A spine's faces, how sharply they curve up, and the bar on top; the
+    /// ramps against a jump's rail, and the low kerb along bunker teeth.
+    static let spineHeight = 4.0
+    static let spineCurve = 2.7
+    static let spineBar = 0.1
+    static let jumpRamp = (height: 1.6, width: 1.2)
+    static let toothRamp = (height: 0.1, width: 0.6)
     /// Air a deck keeps over the road it crosses, slab included, in ship
     /// radii: the slab is 1.1 thick and a ship stands about 1.2 tall.
     static let clearance = 2.8
@@ -121,7 +128,9 @@ struct Race3DSurface: Sendable {
             let strength = eased(bowls.map { $0?.strength ?? 0 })
             // The blur is still half way up where a berm simply stops, so
             // bring each end down to the road itself.
-            let ends = Self.taper(bowls.map { $0 != nil }, reach: reach * 2)
+            // Long, so no berm ends in a shoulder (Ian 2026-12-26: "everything
+            // should taper").
+            let ends = Self.taper(bowls.map { $0 != nil }, reach: reach * 5)
             return bowls.indices.map { i in bowls[i].map { ($0.foot, $0.depth, min($0.strength, strength[i]) * ends[i], $0.deck) } }
         }
         bowlLeft = grown(bowlLeft)
@@ -129,10 +138,11 @@ struct Race3DSurface: Sendable {
         slots = track.insideLanes.map { Self.slots($0, on: track, unit: configuration.shipRadius) }
         padEnds = track.pads.map { Self.taper($0.weights.map { $0 > 0.001 }, reach: reach * 3) }
         let masks = TrackScene.kickers(on: track)
+        toothed = masks.teeth
         ramps = RailSide.allCases.map { side in
             let s = side.rawValue
             let on = (0 ..< count).map { masks.teeth[s][$0] || masks.jumps[s][$0] || masks.bumps[s][$0] }
-            return Self.taper(on, reach: 5)
+            return Self.taper(on, reach: reach * 4)
         }
         if track.topTier > 0 { clearBridges() }
     }
@@ -239,12 +249,10 @@ struct Race3DSurface: Sendable {
         }
         // An outside berm climbs from its foot to the rail.
         if let bowl = bowlLeft[i] {
-            let t = min(rim(bowl.deck), max(0, (offset - bowl.foot) / bowl.depth))
-            h += Self.bermHeight * unit * bowl.strength * t * t
+            h += bowl.strength * face((offset - bowl.foot) / bowl.depth, depth: bowl.depth)
         }
         if let bowl = bowlRight[i] {
-            let t = min(rim(bowl.deck), max(0, (-offset - bowl.foot) / bowl.depth))
-            h += Self.bermHeight * unit * bowl.strength * t * t
+            h += bowl.strength * face((-offset - bowl.foot) / bowl.depth, depth: bowl.depth)
         }
         // A hairpin's hill and a bank turn's bank rise toward the outside.
         h += rise(track.hairpinHill, i, offset) * Self.hillHeight * unit
@@ -263,26 +271,40 @@ struct Race3DSurface: Sendable {
         return (Self.spineHeight * min(1, track.spineFace[i]), track.spineGrind[i], track.spineReach[i])
     }
 
-    /// The same curve as a berm's face: 0 at its foot to 1 on the flat top.
+    /// 0 at a spine's foot to 1 on its bar.
     static func spineRise(_ x: Double, top: Double, reach: Double) -> Double {
-        let t = min(1, max(0, (reach - x) / max(reach - top, 1e-9)))
-        return t * t
+        pow(min(1, max(0, (reach - x) / max(reach - top, 1e-9))), spineCurve)
+    }
+
+    /// A berm's face, `t` 0...1 from its foot to its lip: a round curve up to
+    /// 65 degrees over the first 0.88 of it, then straight wall, level past
+    /// the lip. As a share of how deep it is, up to `bermHeight`.
+    private func face(_ t: Double, depth: Double) -> Double {
+        // 55 degrees since b198 (Ian: "lower it down 10 degrees and make it
+        // taller"): a shorter curve and a longer straight wall.
+        let t = min(1, max(0, t)), bend = 0.6
+        let arc = 1.3653 * min(t, bend)
+        let rise = 0.7324 * (1 - (1 - arc * arc).squareRoot()) + max(0, t - bend) * 1.4281
+        return rise * min(depth, Self.bermHeight * unit / 0.8836)
     }
 
     /// A berm's lip across the road at a sample and the width of the flat deck
     /// past it, while the berm is tall enough to have one.
+    /// How far a berm has grown at a sample, 0...1: its rail thins with it.
+    func grown(_ side: RailSide, _ i: Int) -> Double {
+        let strength = (side == .left ? bowlLeft[i] : bowlRight[i])?.strength ?? 0
+        return Self.smoothstep(0.35, 0.95, strength)
+    }
+
     func lip(_ side: RailSide, _ i: Int) -> (offset: Double, deck: Double)? {
         guard let bowl = side == .left ? bowlLeft[i] : bowlRight[i], bowl.strength > 0.35 else { return nil }
         return (side.sign * (bowl.foot + bowl.depth), bowl.deck)
     }
 
-    /// How far past its lip a face still climbs: not at all onto a deck.
-    private func rim(_ deck: Double) -> Double { 1 + 0.15 * (1 - Self.smoothstep(0, unit * 0.4, deck)) }
-
     // MARK: What is cut into the road
 
     /// An inside berm's slot: cut wherever the groove holds a ship, with round
-    /// ends, mouths wide enough to find, and a floor that ramps in and out.
+    /// an even width and ends drawn out to a point.
     private static func slots(_ lane: TrackGeometry.InsideLane, on track: TrackGeometry, unit: Double) -> [(depth: Double, half: Double)] {
         let count = track.samples.count
         let on = (0 ..< count).map { lane.strength.indices.contains($0) && lane.strength[$0] > 0.05 }
@@ -296,10 +318,8 @@ struct Race3DSurface: Sendable {
         }
         return (0 ..< count).map { i in
             guard on[i] else { return (0, 0) }
-            let mouth = 1 - smoothstep(unit, unit * 10, room[i])
-            let half = slotHalf * unit * (1 + 0.8 * mouth)
-            let round = 1 - min(1, room[i] / half)
-            return (slotDepth * unit * smoothstep(0, unit * 7, room[i]), half * (1 - round * round).squareRoot())
+            let open = smoothstep(0, unit * 4, room[i])
+            return (slotDepth * unit * open, slotHalf * unit * open)
         }
     }
 
@@ -310,23 +330,17 @@ struct Race3DSurface: Sendable {
         slots.indices.contains(where: { slots[$0][i].half > abs(offset - track.insideLanes[$0].offset[i]) })
     }
 
-    /// How far under the road a peg's round tip reaches at a spot: down on the
-    /// slot's floor in the middle, up over its lip at the sides.
-    func pegDrop(_ i: Int, _ offset: Double) -> Double {
-        slots.indices.reduce(0) { deepest, lane in
-            let slot = slots[lane][i]
-            guard slot.half > 0 else { return deepest }
-            let x = abs(offset - track.insideLanes[lane].offset[i])
-            let fits = 1 - Self.smoothstep(max(0, slot.half - Self.pegRadius * unit), slot.half, x)
-            return max(deepest, slot.depth * fits)
-        }
+    func rampSize(_ side: RailSide, _ i: Int) -> (height: Double, width: Double) {
+        toothed[side.rawValue][i] ? Self.toothRamp : Self.jumpRamp
     }
 
-    /// The ramp against a rail, `inside` ship radii in from it: from the road
-    /// 1.2 in to its top just past the rail.
+    /// The ramp against a rail, `inside` ship radii in from it, to its top
+    /// just past the rail.
     func ramp(_ side: RailSide, _ i: Int, inside: Double) -> Double {
-        let up = ramps[side.rawValue][i]
-        return up > 0 ? Self.rampHeight * up * min(1, max(0, (1.2 - inside) / 1.5)) : 0
+        let up = ramps[side.rawValue][i], size = rampSize(side, i)
+        // A ramp narrows as it sinks, so its ends come to a point.
+        let width = size.width * up
+        return up > 0 ? size.height * up * min(1, max(0, (width - inside) / (width + 0.3))) : 0
     }
 
     /// Height over the road of whatever solid is there, in ship radii.

@@ -975,8 +975,7 @@ final class TrackScene: SKScene {
             ship.body.position = drawPosition
             ship.bodySide.position = drawPosition
             // Hull outlines point up; the engine's heading points right.
-            let grindWobble = CGFloat(car.grind.tilt) * (car.grind.balanced ? 0.68 : 0.42)
-            let hullTurn = heading - .pi / 2 + grindWobble
+            let hullTurn = heading - .pi / 2
             ship.body.zRotation = hullTurn
             ship.bodySide.zRotation = hullTurn
             ship.glow.position = drawPosition

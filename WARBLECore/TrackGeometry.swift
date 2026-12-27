@@ -123,7 +123,7 @@ public struct TrackGeometry: Equatable, Sendable {
     /// Every inside berm on its own, so two can run side by side: the
     /// painted one down the middle first, then each drawn line.
     /// `centerBerm`/`centerOffset` are the strongest of them at a sample.
-    public let insideLanes: [InsideLane]
+    public internal(set) var insideLanes: [InsideLane]
     /// Where leaving a pocket's berm throws a ship, sample by sample.
     public let toss: [Toss?]
     /// The curve each jump flies, keyed by the sample of the pocket it lands
@@ -920,7 +920,7 @@ public struct TrackGeometry: Equatable, Sendable {
             // The flat top is a share of the spine's own width (it was sized
             // off the road and covered all of it); the faces run out past it.
             let grind = Self.spineTop(island)
-            let lateralHalf = island.width / 2 + 2 * TrackConfiguration.unitShipRadius
+            let lateralHalf = Self.spineHalf(island)
             let across = max(-1, min(1, island.across))
             for sample in samples.indices {
                 var along = samples[sample].arcLength / running * laid.length
@@ -939,7 +939,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 }
                 spineFace[sample] = max(spineFace[sample], felt)
                 spineGrind[sample] = max(spineGrind[sample], grind * envelope)
-                spineReach[sample] = max(spineReach[sample], lateralHalf * envelope)
+                spineReach[sample] = max(spineReach[sample], min(lateralHalf, 0.85 * widthAt) * envelope)
             }
         }
         self.spineFace = spineFace
@@ -955,6 +955,7 @@ public struct TrackGeometry: Equatable, Sendable {
             laidLength: laid.length
         )
         autoScenery = Scenery.generated(for: self)
+        closeCutsAtIslands()
         if !blueprint.rhythms.isEmpty {
             tossCurves = TrackEngine.layTossCurves(on: self)
             tossCurveList = tossCurves.sorted { $0.key < $1.key }.map(\.value)

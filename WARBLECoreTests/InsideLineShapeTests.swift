@@ -75,6 +75,20 @@ import simd
         #expect(TrackGeometry.curveStep < 0.01)
     }
 
+    /// Bristler's island stood on its cut, and the cut drove ships into it.
+    @Test func aCutClosesShortOfAnIsland() {
+        for track in TrackCatalog.onlineTracks.map({ TrackCatalog.track(id: $0.id) }) {
+            for block in track.blocks {
+                for lane in track.insideLanes {
+                    for i in track.samples.indices where lane.strength[i] > 0.05 && track.sameLevel(i, block.sampleIndex) {
+                        let at = track.samples[i].point + track.samples[i].normal * lane.offset[i]
+                        #expect(simd_distance(block.closest(to: at), at) > block.radius + TrackGeometry.racingRadius, "\(track.id) @\(i)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test func theInsideBermGivesAPinchMoreSpeed() {
         let t = TrackGeometry(blueprint: TrackBlueprint(id: "zz_speed", name: "Speed", blurb: "", pieces: [
             .straight(4.0, 0.45), .left(1.2, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45), .flex(0.45), .left(1.6, 120, 0.45),
@@ -82,19 +96,17 @@ import simd
         let configuration = TrackTuningSnapshot.defaults.configuration
         let i = t.sampleIndex(atArcLength: t.arcLength(of: .init(piece: 0, along: 0.5))!)
         let sample = t.samples[i]
-        // Just over the old cap (burnTopSpeed x (1 + bermSpeedCap)): the
-        // line still drives it on, up to the new one.
-        let old = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap)
+        // At top speed the cut still drives it on a little, up to its cap.
+        let old = TrackEngine.raceTop(configuration) * 0.98
         var car = CarState(position: sample.point, heading: atan2(sample.tangent.y, sample.tangent.x), sampleIndex: i, lapProgress: 0, lastProgress: 0)
         car.velocity = sample.tangent * (old * 1.01)
         let placement = t.placement(of: car.position, near: i)
         guard let lane = t.insideLane(near: placement.offset, at: i) else { Issue.record("no lane"); return }
         for _ in 0 ..< 240 {
-            TrackEngine.rut(&car, lane: lane, placement: placement, halfWidth: t.lineWidth[i], track: t, configuration: configuration)
+            TrackEngine.rut(&car, lane: lane, placement: placement, track: t, configuration: configuration)
         }
-        let cap = configuration.burnTopSpeed * (1 + configuration.bermSpeedCap + TrackEngine.insideBermCapPinch)
+        let cap = TrackEngine.raceTop(configuration) * TrackEngine.rutCeiling
         #expect(car.speed > old * 1.01 + 1e-4)
         #expect(car.speed <= cap + 1e-9)
-        #expect(TrackEngine.insideBermPinch > 1)
     }
 }

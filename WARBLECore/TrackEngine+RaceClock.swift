@@ -12,8 +12,11 @@ extension TrackEngine {
         state.timeScale = Self.eased(state.timeScale, toward: timeScaleTarget, configuration: configuration)
     }
 
-    /// Half speed: the clock on this track's sharpest bend.
-    public static let cornerClock = 0.5
+    /// The whole race runs a quarter slower since b198 (Ian 2026-12-26: "the
+    /// overall speed needs to go down like 25% globally"): the clock on an
+    /// open straight, and on this track's sharpest bend (half of that).
+    public static let fullClock = 0.75
+    public static let cornerClock = 0.375
 
     /// Full speed: the clock for the whole countdown (staging, the three
     /// reds and the random hold). Ian 2026-12-06: the lights felt like slow

@@ -88,6 +88,9 @@ public struct CarState: Equatable, Sendable {
     public var grind = TrackGrind.State()
     /// Past the berm lip, ballistic return on the same face (2D shadow height).
     public var bermAirborne: BermAirborne?
+    /// Seconds left in which the speed a landing gave back is not soaked.
+    /// On the wire in f[19], which a ship in the air uses for its climb.
+    public var landingSeconds = 0.0
     /// While between a fork's split and join, 0 = main loop, 1 = alternate path.
     public var forkBranch = 0
     /// Last tick's steer input, for grind balance (set from pads each tick).
@@ -797,7 +800,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// The clock on this track's straightest road. The sharpest bend is
     /// `TrackEngine.cornerClock` (half speed); everything between is the
     /// road's own bend, not a straight-or-not switch.
-    public var sprintSpeed = 1.0
+    public var sprintSpeed = TrackEngine.fullClock
     public var sprintStraights = false
     /// Time constant of the clock's follow, game seconds. The road's own
     /// blur (`TrackGeometry.sprintBlur`) does most of the fading; this

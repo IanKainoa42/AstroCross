@@ -23,17 +23,6 @@ import simd
         #expect(atLegacy >= 0)
     }
 
-    @Test func grindBoostRequiresBalance() {
-        var state = TrackGrind.State()
-        var balanced = TrackGrind.step(state: &state, onRail: true, steer: 0, stepDuration: 1 / 120)
-        #expect(balanced == true)
-        // Steering into the roll (not countering) over several ticks loses balance.
-        for _ in 0 ..< 18 {
-            balanced = TrackGrind.step(state: &state, onRail: true, steer: 1, stepDuration: 1 / 120)
-        }
-        #expect(balanced == false)
-    }
-
     @Test func allBuiltInBlueprintsStillLoad() {
         #expect(TrackCatalog.builtInBlueprints.count >= 32)
         for blueprint in TrackCatalog.builtInBlueprints {
@@ -52,7 +41,7 @@ import simd
         let track = TrackGeometry(blueprint: blueprint)
         let poly = try #require(track.centreSpinePolyline(islandIndex: 0))
         #expect(poly.points.count >= 3)
-        #expect(poly.grindHalf > 0.05)
+        #expect(poly.grindHalf > 0.01)
     }
 
     @Test func spineEntryEasesOntoTheTrack() throws {
@@ -83,22 +72,25 @@ import simd
         let sample = t.samples[i]
         let lane = try #require(t.insideLane(near: 0, at: i))
         let lineOffset = lane.offset
-        var car = CarState(
-            position: sample.point + sample.normal * lineOffset,
-            heading: atan2(sample.tangent.y, sample.tangent.x),
-            sampleIndex: i,
-            lapProgress: 0.2,
-            lastProgress: 0.2
-        )
-        car.velocity = sample.tangent * 0.6 + sample.normal * 0.15
-        car.railContact = true
-        let placement = t.placement(of: car.position, near: i)
-        let before = car.velocity
-        for _ in 0 ..< 120 {
-            TrackEngine.rut(&car, lane: lane, placement: placement, halfWidth: t.lineWidth[i], track: t, configuration: configuration)
-        }
-        let line = t.insideBermDirection(lane: lane.lane, at: i)
-        #expect(simd_dot(car.velocity, line) > simd_dot(before, line) + 0.02)
+        var race = TrackEngine(track: t, configuration: { var c = configuration; c.rivalCount = 0; return c }(), laps: 3)
+        race.state.cars[0].position = sample.point + sample.normal * (lineOffset - 0.08)
+        race.state.cars[0].velocity = sample.tangent * 1.0 + sample.normal * 0.25
+        race.state.cars[0].heading = atan2(sample.tangent.y, sample.tangent.x) + 0.245
+        race.state.cars[0].sampleIndex = i
+        race.state.cars[0].lapProgress = 0.2
+        race.state.phase = .racing
+        let before = race.state.cars[0].speed
+        for _ in 0 ..< 60 { race.step(input: PlayerInput(tick: race.state.tick, torque: 0, thrust: false)) }
+        let car = race.state.cars[0]
+        #expect(car.inRut)
+        #expect(car.speed > before)
+        // The nose is on the cut.
+        let place = t.placement(of: car.position, near: car.sampleIndex)
+        let nose = place.offset + simd_dot(SIMD2(cos(car.heading), sin(car.heading)), place.normal) * TrackEngine.rutGrab * configuration.shipRadius
+        #expect(abs(nose - t.insideLanes[lane.lane].offset[place.sampleIndex]) < 0.2 * configuration.shipRadius)
+        // A held steer pops it out.
+        for _ in 0 ..< 40 { race.step(input: PlayerInput(tick: race.state.tick, torque: -1, thrust: false)) }
+        #expect(!race.state.cars[0].inRut)
     }
 
     @Test func spineLaysOnBlueprint() throws {

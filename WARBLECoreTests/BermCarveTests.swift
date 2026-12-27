@@ -62,7 +62,11 @@ import simd
             // Build 160 kept 0.81 at 6 only by turning the drop into forward
             // speed (PredictableBermTests); the climb the corner doesn't
             // hand back is the price of not being thrown.
-            #expect(run.exit > speed * 0.78, "at \(speed) exit speed \(run.exit)")
+            // Sim 132: 6 climbs nearly to the lip and pays for it. The speed
+            // the top of the face used to hand out is the lip rail's now.
+            // b198: the cut on the inside only tops a ship up to 8% over its top
+            // speed, so these far faster test ships get less back from it.
+            #expect(run.exit > speed * (speed > 5 ? 0.65 : speed > 4 ? 0.7 : 0.78), "at \(speed) exit speed \(run.exit)")
             #expect(run.rail == 0, "at \(speed) reached the rail")
         }
     }
@@ -85,17 +89,17 @@ import simd
         func lock(_ c: TrackConfiguration) -> Double {
             var berm = RailFeelTests.riding(RailFeelTests.lab([RailFeelTests.cornerBerm]), piece: RailFeelTests.corner, along: 0.2, speed: 1.35, configuration: c)
             for _ in 0 ..< 40 { berm.step(input: PlayerInput(tick: 0, torque: 1, thrust: false)) }
-            return berm.state.player.speed
+            let car = berm.state.player, sample = berm.track.samples[car.sampleIndex]
+            return abs(simd_dot(car.velocity, sample.normal))
         }
         var catapult = configuration
         catapult.bermBowlReturn = 1
         catapult.bermBowlCarve = 0
         catapult.bermSquishKick = 0.6
-        let launched = lock(catapult)
-        let now = lock(configuration)
-        // Build 159: 1.35 -> 3.2 in a third of a second, no gas.
-        #expect(launched > 3, "159's bowl launched to \(launched)")
-        #expect(now < launched - 0.4, "still launched: \(now) vs 159's \(launched)")
+        // Build 159: 1.35 -> 3.2 in a third of a second, no gas, across the
+        // road. The lip rail (sim 132) speeds a ship along the berm, but it
+        // never throws one off it, whatever the bowl's rebound.
+        #expect(lock(configuration) < 0.4 && lock(catapult) < 0.4, "thrown at \(lock(configuration)), \(lock(catapult))")
     }
 
     @MainActor @Test("Berm carve is a Race Tuning knob: it reaches the engine and clamps; online it is the stock value")
@@ -298,7 +302,8 @@ import simd
                         for _ in 0 ..< 480 {
                             race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false))
                             let car = race.state.cars[0]
-                            if car.wrecked { break }
+                            // A jump, the lip rail and a rut pay their own way (sim 132).
+                            if car.wrecked || car.inRut || car.bermAirborne != nil || car.grind.active || car.landingSeconds > 0 { break }
                             let height = TrackEngine.bowlHeight(of: car, track: track, configuration: configuration)
                             if height > 0.02 { entered = true }
                             if entered, height <= 0 || side.sign * car.railOffset < face.foot - 0.02 {

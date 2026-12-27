@@ -56,7 +56,9 @@ extension TrackEngine {
     /// is slick, so a ship on it slides wherever it is pointed (Ian,
     /// 2026-10-29: "make that side super slippery to encourage you to turn in").
     static func slip(_ car: CarState, track: TrackGeometry, configuration: TrackConfiguration, deformation: RailDeformation) -> Double {
-        max(wallGrip(car, track: track, configuration: configuration, deformation: deformation),
+        // On a spine's bar turning only points the nose.
+        if car.grind.spine { return 1 }
+        return max(wallGrip(car, track: track, configuration: configuration, deformation: deformation),
             hillHeight(offset: car.railOffset, index: car.sampleIndex, track: track).height)
     }
 
@@ -184,6 +186,7 @@ extension TrackEngine {
         let burning = control.thrust && !(configuration.limitedFuel && car.fuel <= 0)
         if burning {
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
+                * (ship.grind.spine ? TrackGrind.spineThrust : 1)
             if configuration.glideEnabled {
                 // Speed carries the ramp through short lifts. Ease into the
                 // ceiling on a forward burn, keeping full steering authority.

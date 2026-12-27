@@ -26,7 +26,9 @@ import simd
         // turns and acceleration. (0.795 since sim 131: settling onto a jump's
         // landing wall costs the kraken lap 14 ticks in 3240; it had 2 spare.)
         let runUp = track.gridDistance(0)
-        let deadline = (track.totalLength + runUp) / (0.795 * config.terminalSpeed)
+        // 0.78 since sim 132: rails and cuts lift a ship 8% at most, and the
+        // Surge lap on Kraken came in 1.5% short of 0.795.
+        let deadline = (track.totalLength + runUp) / (0.78 * config.terminalSpeed)
         while race.state.cars[1].lapsCompleted == 0 && Double(ticks) * config.stepDuration < deadline && !race.state.cars[1].wrecked {
             race.step(input: .idle(tick: race.state.tick))
             ticks += 1

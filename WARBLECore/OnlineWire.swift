@@ -591,7 +591,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                     + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 1000).rounded()) + 1000)),
                 Float(car.grind.tilt),
                 Float(Self.packedGrindForkBerm(car)),
-                Float(car.bermAirborne?.verticalSpeed ?? 0),
+                Float(car.bermAirborne?.verticalSpeed ?? car.landingSeconds),
             ]
         }
     }
@@ -602,8 +602,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
 
     private static func packedGrindForkBerm(_ car: CarState) -> Int {
         var word = car.forkBranch
-        if car.grind.active { word |= 2 }
-        if car.grind.balanced { word |= 4 }
+        // Both bits: a berm's lip. The second alone: a spine's bar.
+        if car.grind.active { word |= car.grind.spine ? 4 : 6 }
         if let air = car.bermAirborne {
             word |= 8
             if air.side == .right { word |= 16 }
@@ -615,8 +615,9 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
 
     private static func unpackedGrindForkBerm(_ word: Int, verticalSpeed: Float) -> (grind: TrackGrind.State, forkBranch: Int, bermAirborne: BermAirborne?) {
         var grind = TrackGrind.State()
-        grind.active = word & 2 != 0
-        grind.balanced = word & 4 != 0
+        grind.active = word & 6 != 0
+        grind.balanced = grind.active
+        grind.spine = word & 6 == 4
         let forkBranch = word & 1
         let berm: BermAirborne?
         if word & 8 != 0 {
@@ -753,8 +754,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             let extra = Self.unpackedGrindForkBerm(Int(f[18]), verticalSpeed: f[19])
             car.grind.active = extra.grind.active
             car.grind.balanced = extra.grind.balanced
+            car.grind.spine = extra.grind.spine
             car.forkBranch = extra.forkBranch
             car.bermAirborne = extra.bermAirborne
+            if extra.bermAirborne == nil { car.landingSeconds = min(1, max(0, Double(f[19]))) }
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

@@ -116,8 +116,9 @@ import simd
     func pumpIsBoundedByTheClimb() {
         for pump in [0.25, 0.6] {
             let c = Self.config { $0.bermPump = pump }
-            let run = Self.descend(from: 1, lateral: 0.05, configuration: c)
-            let most = pump * c.bermBowlReturn * run.climb
+            let run = Self.descend(from: 0.95, lateral: 0.05, configuration: c)
+            // From just under the lip, where its rail no longer has the ship.
+            let most = pump * c.bermBowlReturn * run.climb * pow(0.95, TrackEngine.curve(c) + 1)
             #expect(run.forward <= most * 1.02, "pump \(pump): \(run.forward) vs bound \(most)")
             #expect(run.forward > most * 0.9, "pump \(pump): \(run.forward) vs bound \(most)")
         }
@@ -174,7 +175,9 @@ import simd
         }
         let off = coast(0), on = coast(TrackTuningSnapshot.defaultBermPump)
         #expect(on.mean > off.mean, "pump on \(on.mean) vs off \(off.mean)")
-        #expect(on.max < 1.0, "a coast came out \(on.max) faster")
+        // A ship that tops the lip gets its climb back along the nose on
+        // landing (sim 132), a little over 1 at this test speed.
+        #expect(on.max < 1.25, "a coast came out \(on.max) faster")
     }
 
     @Test("Bowl width: the old 100% is the new 50%; 100% reaches across the road and the climb grows with it")

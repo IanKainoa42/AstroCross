@@ -164,7 +164,7 @@ final class Race3DEffects {
         for _ in 0 ..< 8 { puff(at: p + SIMD2(.random(in: -1 ... 1), .random(in: -1 ... 1)) * radius, size: 2.2, alpha: 0.5, life: 1.4) }
     }
 
-    func flash(from a: SIMD2<Double>, to b: SIMD2<Double>, colour: UIColor, jagged: Bool, life: Double) {
+    func flash(from a: SIMD2<Double>, to b: SIMD2<Double>, colour: UIColor, jagged: Bool, thin: Bool = false, life: Double) {
         guard streaks.count < 60 else { return }
         let from = place(a, lift: 0.7), to = place(b, lift: 0.7), run = to - from
         let across = simd_length(run) > 0.01 ? simd_normalize(SIMD3(-run.y, run.x, 0.01)) : SIMD3(1, 0, 0)
@@ -173,9 +173,9 @@ final class Race3DEffects {
             let straight = from + run * (Float(k) / Float(kinks))
             if k == 0 || k == kinks { return straight }
             let jag: SIMD3<Float> = across * Float.random(in: -1 ... 1) + SIMD3<Float>(0, 0, Float.random(in: -0.6 ... 1))
-            return straight + jag * (r * 0.7)
+            return straight + jag * (r * (thin ? 0.3 : 0.7))
         }
-        streaks.append(Streak(path: path, wide: r * (jagged ? 0.3 : 0.18), colour: Race3DMesh.rgb(colour), life: life))
+        streaks.append(Streak(path: path, wide: r * (thin ? 0.1 : jagged ? 0.3 : 0.18), colour: Race3DMesh.rgb(colour), life: life))
     }
 
     /// A damaged or stunned hull spits a short arc.

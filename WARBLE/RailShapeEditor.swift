@@ -779,10 +779,10 @@ struct RailShapeEditor: View {
                 .font(.system(size: 11, weight: .semibold))
                 .toggleStyle(.switch)
                 .tint(.mint)
-            Text("Two berm faces back to back. Slope sets how steep they are; the green flat top is what you grind.")
+            Text("The lip carries a mint rail. Reach it without the speed to jump and you ride it; it never drops you off the back.")
                 .foregroundStyle(.orange).font(.caption2)
             Text(configuration.bermHold > 0
-                 ? "Rail pull on: the rail pulls a ship riding it in toward the lip. Steer away to release. The mint line on the rail marks a flat top deck."
+                 ? "Rail pull on: the lip holds a ship riding it. Steer away to drop back in."
                  : "Lip pull is off in this mode. Rail pull only acts on contact grip here.")
                 .foregroundStyle(Color.mint).font(.caption2)
             Button(role: .destructive) {
@@ -811,7 +811,7 @@ struct RailShapeEditor: View {
                 .tint(.mint)
             if island.isSpine {
                 slider("Face slope", value: Binding(get: { island.faceSlope ?? 1 }, set: { value in update { $0.faceSlope = (value * 20).rounded() / 20 } }), in: 0 ... 2, format: "%.0f%%", scale: 100)
-                slider("Flat top", value: Binding(get: { min(0.85, island.grindZone ?? 0.55) }, set: { value in update { $0.grindZone = (value * 100).rounded() / 100 } }), in: 0.15 ... 0.85, format: "%.0f%%", scale: 100)
+                slider("Rail width", value: Binding(get: { min(0.85, island.grindZone ?? 0.55) }, set: { value in update { $0.grindZone = (value * 100).rounded() / 100 } }), in: 0.15 ... 0.85, format: "%.0f%%", scale: 100)
             }
             slider("Length", value: Binding(get: { island.length }, set: { value in update { $0.length = (value * 20).rounded() / 20 } }), in: 0.1 ... 3, format: "%.2f")
             slider("Width", value: Binding(get: { island.width }, set: { value in update { $0.width = (value * 100).rounded() / 100 } }), in: 0.04 ... 0.5, format: "%.2f")

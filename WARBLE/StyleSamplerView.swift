@@ -147,7 +147,7 @@ struct StyleSamplerView: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
                     .tint(.cyan)
-                ForEach(FeatureLook.Feature.allCases) { feature in
+                ForEach(FeatureLook.Feature.allCases.filter { $0 != .kicker }) { feature in
                     section(feature.title) { swatches(for: feature) }
                 }
                 section("Sky (preview)") {
