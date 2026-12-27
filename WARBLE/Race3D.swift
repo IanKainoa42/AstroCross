@@ -87,6 +87,9 @@ final class Race3DStage {
         var roll = 0.0
         /// How far a rail it is grinding holds it up, in ship radii.
         var perch = 0.0
+        /// The ground a jump is measured from, and how fast the ship is coming
+        /// down: a flight ends on the ground, not on the berm's thin end.
+        var flightFloor: Double?, sink = 0.0
         /// Which way its deck faces, eased so no edge snaps it.
         var up = SIMD3<Double>(0, 0, 1)
 
@@ -238,7 +241,20 @@ final class Race3DStage {
             let bar = car.grind.spine ? 0.03 + Race3DSurface.spineBar : 0.05 + Race3DSurface.lipRail.height
             let perch = car.grind.active ? bar + 0.04 + 0.5 * abs(sin(0.7 * car.grind.tilt)) : 0
             ship.perch += (perch - ship.perch) * (1 - exp(-dt * 14))
-            let lift = ground + air + configuration.shipRadius * (0.04 + ship.perch + 0.7 * abs(sin(ship.roll / 2)))
+            // A jump's arc is measured from the berm it left: where the berm
+            // thins out under it, the ship keeps falling to the ground below.
+            var floor = ground
+            if let flight = car.bermAirborne {
+                floor = max(ship.flightFloor ?? ground, ground)
+                ship.flightFloor = floor
+                ship.sink = max(0, -flight.verticalSpeed)
+            } else if let held = ship.flightFloor {
+                ship.sink += TrackEngine.airGravity(configuration) * TrackEngine.lipRise * dt
+                floor = held - ship.sink * dt
+                ship.flightFloor = floor > ground ? floor : nil
+                floor = max(floor, ground)
+            }
+            let lift = floor + air + configuration.shipRadius * (0.04 + ship.perch + 0.7 * abs(sin(ship.roll / 2)))
             var transform = matrix_identity_float4x4
             transform.columns.0 = SIMD4(SIMD3<Float>(across), 0)
             transform.columns.1 = SIMD4(SIMD3<Float>(forward), 0)

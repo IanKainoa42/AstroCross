@@ -1282,7 +1282,7 @@ extension TrackEngine {
 
     /// A berm's lip stands at 55 degrees: what a flight rises for each unit it
     /// goes out over the edge.
-    static let lipRise = 1.4281
+    public static let lipRise = 1.4281
     /// The slowest climb over the edge that is a jump and not a landing on the
     /// lip rail, in ship radii a second at Float's pace. A third of top
     /// speed still left at the edge: a jump is meant (Ian 2026-12-26: "I'm
@@ -1302,7 +1302,7 @@ extension TrackEngine {
 
     /// The pull back along the lip's line, as seen from above. "Jump float"
     /// stretches the hang: 2 is stock.
-    static func airGravity(_ configuration: TrackConfiguration) -> Double {
+    public static func airGravity(_ configuration: TrackConfiguration) -> Double {
         22 * configuration.shipRadius * jumpPace(configuration) * 2 / max(0.5, configuration.airHang)
     }
 
