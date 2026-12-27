@@ -85,6 +85,8 @@ final class Race3DStage {
         var trailLife = Array(repeating: 0.0, count: TrackScene.ghostsPerShip), trailNext = 0
         /// How far a bolt has it tumbling, radians.
         var roll = 0.0
+        /// How far a rail it is grinding holds it up, in ship radii.
+        var perch = 0.0
         /// Which way its deck faces, eased so no edge snaps it.
         var up = SIMD3<Double>(0, 0, 1)
 
@@ -231,7 +233,12 @@ final class Race3DStage {
                 ship.roll = ship.roll.remainder(dividingBy: 2 * .pi) * exp(-dt * 7)
             }
             ship.model.eulerAngles.y = Float(ship.roll)
-            let lift = ground + air + configuration.shipRadius * (0.04 + 0.7 * abs(sin(ship.roll / 2)))
+            // A rail stands proud of what it runs along, so a ship on one sits
+            // on its top, higher still by what its low wing drops when it tips.
+            let bar = car.grind.spine ? 0.03 + Race3DSurface.spineBar : 0.05 + Race3DSurface.lipRail.height
+            let perch = car.grind.active ? bar + 0.04 + 0.5 * abs(sin(0.7 * car.grind.tilt)) : 0
+            ship.perch += (perch - ship.perch) * (1 - exp(-dt * 14))
+            let lift = ground + air + configuration.shipRadius * (0.04 + ship.perch + 0.7 * abs(sin(ship.roll / 2)))
             var transform = matrix_identity_float4x4
             transform.columns.0 = SIMD4(SIMD3<Float>(across), 0)
             transform.columns.1 = SIMD4(SIMD3<Float>(forward), 0)
