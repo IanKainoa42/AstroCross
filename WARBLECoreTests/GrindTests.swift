@@ -101,7 +101,9 @@ enum BermRig {
     @Test func allTheWayUpABermLocksInAndShortOfItComesBackDown() {
         var locked = Self.onLip(gap: 0.5)
         Self.fly(&locked, 60)
-        #expect(locked.state.cars[0].grind.active && !locked.state.cars[0].grind.spine)
+        // Nothing holds a ship on the lip rail (Ian 2026-12-27: "It should be
+        // hard to stay on"): coasting, the face takes it back down.
+        #expect(!locked.state.cars[0].grind.active)
         // The hull never leans off the outside: this berm is on the right.
         #expect(locked.state.cars[0].grind.tilt >= 0)
         // Riding the lip rail nose out is a ride, not a string of hits.
@@ -142,7 +144,7 @@ enum BermRig {
                     guest = RaceSnapshot(host.state).state(deformation: host.state.deformation).cars[0]
                 }
             }
-            #expect(paid > 15, "paid \(paid)")
+            #expect(paid > (lip ? 2 : 15), "lip \(lip) paid \(paid)")
         }
     }
 
@@ -167,6 +169,7 @@ enum BermRig {
             }
         }
         #expect(flights > 100)
-        #expect(Double(slaps) < Double(flights) * 0.32, "\(slaps) of \(flights) slap")
+        // 68 of 203 since the throw's boost was halved (sim 134).
+        #expect(Double(slaps) < Double(flights) * 0.36, "\(slaps) of \(flights) slap")
     }
 }

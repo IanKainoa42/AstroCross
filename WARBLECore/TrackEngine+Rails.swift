@@ -167,7 +167,7 @@ extension TrackEngine {
             // Come down past the end of the berm and there is only flat road
             // to land on: a square hit, which Crash Out scores as a wreck.
             let came = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex
-            if down, peak > missedJumpHeight * configuration.shipRadius, track.berm(air.side, at: came) < bermEnd || toothed(air.side, at: came, track: track) {
+            if down, peak > missedJumpHeight * configuration.shipRadius, !bermAhead(air.side, from: came, forward: simd_dot(car.velocity, track.samples[came].tangent) >= 0, track: track, configuration: configuration) || toothed(air.side, at: came, track: track) {
                 events.append(.railStrike(car: index, position: car.position, severity: 1, angle: 1, impactSpeed: 4 * configuration.crashOutWallSpeed))
             }
             bermCap = max(bermCap, car.speed)
@@ -238,19 +238,8 @@ extension TrackEngine {
             car.railContact = false
         }
         }
-        // Ridden off its end, a rail drops the ship hard. Stepping off the
-        // side of one that still runs on costs nothing.
-        if car.grind.active, !onSpine, lipGap == nil, !lipSkim, simd_dot(car.velocity, placement.tangent) > 0 {
-            let i = placement.sampleIndex
-            let ended = car.grind.spine
-                ? !(track.spineFace.indices.contains(i) && track.spineFace[i] > 0.25)
-                : track.berm(side, at: i) < 0.5
-            if ended {
-                car.velocity *= TrackGrind.endKeep
-                if configuration.damagePerHit > 0 { car.damage = min(1, car.damage + TrackGrind.endDamage) }
-                events.append(.railStrike(car: index, position: car.position, severity: 0.6, angle: 0, impactSpeed: car.speed))
-            }
-        }
+        // Off the end of a rail a ship just slides on (Ian 2026-12-27: "it
+        // should be a smooth transition from off the back of the rail").
         car.grind.spine = onSpine
         car.grind.active = onSpine || lipGap != nil
         car.grind.balanced = car.grind.active
@@ -865,7 +854,7 @@ extension TrackEngine {
         let railward = side.sign * placement.offset
         let pocketed = throwsAhead(side: side, index: placement.sampleIndex, track: track)
         if car.bermAirborne == nil, !pocketed, railward >= limit - 0.02 * configuration.shipRadius, track.berm(side, at: placement.sampleIndex) >= 0.5,
-           !toothed(side, at: placement.sampleIndex, track: track) {
+           !toothed(side, at: placement.sampleIndex, track: track), !track.rideOpens(side, at: placement.sampleIndex) {
             let outward = -simd_dot(car.velocity, down)
             if outward > jumpFloor * jumpPace(configuration) * configuration.shipRadius {
                 let gravity = airGravity(configuration)
@@ -878,7 +867,15 @@ extension TrackEngine {
         // All the way up: the ship slides along the lip rail. Nothing holds
         // it there (Ian 2026-12-27: "Grind should just slide you. It should
         // never lock you in"): steer or thrust away and it comes off.
-        if lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration) != nil { return true }
+        // The face still pulls at the lip (Ian 2026-12-27: "the rail shouldn't be
+        // hard to get off. It should be hard to stay on"): through a bend
+        // nothing else turns a ship off the rail, and it sat pinned there.
+        // Only the pull: the nose and the speed along the rail are the pilot's.
+        if lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration) != nil {
+            let share = simd_dot(car.velocity, down) > 0 ? configuration.bermBowlReturn : 1
+            car.velocity += down * (TrackQuarterPipePhysics.facePull(lip: lip, height: 1, exponent: curve(configuration), wallShare: wallShare) * share * configuration.stepDuration)
+            return true
+        }
         // Only the flat deck is level: still climbing the transition under a
         // Hold deck needs the face pull (Ian 2026-12-24: "can't quarter pipe").
         if onDeck, height >= 1 - 1e-6 { return true }
@@ -943,6 +940,19 @@ extension TrackEngine {
         } else if configuration.bermBowlCarve > 0, falling > 0 {
             let keep = falling * (1 - min(1, configuration.bermBowlCarve * height * configuration.stepDuration))
             car.velocity -= down * (falling - keep)
+        }
+        // The face bites harder than the floor (Ian 2026-12-27: "right now you
+        // can't bank off those turns"): travel is turned onto the nose, speed
+        // kept, harder the higher up the face.
+        let pace = simd_length(car.velocity)
+        if configuration.bermFaceGrip > 0, pace > 0.05, !pocket, !car.grind.active {
+            let travel = atan2(car.velocity.y, car.velocity.x)
+            let slip = atan2(sin(car.heading - travel), cos(car.heading - travel))
+            if abs(slip) < .pi / 2 {
+                let swing = min(abs(slip), configuration.bermFaceGrip * min(1, height) * configuration.stepDuration)
+                let turned = travel + (slip > 0 ? swing : -swing)
+                car.velocity = SIMD2(cos(turned), sin(turned)) * pace
+            }
         }
         return true
     }
@@ -1288,6 +1298,23 @@ extension TrackEngine {
     public static let lipRise = 1.4281
     /// A berm thinner than this has run out: no lip, no rail, nothing to land on.
     public static let bermEnd = 0.35
+    /// Whether a flight coming down there has a berm to land on: one under
+    /// it, or the next one's way in just ahead (Ian 2026-12-27: "you should be
+    /// able to jump from berm to berm, even if they're not connected").
+    static let landingLook = 5.0
+    static func bermAhead(_ side: RailSide, from index: Int, forward: Bool, track: TrackGeometry, configuration: TrackConfiguration) -> Bool {
+        let count = track.samples.count, reach = landingLook * configuration.shipRadius
+        var i = index, gone = 0.0
+        while gone <= reach {
+            if track.berm(side, at: i) >= bermEnd { return true }
+            let next = ((i + (forward ? 1 : -1)) % count + count) % count
+            var step = abs(track.samples[next].arcLength - track.samples[i].arcLength)
+            if step > track.totalLength / 2 { step = track.totalLength - step }
+            gone += max(step, 1e-6)
+            i = next
+        }
+        return false
+    }
     /// Whether that rail carries bunker teeth there: no jump leaves from
     /// teeth, and one that comes down on them has missed its landing.
     static func toothed(_ side: RailSide, at index: Int, track: TrackGeometry) -> Bool {
@@ -1323,7 +1350,7 @@ extension TrackEngine {
     }
 
     /// The most a landing may leave a ship with, over its own top speed.
-    static let landingCeiling = 1.1
+    static let landingCeiling = 1.05
     /// How long what a landing gave back is safe from the face's soak.
     static let landingGrace = 0.35
 

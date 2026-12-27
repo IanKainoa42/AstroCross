@@ -100,23 +100,23 @@ import simd
         #expect(race.jumpFloat == nil && race.airTurn == nil)
     }
 
-    @MainActor @Test func the3DViewStartsOnFloatAndKeepsItsOwnPick() throws {
+    @MainActor @Test func the3DViewStartsOnSurgeAndKeepsItsOwnPick() throws {
         let name = "JumpFloatTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
         let store = TrackTuningStore(defaults: defaults)
         #expect(store.glideMode == nil)
         store.use(view3D: true)
-        #expect(store.glideMode == .float)
+        #expect(store.glideMode == .surge)
         store.glideMode = nil
         store.jumpFloat = 1.5
         store.use(view3D: false)
-        store.glideMode = .surge
+        store.glideMode = .flow
         defaults.set(true, forKey: "warble.view3D")
         let reopened = TrackTuningStore(defaults: defaults)
         #expect(reopened.glideMode == nil, "Classic picked for 3D stays Classic")
         #expect(reopened.snapshot.jumpFloat == 1.5)
         reopened.use(view3D: false)
-        #expect(reopened.glideMode == .surge)
+        #expect(reopened.glideMode == .flow)
     }
 }

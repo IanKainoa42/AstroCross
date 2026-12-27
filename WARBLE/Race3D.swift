@@ -28,9 +28,9 @@ final class Race3DStage {
     /// off the look sheet: "I like the 45 degrees", "long lens no blur").
     static let tiltDegrees = 45.0
     /// Ian 2026-12-25: "give me an angle and zoom slider".
-    static let angleKey = "warble.view3DAngle2", zoomKey = "warble.view3DZoom3"
-    /// Ian 2026-12-26: "the zoom needs to be more like .70".
-    static let stockZoom = 0.7
+    static let angleKey = "warble.view3DAngle3", zoomKey = "warble.view3DZoom4"
+    /// Ian 2026-12-27: 45 degrees, zoom .75 on an iPhone and .6 on an iPad.
+    static var stockZoom: Double { UIDevice.current.userInterfaceIdiom == .phone ? 0.75 : 0.6 }
     static let angleRange = 0.0 ... 60.0, zoomRange = 0.5 ... 2.5
     private static func preference(_ key: String, _ stock: Double, in range: ClosedRange<Double>) -> Double {
         guard UserDefaults.standard.object(forKey: key) != nil else { return stock }

@@ -2,9 +2,10 @@ import Foundation
 import simd
 
 extension TrackEngine {
-    /// Speed a full toss adds as it throws a ship off the lip (10%),
-    /// scaled by the toss's strength.
-    public static let tossBoost = 0.1
+    /// Speed a full toss adds as it throws a ship off the lip (5%; 10% until
+    /// sim 134, Ian 2026-12-27: "cut the boost in half"), scaled by the
+    /// toss's strength.
+    public static let tossBoost = 0.05
     /// Once, a cutout's lip shoved a ship along its aim. No longer: a
     /// ride line only shows where a jump would go (`rideThrow` adds
     /// nothing). The number is kept for old call sites and tests.

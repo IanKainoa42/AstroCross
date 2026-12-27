@@ -168,6 +168,8 @@ import simd
         132: dialInFingerprint,
         // 133: a jump that comes down past its berm or on teeth crashes on the flat; rails slide and never hold; full engine on a spine bar.
         133: crashFlatFingerprint,
+        // 134: a berm face grips; a jump may land on the next berm; rails neither pin nor hurt at their end; jump boosts halved.
+        134: bermGripFingerprint,
     ]
 
     #if DEBUG
@@ -244,6 +246,11 @@ import simd
     private static let crashFlatFingerprint = "9e07c8c7775182ec"
     #else
     private static let crashFlatFingerprint = "7acbbfa47bfbaa25"
+    #endif
+    #if DEBUG
+    private static let bermGripFingerprint = "8f9bf3fd54b9b252"
+    #else
+    private static let bermGripFingerprint = "1584cb64a32d2313"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

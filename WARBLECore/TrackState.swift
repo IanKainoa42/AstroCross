@@ -769,6 +769,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var airHang = TrackTuningSnapshot.defaultJumpFloat
     /// Turn rate in the air against the ground's.
     public var airTurn = TrackTuningSnapshot.defaultAirTurn
+    /// How hard a berm's face turns travel onto the nose ("Berm face grip").
+    public var bermFaceGrip = 0.0
     /// Share of the ground's sideways bite a ship in the air is without.
     public var airSlip = 0.5
     public var paceTopSpeed = 1.6

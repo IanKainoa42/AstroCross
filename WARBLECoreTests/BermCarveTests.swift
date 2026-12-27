@@ -199,6 +199,7 @@ import simd
     @Test("Solo draws every frame forward through berms at 120 and 60 Hz, no step dropped or doubled", arguments: [120.0, 60.0])
     func soloFramesStaySmooth(fps: Double) {
         var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.bermFaceGrip = 0
         configuration.rivalCount = 3
         for id in Self.bermTracks {
             guard let track = TrackCatalog.onlineTracks.first(where: { $0.blueprint.id == id }) else {
@@ -247,6 +248,7 @@ import simd
     @Test("With the pump off a corner berm only ever moves a ship across the road, never along it, whatever the knobs", arguments: [0.0, 30.0, 60.0])
     func theBowlNeverTouchesSpeedAlongTheRoad(carve: Double) {
         var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.bermFaceGrip = 0
         configuration.bermBowlCarve = carve
         // The pump (BermPumpWidthTests) is the one thing that may move
         // speed along the road, and it is off here.
@@ -284,6 +286,7 @@ import simd
     @Test("Coasting into a corner's berm never comes out much faster along the road")
     func coastingIntoABermIsPredictable() {
         var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.bermFaceGrip = 0
         configuration.rivalCount = 0
         let radius = configuration.shipRadius
         var gains: [Double] = []
@@ -365,6 +368,7 @@ import simd
     @Test("Jump pocket rebound has teeth: build 159's full pump throws off the lip faster")
     func aPocketPumpsTheJump() {
         var half = TrackTuningSnapshot.defaults.configuration
+        half.bermFaceGrip = 0
         half.rivalCount = 0
         #expect(half.bermPocketReturn == 0.5)
         var full = half
