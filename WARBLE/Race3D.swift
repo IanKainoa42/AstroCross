@@ -262,10 +262,11 @@ final class Race3DStage {
             transform.columns.3 = SIMD4(Float(car.position.x * s), Float(car.position.y * s), Float(lift * s), 1)
             ship.node.simdTransform = transform
             // The rail is electric: it crackles under a ship on it.
-            if car.grind.active, sees(car.position), Double.random(in: 0 ..< 1) < dt * (car.grind.spine ? 14 : 2) {
-                let tangent = track.samples[i].tangent, r = configuration.shipRadius
-                let from = car.position + tangent * (r * .random(in: -1.6 ... 0)), to = from + tangent * (r * .random(in: 1.2 ... 2.6)) + track.samples[i].normal * (r * .random(in: -0.7 ... 0.7))
-                effects.flash(from: from, to: to, colour: UIColor(red: 0.45, green: 1, blue: 0.8, alpha: 1), jagged: true, thin: true, life: 0.12)
+            if car.grind.active, sees(car.position) {
+                let tangent = track.samples[i].tangent, way: Double = simd_dot(car.velocity, tangent) < 0 ? -1 : 1
+                effects.grind(under: SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z),
+                              along: SIMD3<Float>(SIMD3(tangent * way, 0)), across: SIMD3<Float>(abreast),
+                              drift: SIMD3<Float>(SIMD3(car.velocity * s, 0)), dt: dt)
             }
             ship.node.opacity = car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while

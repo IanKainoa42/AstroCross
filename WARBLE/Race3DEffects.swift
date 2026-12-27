@@ -49,7 +49,12 @@ final class Race3DEffects {
     private let light = SCNNode(), smoke = SCNNode()
     private let lightInk = SCNMaterial(), smokeInk = SCNMaterial()
 
-    private struct Spark { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, colour: SIMD3<Float>, age = 0.0, life: Double }
+    private struct Spark { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, colour: SIMD3<Float>, age = 0.0, life: Double, fall: Float = 0, drag: Float = 0 }
+    /// A soft ball of light that swells and fades: a flash, a fireball.
+    private struct Ball { var at: SIMD3<Float>, way: SIMD3<Float>, half: Float, grow: Float, colour: SIMD3<Float>, alpha: Float = 0.9, age = 0.0, life: Double }
+    private var balls: [Ball] = []
+    /// Seconds of slow motion left on the effects after a blast.
+    private var blastSlow = 0.0
     private struct Chip { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, spin: SIMD3<Float>, colour: SIMD3<Float>, age = 0.0, life: Double }
     private struct Ring { var at: SIMD3<Float>, up: SIMD3<Float>?, from: Float, to: Float, thick: Float, fill: Float, colour: SIMD3<Float>, age = 0.0, life: Double }
     private struct Streak { var path: [SIMD3<Float>], wide: Float, colour: SIMD3<Float>, age = 0.0, life: Double }
@@ -97,7 +102,7 @@ final class Race3DEffects {
     }()
 
     func clear() {
-        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; gauge = nil; plumeHeights = []
+        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; balls = []; blastSlow = 0; gauge = nil; plumeHeights = []
         surface = nil
         light.geometry = nil
         smoke.geometry = nil
@@ -145,23 +150,91 @@ final class Race3DEffects {
     }
 
     func explode(at p: SIMD2<Double>, velocity: SIMD2<Double>, colour: UIColor) {
-        let fire = UIColor(red: 1, green: 0.55, blue: 0.1, alpha: 1)
-        burst(at: p, intensity: 1, colour: colour)
-        burst(at: p, intensity: 1, colour: fire)
+        // Ian's Fireball off the crash sheet (2026-12-27). Sizes in ship
+        // radii, speeds in radii a second.
+        let look = Self.blast
+        let fire = SIMD3<Float>(1, 0.26, 0.01), hull = Race3DMesh.rgb(colour)
         let at = place(p, lift: 0.7), s = Float(Race3DStage.scale)
-        rings.append(Ring(at: at, up: nil, from: r * 1.2, to: r * 5, thick: r * 0.5, fill: 1.6, colour: Race3DMesh.rgb(UIColor(red: 1, green: 0.8, blue: 0.3, alpha: 1)), life: 0.45))
-        ring(at: p, from: 1, to: 7, colour: fire, fill: 0.1, life: 0.6)
-        guard chips.count < 140 else { return }
-        // Wreckage keeps the ship's drift, with no gravity to bring it down.
-        let drift = SIMD3(Float(velocity.x), Float(velocity.y), 0) * s
-        for _ in 0 ..< 35 {
-            let a = Float.random(in: 0 ... 2 * .pi)
-            let throwOut = SIMD3<Float>(cos(a), sin(a), Float.random(in: 0.05 ... 0.9)) * (r * Float.random(in: 8 ... 24))
-            let spin = SIMD3<Float>(Float.random(in: -9 ... 9), Float.random(in: -9 ... 9), Float.random(in: -9 ... 9))
-            chips.append(Chip(at: at, way: drift + throwOut, size: r * Float.random(in: 0.1 ... 0.32), spin: spin,
-                              colour: Race3DMesh.rgb([colour, colour, .gray, fire].randomElement()!), life: .random(in: 0.9 ... 1.8)))
+        func around() -> SIMD3<Float> { let a = Float.random(in: 0 ..< 2 * .pi); return SIMD3(cos(a), sin(a), 0) }
+        blastSlow = look.slowSeconds
+        balls.append(Ball(at: at, way: .zero, half: r * look.flash / 2, grow: r * look.flash, colour: SIMD3(1, 1, 0.9), life: look.flashTime))
+        for k in 0 ..< Int((look.ball * 2.5).rounded()) {
+            let way = around() * (r * .random(in: 0.5 ... 2.5)) + SIMD3(0, 0, r * .random(in: 0.3 ... 2.2))
+            balls.append(Ball(at: at + SIMD3(.random(in: -0.5 ... 0.5), .random(in: -0.5 ... 0.5), .random(in: 0 ... 0.8)) * r, way: way,
+                              half: r * look.ball * .random(in: 0.35 ... 0.8) / 2, grow: r * look.ball * 0.4,
+                              colour: k % 3 == 0 ? SIMD3(1, 0.7, 0.1) : SIMD3(1, 0.22, 0.004), life: look.ballTime * .random(in: 0.5 ... 1)))
         }
-        for _ in 0 ..< 8 { puff(at: p + SIMD2(.random(in: -1 ... 1), .random(in: -1 ... 1)) * radius, size: 2.2, alpha: 0.5, life: 1.4) }
+        if rings.count < 40 {
+            let up = upward(at: p), low = place(p, lift: 0.35)
+            rings.append(Ring(at: low, up: up, from: r, to: r * look.ring, thick: r * 0.5, fill: 0.07, colour: SIMD3(1, 0.6, 0.07), life: look.ringTime))
+            rings.append(Ring(at: low, up: up, from: r * 0.6, to: r * look.ring * 0.7, thick: r * 0.25, fill: 0.02, colour: fire, life: look.ringTime * 1.3))
+        }
+        // Wreckage keeps half the ship's drift, with no gravity to bring it down.
+        let drift = SIMD3(Float(velocity.x), Float(velocity.y), 0) * s * look.drift
+        for _ in 0 ..< look.chips where chips.count < 320 {
+            let throwOut = (around() + SIMD3(0, 0, .random(in: 0.05 ... 0.9))) * (r * look.chipSpeed * .random(in: 0.35 ... 1))
+            let spin = SIMD3<Float>(.random(in: -9 ... 9), .random(in: -9 ... 9), .random(in: -9 ... 9))
+            let pick = Float.random(in: 0 ..< 1)
+            let ink = pick < look.hullShare ? hull : pick < look.hullShare + (1 - look.hullShare) * 0.6 ? SIMD3<Float>(0.17, 0.17, 0.21) : fire
+            chips.append(Chip(at: at, way: drift + throwOut, size: r * look.chipSize * .random(in: 0.5 ... 1.5) / 2, spin: spin, colour: ink,
+                              life: look.chipTime * .random(in: 0.5 ... 1)))
+        }
+        for k in 0 ..< look.sparks where sparks.count < 600 {
+            let way = (around() + SIMD3(0, 0, .random(in: 0.1 ... 0.9))) * (r * look.sparkSpeed * .random(in: 0.5 ... 1.2))
+            sparks.append(Spark(at: at, way: way, size: r * 0.11, colour: k % 3 == 0 ? SIMD3(1, 1, 1) : SIMD3(0.3, 1, 0.7), life: .random(in: 0.25 ... 0.6), drag: 2))
+        }
+        for _ in 0 ..< look.smoke { puff(at: p + SIMD2(.random(in: -1.2 ... 1.2), .random(in: -1.2 ... 1.2)) * radius, size: 1.2, alpha: 0.5, life: look.smokeTime * .random(in: 0.6 ... 1)) }
+        for _ in 0 ..< look.arcs where streaks.count < 90 {
+            let to = at + around() * (r * .random(in: 2 ... 5.5)) + SIMD3(0, 0, r * .random(in: -0.2 ... 1.6))
+            bolt(from: at, to: to, kinks: 6, jag: 0.7, wide: 0.14, colour: SIMD3(0.3, 1, 0.7), life: .random(in: 0.1 ... 0.3))
+        }
+    }
+
+    /// The Fireball explosion, as dialled in on the crash sheet.
+    static let blast = (flash: Float(13), flashTime: 0.22, ball: Float(3), ballTime: 2.0, ring: Float(19.5), ringTime: 0.8,
+                        chips: 140, chipSpeed: Float(26), chipSize: Float(0.35), chipTime: 4.0, hullShare: Float(0.85), drift: Float(0.5),
+                        sparks: 140, sparkSpeed: Float(27), smoke: 5, smokeTime: 2.8, arcs: 11, shake: 0.4, slow: 0.45, slowSeconds: 0.45)
+    /// The Crackle on a rail being ground, as dialled in on the crash sheet.
+    static let crackle = (rate: 4.0, length: Float(0.4), jag: Float(0.15), kinks: 8, wide: Float(0.02), life: 0.12, up: Float(3), forks: 2,
+                          spread: Float(4), white: Float(0.6), glow: Float(0.45), drip: 6.0,
+                          colour: Race3DMesh.rgb(UIColor(hue: 270 / 360, saturation: 0.75, brightness: 0.95, alpha: 1)))
+
+    /// A jagged line of light between two scene points; sizes in ship radii.
+    @discardableResult
+    private func bolt(from: SIMD3<Float>, to: SIMD3<Float>, kinks: Int, jag: Float, wide: Float, colour: SIMD3<Float>, life: Double) -> [SIMD3<Float>] {
+        let run = to - from, count = max(1, kinks)
+        let path = (0 ... count).map { k -> SIMD3<Float> in
+            let straight = from + run * (Float(k) / Float(count))
+            if k == 0 || k == count { return straight }
+            return straight + SIMD3(.random(in: -0.5 ... 0.5), .random(in: -1 ... 1), .random(in: -0.4 ... 1)) * (r * jag)
+        }
+        streaks.append(Streak(path: path, wide: r * wide, colour: colour, life: life))
+        return path
+    }
+
+    /// A rail crackling under the ship grinding it. `ship` is the hull's
+    /// middle in the scene, `along` the rail, `across` level and square to it.
+    func grind(under ship: SIMD3<Float>, along: SIMD3<Float>, across: SIMD3<Float>, drift: SIMD3<Float>, dt: Double) {
+        let look = Self.crackle, ink = simd_mix(look.colour, SIMD3(1, 1, 1), SIMD3(repeating: look.white * 0.6)), up = SIMD3<Float>(0, 0, 1)
+        let rail = ship - up * (r * 0.1)
+        balls.append(Ball(at: rail - along * (r * 0.3), way: .zero, half: r * (3.2 * look.glow + .random(in: 0 ... 0.4)) / 2, grow: 0, colour: look.colour,
+                          alpha: 0.55 * look.glow, life: max(dt, 1.0 / 120) * 1.5))
+        if Double.random(in: 0 ..< 1) < dt * look.rate, streaks.count < 90 {
+            // Every arc climbs from the rail onto the hull.
+            let from = rail + along * (r * .random(in: -look.spread ... 0.6)) + across * (r * .random(in: -0.2 ... 0.2))
+            let to = ship + along * (r * .random(in: -1 ... 1.2)) + across * (r * .random(in: -0.8 ... 0.8)) + up * (r * .random(in: 0.35 ... 0.85))
+            let path = bolt(from: from, to: to, kinks: look.kinks, jag: look.jag, wide: look.wide, colour: ink, life: look.life)
+            for _ in 0 ..< look.forks {
+                let p = path[Int.random(in: 1 ..< path.count)]
+                let end = p + along * (r * look.length * 0.45 * .random(in: -1 ... 1)) + across * (r * .random(in: -0.8 ... 0.8)) + up * (r * look.up * .random(in: 0 ... 0.7))
+                bolt(from: p, to: end, kinks: max(2, look.kinks / 2), jag: look.jag * 0.7, wide: look.wide * 0.6, colour: ink, life: look.life * 0.8)
+            }
+        }
+        if Double.random(in: 0 ..< 1) < dt * look.drip, sparks.count < 600 {
+            let way = drift * Float.random(in: 0.2 ... 0.7) + across * (r * .random(in: -4 ... 4)) + up * (r * .random(in: 1 ... 6))
+            sparks.append(Spark(at: rail + along * (r * .random(in: -1.4 ... 0.4)), way: way, size: r * 0.08, colour: Bool.random() ? ink : SIMD3(1, 1, 1),
+                                life: .random(in: 0.25 ... 0.6), fall: 16, drag: 0.5))
+        }
     }
 
     func flash(from a: SIMD2<Double>, to b: SIMD2<Double>, colour: UIColor, jagged: Bool, thin: Bool = false, life: Double) {
@@ -224,6 +297,9 @@ final class Race3DEffects {
     /// `right` and `up` are the camera's, so flat things can face it.
     func show(_ state: TrackState, on surface: Race3DSurface, radius: Double, dt: Double, plumes: [TrackScene.EngineSmokePuff], points: Double,
               tints: [SIMD3<Float>], ships: [SIMD3<Float>], right: SIMD3<Float>, up: SIMD3<Float>, mark: (at: SIMD2<Double>, big: Bool)?) {
+        // A blast plays slowed for a moment; the race itself does not.
+        var dt = dt
+        if blastSlow > 0 { blastSlow -= dt; dt *= 1 - Self.blast.slow }
         self.surface = surface
         self.radius = radius
         cars = state.cars
@@ -255,6 +331,8 @@ final class Race3DEffects {
         for k in sparks.indices {
             sparks[k].age += dt
             sparks[k].at += sparks[k].way * step
+            sparks[k].way.z -= sparks[k].fall * r * step
+            if sparks[k].drag > 0 { sparks[k].way *= exp(-sparks[k].drag * step) }
             let s = sparks[k], left = 1 - s.age / s.life
             ribbon(s.at - s.way * 0.05, s.at, s.size * 1.6, clear(s.colour, 0), clear(s.colour, left * 1.3))
         }
@@ -300,6 +378,16 @@ final class Race3DEffects {
             }
         }
         streaks.removeAll { $0.age >= $0.life }
+        for k in balls.indices {
+            balls[k].age += dt
+            balls[k].at += balls[k].way * step
+            balls[k].way *= exp(-1.5 * step)
+            balls[k].half += balls[k].grow * step
+            let b = balls[k], left = Double(b.alpha) * (1 - b.age / b.life)
+            // Out toward the glass, clear of the road's banks.
+            hoop(b.at + toward * r * 2, right, up, 0, b.half, 1, clear(b.colour, left), clear(b.colour, 0))
+        }
+        balls.removeAll { $0.age >= $0.life }
         for k in pluses.indices {
             pluses[k].age += dt
             pluses[k].at += pluses[k].way * step

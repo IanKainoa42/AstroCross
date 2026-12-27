@@ -159,8 +159,17 @@ extension TrackEngine {
         let wasFlying = car.bermAirborne != nil
         if car.landingSeconds > 0 { car.landingSeconds = max(0, car.landingSeconds - configuration.stepDuration) }
         if var air = car.bermAirborne {
+            // How high this jump goes, from what it has now.
+            let fall = airGravity(configuration) * lipRise
+            let peak = max(0, air.height) + air.verticalSpeed * air.verticalSpeed / (2 * fall)
             let down = stepBermAirborne(&car, air: &air, track: track, configuration: configuration)
             car.bermAirborne = down ? nil : air
+            // Come down past the end of the berm and there is only flat road
+            // to land on: a square hit, which Crash Out scores as a wreck.
+            let came = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex
+            if down, peak > missedJumpHeight * configuration.shipRadius, track.berm(air.side, at: came) < bermEnd || toothed(air.side, at: came, track: track) {
+                events.append(.railStrike(car: index, position: car.position, severity: 1, angle: 1, impactSpeed: 4 * configuration.crashOutWallSpeed))
+            }
             bermCap = max(bermCap, car.speed)
         }
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
@@ -855,7 +864,8 @@ extension TrackEngine {
         // (`lipLock`). A rhythm pocket throws its ships itself.
         let railward = side.sign * placement.offset
         let pocketed = throwsAhead(side: side, index: placement.sampleIndex, track: track)
-        if car.bermAirborne == nil, !pocketed, railward >= limit - 0.02 * configuration.shipRadius, track.berm(side, at: placement.sampleIndex) >= 0.5 {
+        if car.bermAirborne == nil, !pocketed, railward >= limit - 0.02 * configuration.shipRadius, track.berm(side, at: placement.sampleIndex) >= 0.5,
+           !toothed(side, at: placement.sampleIndex, track: track) {
             let outward = -simd_dot(car.velocity, down)
             if outward > jumpFloor * jumpPace(configuration) * configuration.shipRadius {
                 let gravity = airGravity(configuration)
@@ -865,17 +875,10 @@ extension TrackEngine {
                 return true
             }
         }
-        // All the way up: the lip rail has it. The hold only ever draws a
-        // ship back to the edge, and thrust with the nose turned in beats it.
-        if let gap = lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration) {
-            let inward = simd_dot(car.velocity, down)
-            let along = simd_dot(car.velocity, placement.tangent)
-            let bend = max(0, track.curvature[placement.sampleIndex] * side.sign)
-            let want = inward + gap * lipReach * configuration.shipRadius * 12
-            let most = (0.2 * configuration.availableThrust(at: car.speed) + along * along * bend) * configuration.stepDuration
-            car.velocity -= down * min(most, max(0, want))
-            return true
-        }
+        // All the way up: the ship slides along the lip rail. Nothing holds
+        // it there (Ian 2026-12-27: "Grind should just slide you. It should
+        // never lock you in"): steer or thrust away and it comes off.
+        if lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration) != nil { return true }
         // Only the flat deck is level: still climbing the transition under a
         // Hold deck needs the face pull (Ian 2026-12-24: "can't quarter pipe").
         if onDeck, height >= 1 - 1e-6 { return true }
@@ -1283,6 +1286,19 @@ extension TrackEngine {
     /// A berm's lip stands at 55 degrees: what a flight rises for each unit it
     /// goes out over the edge.
     public static let lipRise = 1.4281
+    /// A berm thinner than this has run out: no lip, no rail, nothing to land on.
+    public static let bermEnd = 0.35
+    /// Whether that rail carries bunker teeth there: no jump leaves from
+    /// teeth, and one that comes down on them has missed its landing.
+    static func toothed(_ side: RailSide, at index: Int, track: TrackGeometry) -> Bool {
+        let along = track.samples[index].arcLength
+        for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) where span.contains(along) {
+            if case let .teeth(on, _, _) = piece.warble, on == side { return true }
+        }
+        return false
+    }
+    /// The smallest jump, in ship radii of height, that can miss its landing.
+    static let missedJumpHeight = 0.6
     /// The slowest climb over the edge that is a jump and not a landing on the
     /// lip rail, in ship radii a second at Float's pace. A third of top
     /// speed still left at the edge: a jump is meant (Ian 2026-12-26: "I'm
