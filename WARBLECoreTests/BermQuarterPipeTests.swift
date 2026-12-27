@@ -115,7 +115,7 @@ final class BermQuarterPipeTests: XCTestCase {
     }
 
     /// Burning round a corner's berm carries a ship up onto its lip rail,
-    /// which holds it; a jump takes speed up the face (Ian 2026-12-26).
+    /// which no longer holds it; a jump takes speed up the face.
     func testCornerBurnTakesTheLipRail() {
         var engine = RailFeelTests.riding(
             RailFeelTests.lab([RailFeelTests.cornerBerm]),
@@ -131,7 +131,9 @@ final class BermQuarterPipeTests: XCTestCase {
             engine.step(input: PlayerInput(tick: 0, torque: torque, thrust: true))
             locked += engine.state.player.grind.active ? 1 : 0
         }
-        XCTAssertGreaterThan(locked, 60, "on the lip rail for \(locked) ticks")
+        // It reaches the rail and is not held there (Ian 2026-12-27).
+        XCTAssertGreaterThan(locked, 3, "on the lip rail for \(locked) ticks")
+        XCTAssertLessThan(locked, 60, "on the lip rail for \(locked) ticks")
     }
 
     func testHoldDeckLaunchesOffTheRail() throws {

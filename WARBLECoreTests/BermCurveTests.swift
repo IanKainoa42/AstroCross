@@ -30,6 +30,7 @@ import simd
 
     static func configuration(_ tweak: (inout TrackConfiguration) -> Void = { _ in }) -> TrackConfiguration {
         var configuration = TrackTuningSnapshot.defaults.configuration
+        configuration.bermFaceGrip = 0
         configuration.rivalCount = 0
         tweak(&configuration)
         return configuration

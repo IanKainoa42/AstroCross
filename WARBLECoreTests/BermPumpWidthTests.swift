@@ -10,7 +10,8 @@ import simd
         for mode in GlideMode.allCases {
             var tuning = TrackTuningSnapshot.defaults
             tuning.glideMode = mode
-            let c = tuning.configuration
+            var c = tuning.configuration
+            c.bermFaceGrip = 0
             #expect(c.bermPump == tuning.bermPump)
             let low = Self.descend(from: 0.45, lateral: 0.25, configuration: c)
             let high = Self.descend(from: 0.95, lateral: 0.25, configuration: c)
@@ -25,6 +26,7 @@ import simd
         let i = track.sampleIndex(atArcLength: (span.lowerBound + span.upperBound) / 2)
         let sample = track.samples[i]
         var c = TrackTuningSnapshot.defaults.configuration
+        c.bermFaceGrip = 0
         c.bermHold = 0.5
         c.bermSquish = 0.8
         let face = try #require(TrackEngine.bowlProfile(side: .right, index: i, track: track, configuration: c))
@@ -51,6 +53,7 @@ import simd
 
     static func config(_ tweak: (inout TrackConfiguration) -> Void = { _ in }) -> TrackConfiguration {
         var c = TrackTuningSnapshot.defaults.configuration
+        c.bermFaceGrip = 0
         c.rivalCount = 0
         c.bermBowlCarve = 0
         c.bermSquish = 0
@@ -142,6 +145,7 @@ import simd
     func pumpedCoastsGainALittle() {
         func coast(_ pump: Double) -> (max: Double, mean: Double) {
             var configuration = TrackTuningSnapshot.defaults.configuration
+            configuration.bermFaceGrip = 0
             configuration.rivalCount = 0
             configuration.bermPump = pump
             let radius = configuration.shipRadius

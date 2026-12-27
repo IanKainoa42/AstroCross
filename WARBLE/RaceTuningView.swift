@@ -25,6 +25,10 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                      detail: "How fast you turn in the air against the ground. Online flies 120%.")
             .accessibilityIdentifier("air-turn-slider")
+        TuningSlider(title: "Berm face grip", value: $tuning.bermFaceGrip, range: TrackTuningSnapshot.bermFaceGripRange, step: 0.5,
+                     readout: { $0.formatted(.number.precision(.fractionLength(1))) },
+                     detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 3.")
+            .accessibilityIdentifier("berm-face-grip-slider")
     }
 
     private var thrustControls: some View {
