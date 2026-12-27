@@ -14,7 +14,7 @@ public enum TrackGrind {
     static let spineCeiling = 1.08, lipCeiling = 1.08
     /// What is left of the engine on a spine's bar: enough to feather the
     /// slide, not to drive straight across it.
-    static let spineThrust = 0.35
+    static let spineThrust = 1.0
     /// Riding a rail off its end (Ian 2026-12-26: "it should hurt"): the hull
     /// it costs and the share of speed kept. No stun: a stunned ship wrecks
     /// on a lighter touch, and bots rode off rail ends into wrecks.

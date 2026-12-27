@@ -236,7 +236,8 @@ extension TrackScene {
             case let .carWrecked(car, position, velocity, _):
                 explode(at: point(position), velocity: point(velocity), colour: ShipPalette.sk(car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
-                if car == 0, shakeEnabled { shake = max(shake, 5) }
+                // Twice what it was: 0.4 on the crash sheet against 0.2.
+                if car == 0, shakeEnabled { shake = max(shake, 10) }
             case let .impact(car, share) where car == 0:
                 showImpact(share: share)
             case let .countered(car, _, zap, from, to):

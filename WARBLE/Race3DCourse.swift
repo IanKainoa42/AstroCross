@@ -96,6 +96,9 @@ final class Race3DCourse: @unchecked Sendable {
     /// Whatever can be ground: a berm's lip rail and a spine's bar (Ian
     /// 2026-12-26: "make the rails that mint green"). hsl 155, 65%, 50%.
     static let grind = SIMD3<Float>(0.021, 0.648, 0.332)
+    /// The warning on a lip rail's last stretch, off the crash sheet: how
+    /// strong, and how many ship radii long.
+    static let warning = (glow: 0.8, length: 4.0)
     static let spanSize = 96
     /// The ground's dot grid lies this far under the lowest road, in scene units.
     static let groundDrop: Float = 20
@@ -636,6 +639,7 @@ final class Race3DCourse: @unchecked Sendable {
     /// level with the race floor.
     private func layDecks() {
         let plate = SIMD3<Float>(0.09, 0.1, 0.14), steps = 8
+        let warnSamples = max(1, Int(Self.warning.length * radius / (track.totalLength / Double(track.samples.count))))
         for side in RailSide.allCases {
             for index in spans.indices {
                 for i in spans[index].range {
@@ -652,8 +656,14 @@ final class Race3DCourse: @unchecked Sendable {
                             let grown = surface.grown(side, m)
                             return spot(m, rail(m) - way * size.width * radius * share * grown, lift: lift * grown)
                         }
-                        face(&solids[index], i, bar(i, 1, 0), bar(n, 1, 0), bar(n, 0.94, 0.05 + size.height), bar(i, 0.94, 0.05 + size.height), Self.grind)
-                        face(&solids[index], i, bar(i, 0.94, 0.05 + size.height), bar(n, 0.94, 0.05 + size.height), bar(n, 0, 0.05 + size.height), bar(i, 0, 0.05 + size.height), Self.grind * 1.2)
+                        // The last stretch before the berm runs out glows a
+                        // warning: a jump that comes down past it crashes.
+                        var ahead = 0
+                        while ahead < warnSamples, surface.lip(side, wrap(i + ahead + 1)) != nil { ahead += 1 }
+                        let warn = Float(Self.warning.glow * (1 - Race3DSurface.smoothstep(0.2, 1, Double(ahead) / Double(warnSamples))))
+                        let ink = simd_mix(Self.grind, SIMD3<Float>(1.6, 0.25, 0.05), SIMD3(repeating: warn))
+                        face(&solids[index], i, bar(i, 1, 0), bar(n, 1, 0), bar(n, 0.94, 0.05 + size.height), bar(i, 0.94, 0.05 + size.height), ink)
+                        face(&solids[index], i, bar(i, 0.94, 0.05 + size.height), bar(n, 0.94, 0.05 + size.height), bar(n, 0, 0.05 + size.height), bar(i, 0, 0.05 + size.height), ink * 1.2)
                     }
                     guard min(a.deck, b.deck) > radius * 0.2 else { continue }
                     for k in 0 ..< steps {
