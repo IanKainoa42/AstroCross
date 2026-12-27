@@ -902,7 +902,9 @@ final class Race3DCourse: @unchecked Sendable {
                     let gap = to - SIMD2(0, down)
                     guard abs(simd_dot(gap, sample.tangent)) < radius * 3 else { return false }
                     let offset = simd_dot(gap, sample.normal)
-                    return offset < surface.left[i] + radius * 2 && offset > -surface.right[i] - radius * 2
+                    // Wide of the deck by a good lead, so it is glass before the ship is
+                    // under it (Ian 2026-12-27: "for a split second I can't see").
+                    return offset < surface.left[i] + radius * 10 && offset > -surface.right[i] - radius * 10
                 }
                 // Past the far end of the line, or up the screen: not in the way.
                 guard to.y > -radius * 12, to.y < far + radius * 12 else { continue }

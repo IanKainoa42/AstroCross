@@ -1293,9 +1293,10 @@ extension TrackEngine {
         }
     }
 
-    /// A berm's lip stands at 55 degrees: what a flight rises for each unit it
+    /// A berm's lip stands at 45 degrees (55 until sim 135, Ian 2026-12-27:
+    /// "lower the berm angle 10 degrees"): what a flight rises for each unit it
     /// goes out over the edge.
-    public static let lipRise = 1.4281
+    public static let lipRise = 1.0
     /// A berm thinner than this has run out: no lip, no rail, nothing to land on.
     public static let bermEnd = 0.35
     /// Whether a flight coming down there has a berm to land on: one under

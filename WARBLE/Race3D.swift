@@ -389,7 +389,7 @@ final class Race3DStage {
         for (index, span) in course.spans.enumerated() {
             let goal: CGFloat = over.contains(index) ? 0.28 : 1
             let now = span.node.opacity
-            if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * 0.2 }
+            if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal < now ? 0.4 : 0.2) }
         }
         // Behind their own berm the pilot's ship shows through as a shape.
         let own = min(max(0, pilot.sampleIndex), count - 1)
