@@ -35,6 +35,15 @@ extension TrackEngine {
         return (impacts, nil)
     }
 
+    /// A bare edge: nothing stands on it, so with the bumpers off a ship can
+    /// go over. Berms, teeth, jumps, ride-line cutouts, hairpins and bridge
+    /// decks keep their walls.
+    public static func edgeIsOpen(_ side: RailSide, at index: Int, jump: TrackGeometry.JumpZone? = nil, track: TrackGeometry) -> Bool {
+        guard track.berm(side, at: index) < 0.02, (jump ?? track.jumpZone(side, at: index)) == .clear else { return false }
+        guard (side == .left ? track.toothLeft : track.toothRight)[index] == 0, !track.inHairpin[index] else { return false }
+        return track.height[index] == 0
+    }
+
     /// The ship as a wreck leaves it: stopped dead, nothing lit.
     static func wrecked(_ ship: CarState) -> CarState {
         var car = ship
@@ -52,6 +61,11 @@ extension TrackEngine {
     /// The pilot's race is over with it.
     mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
         let crashVelocity = state.cars[index].velocity
+        if !state.cars[index].wrecked, let touch = lastTouch[index], !state.cars[touch.by].wrecked,
+           Double(Int(state.tick) - touch.tick) * configuration.stepDuration <= Self.killSeconds {
+            if kills.count < state.cars.count { kills += Array(repeating: 0, count: state.cars.count - kills.count) }
+            kills[touch.by] += 1
+        }
         state.cars[index] = Self.wrecked(state.cars[index])
         state.ropes.removeAll { rope in
             if rope.owner == index { return true }
@@ -84,7 +98,10 @@ extension TrackEngine {
             elapsed: state.elapsed,
             // Bots only bounce off teeth: they do not plan round them, and
             // a bite that wrecked them emptied the field on Warpular.
-            teeth: index < humanSeats
+            teeth: index < humanSeats,
+            // A bot keeps its bumpers until somebody has just touched it:
+            // bots scrape rails all lap and would empty the field alone.
+            edges: index < humanSeats || lastTouch[index].map { Double(Int(state.tick) - $0.tick) * configuration.stepDuration <= Self.killSeconds } ?? false
         )
         if index == 0 { lastTakeoff = settled.takeoff }
         events += settled.events
@@ -98,6 +115,10 @@ extension TrackEngine {
             }
         }
         state.cars[index] = settled.car
+        if settled.fell {
+            wreck(index, at: settled.car.position, events: &events)
+            return
+        }
         scoreRailHits(of: index, in: settled.events, events: &events)
     }
 
@@ -130,6 +151,8 @@ extension TrackEngine {
         var wear: RutWear?
         /// Took the flag this tick: the host seats it in the finish order.
         var finished = false
+        /// Went over an open edge (`TrackConfiguration.openEdges`): out.
+        var fell = false
         /// The field after this ship's contacts, when `stepShip` was asked
         /// to predict them; empty otherwise.
         var field: [CarState] = []
@@ -148,11 +171,13 @@ extension TrackEngine {
         phase: RacePhase,
         lapsToWin: Int,
         elapsed: Double,
-        teeth: Bool = true
+        teeth: Bool = true,
+        edges: Bool = true
     ) -> SettledShip {
         var car = ship
         var events: [TrackEvent] = []
         var finished = false
+        var fell = false
         // Since sim 98 a rail contact never adds speed by itself (the old cap
         // sat a fifth over terminal speed, far under race speed, so it did
         // just that and cancelled Berm drive too); Berm drive and Rut drive
@@ -206,7 +231,15 @@ extension TrackEngine {
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
             softLanding(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
-        if abs(placement.offset) > limit {
+        // Edge bumpers off (Ian 2026-12-28): a bare edge -- no berm, teeth,
+        // jump or hairpin wall -- holds nothing back. A ship slides over it
+        // and is out once its whole hull is past.
+        let openEdge = edges && configuration.openEdges && phase == .racing && car.lapProgress >= 0
+            && Self.edgeIsOpen(side, at: placement.sampleIndex, jump: jump, track: track)
+        if openEdge, abs(placement.offset) > limit {
+            car.railContact = false
+            if abs(placement.offset) > width + configuration.shipRadius { fell = true }
+        } else if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
             car.position = placement.closest + placement.normal * (side.sign * limit)
@@ -514,7 +547,7 @@ extension TrackEngine {
             car.velocity *= bermCap / car.speed
         }
         selfRepair(&car, configuration: configuration)
-        return SettledShip(car: car, events: events, takeoff: takeoff, finished: finished)
+        return SettledShip(car: car, events: events, takeoff: takeoff, finished: finished, fell: fell)
     }
 
     /// A hull that has gone `selfRepairDelay` seconds without a scratch
@@ -1021,6 +1054,10 @@ extension TrackEngine {
     /// The speed it adds, as a share of full-burn top speed a second, and how
     /// far past that top speed it may carry a ship.
     static let rutSpeed = 0.65, rutCeiling = 1.08
+    /// A clean slide (nose where the cut wants it) may carry this far past top speed.
+    static let rutCleanCeiling = 1.18
+    /// How far the nose may sit off the cut's own lean before it pops out (radians).
+    static let rutLoose = 0.5
 
     /// The inside (cyan) berm: a thin cut in the road that takes the ship by
     /// the nose and lets the tail slide out (Ian 2026-12-26: "when it grabs
@@ -1051,7 +1088,10 @@ extension TrackEngine {
         // The road is a curve: read the nose's place abreast of the ship.
         let across = placement.offset + simd_dot(nose, placement.normal) * rutGrab * radius - lane.offset
         if caught {
-            guard abs(lean - slide) < 0.75, abs(across) < 3 * radius else { return }
+            // Easy to leave (Ian 2026-12-28: "the ruts grab too hard"): a nose
+            // well off the line, or travel going across it, pops the ship out.
+            guard abs(lean - slide) < rutLoose, abs(across) < 2 * radius,
+                  abs(simd_dot(car.velocity, placement.normal) - simd_dot(line, placement.normal) * car.speed) < 0.3 * car.speed else { return }
         } else {
             let step = simd_dot(car.velocity, placement.normal) * dt
             let crossed = across * (across - step) <= 0
@@ -1068,11 +1108,19 @@ extension TrackEngine {
         }
         let held = SIMD2(cos(car.heading), sin(car.heading))
         let off = placement.offset + simd_dot(held, placement.normal) * rutGrab * radius - lane.offset
-        car.position -= placement.normal * (off * min(1, 40 * dt))
+        car.position -= placement.normal * (off * min(1, 18 * dt))
         // Everything it had goes along the cut, and a little more.
-        let speed = car.speed, cap = raceTop(configuration) * rutCeiling
-        let gain = 1.1 * rutSpeed * raceTop(configuration) * max(0, configuration.insideBermDrive) / 0.22 * dt
-        car.velocity = line * max(speed, min(cap, speed + gain))
+        // The cleaner the slide (nose where the cut wants it), the more it
+        // pays: a sloppy ride gets the old lift, a clean one the full boost.
+        let clean = max(0, 1 - abs(lean - slide) / rutLoose)
+        let speed = car.speed, cap = raceTop(configuration) * (rutCeiling + (rutCleanCeiling - rutCeiling) * clean)
+        let gain = 1.1 * rutSpeed * (0.6 + clean) * raceTop(configuration) * max(0, configuration.insideBermDrive) / 0.22 * dt
+        // Travel is eased onto the cut, not snapped: momentum across it is
+        // what pops a ship out.
+        let aimed = line * speed
+        let eased = car.velocity + (aimed - car.velocity) * min(1, 12 * dt)
+        let going = simd_length(eased)
+        car.velocity = going > 1e-9 ? eased / going * max(speed, min(cap, speed + gain)) : aimed
     }
 
     /// A ship moving into a rail. How square it hits decides everything: a
@@ -1441,6 +1489,8 @@ extension TrackEngine {
     /// `spineHang` radii past the edge before it drops.
     static let spineHang = 0.55
     static let spinePush = 0.7
+    /// How much of the speed into a spine's bar comes back off it.
+    static let spineBounce = 0.3
     static func spine(_ car: inout CarState, placement: TrackGeometry.Placement, track: TrackGeometry, configuration: TrackConfiguration) -> Bool {
         let index = placement.sampleIndex
         guard !car.wrecked, track.spineFace.indices.contains(index), track.spineFace[index] > 0.01 else { return false }
@@ -1454,7 +1504,14 @@ extension TrackEngine {
             car.grind.tilt = max(-1, min(1, gap / max(top, 1e-9))) * 0.6
             return true
         }
-        guard lateral > top else { return false }
+        // The bar is a wall from the side (Ian 2026-12-28: "you shouldn't be
+        // able to drive over the centre spine"): the only way on is along
+        // it, from an end. A ship that comes off it is put on a slope.
+        if face > 0.5, lateral < top + configuration.shipRadius * 0.5 {
+            let inward = -side * simd_dot(car.velocity, placement.normal)
+            if inward > 0 { car.velocity += placement.normal * (side * inward * (1 + spineBounce)) }
+            car.position += placement.normal * (side * (top + configuration.shipRadius * 0.5 - lateral))
+        }
         let steep = min(1, 0.35 + (reach - lateral) / max(reach - top, 1e-9))
         let push = spinePush * 14 * configuration.shipRadius * jumpPace(configuration) * face * steep
         car.velocity += placement.normal * (side * push * configuration.stepDuration)

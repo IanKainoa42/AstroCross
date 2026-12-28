@@ -30,7 +30,8 @@ import simd
         // 2026-12-28 (sim 139): Floopfinity scaled up 1.35x
         // (wider road, bigger corners). Was floopfinity 36.58/15.
         ("itzakadoozie", 65.5, 12, false),
-        ("wigglywoo", 29.24, 9, false),
+        // 2026-12-28 (sim 140): lip rails charge slower and ruts hold looser. Was 29.24.
+        ("wigglywoo", 31.28, 9, false),
         ("floopfinity", 44.58, 0, false),
     ]
 

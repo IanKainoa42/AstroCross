@@ -12,6 +12,18 @@ public struct TrackEngine: Sendable {
     var triggers: [Trigger] = []
     private var botDrivers: [BotDriver] = []
     var humanSeats = 1
+    /// Host only: ships each car has put out this race (`credit`), and who
+    /// last bumped, shot or slung each car, at which tick. A point each in
+    /// the series (`GrandPrix.record(_:cars:kills:)`). Never on the wire.
+    public internal(set) var kills: [Int] = []
+    var lastTouch: [Int: (by: Int, tick: Int)] = [:]
+    /// How long after a touch a wreck is still that ship's doing.
+    static let killSeconds = 3.0
+
+    mutating func touch(_ victim: Int, by car: Int) {
+        guard victim != car else { return }
+        lastTouch[victim] = (car, Int(state.tick))
+    }
     /// Host only: real seconds of network lag per human seat, so the shared
     /// clock reads each guest's road where the guest's screen has them
     /// (`timeScaleTarget`). Empty is no lag; never part of the snapshot.

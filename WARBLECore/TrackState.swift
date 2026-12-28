@@ -29,6 +29,10 @@ public struct CarState: Equatable, Sendable {
     /// copy restarts at zero on every snapshot and the host's repairs ride
     /// the damage it does send.
     public var calmSeconds = 0.0
+    /// Thrust pressure, 0...1: builds while the engine is off and is spent
+    /// as extra push on the next burn (`TrackConfiguration.thrustPressure`).
+    /// Not on the wire; solo only.
+    public var pressure = 0.0
     /// `damage` as the last tick left it, so the next tick can tell a hit
     /// from a repair.
     public var damageSeen = 0.0
@@ -674,6 +678,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// the same speed (0: teeth are plain rail, and notch the berm facing
     /// them, as before sim 138).
     public var toothBite = 0.0
+    /// Edge bumpers off: a bare edge lets a ship go over, and it is out
+    /// (`TrackEngine.edgeIsOpen`). Off in a bare configuration and online.
+    public var openEdges = false
+    /// Thrust pressure (Ian 2026-12-28: "a very, very tiny amount that you
+    /// can store up"): the extra share of thrust a full charge gives. A
+    /// charge takes `pressureFillSeconds` off the gas and lasts
+    /// `pressureSpendSeconds` on it. 0 is off (bare configuration, online).
+    public var thrustPressure = 0.0
+    public static let pressureFillSeconds = 1.0, pressureSpendSeconds = 0.5
     public var bendPerHit = 0.03
     /// Arc length a dent spreads over either side of the strike. 0.12 (two
     /// and a half hulls) read as sharp little nicks; a dent is now a wider,

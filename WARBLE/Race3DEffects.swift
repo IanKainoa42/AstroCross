@@ -82,7 +82,7 @@ final class Race3DEffects {
     /// Crystals in the road (Ian 2026-12-27: "crystals or minerals embedded
     /// and they lit up in response to the neon"): dark until a ship's light
     /// is on them. `reach` and `pool` are in ship radii.
-    static let crystal = (reach: 9.0, size: 0.13, most: 3, glow: 1.5, pool: 4.5, poolGlow: 0.2)
+    static let crystal = (reach: 12.0, size: 0.05, most: 4, glow: 2.6, pool: 7.0, poolGlow: 0.3)
     /// A sample's crystals: where across the road (-1...1) and how each twinkles.
     private static func crystals(_ i: Int) -> [(across: Double, phase: Double, hue: Float)] {
         var seed = UInt64(truncatingIfNeeded: i) &* 0x9E3779B97F4A7C15 &+ 0xD1B54A32D192ED03

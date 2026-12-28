@@ -180,6 +180,8 @@ import simd
         138: toothBiteFingerprint,
         // 139: Claw, Wetzel, Floopfinity, Bozo, Omega and Serpent scaled up (wider road, bigger corners).
         139: widerTracksFingerprint,
+        // 140: edge bumpers toggle and kill points; a spine bar is a wall from the side; ruts looser with a clean-slide boost; lip rail charges slower to 10%, spine to 16%; thrust pressure (solo).
+        140: openEdgesFingerprint,
     ]
 
     #if DEBUG
@@ -286,6 +288,11 @@ import simd
     private static let widerTracksFingerprint = "c70a055af7be7d8d"
     #else
     private static let widerTracksFingerprint = "f7f5fe418223e5ec"
+    #endif
+    #if DEBUG
+    private static let openEdgesFingerprint = "eca162eac23dc6c7"
+    #else
+    private static let openEdgesFingerprint = "e8e3f9aca872728f"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

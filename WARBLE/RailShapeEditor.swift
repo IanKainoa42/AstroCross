@@ -106,6 +106,8 @@ struct RailShapeEditor: View {
     var tint: Color = .cyan
 
     @State var zoom: CGFloat = 1
+    /// The 3D look at the track being drawn, over the flat map.
+    @State var show3D = UserDefaults.standard.bool(forKey: "builder3D")
     @State var pan: CGSize = .zero
     @State var pinchStart: (zoom: CGFloat, pan: CGSize, anchor: CGPoint)?
     @State var panStart: CGSize = .zero
@@ -250,10 +252,31 @@ struct RailShapeEditor: View {
                     onScroll: { phase, move in scrolled(phase, move) },
                     onHover: { point in hoverChanged(point, view) }
                 )
-                zoomControls
-                    .padding(.trailing, 10)
-                    // Below the builder's tool chips, which sit over the map's top.
-                    .padding(.top, 52)
+                if show3D {
+                    Track3DPreview(blueprint: blueprint, configuration: configuration)
+                        .transition(.opacity)
+                }
+                if !show3D {
+                    zoomControls
+                        .padding(.trailing, 10)
+                        // Below the builder's tool chips, which sit over the map's top.
+                        .padding(.top, 52)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { show3D.toggle() }
+                } label: {
+                    Label(show3D ? "Map" : "3D", systemImage: show3D ? "map" : "cube")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Capsule().fill(show3D ? Color.cyan.opacity(0.85) : Color.black.opacity(0.7)))
+                        .foregroundStyle(show3D ? .black : .white)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(12)
+                .accessibilityIdentifier("builder-3d-toggle")
             }
             .overlay(alignment: panelAlignment(view)) {
                 toolPanel(view)

@@ -52,6 +52,7 @@ extension TrackEngine {
                     events.append(.ropeSnapped(car: rope.owner, target: rope.target))
                     events.append(.countered(car: index, holder: rope.owner, zap: zap,
                                              from: state.cars[index].position, to: state.cars[rope.owner].position))
+                    touch(rope.owner, by: index)
                     if zap { flood(rope.owner) } else { whip(rope.owner, cutBy: index) }
                     // The holder's beam goes dark for a refire, or a pad
                     // still held would sweep the same ship straight back up.
@@ -76,6 +77,7 @@ extension TrackEngine {
                 let caught = Self.beamCatch(cast, walls: walls)
                 if let target = caught {
                     state.ropes.append(Rope(owner: index, target: target, ticksLeft: Self.ropeTicks(configuration, target: target)))
+                    if case let .car(caught) = target { touch(caught, by: index) }
                     if case .wall = target { triggers[index].wallSpent = true }
                 }
                 if fresh || caught != nil {
@@ -543,6 +545,7 @@ extension TrackEngine {
                 state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds)
                 state.cars[index].boltTumbleSeconds = max(state.cars[index].boltTumbleSeconds, configuration.boltTumbleSeconds)
                 state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltTumbleSeconds)
+                touch(index, by: bolt.owner)
                 events.append(.boltHit(car: bolt.owner, target: index, position: bolt.position))
                 // Flying nose-first into it, a bolt is a wall at closing speed.
                 if speed > 1e-9, Self.crashOutLive(configuration, phase: state.phase), car.finishSeconds == nil {

@@ -205,6 +205,10 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var bermFaceGrip: Double?
     /// Which bumping sample (`BumpStyle`); nil is stock and stays off the wire.
     public var bumpStyle: Int?
+    /// Edge bumpers off (`TrackConfiguration.openEdges`); nil is on and stays off the wire.
+    public var openEdges: Bool?
+    /// Thrust pressure (`TrackConfiguration.thrustPressure`); nil is off and stays off the wire.
+    public var thrustPressure: Double?
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -283,7 +287,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         jumpFloat: Double? = nil,
         airTurn: Double? = nil,
         bermFaceGrip: Double? = nil,
-        bumpStyle: Int? = nil
+        bumpStyle: Int? = nil,
+        openEdges: Bool? = nil,
+        thrustPressure: Double? = nil
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -356,12 +362,16 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.airTurn = airTurn
         self.bermFaceGrip = bermFaceGrip
         self.bumpStyle = bumpStyle
+        self.openEdges = openEdges
+        self.thrustPressure = thrustPressure
     }
 
     /// Ian 2026-12-26: a jump "should float like someone snowboard racing",
     /// turning "a little looser than on the ground".
     public static let defaultJumpFloat = 1.4
     public static let jumpFloatRange: ClosedRange<Double> = 1 ... 3
+    public static let thrustPressureRange: ClosedRange<Double> = 0 ... 0.4
+    public static let defaultThrustPressure = 0.1
     public static let defaultAirTurn = 1.2
     public static let airTurnRange: ClosedRange<Double> = 0.5 ... 2
     /// Ian 2026-12-27: a berm's face has "a little more friction than the
@@ -578,6 +588,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
         BumpStyle(rawValue: bumpStyle ?? 0)?.apply(to: &configuration)
+        configuration.openEdges = openEdges ?? false
+        configuration.thrustPressure = Self.clamped(thrustPressure ?? 0, to: Self.thrustPressureRange, fallback: 0)
         configuration.toothBite = 1.5
         configuration.bermFaceGrip = Self.clamped(bermFaceGrip ?? Self.defaultBermFaceGrip, to: Self.bermFaceGripRange, fallback: Self.defaultBermFaceGrip)
         glideMode?.apply(
@@ -648,6 +660,9 @@ public final class TrackTuningStore {
     public var airTurn: Double { didSet { defaults.set(airTurn, forKey: Keys.airTurn) } }
     public var bermFaceGrip: Double { didSet { defaults.set(bermFaceGrip, forKey: Keys.bermFaceGrip) } }
     public var bumpStyle: BumpStyle { didSet { defaults.set(bumpStyle.rawValue, forKey: Keys.bumpStyle) } }
+    /// Bumpers on every bare edge. Off, a ship can go over and is out.
+    public var edgeBumpers: Bool { didSet { defaults.set(edgeBumpers, forKey: Keys.edgeBumpers) } }
+    public var thrustPressure: Double { didSet { defaults.set(thrustPressure, forKey: Keys.thrustPressure) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
@@ -725,6 +740,8 @@ public final class TrackTuningStore {
         static let airTurn = "warble.airTurn1"
         static let bermFaceGrip = "warble.bermFaceGrip2"
         static let bumpStyle = "warble.bumpStyle1"
+        static let edgeBumpers = "warble.edgeBumpers1"
+        static let thrustPressure = "warble.thrustPressure1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
@@ -812,6 +829,8 @@ public final class TrackTuningStore {
         airTurn = TrackTuningSnapshot.clamped(read(Keys.airTurn, TrackTuningSnapshot.defaultAirTurn), to: TrackTuningSnapshot.airTurnRange, fallback: TrackTuningSnapshot.defaultAirTurn)
         bermFaceGrip = TrackTuningSnapshot.clamped(read(Keys.bermFaceGrip, TrackTuningSnapshot.defaultBermFaceGrip), to: TrackTuningSnapshot.bermFaceGripRange, fallback: TrackTuningSnapshot.defaultBermFaceGrip)
         bumpStyle = BumpStyle(rawValue: defaults.integer(forKey: Keys.bumpStyle)) ?? .stock
+        edgeBumpers = defaults.object(forKey: Keys.edgeBumpers) as? Bool ?? true
+        thrustPressure = TrackTuningSnapshot.clamped(read(Keys.thrustPressure, TrackTuningSnapshot.defaultThrustPressure), to: TrackTuningSnapshot.thrustPressureRange, fallback: TrackTuningSnapshot.defaultThrustPressure)
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
@@ -945,7 +964,9 @@ public final class TrackTuningStore {
             jumpFloat: jumpFloat == TrackTuningSnapshot.defaultJumpFloat ? nil : jumpFloat,
             airTurn: airTurn == TrackTuningSnapshot.defaultAirTurn ? nil : airTurn,
             bermFaceGrip: bermFaceGrip == TrackTuningSnapshot.defaultBermFaceGrip ? nil : bermFaceGrip,
-            bumpStyle: bumpStyle == .stock ? nil : bumpStyle.rawValue
+            bumpStyle: bumpStyle == .stock ? nil : bumpStyle.rawValue,
+            openEdges: edgeBumpers ? nil : true,
+            thrustPressure: thrustPressure > 0 ? thrustPressure : nil
         )
     }
 
@@ -962,6 +983,8 @@ public final class TrackTuningStore {
         airTurn = TrackTuningSnapshot.defaultAirTurn
         bermFaceGrip = TrackTuningSnapshot.defaultBermFaceGrip
         bumpStyle = .stock
+        edgeBumpers = true
+        thrustPressure = TrackTuningSnapshot.defaultThrustPressure
         glideStart = GlideMode.stockStart
         glideBuildup = 1
         terminalSpeed = fallback.terminalSpeed
