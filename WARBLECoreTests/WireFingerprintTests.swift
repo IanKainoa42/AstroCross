@@ -176,6 +176,8 @@ import simd
         136: aimLaserFingerprint,
         // 137: bumping samples (shipBrace, shipLeanBounce; stock is 0 and flies as before).
         137: bumpStyleFingerprint,
+        // 138: teeth hit square and unpadded, no longer notch the berm facing them; grid 10% tighter.
+        138: toothBiteFingerprint,
     ]
 
     #if DEBUG
@@ -272,6 +274,11 @@ import simd
     private static let bumpStyleFingerprint = "6fc424a4b352c31e"
     #else
     private static let bumpStyleFingerprint = "80c46715b90e3815"
+    #endif
+    #if DEBUG
+    private static let toothBiteFingerprint = "4b7a409fb3b743fe"
+    #else
+    private static let toothBiteFingerprint = "18f2d658bfc798da"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

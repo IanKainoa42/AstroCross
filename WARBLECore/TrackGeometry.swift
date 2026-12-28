@@ -84,6 +84,11 @@ public struct TrackGeometry: Equatable, Sendable {
     /// is scaled by it, so a flared berm grows out of the rail.
     public let bermFormLeft: [Double]
     public let bermFormRight: [Double]
+    /// How far bunker teeth push each rail in at each sample (0 off teeth).
+    /// A berm across the road is laid as if they were not there (Ian
+    /// 2026-12-27: teeth notched the berm facing them).
+    public let toothLeft: [Double]
+    public let toothRight: [Double]
     /// Builder-set flat top deck (the Hold slider's share, 0...1.5) on
     /// painted berms, per sample; 0 or below where there is no deck.
     public let bermDeckLeft: [Double]
@@ -531,6 +536,8 @@ public struct TrackGeometry: Equatable, Sendable {
         var bermBowlRight = bermHoldLeft
         var bermFormLeft = Array(repeating: 1.0, count: count)
         var bermFormRight = bermFormLeft
+        var toothLeft = Array(repeating: 0.0, count: count)
+        var toothRight = toothLeft
         var bermDeckLeft = bermLeft
         var bermDeckRight = bermLeft
         var insideThickness = bermFormLeft
@@ -568,6 +575,7 @@ public struct TrackGeometry: Equatable, Sendable {
                     // Read as a painted stretch, below.
                 } else {
                     (inLeft, inRight) = Self.kick(warble, style: pieces[slot].toothStyle, at: s - bounds.start, along: bounds.end - bounds.start)
+                    if case .teeth = warble { toothLeft[index] = inLeft; toothRight[index] = inRight }
                 }
             }
             let shapedLeft = pulled[RailSide.left.rawValue][index]
@@ -890,6 +898,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermBowlRight = bermBowlRight
         self.bermFormLeft = bermFormLeft
         self.bermFormRight = bermFormRight
+        self.toothLeft = toothLeft
+        self.toothRight = toothRight
         self.bermDeckLeft = bermDeckLeft
         self.bermDeckRight = bermDeckRight
         self.bermBank = bermBank
@@ -1405,12 +1415,14 @@ public struct TrackGeometry: Equatable, Sendable {
     public static let gridColumns = 4
     /// Track units from the start line back to pole. Was 0.16 (Ian,
     /// 2026-12-20: "We should start way further back").
-    public static let gridSetback = 0.6
+    /// 0.54 since b207 (Ian 2026-12-27: the race is slower, "bring in that
+    /// starting lineup about 10%"); the gap likewise, from 0.55.
+    public static let gridSetback = 0.54
     /// Track units from one ship on the grid to the next one behind it, at
     /// the front. The old grid put a ship every 0.25 (a quarter of its 1.0
     /// row); this is 2.2 times that, so the field starts strung out
     /// instead of crammed.
-    public static let gridGap = 0.55
+    public static let gridGap = 0.495
     /// How much longer each gap is than the one in front of it, as a share
     /// of `gridGap`: the gaps open up toward the back, where the last
     /// race's winner starts, from 2.2x the old gap at the front to 3x

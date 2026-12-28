@@ -19,6 +19,15 @@ struct Race3DGlow {
         corners.append(Corner(at: d, colour: far, u: 0, v: 1))
     }
 
+    /// One colour a corner.
+    mutating func quad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>,
+                       _ ca: SIMD4<Float>, _ cb: SIMD4<Float>, _ cc: SIMD4<Float>, _ cd: SIMD4<Float>) {
+        corners.append(Corner(at: a, colour: ca, u: 0, v: 0))
+        corners.append(Corner(at: b, colour: cb, u: 1, v: 0))
+        corners.append(Corner(at: c, colour: cc, u: 1, v: 1))
+        corners.append(Corner(at: d, colour: cd, u: 0, v: 1))
+    }
+
     func geometry(_ material: SCNMaterial) -> SCNGeometry? {
         guard !corners.isEmpty else { return nil }
         let data = corners.withUnsafeBytes { Data($0) }, count = corners.count, stride = MemoryLayout<Corner>.stride
@@ -350,8 +359,25 @@ final class Race3DEffects {
             let tint = tints.indices.contains(index) ? tints[index] : SIMD3<Float>(repeating: 1)
             let home = min(max(0, car.sampleIndex), count - 1)
             let ground = SIMD3(Float(car.position.x * s), Float(car.position.y * s),
-                               Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.07 * radius) * s))
-            hoop(ground, SIMD3(1, 0, 0), SIMD3(0, 1, 0), 0, Float(look.pool) * r, 1, clear(tint, look.poolGlow), clear(tint, 0))
+                               Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.12 * radius) * s))
+            // The pool lies on the road, bank and all: laid flat it cut into
+            // every slope and showed as squares (Ian 2026-12-27).
+            let spokes = 14
+            func drape(_ ring: Double, _ k: Int) -> (at: SIMD3<Float>, ink: SIMD4<Float>) {
+                let turn = 2 * Double.pi * Double(k % spokes) / Double(spokes)
+                let p = car.position + SIMD2(cos(turn), sin(turn)) * (ring * look.pool * radius)
+                let spot = surface.track.placement(of: p, near: home)
+                let i = spot.sampleIndex, inside = spot.offset <= surface.left[i] && spot.offset >= -surface.right[i]
+                let z = surface.height(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + 0.12 * radius
+                return (SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s)), clear(tint, inside ? look.poolGlow * (1 - ring) : 0))
+            }
+            let rings = [0.5, 1.0].map { ring in (0 ... spokes).map { drape(ring, $0) } }
+            let heart = clear(tint, look.poolGlow)
+            for k in 0 ..< spokes {
+                let a = rings[0][k], b = rings[0][k + 1], c = rings[1][k], d = rings[1][k + 1]
+                glow.quad(ground, ground, b.at, a.at, heart, heart, b.ink, a.ink)
+                glow.quad(a.at, b.at, d.at, c.at, a.ink, b.ink, d.ink, c.ink)
+            }
             for way in [1, -1] {
                 var j = home, gone = 0.0
                 while gone < look.reach * radius {
@@ -363,7 +389,7 @@ final class Race3DEffects {
                             let share = 1 - simd_distance(p, car.position) / (look.reach * radius)
                             guard share > 0 else { continue }
                             let lit = share * share * look.glow * (0.65 + 0.35 * sin(twinkle * 5 + gem.phase))
-                            let at = SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.ride(j, offset) + 0.07 * radius) * s))
+                            let at = SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.height(j, offset) + 0.14 * radius) * s))
                             let half = Float(look.size) * r * (0.6 + 0.8 * gem.hue)
                             // The crystal's own white, washed with the light that found it.
                             let ink = clear(tint * 0.7 + SIMD3(repeating: 0.3), lit)

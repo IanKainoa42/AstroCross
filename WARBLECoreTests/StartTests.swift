@@ -92,10 +92,11 @@ import simd
         }
         // Pole sits well back of the line (was 0.16).
         #expect(backs[0] > 0.5)
-        // The old grid put a ship every 0.25 along the lap.
+        // The old grid put a ship every 0.25 along the lap; b207 brought the
+        // strung-out one in a tenth.
         let gaps = zip(backs.dropFirst(), backs).map { $0 - $1 }
         for gap in gaps {
-            #expect(gap > 2 * 0.25 && gap < 3 * 0.25 + 0.03, "gap \(gap)")
+            #expect(gap > 1.8 * 0.25 && gap < 2.7 * 0.25 + 0.03, "gap \(gap)")
         }
         // Each gap at least as long as the one in front, to a sample.
         for (front, behind) in zip(gaps, gaps.dropFirst()) {

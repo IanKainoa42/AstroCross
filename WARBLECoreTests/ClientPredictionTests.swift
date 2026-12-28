@@ -1143,7 +1143,9 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
                 table.padsEveryTick = true
                 table.inputDelayTicks = 0
             }
-            table.run(ticks: 120 * 8)
+            // 14 s since b207's tighter grid: from the new slots the first 8 s
+            // need no correction either way.
+            table.run(ticks: 120 * 14)
             let material = table.corrections.filter { $0 > 0.01 }
             let mean = material.isEmpty ? 0.0 : material.reduce(0, +) / Double(material.count)
             return (material.count, mean, table.lateInputs)

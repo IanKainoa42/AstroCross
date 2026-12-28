@@ -39,8 +39,10 @@ final class Race3DStage {
     /// Scene units per world unit, so a ship is a few units across.
     static let scale = 100.0
     /// Camera distance from the ship it follows, in ship radii.
-    static let cameraDistance = 150.0
-    static let fieldOfView = 13.1
+    /// Twice as far through a lens twice as long since b207: the same
+    /// framing from higher up, so near walls loom less (Ian 2026-12-27).
+    static let cameraDistance = 300.0
+    static let fieldOfView = 6.57
     /// The sun shines this way: low across the road from the camera's left,
     /// so slopes and banks take light on one side and lose it on the other.
     nonisolated static let sunlight = simd_normalize(SIMD3<Float>(0.85, 0.3, -0.6))
@@ -395,7 +397,7 @@ final class Race3DStage {
         let own = min(max(0, pilot.sampleIndex), count - 1)
         let lift = surface.ride(own, Self.offset(of: pilot, at: own, on: surface)) + radius * 0.5
         let hidden = !pilot.wrecked && !watching && course.hides(pilot.position, at: own, lift: lift, tilt: Double(tilt))
-        ghost.opacity += ((hidden ? 0.45 : 0) - ghost.opacity) * 0.25
+        ghost.opacity += ((hidden ? 0.7 : 0) - ghost.opacity) * 0.25
     }
 
     /// How far across the road a ship is, from where it is: `railOffset` is
@@ -454,13 +456,13 @@ final class Race3DStage {
             let end = TrackScene.laserEnd(index, state, track: surface.track, configuration: configuration)
             let a = place(car.position, near: car.sampleIndex), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex).sampleIndex)
             if car.aim == 1 {
-                Self.laser(beams, used, from: a, to: b, thick: r * 0.035, glow: red, opacity: 0.9)
+                Self.laser(beams, used, from: a, to: b, thick: r * 0.014, glow: red, opacity: 0.75)
                 used += 1
             } else {
-                let dashes = max(1, Int(simd_distance(a, b) / (r * 1.6)))
+                let dashes = max(1, Int(simd_distance(a, b) / (r * 0.9)))
                 for k in 0 ..< dashes {
-                    let from = a + (b - a) * (Float(k) / Float(dashes)), to = a + (b - a) * ((Float(k) + 0.55) / Float(dashes))
-                    Self.laser(beams, used, from: from, to: to, thick: r * 0.035, glow: cyan, opacity: 0.9)
+                    let from = a + (b - a) * (Float(k) / Float(dashes)), to = a + (b - a) * ((Float(k) + 0.5) / Float(dashes))
+                    Self.laser(beams, used, from: from, to: to, thick: r * 0.014, glow: cyan, opacity: 0.75)
                     used += 1
                 }
             }

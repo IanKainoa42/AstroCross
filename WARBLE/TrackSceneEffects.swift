@@ -390,7 +390,7 @@ extension TrackScene {
             }
         }
         boltLaser.path = bolts
-        beamLaser.path = beams.copy(dashingWithPhase: 0, lengths: [5, 4])
+        beamLaser.path = beams.copy(dashingWithPhase: 0, lengths: [3, 3])
     }
 
     func drawAim(_ snapshot: TrackState) {

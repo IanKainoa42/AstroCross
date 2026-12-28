@@ -81,7 +81,10 @@ extension TrackEngine {
             rutMap: state.rutMap,
             phase: state.phase,
             lapsToWin: state.lapsToWin,
-            elapsed: state.elapsed
+            elapsed: state.elapsed,
+            // Bots only bounce off teeth: they do not plan round them, and
+            // a bite that wrecked them emptied the field on Warpular.
+            teeth: index < humanSeats
         )
         if index == 0 { lastTakeoff = settled.takeoff }
         events += settled.events
@@ -144,7 +147,8 @@ extension TrackEngine {
         rutMap _: TrackRutMap,
         phase: RacePhase,
         lapsToWin: Int,
-        elapsed: Double
+        elapsed: Double,
+        teeth: Bool = true
     ) -> SettledShip {
         var car = ship
         var events: [TrackEvent] = []
@@ -197,7 +201,8 @@ extension TrackEngine {
         let pocketed = bowled && throwsAhead(side: side, index: placement.sampleIndex, track: track)
         if pocketed {
             softLanding(&car, side: side, placement: placement, limit: limit, pocketed: true, track: track, configuration: configuration, deformation: deformation)
-        } else if !bowled {
+        } else if !bowled, !(teeth && configuration.toothBite > 0 && (side == .left ? track.toothLeft : track.toothRight)[placement.sampleIndex] > 0) {
+            // Nothing pads a tooth.
             cushion(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
             softLanding(&car, side: side, placement: placement, limit: limit, track: track, configuration: configuration, deformation: deformation)
         }
@@ -224,6 +229,22 @@ extension TrackEngine {
                 // penalty for cutting in is a hard shove back off that wall.
                 if jump == .clear, !track.inHairpin[placement.sampleIndex], simd_dot(outward, placement.tangent) < -0.5 {
                     car.velocity -= placement.normal * (side.sign * configuration.toothShove * into * (1 - b))
+                }
+                // Bunker teeth hit hard and sharp (Ian 2026-12-27: "a harder,
+                // sharper head-on collision ... not padded"): any face of one
+                // counts as square on, at the speed the ship really met it,
+                // costs hull like a nose-first hit and throws the ship back.
+                if teeth, configuration.toothBite > 0, jump == .clear, into > Self.strikeThreshold,
+                   (side == .left ? track.toothLeft : track.toothRight)[placement.sampleIndex] > 0.25 * configuration.shipRadius {
+                    car.damage = min(1, car.damage + max(0, into - Self.damageThreshold) * configuration.damagePerHit * Self.impactWeight(into) * configuration.toothBite)
+                    car.velocity -= outward * (into * Self.toothBounce)
+                    events.append(.railStrike(
+                        car: index,
+                        position: placement.closest + placement.normal * (side.sign * width),
+                        severity: min(1, into / 1.2),
+                        angle: 1,
+                        impactSpeed: into
+                    ))
                 }
             }
             if b > 0, car.speed > bermCap { car.velocity *= bermCap / car.speed }
@@ -574,8 +595,12 @@ extension TrackEngine {
         let slope = configuration.bermBowlSlope * track.bermSlopeScale(side, at: index)
         guard slope > 0 else { return nil }
         let share = min(TrackConfiguration.bermBowlWidthMax, max(0.2, track.bermBowlWidth(side, at: index) ?? configuration.bermBowlWidth))
+        // Teeth on the far rail do not notch this face: it reaches as far
+        // as it would with that rail smooth, and the teeth stand in it.
+        let bite = configuration.toothBite > 0 ? (side == .left ? track.toothRight[index] : track.toothLeft[index]) : 0
+        let reach = reach.map { $0 + bite }
         // Past the centreline it may reach as far as the other rail's limit.
-        let across = limit + (side == .left ? track.rightWidth[index] : track.leftWidth[index]) - configuration.shipRadius
+        let across = limit + (side == .left ? track.rightWidth[index] : track.leftWidth[index]) - configuration.shipRadius + bite
         // A flared berm's face grows out of the rail toward its middle.
         var depth = max(configuration.shipRadius, min(max(limit, reach ?? across), share * width * track.bermForm(side, at: index)))
         let stock = max(configuration.shipRadius, min(limit, TrackConfiguration.bermBowlStockWidth * width))
@@ -1297,6 +1322,9 @@ extension TrackEngine {
     /// "lower the berm angle 10 degrees"): what a flight rises for each unit it
     /// goes out over the edge.
     public static let lipRise = 1.0
+    /// How much harder a tooth throws a ship back than a plain rail's bounce,
+    /// as a share of the speed it came in with.
+    static let toothBounce = 0.5
     /// A berm thinner than this has run out: no lip, no rail, nothing to land on.
     public static let bermEnd = 0.35
     /// Whether a flight coming down there has a berm to land on: one under

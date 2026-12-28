@@ -931,7 +931,10 @@ final class Race3DCourse: @unchecked Sendable {
             }
             let offset = simd_dot(point - track.samples[i].point, track.samples[i].normal)
             guard offset < surface.left[i], offset > -surface.right[i] else { return false }
-            if surface.height(i, offset) > lift + down * climb { return true }
+            // A face as steep as the camera's own line is edge on: its rail and
+            // back wall hide the ship all the same (Oval's bottom bend, Ian
+            // 2026-12-27), so count a face within a fifth of that line.
+            if surface.height(i, offset) > lift + down * climb * 0.8 { return true }
         }
         return false
     }
