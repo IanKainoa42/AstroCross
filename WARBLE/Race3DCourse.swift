@@ -27,6 +27,8 @@ struct Race3DMesh {
     var positions: [SIMD3<Float>] = []
     var colours: [SIMD4<Float>] = []
     var indices: [UInt32] = []
+    /// Only the mist sheet has these: along the lap and across the sheet.
+    var texcoords: [SIMD2<Float>] = []
 
     var isEmpty: Bool { indices.isEmpty }
 
@@ -48,7 +50,7 @@ struct Race3DMesh {
     /// lies on the road: tested against depth but never written to it.
     func geometry(_ finish: Finish, normals given: [SIMD3<Float>]? = nil) -> SCNGeometry {
         let normals = given ?? Self.normals(positions, indices)
-        let sources = [
+        var sources = [
             SCNGeometrySource(vertices: positions.map { SCNVector3($0.x, $0.y, $0.z) }),
             SCNGeometrySource(normals: normals.map { SCNVector3($0.x, $0.y, $0.z) }),
             SCNGeometrySource(
@@ -57,6 +59,9 @@ struct Race3DMesh {
                 dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride
             ),
         ]
+        if texcoords.count == positions.count {
+            sources.append(SCNGeometrySource(textureCoordinates: texcoords.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }))
+        }
         let geometry = SCNGeometry(sources: sources, elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         let material = SCNMaterial()
         material.lightingModel = finish == .lit ? .lambert : .constant
@@ -139,6 +144,7 @@ final class Race3DCourse: @unchecked Sendable {
         masks = TrackScene.kickers(on: track)
         layRoad(sprint: configuration.sprintStraights && configuration.sprintSpeed > configuration.baseSpeed)
         layRails()
+        layMist()
         layPaint()
         solids = Array(repeating: Race3DMesh(), count: spans.count)
         layRidges()
@@ -205,32 +211,57 @@ final class Race3DCourse: @unchecked Sendable {
     /// How bright and how tight the highlight on the arena's surfaces is.
     static let sheen = (light: 0.3, tight: CGFloat(0.45))
 
-    /// Dry ice (Ian 2026-12-28: "I like the fog layer that's almost just on
-    /// the ground ... more like dry ice"): slow banks of pale mist rolling
-    /// over whatever lies flat, thinner on a slope and gone on a wall. Two
-    /// sizes of soft cloud drifting across each other, fixed to the world;
-    /// a very fine grain under it keeps the floor from reading as plastic.
+    /// A very fine grain, so the floor does not read as plastic.
     static let frost = """
-    float mistCloud(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        float a = fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453);
-        float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
-        float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-        float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-    }
     #pragma body
-    vec3 mistAt = (scn_frame.inverseViewTransform * vec4(_surface.position, 1.0)).xyz;
-    vec3 mistUp = (scn_frame.inverseViewTransform * vec4(_surface.normal, 0.0)).xyz;
-    float mistTime = scn_frame.time;
-    float banks = mistCloud(mistAt.xy * 0.05 + vec2(mistTime * 0.11, mistTime * 0.04));
-    float wisps = mistCloud(mistAt.xy * 0.17 - vec2(mistTime * 0.19, -mistTime * 0.13));
-    float mist = smoothstep(0.35, 0.95, banks * 0.65 + wisps * 0.35) * smoothstep(0.75, 0.98, abs(mistUp.z));
-    float grain = fract(sin(dot(floor(mistAt.xy * 3.1), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 grainAt = (scn_frame.inverseViewTransform * vec4(_surface.position, 1.0)).xyz;
+    vec2 grainCell = floor(grainAt.xy * 3.1);
+    vec3 grainHash = fract(vec3(grainCell.xyx) * 0.1031);
+    grainHash += dot(grainHash, grainHash.yzx + 33.33);
+    float grain = fract((grainHash.x + grainHash.y) * grainHash.z);
     _surface.diffuse.rgb *= 0.95 + 0.1 * grain;
     _surface.specular.rgb *= 0.5 + 1.5 * grain * grain;
-    _surface.emission.rgb += vec3(0.55, 0.72, 0.8) * (0.24 * mist);
+    """
+
+    /// Dry ice (Ian 2026-12-28: "more like dry ice ... moving slowly, coming
+    /// off the edge ... especially where the bumpers are supposed to be"). A
+    /// sheet from a little way in on the road, over the edge and down the
+    /// wall; this pours cloud across it, thick at the edge, thin either way.
+    /// Sizes in ship radii: how far in it starts, how far out and down it
+    /// falls, and how strong it is over a rail against over an open edge.
+    static let mist = (inside: 3.6, out: 1.5, fall: 7.0, railed: 0.75, open: 1.0, glow: 0.7)
+    static let spill = """
+    float mistHash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    float mistNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        return mix(mix(mistHash(i), mistHash(i + vec2(1.0, 0.0)), f.x),
+                   mix(mistHash(i + vec2(0.0, 1.0)), mistHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float mistCloud(vec2 p) {
+        float sum = 0.0, weight = 0.5;
+        for (int k = 0; k < 4; k++) {
+            sum += weight * mistNoise(p);
+            p = p * 2.03 + vec2(17.0, 9.0);
+            weight *= 0.5;
+        }
+        return sum / 0.9375;
+    }
+    #pragma transparent
+    #pragma body
+    vec2 mistAt = _surface.diffuseTexcoord;
+    float mistTime = scn_frame.time;
+    float pour = mistAt.y * 4.0 - mistTime * 0.16;
+    float banks = mistCloud(vec2(mistAt.x * 0.3 + mistTime * 0.02, pour));
+    float wisps = mistCloud(vec2(mistAt.x * 0.9 - mistTime * 0.035, pour * 2.2 + 4.0));
+    float body = smoothstep(0.0, 0.44, mistAt.y) * (1.0 - smoothstep(0.48, 1.0, mistAt.y));
+    float cloud = banks * 0.7 + wisps * 0.3;
+    float mist = smoothstep(0.5 - 0.42 * body, 1.0 - 0.3 * body, cloud) * body * _output.color.a;
+    _output.color = vec4(vec3(0.62, 0.8, 0.88) * mist, mist);
     """
 
     static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
@@ -435,6 +466,72 @@ final class Race3DCourse: @unchecked Sendable {
     /// Alternate panels along the road, `share` 0...1 of the way to full.
     private static func panel(_ i: Int, _ share: Double) -> Float {
         (i / 12).isMultiple(of: 2) ? 1 + 0.1 * Float(share) : 1 - 0.22 * Float(share)
+    }
+
+    // MARK: Mist
+
+    /// The dry-ice sheet along every edge that has no berm on it.
+    private func layMist() {
+        let count = track.samples.count
+        var along = [Double](repeating: 0, count: count + 1)
+        for i in 0 ..< count { along[i + 1] = along[i] + track.segmentLength[i] / radius }
+        let m = Self.mist
+        // Across the sheet: how far from the edge (in is negative), how far
+        // it has dropped, and where that is from 0 to 1 across the cloud.
+        let rungs: [(off: Double, drop: Double, v: Float)] = [
+            (-m.inside, 0, 0), (-m.inside * 0.45, 0, 0.2), (-0.3, 0, 0.36), (0.3, 0, 0.46),
+            (m.out * 0.6, 0.12, 0.58), (m.out * 0.9, 0.45, 0.76), (m.out, 1, 1),
+        ]
+        for side in RailSide.allCases {
+            var strength = (0 ..< count).map { i -> Double in
+                if surface.lip(side, i) != nil { return 0 }
+                return configuration.openEdges && TrackEngine.edgeIsOpen(side, at: i, track: track) ? m.open : m.railed
+            }
+            for _ in 0 ..< 3 {
+                let source = strength
+                for i in 0 ..< count {
+                    strength[i] = (-2 ... 2).reduce(0) { $0 + source[wrap(i + $1)] } / 5
+                }
+            }
+            func section(_ i: Int) -> [SIMD3<Float>] {
+                let half = side == .left ? surface.left[i] : -surface.right[i]
+                let sample = track.samples[i]
+                let base = spot(i, half, lift: 0)
+                // Over a rail the cloud has to clear it.
+                let crest = strength[i] > m.railed + 0.01 ? 0.12 : 0.42
+                return rungs.map { rung in
+                    let offset = half + side.sign * rung.off * radius
+                    if rung.off <= 0 {
+                        let lift = 0.08 + (crest - 0.08) * (1 + rung.off / m.inside)
+                        return spot(i, offset, lift: lift)
+                    }
+                    let out = sample.point + sample.normal * unfolded(i, offset)
+                    let z = base.z + Float((crest * (1 - rung.drop) - m.fall * rung.drop) * radius * scale)
+                    return SIMD3(Float(out.x * scale), Float(out.y * scale), z)
+                }
+            }
+            for index in spans.indices {
+                var mesh = Race3DMesh()
+                for k in spans[index].range {
+                    let n = wrap(k + 1)
+                    guard strength[k] > 0.02 || strength[n] > 0.02 else { continue }
+                    let a = section(k), b = section(n)
+                    let ua = Float(along[k]), ub = Float(along[k + 1])
+                    let sa = Float(strength[k] * m.glow), sb = Float(strength[n] * m.glow)
+                    for j in 0 ..< rungs.count - 1 {
+                        let base = UInt32(mesh.positions.count)
+                        mesh.positions += [a[j], b[j], b[j + 1], a[j + 1]]
+                        mesh.colours += [SIMD4(1, 1, 1, sa), SIMD4(1, 1, 1, sb), SIMD4(1, 1, 1, sb), SIMD4(1, 1, 1, sa)]
+                        mesh.texcoords += [SIMD2(ua, rungs[j].v), SIMD2(ub, rungs[j].v), SIMD2(ub, rungs[j + 1].v), SIMD2(ua, rungs[j + 1].v)]
+                        mesh.indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+                    }
+                }
+                hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
+                    material.blendMode = .alpha
+                    material.shaderModifiers = [.fragment: Self.spill]
+                }
+            }
+        }
     }
 
     // MARK: Rails
