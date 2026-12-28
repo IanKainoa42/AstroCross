@@ -301,6 +301,7 @@ import simd
 
     @Test func weaponsAreColdOffTheLine() {
         var race = engine()
+        race.configuration.aimLaser = false  // one press fires: this is not about the targeting laser
         _ = toTheGreen(&race)
         let cold = Int(race.configuration.weaponsColdSeconds / race.configuration.stepDuration)
         for tick in 0 ..< cold - 1 {

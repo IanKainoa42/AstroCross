@@ -370,9 +370,33 @@ extension TrackScene {
     /// thin tube opening into its narrow cone, cut short by the rail ahead --
     /// and a ring on what it would grab. Faint while the pad is up, lit
     /// while the beam is on and sweeping.
+    /// Where a ship's targeting laser ends: what the beam would reach, or
+    /// for a bolt the rail dead ahead, else a fixed run.
+    static func laserEnd(_ index: Int, _ state: TrackState, track: TrackGeometry, configuration: TrackConfiguration) -> SIMD2<Double> {
+        let car = state.cars[index]
+        let cast = TrackEngine.castRope(from: index, charge: 1, state: state, track: track, configuration: configuration)
+        if car.aim == 2 || cast.target != nil { return cast.end }
+        return car.position + SIMD2(cos(car.heading), sin(car.heading)) * (configuration.ropeRange * 1.6)
+    }
+
+    func drawLasers(_ snapshot: TrackState) {
+        for node in [boltLaser, beamLaser] where node.parent == nil { effectLayer.addChild(node) }
+        let bolts = CGMutablePath(), beams = CGMutablePath()
+        if effects3D == nil {
+            for (index, car) in snapshot.cars.enumerated() where car.aim != 0 && !car.wrecked {
+                let path = car.aim == 1 ? bolts : beams
+                path.move(to: point(car.position))
+                path.addLine(to: point(Self.laserEnd(index, snapshot, track: track, configuration: configuration)))
+            }
+        }
+        boltLaser.path = bolts
+        beamLaser.path = beams.copy(dashingWithPhase: 0, lengths: [5, 4])
+    }
+
     func drawAim(_ snapshot: TrackState) {
+        drawLasers(snapshot)
         for node in [aimNode, aimMark] where node.parent == nil { effectLayer.addChild(node) }
-        guard aimReady, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil else {
+        guard aimReady, let car = snapshot.cars.first, !car.wrecked, car.finishSeconds == nil, car.aim == 2 || beamOn else {
             aimNode.isHidden = true
             aimMark.isHidden = true
             aimEnd = nil

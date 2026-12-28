@@ -304,7 +304,7 @@ final class Race3DStage {
             ship.light.renderingOrder = Race3DCourse.order(tier: track.tier(i), paint: true) + 2
         }
         moveCamera(state, from: view, over: course, dt: dt)
-        showWeapons(state, aim: aim, on: surface, radius: configuration.shipRadius, hulls: hulls, colorSeat: colorSeat)
+        showWeapons(state, aim: aim, on: surface, configuration: configuration, radius: configuration.shipRadius, hulls: hulls, colorSeat: colorSeat)
         let lit = course.lights(view.ledField, offsets: view.ledOffset, lanes: view.ledLane, colours: ledColours)
         let glow = lit.isEmpty ? nil : lit.geometry(.paint)
         // One material for every frame's mesh, so nothing is set up again.
@@ -419,7 +419,7 @@ final class Race3DStage {
 
     /// Bolts and beams as thin lasers: a white core in a coloured glow (9B).
     /// `aim` is where the pilot's held beam reaches while it holds nothing.
-    private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, radius: Double, hulls: [Hull], colorSeat: Int) {
+    private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, configuration: TrackConfiguration, radius: Double, hulls: [Hull], colorSeat: Int) {
         let s = Self.scale, r = Float(radius * s), count = surface.track.samples.count
         func place(_ p: SIMD2<Double>, near i: Int) -> SIMD3<Float> {
             let i = min(max(0, i), count - 1), sample = surface.track.samples[i]
@@ -447,6 +447,23 @@ final class Race3DStage {
             }
             Self.laser(beams, used, from: place(owner.position, near: owner.sampleIndex), to: end, thick: r * 0.06, glow: cyan, opacity: 1)
             used += 1
+        }
+        // Targeting lasers: the bolt's a solid red line, the beam's dashed cyan.
+        let red = UIColor(red: 1, green: 0.22, blue: 0.15, alpha: 1)
+        for (index, car) in state.cars.enumerated() where car.aim != 0 && !car.wrecked {
+            let end = TrackScene.laserEnd(index, state, track: surface.track, configuration: configuration)
+            let a = place(car.position, near: car.sampleIndex), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex).sampleIndex)
+            if car.aim == 1 {
+                Self.laser(beams, used, from: a, to: b, thick: r * 0.035, glow: red, opacity: 0.9)
+                used += 1
+            } else {
+                let dashes = max(1, Int(simd_distance(a, b) / (r * 1.6)))
+                for k in 0 ..< dashes {
+                    let from = a + (b - a) * (Float(k) / Float(dashes)), to = a + (b - a) * ((Float(k) + 0.55) / Float(dashes))
+                    Self.laser(beams, used, from: from, to: to, thick: r * 0.035, glow: cyan, opacity: 0.9)
+                    used += 1
+                }
+            }
         }
         if let aim, let pilot = state.cars.first {
             Self.laser(beams, used, from: place(pilot.position, near: pilot.sampleIndex),

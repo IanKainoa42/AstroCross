@@ -569,6 +569,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.fuelLapTopUp = fuelLapTopUp
         configuration.airHang = Self.clamped(jumpFloat ?? Self.defaultJumpFloat, to: Self.jumpFloatRange, fallback: Self.defaultJumpFloat)
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
+        configuration.aimLaser = true
         configuration.bermFaceGrip = Self.clamped(bermFaceGrip ?? Self.defaultBermFaceGrip, to: Self.bermFaceGripRange, fallback: Self.defaultBermFaceGrip)
         glideMode?.apply(
             to: &configuration,
