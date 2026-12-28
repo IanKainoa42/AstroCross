@@ -85,13 +85,13 @@ final class Race3DEffects {
     /// an edge, where the mist is. Sizes in ship radii, speeds in radii a second.
     static let wake = (every: 0.08, life: 1.5, from: 0.7, to: 2.6, part: 0.9, thin: 0.045, thick: 0.15, near: 3.6, most: 140)
     private struct Curl { var at: SIMD3<Float>, way: SIMD3<Float>, tint: SIMD3<Float>, alpha: Float, turn: Float, age = 0.0 }
-    private var curls: [Curl] = [], wakeClock: [Double] = []
+    private var curls: [Curl] = [], wakeClock: [Double] = [], flying: [Bool] = []
     /// Crystals in the road (Ian 2026-12-27: "crystals or minerals embedded
     /// and they lit up in response to the neon"): dark until a ship's light
     /// is on them. `reach` and `pool` are in ship radii.
     /// How much brighter a full store of thrust pressure makes a ship's pool.
     static let pressureGlow = 1.6
-    static let crystal = (reach: 12.0, size: 0.05, most: 4, glow: 2.6, pool: 16.0, poolGlow: 0.6, decay: 7.0)
+    static let crystal = (reach: 12.0, size: 0.05, most: 4, glow: 2.6, pool: 16.0, poolGlow: 0.75, decay: 15.0)
     /// A sample's crystals: where across the road (-1...1) and how each twinkles.
     private static func crystals(_ i: Int) -> [(across: Double, phase: Double, hue: Float)] {
         var seed = UInt64(truncatingIfNeeded: i) &* 0x9E3779B97F4A7C15 &+ 0xD1B54A32D192ED03
@@ -138,7 +138,7 @@ final class Race3DEffects {
     }()
 
     func clear() {
-        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; curls = []; wakeClock = []; balls = []; blastSlow = 0; gauge = nil; plumeHeights = []
+        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; curls = []; wakeClock = []; flying = []; balls = []; blastSlow = 0; gauge = nil; plumeHeights = []
         surface = nil
         light.geometry = nil
         smoke.geometry = nil
@@ -372,6 +372,21 @@ final class Race3DEffects {
             let home = min(max(0, car.sampleIndex), count - 1)
             let ground = SIMD3(Float(car.position.x * s), Float(car.position.y * s),
                                Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.12 * radius) * s))
+            // Coming down off a jump blows the mist out in a ring.
+            if flying.count != state.cars.count { flying = Array(repeating: false, count: state.cars.count) }
+            let aloft = car.bermAirborne != nil
+            if flying[index], !aloft {
+                for k in 0 ..< 10 where curls.count < Self.wake.most + 20 {
+                    let turn = 2 * Double.pi * Double(k) / 10, out = SIMD2(cos(turn), sin(turn))
+                    let from = car.position + out * radius * 0.8
+                    curls.append(Curl(
+                        at: SIMD3(Float(from.x * s), Float(from.y * s), ground.z + Float(0.3 * radius * s)),
+                        way: SIMD3(Float(out.x * 2.4 * radius * s), Float(out.y * 2.4 * radius * s), Float(0.5 * radius * s)),
+                        tint: SIMD3(0.4, 0.47, 0.53) * 0.7 + tint * 0.3, alpha: 0.2, turn: Float(k) * 1.7
+                    ))
+                }
+            }
+            flying[index] = aloft
             // Its wake in the mist.
             if wakeClock.count != state.cars.count { wakeClock = Array(repeating: 0, count: state.cars.count) }
             wakeClock[index] += dt
@@ -408,7 +423,7 @@ final class Race3DEffects {
                 let z = surface.height(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + 0.12 * radius
                 return (SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s)), clear(tint, inside ? neon(ring) : 0))
             }
-            let rings = [0.05, 0.11, 0.2, 0.33, 0.52, 0.76, 1.0].map { ring in (0 ... spokes).map { drape(ring, $0) } }
+            let rings = [0.02, 0.045, 0.08, 0.13, 0.2, 0.3, 0.45, 0.68, 1.0].map { ring in (0 ... spokes).map { drape(ring, $0) } }
             let heart = clear(tint, neon(0))
             for k in 0 ..< spokes {
                 let a = rings[0][k], b = rings[0][k + 1]

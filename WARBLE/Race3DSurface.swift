@@ -303,6 +303,13 @@ struct Race3DSurface: Sendable {
         return Self.smoothstep(0.35, 0.95, strength)
     }
 
+    /// Where a berm's face meets the floor, out from the middle of the road,
+    /// and how wide the face is.
+    func foot(_ side: RailSide, _ i: Int) -> (foot: Double, depth: Double)? {
+        guard let bowl = side == .left ? bowlLeft[i] : bowlRight[i], bowl.strength > 0.35 else { return nil }
+        return (bowl.foot, bowl.depth)
+    }
+
     func lip(_ side: RailSide, _ i: Int) -> (offset: Double, deck: Double)? {
         guard let bowl = side == .left ? bowlLeft[i] : bowlRight[i], bowl.strength > 0.35 else { return nil }
         return (side.sign * (bowl.foot + bowl.depth), bowl.deck)

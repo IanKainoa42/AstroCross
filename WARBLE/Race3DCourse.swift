@@ -145,6 +145,7 @@ final class Race3DCourse: @unchecked Sendable {
         layRoad(sprint: configuration.sprintStraights && configuration.sprintSpeed > configuration.baseSpeed)
         layRails()
         layMist()
+        layPools()
         layPaint()
         solids = Array(repeating: Race3DMesh(), count: spans.count)
         layRidges()
@@ -610,10 +611,62 @@ final class Race3DCourse: @unchecked Sendable {
                 }
                 hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
                     material.blendMode = .alpha
-                    material.shaderModifiers = [.fragment: Self.spill(unit: radius * scale) + "\n" + Self.holeBody(unit: radius * scale).replacingOccurrences(of: "holeCover", with: "clamp(_surface.shininess - \(Float(Self.sheen.tight)), 0.0, 1.0)")]
+                    material.shaderModifiers = self.spillInk
                 }
             }
         }
+    }
+
+    /// Dry ice pools where it would run to (Ian 2026-12-28): down a berm's
+    /// face and out over the floor at its foot. The same cloud as the edge
+    /// sheet, thickest at the foot. `up` is the share of the face it starts
+    /// on, `out` how many radii of floor it spreads over.
+    static let pool = (up: 0.5, out: 4.0, strength: 0.85)
+    private func layPools() {
+        let count = track.samples.count
+        var along = [Double](repeating: 0, count: count + 1)
+        for i in 0 ..< count { along[i + 1] = along[i] + track.segmentLength[i] / radius }
+        let look = Self.pool
+        // Across the sheet, -1 up the face to 0 at the foot to 1 out on the floor.
+        let rungs: [(at: Double, v: Float)] = [(-1, 0), (-0.6, 0.2), (-0.25, 0.36), (0, 0.46), (0.25, 0.58), (0.6, 0.76), (1, 1)]
+        for side in RailSide.allCases {
+            var strength = (0 ..< count).map { surface.foot(side, $0) == nil ? 0 : look.strength * surface.grown(side, $0) }
+            for _ in 0 ..< 3 {
+                let source = strength
+                for i in 0 ..< count { strength[i] = (-2 ... 2).reduce(0) { $0 + source[wrap(i + $1)] } / 5 }
+            }
+            func section(_ i: Int) -> [SIMD3<Float>]? {
+                guard let bowl = surface.foot(side, i) else { return nil }
+                return rungs.map { rung in
+                    let off = rung.at < 0 ? bowl.foot - rung.at * bowl.depth * look.up : bowl.foot - rung.at * look.out * radius
+                    return spot(i, side.sign * max(-0.0, off), lift: 0.14)
+                }
+            }
+            for index in spans.indices {
+                var mesh = Race3DMesh()
+                for k in spans[index].range {
+                    let n = wrap(k + 1)
+                    guard strength[k] > 0.02 || strength[n] > 0.02, let a = section(k), let b = section(n) else { continue }
+                    let ua = Float(along[k]) + 300, ub = Float(along[k + 1]) + 300
+                    let sa = Float(strength[k] * Self.mist.glow), sb = Float(strength[n] * Self.mist.glow)
+                    for j in 0 ..< rungs.count - 1 {
+                        let base = UInt32(mesh.positions.count)
+                        mesh.positions += [a[j], b[j], b[j + 1], a[j + 1]]
+                        mesh.colours += [SIMD4(1, 1, 1, sa), SIMD4(1, 1, 1, sb), SIMD4(1, 1, 1, sb), SIMD4(1, 1, 1, sa)]
+                        mesh.texcoords += [SIMD2(ua, rungs[j].v), SIMD2(ub, rungs[j].v), SIMD2(ub, rungs[j + 1].v), SIMD2(ua, rungs[j + 1].v)]
+                        mesh.indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+                    }
+                }
+                hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
+                    material.blendMode = .alpha
+                    material.shaderModifiers = self.spillInk
+                }
+            }
+        }
+    }
+
+    private var spillInk: [SCNShaderModifierEntryPoint: String] {
+        [.fragment: Self.spill(unit: radius * scale) + "\n" + Self.holeBody(unit: radius * scale).replacingOccurrences(of: "holeCover", with: "clamp(_surface.shininess - \(Float(Self.sheen.tight)), 0.0, 1.0)")]
     }
 
     // MARK: Rails
