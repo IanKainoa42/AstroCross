@@ -76,7 +76,9 @@ public struct GrandPrix: Codable, Equatable, Sendable {
     }
 
     public func points(of car: Int) -> Int {
-        results.enumerated().reduce(bonus.flatMap { car < $0.count ? $0[car] : nil } ?? 0) { total, round in
+        // The table can come from another board: a count out of range reads as none.
+        let extra = bonus.flatMap { $0.indices.contains(car) ? min(999, max(0, $0[car])) : nil } ?? 0
+        return results.enumerated().reduce(extra) { total, round in
             guard let place = round.element.firstIndex(of: car) else { return total }
             return total + Self.points(forPlace: place + 1, round: round.offset + 1, of: rounds)
         }
