@@ -66,6 +66,8 @@ final class Race3DStage {
     private var lightMaterial: SCNMaterial?
     private let bolts = SCNNode(), beams = SCNNode()
     private var course: Race3DCourse?
+    private var covers: [Float] = []
+    private var coverInks: [Int: [SCNMaterial]] = [:]
     private var laying: Task<Void, Never>?
     private var ledColours: [SIMD3<Float>] = []
     private var builtKey = ""
@@ -424,10 +426,24 @@ final class Race3DStage {
         // A road over the ship turns to glass until it is out from under it.
         let follows = !(watching && view.freeLook)
         let over = follows ? course.covering(subject.position, at: i, tilt: Double(tilt)) : []
+        // It thins in a soft window about the pilot (`Race3DCourse.hole`), and
+        // the pieces either side thin with it, so no piece shows its cut end.
+        let home = course.spans.firstIndex { $0.range.contains(i) }
+        var thin = over
+        for index in over { for near in [index - 1, index + 1] where course.spans.indices.contains(near) && near != home { thin.insert(near) } }
+        if covers.count != course.spans.count { covers = Array(repeating: 0, count: course.spans.count); coverInks = [:] }
         for (index, span) in course.spans.enumerated() {
-            let goal: CGFloat = over.contains(index) ? 0.28 : 1
-            let now = span.node.opacity
-            if now != goal { span.node.opacity = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal < now ? 0.4 : 0.2) }
+            let goal: Float = thin.contains(index) ? 1 : 0, now = covers[index]
+            guard now != goal || now > 0 else { continue }
+            covers[index] = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal > now ? 0.4 : 0.2)
+            // Just under whole, so the pieces blend at all while they thin.
+            span.node.opacity = covers[index] > 0 ? 0.999 : 1
+            if coverInks[index] == nil {
+                var inks: [SCNMaterial] = []
+                span.node.enumerateHierarchy { node, _ in inks += node.geometry?.materials ?? [] }
+                coverInks[index] = inks
+            }
+            for ink in coverInks[index] ?? [] { Race3DCourse.cover(ink, covers[index]) }
         }
         // Behind their own berm the pilot's ship shows through as a shape.
         let own = min(max(0, pilot.sampleIndex), count - 1)

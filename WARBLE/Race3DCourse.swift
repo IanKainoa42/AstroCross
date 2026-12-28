@@ -221,7 +221,7 @@ final class Race3DCourse: @unchecked Sendable {
     /// fine grain. `unit` is one ship radius in scene units.
     /// Faint on purpose (Ian: "5 to 10% of that parallax in there somewhere.
     /// Just so it just kind of feels a little different").
-    static let galaxy = (cloud: 0.09, stars: 0.3, blanket: 0.12)
+    static let galaxy = (cloud: 0.05, stars: 0.22, blanket: 0.06)
     static func frost(unit: Double) -> String { """
     float skinHash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -247,7 +247,7 @@ final class Race3DCourse: @unchecked Sendable {
         vec2 cell = floor(p), f = fract(p);
         float pick = skinHash(cell);
         vec2 at = 0.2 + 0.6 * vec2(skinHash(cell + 3.1), skinHash(cell + 7.7));
-        float size = 0.08 + 0.14 * skinHash(cell + 11.3);
+        float size = 0.04 + 0.07 * skinHash(cell + 11.3);
         float twinkle = 0.65 + 0.35 * sin(time * 0.5 + pick * 40.0);
         return step(0.5, pick) * (1.0 - smoothstep(0.0, size, length(f - at))) * twinkle;
     }
@@ -257,23 +257,23 @@ final class Race3DCourse: @unchecked Sendable {
     vec2 skinEye = (scn_frame.inverseViewTransform * vec4(0.0, 0.0, 0.0, 1.0)).xy / \(Float(unit));
     float skinTime = scn_frame.time;
     float skinFlat = smoothstep(0.45, 0.95, abs(skinUp.z));
-    vec2 deep = skinAt.xy - skinEye * 0.82;
-    vec2 shallow = skinAt.xy - skinEye * 0.32;
+    vec2 deep = skinAt.xy - skinEye * 0.1;
+    vec2 shallow = skinAt.xy - skinEye * 0.04;
     float gas = skinCloud(deep * 0.05 + vec2(skinTime * 0.002, 0.0));
     float hue = skinCloud(deep * 0.09 + vec2(31.0, 12.0));
     vec3 nebula = mix(vec3(0.34, 0.06, 0.62), vec3(0.03, 0.34, 0.6), smoothstep(0.3, 0.7, hue));
     nebula = mix(nebula, vec3(0.75, 0.2, 0.45), smoothstep(0.6, 0.85, gas) * 0.5);
     vec3 cosmos = nebula * smoothstep(0.22, 0.75, gas) * \(Float(galaxy.cloud));
-    cosmos += vec3(0.7, 0.8, 1.0) * skinStars(deep * 0.8, skinTime) * 0.4 * \(Float(galaxy.stars));
-    cosmos += vec3(1.0, 0.95, 0.85) * skinStars(shallow * 0.27 + 57.0, skinTime) * 0.95 * \(Float(galaxy.stars));
+    cosmos += vec3(0.7, 0.8, 1.0) * skinStars(deep * 1.3, skinTime) * 0.4 * \(Float(galaxy.stars));
+    cosmos += vec3(1.0, 0.95, 0.85) * skinStars(shallow * 0.55 + 57.0, skinTime) * 0.8 * \(Float(galaxy.stars));
     _surface.emission.rgb += cosmos * skinFlat;
     // One slow cloud, stretched so it lies in long wisps.
     float banks = skinCloud(vec2(skinAt.x * 0.16, skinAt.y * 0.055) + vec2(skinTime * 0.008, skinTime * 0.003));
     float blanket = smoothstep(0.25, 0.85, banks) * smoothstep(0.75, 0.98, abs(skinUp.z));
-    _surface.emission.rgb += vec3(0.4, 0.6, 0.75) * (\(Float(galaxy.blanket)) * blanket);
+    _surface.emission.rgb += vec3(0.4, 0.47, 0.53) * (\(Float(galaxy.blanket)) * blanket);
     float grain = skinHash(floor(skinAt.xy * 9.0));
     _surface.diffuse.rgb *= 0.95 + 0.1 * grain;
-    _surface.specular.rgb *= 0.5 + 1.5 * grain * grain;
+    _surface.specular.rgb *= 0.7 + 0.6 * grain;
     """ }
 
     /// Dry ice (Ian 2026-12-28: "more like dry ice ... moving slowly, coming
@@ -282,8 +282,8 @@ final class Race3DCourse: @unchecked Sendable {
     /// wall; this pours cloud across it, thick at the edge, thin either way.
     /// Sizes in ship radii: how far in it starts, how far out and down it
     /// falls, and how strong it is over a rail against over an open edge.
-    static let mist = (inside: 3.0, out: 2.2, fall: 16.0, railed: 0.75, open: 1.0, glow: 0.32)
-    static let spill = """
+    static let mist = (inside: 3.0, out: 2.2, fall: 16.0, railed: 0.75, open: 1.0, glow: 0.2)
+    static func spill(unit: Double) -> String { """
     float mistHash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * 0.1031);
         q += dot(q, q.yzx + 33.33);
@@ -314,8 +314,28 @@ final class Race3DCourse: @unchecked Sendable {
     float body = smoothstep(0.0, 0.4, mistAt.y) * pow(1.0 - smoothstep(0.42, 1.0, mistAt.y), 1.6);
     float cloud = banks * 0.7 + wisps * 0.3;
     float mist = smoothstep(0.5 - 0.42 * body, 1.0 - 0.3 * body, cloud) * body * _output.color.a;
-    _output.color = vec4(vec3(0.42, 0.62, 0.78) * mist, mist);
-    """
+    _output.color = vec4(vec3(0.4, 0.47, 0.53) * mist, mist);
+    """ }
+
+    /// A road over the pilot does not go to glass a whole piece at a time
+    /// (Ian 2026-12-28: "I don't like how clean-cut I can see the pieces ...
+    /// feather in and out"): it thins in a soft round window about the
+    /// middle of the screen, where the pilot is, `reach` radii wide, down to
+    /// `floor` at its middle. How far a span has faded in rides its
+    /// materials' shininess, over `sheen.tight` (`cover`): a shader argument
+    /// of our own (`#pragma arguments`) would not compile here, and a
+    /// `uniform` reads 0.
+    static let hole = (reach: 18.0, floor: 0.2)
+    static func holeBody(unit: Double) -> String { """
+    float holeGap = length(_surface.position.xy) / \(Float(hole.reach * unit));
+    float holeEdge = smoothstep(0.25, 1.0, holeGap);
+    _output.color *= mix(1.0, mix(\(Float(hole.floor)), 1.0, holeEdge * holeEdge * (3.0 - 2.0 * holeEdge)), holeCover);
+    """ }
+    static func fade(unit: Double) -> String { """
+    #pragma body
+    float holeCover = clamp(_surface.shininess - \(Float(sheen.tight)), 0.0, 1.0);
+    \(holeBody(unit: unit))
+    """ }
 
     static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
 
@@ -324,19 +344,27 @@ final class Race3DCourse: @unchecked Sendable {
     private func hang(_ mesh: Race3DMesh, _ finish: Race3DMesh.Finish, on span: Int, shadow: Bool = false, order: Int? = nil, dress: (SCNMaterial) -> Void = { _ in }) {
         guard !mesh.isEmpty else { return }
         let geometry = mesh.geometry(finish)
-        if finish == .lit, let material = geometry.firstMaterial {
-            // A little sheen, so the arena is not matt plastic (Ian 2026-12-28).
-            material.lightingModel = .blinn
-            material.specular.contents = UIColor(white: Self.sheen.light, alpha: 1)
-            material.shininess = Self.sheen.tight
-            material.shaderModifiers = [.surface: Self.frost(unit: radius * scale)]
-        }
+        geometry.firstMaterial.map { skin($0, lit: finish == .lit) }
         geometry.firstMaterial.map(dress)
         let node = SCNNode(geometry: geometry)
         node.castsShadow = shadow
         node.renderingOrder = order ?? Self.order(tier: spans[span].tier, paint: finish == .paint)
         spans[span].node.addChildNode(node)
     }
+
+    /// The arena's skin and the feathered fade, on every material of a span.
+    private func skin(_ material: SCNMaterial, lit: Bool) {
+        material.shininess = Self.sheen.tight
+        material.shaderModifiers = [.fragment: Self.fade(unit: radius * scale)]
+        guard lit else { return }
+        // A little sheen, so the arena is not matt plastic (Ian 2026-12-28).
+        material.lightingModel = .blinn
+        material.specular.contents = UIColor(white: Self.sheen.light, alpha: 1)
+        material.shaderModifiers?[.surface] = Self.frost(unit: radius * scale)
+    }
+
+    /// Fades a span's materials toward the window about the pilot: 0 whole, 1 thinned.
+    static func cover(_ material: SCNMaterial, _ share: Float) { material.shininess = sheen.tight + CGFloat(share) }
 
     private func span(of i: Int) -> Int { spans.firstIndex { $0.range.contains(i) } ?? 0 }
 
@@ -445,6 +473,7 @@ final class Race3DCourse: @unchecked Sendable {
             let holder = SCNNode()
             let tier = track.tier(range.lowerBound)
             let road = SCNNode(geometry: mesh.geometry(.lit, normals: lit))
+            road.geometry?.firstMaterial.map { skin($0, lit: true) }
             road.renderingOrder = Self.order(tier: tier, paint: false)
             holder.addChildNode(road)
             root.addChildNode(holder)
@@ -581,7 +610,7 @@ final class Race3DCourse: @unchecked Sendable {
                 }
                 hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
                     material.blendMode = .alpha
-                    material.shaderModifiers = [.fragment: Self.spill]
+                    material.shaderModifiers = [.fragment: Self.spill(unit: radius * scale) + "\n" + Self.holeBody(unit: radius * scale).replacingOccurrences(of: "holeCover", with: "clamp(_surface.shininess - \(Float(Self.sheen.tight)), 0.0, 1.0)")]
                 }
             }
         }
