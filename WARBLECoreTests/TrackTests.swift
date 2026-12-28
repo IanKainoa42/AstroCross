@@ -1681,8 +1681,9 @@ struct AutoLapsTests {
         #expect(laps("oval") == 7)
         #expect(laps("wedge") == 6)
         #expect(laps("lasso") == 4)
-        #expect(laps("wetzel") == 4)
-        #expect(laps("floopfinity") == 3)
+        // 2026-12-28: the skinny tracks were scaled up, so their laps are longer.
+        #expect(laps("wetzel") == 3)
+        #expect(laps("floopfinity") == 2)
         #expect(laps("bozo") == 2)
         for id in ["serpent", "omega", "warble", "itzakadoozie"] { #expect(laps(id) == 2, "\(id)") }
         // Halfway between counts takes the extra lap.

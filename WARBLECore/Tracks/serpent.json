@@ -93,26 +93,7 @@
     }
   ],
   "blurb" : "Seven hairpins snaking wall to wall, then one long drag home.",
-  "handles" : [
-    {
-      "at" : {
-        "along" : 0.5,
-        "piece" : 15
-      },
-      "offset" : -0.134,
-      "reach" : 0.648,
-      "side" : 1
-    },
-    {
-      "at" : {
-        "along" : 0.5,
-        "piece" : 9
-      },
-      "offset" : -0.134,
-      "reach" : 0.648,
-      "side" : 0
-    }
-  ],
+  "handles" : [],
   "id" : "serpent",
   "insideBerms" : [
     {
@@ -274,22 +255,22 @@
   ],
   "islands" : [
     {
-      "across" : 0.255,
+      "across" : 0.319,
       "at" : {
         "along" : 0.55,
         "piece" : 12
       },
-      "length" : 0.432,
-      "width" : 0.119
+      "length" : 0.54,
+      "width" : 0.149
     },
     {
-      "across" : -0.255,
+      "across" : -0.319,
       "at" : {
         "along" : 0.55,
         "piece" : 6
       },
-      "length" : 0.432,
-      "width" : 0.119
+      "length" : 0.54,
+      "width" : 0.149
     }
   ],
   "name" : "Superpent",
@@ -302,29 +283,29 @@
       }
     },
     {
-      "halfWidth" : 0.577,
+      "halfWidth" : 0.58,
       "raised" : true,
       "shape" : {
         "arc" : {
           "degrees" : 40,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.391,
+      "halfWidth" : 0.489,
       "raised" : true,
       "shape" : {
         "flex" : {}
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 155,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       },
       "warble" : {
@@ -335,139 +316,139 @@
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 135,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -120,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -145,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "straight" : {
-          "_0" : 1.764
+          "_0" : 2.205
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 100,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 140,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "straight" : {
-          "_0" : 2.088
+          "_0" : 2.61
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -80,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.391,
+      "halfWidth" : 0.489,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -180,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 150,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : 135,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : false,
       "shape" : {
         "arc" : {
           "degrees" : -170,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.382,
+      "halfWidth" : 0.478,
       "raised" : true,
       "shape" : {
         "arc" : {
           "degrees" : -160,
-          "radius" : 2.16
+          "radius" : 2.7
         }
       }
     },
     {
-      "halfWidth" : 0.526,
+      "halfWidth" : 0.58,
       "raised" : true,
       "shape" : {
         "straight" : {
-          "_0" : 2.52
+          "_0" : 3.15
         }
       }
     }
@@ -475,7 +456,7 @@
   "rhythms" : [
     {
       "bermed" : true,
-      "depth" : 0.6,
+      "depth" : 0.662,
       "pockets" : [
         {
           "along" : 0.8091960715746602,
@@ -496,7 +477,7 @@
       ],
       "startSide" : 0,
       "toss" : 0.8,
-      "width" : 3.55
+      "width" : 4.438
     },
     {
       "bermed" : true,
@@ -512,7 +493,7 @@
         }
       ],
       "startSide" : 0,
-      "width" : 2.35
+      "width" : 2.938
     },
     {
       "bermed" : true,
@@ -528,7 +509,7 @@
         }
       ],
       "startSide" : 0,
-      "width" : 3.95
+      "width" : 4.938
     }
   ],
   "slopes" : [
