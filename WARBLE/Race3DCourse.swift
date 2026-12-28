@@ -211,17 +211,70 @@ final class Race3DCourse: @unchecked Sendable {
     /// How bright and how tight the highlight on the arena's surfaces is.
     static let sheen = (light: 0.3, tight: CGFloat(0.45))
 
-    /// A very fine grain, so the floor does not read as plastic.
-    static let frost = """
+    /// The arena's skin (Ian 2026-12-28: "the road to be galaxy ... that's
+    /// got a weird parallax within it", and "a thin layer on the track ...
+    /// like just a blanket"). Whatever lies flat shows a galaxy that does not
+    /// stay put on the road: each layer slides with the camera by its own
+    /// share (`drift`: 0 is painted on the road, 1 is stuck to the screen),
+    /// so the stars move inside the surface as the view travels. Over it, a
+    /// thin blanket of mist fixed to the road and drifting slowly, and a
+    /// fine grain. `unit` is one ship radius in scene units.
+    /// Faint on purpose (Ian: "5 to 10% of that parallax in there somewhere.
+    /// Just so it just kind of feels a little different").
+    static let galaxy = (cloud: 0.09, stars: 0.3, blanket: 0.12)
+    static func frost(unit: Double) -> String { """
+    float skinHash(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+    }
+    float skinNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+        return mix(mix(skinHash(i), skinHash(i + vec2(1.0, 0.0)), f.x),
+                   mix(skinHash(i + vec2(0.0, 1.0)), skinHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    }
+    float skinCloud(vec2 p) {
+        float sum = 0.0, weight = 0.5;
+        for (int k = 0; k < 3; k++) {
+            sum += weight * skinNoise(p);
+            p = p * 2.03 + vec2(17.0, 9.0);
+            weight *= 0.5;
+        }
+        return sum / 0.875;
+    }
+    float skinStars(vec2 p, float time) {
+        vec2 cell = floor(p), f = fract(p);
+        float pick = skinHash(cell);
+        vec2 at = 0.2 + 0.6 * vec2(skinHash(cell + 3.1), skinHash(cell + 7.7));
+        float size = 0.08 + 0.14 * skinHash(cell + 11.3);
+        float twinkle = 0.65 + 0.35 * sin(time * 0.5 + pick * 40.0);
+        return step(0.5, pick) * (1.0 - smoothstep(0.0, size, length(f - at))) * twinkle;
+    }
     #pragma body
-    vec3 grainAt = (scn_frame.inverseViewTransform * vec4(_surface.position, 1.0)).xyz;
-    vec2 grainCell = floor(grainAt.xy * 3.1);
-    vec3 grainHash = fract(vec3(grainCell.xyx) * 0.1031);
-    grainHash += dot(grainHash, grainHash.yzx + 33.33);
-    float grain = fract((grainHash.x + grainHash.y) * grainHash.z);
+    vec3 skinAt = (scn_frame.inverseViewTransform * vec4(_surface.position, 1.0)).xyz / \(Float(unit));
+    vec3 skinUp = (scn_frame.inverseViewTransform * vec4(_surface.normal, 0.0)).xyz;
+    vec2 skinEye = (scn_frame.inverseViewTransform * vec4(0.0, 0.0, 0.0, 1.0)).xy / \(Float(unit));
+    float skinTime = scn_frame.time;
+    float skinFlat = smoothstep(0.45, 0.95, abs(skinUp.z));
+    vec2 deep = skinAt.xy - skinEye * 0.82;
+    vec2 shallow = skinAt.xy - skinEye * 0.32;
+    float gas = skinCloud(deep * 0.05 + vec2(skinTime * 0.002, 0.0));
+    float hue = skinCloud(deep * 0.09 + vec2(31.0, 12.0));
+    vec3 nebula = mix(vec3(0.34, 0.06, 0.62), vec3(0.03, 0.34, 0.6), smoothstep(0.3, 0.7, hue));
+    nebula = mix(nebula, vec3(0.75, 0.2, 0.45), smoothstep(0.6, 0.85, gas) * 0.5);
+    vec3 cosmos = nebula * smoothstep(0.22, 0.75, gas) * \(Float(galaxy.cloud));
+    cosmos += vec3(0.7, 0.8, 1.0) * skinStars(deep * 0.8, skinTime) * 0.4 * \(Float(galaxy.stars));
+    cosmos += vec3(1.0, 0.95, 0.85) * skinStars(shallow * 0.27 + 57.0, skinTime) * 0.95 * \(Float(galaxy.stars));
+    _surface.emission.rgb += cosmos * skinFlat;
+    // One slow cloud, stretched so it lies in long wisps.
+    float banks = skinCloud(vec2(skinAt.x * 0.16, skinAt.y * 0.055) + vec2(skinTime * 0.008, skinTime * 0.003));
+    float blanket = smoothstep(0.25, 0.85, banks) * smoothstep(0.75, 0.98, abs(skinUp.z));
+    _surface.emission.rgb += vec3(0.4, 0.6, 0.75) * (\(Float(galaxy.blanket)) * blanket);
+    float grain = skinHash(floor(skinAt.xy * 9.0));
     _surface.diffuse.rgb *= 0.95 + 0.1 * grain;
     _surface.specular.rgb *= 0.5 + 1.5 * grain * grain;
-    """
+    """ }
 
     /// Dry ice (Ian 2026-12-28: "more like dry ice ... moving slowly, coming
     /// off the edge ... especially where the bumpers are supposed to be"). A
@@ -229,7 +282,7 @@ final class Race3DCourse: @unchecked Sendable {
     /// wall; this pours cloud across it, thick at the edge, thin either way.
     /// Sizes in ship radii: how far in it starts, how far out and down it
     /// falls, and how strong it is over a rail against over an open edge.
-    static let mist = (inside: 3.6, out: 1.5, fall: 7.0, railed: 0.75, open: 1.0, glow: 0.7)
+    static let mist = (inside: 3.0, out: 2.2, fall: 16.0, railed: 0.75, open: 1.0, glow: 0.32)
     static let spill = """
     float mistHash(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -244,24 +297,24 @@ final class Race3DCourse: @unchecked Sendable {
     }
     float mistCloud(vec2 p) {
         float sum = 0.0, weight = 0.5;
-        for (int k = 0; k < 4; k++) {
+        for (int k = 0; k < 3; k++) {
             sum += weight * mistNoise(p);
             p = p * 2.03 + vec2(17.0, 9.0);
             weight *= 0.5;
         }
-        return sum / 0.9375;
+        return sum / 0.875;
     }
     #pragma transparent
     #pragma body
     vec2 mistAt = _surface.diffuseTexcoord;
     float mistTime = scn_frame.time;
-    float pour = mistAt.y * 4.0 - mistTime * 0.16;
-    float banks = mistCloud(vec2(mistAt.x * 0.3 + mistTime * 0.02, pour));
-    float wisps = mistCloud(vec2(mistAt.x * 0.9 - mistTime * 0.035, pour * 2.2 + 4.0));
-    float body = smoothstep(0.0, 0.44, mistAt.y) * (1.0 - smoothstep(0.48, 1.0, mistAt.y));
+    float pour = mistAt.y * 1.5 - mistTime * 0.025;
+    float banks = mistCloud(vec2(mistAt.x * 0.3 + mistTime * 0.006, pour * 1.5));
+    float wisps = mistCloud(vec2(mistAt.x * 0.8 - mistTime * 0.01, pour * 2.4 + 4.0));
+    float body = smoothstep(0.0, 0.4, mistAt.y) * pow(1.0 - smoothstep(0.42, 1.0, mistAt.y), 1.6);
     float cloud = banks * 0.7 + wisps * 0.3;
     float mist = smoothstep(0.5 - 0.42 * body, 1.0 - 0.3 * body, cloud) * body * _output.color.a;
-    _output.color = vec4(vec3(0.62, 0.8, 0.88) * mist, mist);
+    _output.color = vec4(vec3(0.42, 0.62, 0.78) * mist, mist);
     """
 
     static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
@@ -276,7 +329,7 @@ final class Race3DCourse: @unchecked Sendable {
             material.lightingModel = .blinn
             material.specular.contents = UIColor(white: Self.sheen.light, alpha: 1)
             material.shininess = Self.sheen.tight
-            material.shaderModifiers = [.surface: Self.frost]
+            material.shaderModifiers = [.surface: Self.frost(unit: radius * scale)]
         }
         geometry.firstMaterial.map(dress)
         let node = SCNNode(geometry: geometry)
