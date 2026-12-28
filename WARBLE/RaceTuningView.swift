@@ -41,10 +41,10 @@ struct RaceTuningView: View {
                          readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                          detail: "Higher adds more thrust as you gain speed. At 0% the burn stays steady until you approach top speed.")
             Button("Reset thrust to 100%") {
-                tuning.glideStart = 1
+                tuning.glideStart = GlideMode.stockStart
                 tuning.glideBuildup = 1
             }
-            .disabled(tuning.glideStart == 1 && tuning.glideBuildup == 1)
+            .disabled(tuning.glideStart == GlideMode.stockStart && tuning.glideBuildup == 1)
         }
     }
 

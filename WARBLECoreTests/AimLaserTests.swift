@@ -36,7 +36,10 @@ import Testing
         // Holding the first press only keeps the laser on.
         for _ in 0 ..< 60 { #expect(Self.pull(&car, &trigger, rope: true, c) == .none) }
         #expect(car.aim == 2 && car.lassoAmmo == CarState.raceAmmo)
+        // A finger rocking off the pad for a frame has not tapped again.
         _ = Self.pull(&car, &trigger, c)
+        for _ in 0 ..< 30 { #expect(Self.pull(&car, &trigger, rope: true, c) == .none) }
+        for _ in 0 ..< TrackEngine.tapGap + 1 { _ = Self.pull(&car, &trigger, c) }
         #expect(Self.isRope(Self.pull(&car, &trigger, rope: true, c)))
         #expect(car.aim == 0 && car.lassoAmmo == CarState.raceAmmo - 1)
     }
@@ -82,5 +85,27 @@ import Testing
         let back = RaceSnapshot(state).state(deformation: state.deformation).cars
         #expect(back.map(\.aim) == [1, 2, 0])
         #expect(abs(back[0].grind.tilt + 0.6) < 1e-5 && abs(back[1].grind.tilt - 0.6) < 1e-5 && back[2].grind.tilt == 0)
+    }
+}
+
+extension AimLaserTests {
+    /// Through the whole engine, as a pilot presses: one press of either pad,
+    /// however long it is held, fires nothing.
+    @Test(arguments: [true, false]) func onePressNeverFiresInARace(bolt: Bool) {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 3
+        var race = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 1)
+        race.state.phase = .racing
+        var fired = 0
+        for tick in 0 ..< 200 {
+            race.step(input: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, fire: bolt && tick < 90, rope: !bolt && tick < 90))
+            for event in race.lastEvents {
+                if case .boltFired(car: 0, _) = event { fired += 1 }
+                if case .ropeCast(car: 0, _, _, _) = event { fired += 1 }
+            }
+            if tick == 30 { #expect(race.state.cars[0].aim == (bolt ? 1 : 2)) }
+        }
+        #expect(fired == 0)
+        #expect(race.state.cars[0].boltAmmo == CarState.raceAmmo && race.state.cars[0].lassoAmmo == CarState.raceAmmo)
     }
 }

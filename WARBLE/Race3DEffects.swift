@@ -69,6 +69,21 @@ final class Race3DEffects {
     private var cars: [CarState] = []
     private var radius = 0.06
     private var r: Float { Float(radius * Race3DStage.scale) }
+    private var twinkle = 0.0
+    /// Crystals in the road (Ian 2026-12-27: "crystals or minerals embedded
+    /// and they lit up in response to the neon"): dark until a ship's light
+    /// is on them. `reach` and `pool` are in ship radii.
+    static let crystal = (reach: 9.0, size: 0.13, most: 3, glow: 1.5, pool: 4.5, poolGlow: 0.2)
+    /// A sample's crystals: where across the road (-1...1) and how each twinkles.
+    private static func crystals(_ i: Int) -> [(across: Double, phase: Double, hue: Float)] {
+        var seed = UInt64(truncatingIfNeeded: i) &* 0x9E3779B97F4A7C15 &+ 0xD1B54A32D192ED03
+        func next() -> Double {
+            seed ^= seed >> 30; seed = seed &* 0xBF58476D1CE4E5B9; seed ^= seed >> 27; seed = seed &* 0x94D049BB133111EB; seed ^= seed >> 31
+            return Double(seed >> 11) / Double(1 << 53)
+        }
+        let count = Int(next() * Double(crystal.most + 1))
+        return (0 ..< count).map { _ in (next() * 2 - 1, next() * 6.283, Float(next())) }
+    }
 
     static let mend = Race3DMesh.rgb(TrackScene.mendColor)
 
@@ -328,6 +343,38 @@ final class Race3DEffects {
             cloud.quad(at - u - v, at + u - v, at + u + v, at - u + v, ink, ink)
         }
 
+        // Every ship's neon lights the road under it, and the crystals in it.
+        twinkle += dt
+        let s = Race3DStage.scale, count = surface.track.samples.count, look = Self.crystal
+        for (index, car) in state.cars.enumerated() where !car.wrecked && count > 0 {
+            let tint = tints.indices.contains(index) ? tints[index] : SIMD3<Float>(repeating: 1)
+            let home = min(max(0, car.sampleIndex), count - 1)
+            let ground = SIMD3(Float(car.position.x * s), Float(car.position.y * s),
+                               Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.07 * radius) * s))
+            hoop(ground, SIMD3(1, 0, 0), SIMD3(0, 1, 0), 0, Float(look.pool) * r, 1, clear(tint, look.poolGlow), clear(tint, 0))
+            for way in [1, -1] {
+                var j = home, gone = 0.0
+                while gone < look.reach * radius {
+                    if way == 1 || j != home {
+                        let sample = surface.track.samples[j]
+                        for gem in Self.crystals(j) {
+                            let offset = gem.across > 0 ? gem.across * surface.left[j] : gem.across * surface.right[j]
+                            let p = sample.point + sample.normal * offset
+                            let share = 1 - simd_distance(p, car.position) / (look.reach * radius)
+                            guard share > 0 else { continue }
+                            let lit = share * share * look.glow * (0.65 + 0.35 * sin(twinkle * 5 + gem.phase))
+                            let at = SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.ride(j, offset) + 0.07 * radius) * s))
+                            let half = Float(look.size) * r * (0.6 + 0.8 * gem.hue)
+                            // The crystal's own white, washed with the light that found it.
+                            let ink = clear(tint * 0.7 + SIMD3(repeating: 0.3), lit)
+                            glow.quad(at - SIMD3(half, 0, 0), at - SIMD3(0, half * 0.6, 0), at + SIMD3(half, 0, 0), at + SIMD3(0, half * 0.6, 0), ink, ink)
+                        }
+                    }
+                    gone += max(surface.track.segmentLength[j], 1e-6)
+                    j = ((j + way) % count + count) % count
+                }
+            }
+        }
         for k in sparks.indices {
             sparks[k].age += dt
             sparks[k].at += sparks[k].way * step

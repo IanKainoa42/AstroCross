@@ -16,6 +16,9 @@ extension TrackEngine {
         /// This hold of the beam pad began with the laser up and shown: it
         /// switches the beam on.
         var ropeLive = false
+        /// Ticks each pad has been up: a finger that rocks off a pad for a
+        /// frame has not tapped again.
+        var fireUp = 1000, ropeUp = 1000
     }
 
     public var localTriggerReady: Bool { (triggers.first?.cooldown ?? 0) == 0 }
@@ -161,6 +164,10 @@ extension TrackEngine {
         return cast.target
     }
 
+    /// How long a pad must have been up for its next press to be a second
+    /// tap, in ticks (a twelfth of a second).
+    static let tapGap = 10
+
     /// One ship's trigger for one tick: the refire delay, the cold start,
     /// and the recoil a shot or a cast costs the shooter. The host runs it
     /// for every car and a predicting guest for its own, so a guest's ship
@@ -186,6 +193,8 @@ extension TrackEngine {
         defer {
             trigger.fireHeld = control.fire
             trigger.ropeHeld = control.rope
+            trigger.fireUp = control.fire ? 0 : min(1000, trigger.fireUp + 1)
+            trigger.ropeUp = control.rope ? 0 : min(1000, trigger.ropeUp + 1)
         }
         if !control.rope {
             trigger.beaming = false
@@ -238,8 +247,10 @@ extension TrackEngine {
             if trigger.aimTicks > Int((configuration.aimHoldSeconds / configuration.stepDuration).rounded()) { car.aim = 0 }
         }
         let shown = trigger.aimTicks >= warn
-        let firePress = control.fire && !trigger.fireHeld, ropePress = control.rope && !trigger.ropeHeld
         let laser = configuration.aimLaser
+        let gap = laser ? Self.tapGap : 0
+        let firePress = control.fire && !trigger.fireHeld && trigger.fireUp >= gap
+        let ropePress = control.rope && !trigger.ropeHeld && trigger.ropeUp >= gap
         if laser, firePress, car.aim != 1, car.boltAmmo > 0, !trigger.beaming {
             car.aim = 1
             trigger.aimTicks = 0

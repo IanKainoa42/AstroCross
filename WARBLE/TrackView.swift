@@ -29,6 +29,8 @@ struct TrackView: View {
     @AppStorage("warble.view3D") private var view3D = false
     /// The 3D camera's sliders are up over the paused race.
     @State private var settingCamera = false
+    /// Online there is no pause: the corner button opens this over the live race.
+    @State private var onlineMenu = false
     @Environment(\.scenePhase) private var scenePhase
     /// Spectating: the ship the camera is on, and whether a drag took it off.
     @State private var watched = 0
@@ -87,7 +89,7 @@ struct TrackView: View {
                         // A test drive restarts in one tap: same track,
                         // fresh grid, rails straight again.
                         reRace: backToBuilder != nil ? { session.apply(tuning.soloSnapshot) } : nil,
-                        leave: { showLeaveConfirmation = true }
+                        leave: { if online != nil { onlineMenu.toggle() } else { showLeaveConfirmation = true } }
                     )
                     .overlay(alignment: .top) {
                         if let warmup { WarmupBanner(online: warmup) }
@@ -240,6 +242,30 @@ struct TrackView: View {
                 }
                 if let failure = linkFailure, session.phase != .finished {
                     LinkLostOverlay(message: failure, leave: leave)
+                }
+                // Online the race never stops (Ian 2026-12-27: "you can't change any
+                // settings when you're online"): a small card over it, clear of the pads.
+                if onlineMenu, online != nil, session.phase != .finished {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("RACE MENU").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        if view3D { Race3DCameraSliders(details: false) }
+                        HStack {
+                            Button("Leave Match", role: .destructive) { onlineMenu = false; showLeaveConfirmation = true }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("online-menu-leave")
+                            Spacer()
+                            Button("Done") { onlineMenu = false }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("online-menu-done")
+                        }
+                    }
+                    .padding(14)
+                    .frame(width: 340)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding(.top, 64)
+                    .padding(.leading, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .accessibilityIdentifier("online-menu")
                 }
                 // Out of the way while the pads are being arranged over the
                 // paused race; DONE on the pads brings it back.

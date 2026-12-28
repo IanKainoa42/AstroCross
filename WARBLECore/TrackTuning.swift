@@ -6,6 +6,9 @@ public enum GlideMode: String, CaseIterable, Codable, Sendable {
     case float, flow, surge
 
     public static let startRange = 0.1 ... 3.0
+    /// Ian 2026-12-27: "120 is okay". What a fresh install's slider reads;
+    /// a race sent with no figure still flies 100%.
+    public static let stockStart = 1.2
     public static let buildupRange = 0.0 ... 3.0
 
     func apply(to configuration: inout TrackConfiguration, start: Double, buildup: Double) {
@@ -707,7 +710,7 @@ public final class TrackTuningStore {
         static let races = "warble.races2"
         static let rivalCount = "warble.rivalCount3"
         static let rivalPace = "warble.rivalPace2"
-        static let glideStart = "warble.glideStart1"
+        static let glideStart = "warble.glideStart2"
         static let glideBuildup = "warble.glideBuildup1"
         static let glideMode = "warble.glideMode1"
         static let glideMode3D = "warble.glideMode3D2"
@@ -793,7 +796,7 @@ public final class TrackTuningStore {
         races = defaults.object(forKey: Keys.races) as? Int ?? fallback.races
         rivalCount = defaults.object(forKey: Keys.rivalCount) as? Int ?? fallback.rivalCount
         rivalPace = read(Keys.rivalPace, fallback.rivalPace)
-        glideStart = TrackTuningSnapshot.clamped(read(Keys.glideStart, 1), to: GlideMode.startRange, fallback: 1)
+        glideStart = TrackTuningSnapshot.clamped(read(Keys.glideStart, GlideMode.stockStart), to: GlideMode.startRange, fallback: GlideMode.stockStart)
         glideBuildup = TrackTuningSnapshot.clamped(read(Keys.glideBuildup, 1), to: GlideMode.buildupRange, fallback: 1)
         view3D = defaults.bool(forKey: "warble.view3D")
         glideMode = Self.flight(defaults, view3D: defaults.bool(forKey: "warble.view3D"))
@@ -948,7 +951,7 @@ public final class TrackTuningStore {
         jumpFloat = TrackTuningSnapshot.defaultJumpFloat
         airTurn = TrackTuningSnapshot.defaultAirTurn
         bermFaceGrip = TrackTuningSnapshot.defaultBermFaceGrip
-        glideStart = 1
+        glideStart = GlideMode.stockStart
         glideBuildup = 1
         terminalSpeed = fallback.terminalSpeed
         turnRate = fallback.turnRate

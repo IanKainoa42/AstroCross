@@ -77,7 +77,7 @@ struct TrackHUD: View {
         HStack(alignment: .top, spacing: 16) {
             roundButton(
                 "pause.fill",
-                label: session.isOnline ? "Leave match" : "Pause and open race settings",
+                label: session.isOnline ? "Race menu" : "Pause and open race settings",
                 id: "pause-race",
                 action: session.isOnline ? leave : pause
             )
