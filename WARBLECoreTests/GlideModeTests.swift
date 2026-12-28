@@ -101,7 +101,7 @@ import simd
         saved.glideMode = .float
         saved.reset()
         #expect(saved.glideMode == nil)
-        #expect(saved.glideStart == 1 && saved.glideBuildup == 1)
+        #expect(saved.glideStart == GlideMode.stockStart && saved.glideBuildup == 1)
     }
 
     @Test(arguments: GlideMode.allCases)

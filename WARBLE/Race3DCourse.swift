@@ -375,12 +375,16 @@ final class Race3DCourse: @unchecked Sendable {
     /// and a light that rakes the road from where it stands: brighter the
     /// steeper a bank is, whichever way it faces, a climb lighter than the
     /// flat and a drop darker. The sun is left with the shadows.
+    /// How bright the arena's own surfaces are (Ian 2026-12-27: "darken the
+    /// arena so that the lights light up more instead of everything being
+    /// blown out"). The neon is not lit by this.
+    static let arena: Float = 0.42
     private func relief(_ normal: SIMD3<Float>, _ i: Int) -> Float {
         let sample = track.samples[i]
         let across = abs(normal.x * Float(sample.normal.x) + normal.y * Float(sample.normal.y))
         let climb = -(normal.x * Float(sample.tangent.x) + normal.y * Float(sample.tangent.y))
-        let want = 0.72 + 1.5 * across + (climb > 0 ? 1.2 : 0.9) * climb
-        return min(2.6, max(0.25, want / Race3DStage.daylight(normal)))
+        let want = Self.arena * (0.72 + 1.5 * across + (climb > 0 ? 1.2 : 0.9) * climb)
+        return min(2.6, max(0.25 * Self.arena, want / Race3DStage.daylight(normal)))
     }
 
     /// A lit face of something standing on the road, under the same light.
