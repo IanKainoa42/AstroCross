@@ -5,7 +5,7 @@ import WARBLECore
 /// The garage: pick a track, set the field, go.
 struct RootView: View {
     @Bindable var tuning: TrackTuningStore
-    @AppStorage("warble.view3D") private var view3D = false
+    @AppStorage("warble.view3D") private var view3D = true
 
     /// `-startRace` on launch goes straight to the grid, for screenshot runs.
     @State private var racing = ProcessInfo.processInfo.arguments.contains("-startRace")

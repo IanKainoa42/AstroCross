@@ -93,8 +93,21 @@ extension TrackEngine {
         let leanShare = min(1, configuration.shipLeanRate / weight * configuration.stepDuration)
         let share = leanShare + (1 - leanShare) * hard
         let impulse = closing * (1 + configuration.shipRestitution * hard) / 2 * share
-        a.velocity -= normal * impulse
-        b.velocity += normal * impulse
+        if configuration.shipBrace > 0 || configuration.shipLeanBounce > 0 {
+            // Whoever is burning into the other is the heavier of the two.
+            func mass(_ car: CarState, toward: SIMD2<Double>) -> Double {
+                guard car.thrusting else { return 1 }
+                let into = max(0, cos(car.heading) * toward.x + sin(car.heading) * toward.y)
+                return 1 + configuration.shipBrace * into.squareRoot()
+            }
+            let ma = mass(a, toward: normal), mb = mass(b, toward: -normal)
+            let whole = closing * (1 + configuration.shipRestitution * hard + configuration.shipLeanBounce * (1 - hard)) * share
+            a.velocity -= normal * (whole * mb / (ma + mb))
+            b.velocity += normal * (whole * ma / (ma + mb))
+        } else {
+            a.velocity -= normal * impulse
+            b.velocity += normal * impulse
+        }
         // Trading paint: sliding along each other drags the two
         // together a little, without any spin.
         let tangent = SIMD2(-normal.y, normal.x)

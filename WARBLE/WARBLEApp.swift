@@ -11,6 +11,8 @@ struct WARBLEApp: App {
         // so loading these late silently reset the pilot back to a stock
         // track and hid every track they had built.
         CustomTrackStore.shared.load()
+        // 3D is the game now (Ian 2026-12-27); the flat view is a setting.
+        UserDefaults.standard.register(defaults: ["warble.view3D": true])
         // Before anything reads a setting: hands the 2026-12-10 defaults to
         // players who still have an untouched old one saved.
         DefaultsMigration.run(isPhone: UIDevice.current.userInterfaceIdiom == .phone)

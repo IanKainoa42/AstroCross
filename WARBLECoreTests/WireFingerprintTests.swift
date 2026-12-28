@@ -174,6 +174,8 @@ import simd
         135: lip45Fingerprint,
         // 136: a weapon's first tap lights its targeting laser, the second fires; a sling costs a lasso.
         136: aimLaserFingerprint,
+        // 137: bumping samples (shipBrace, shipLeanBounce; stock is 0 and flies as before).
+        137: bumpStyleFingerprint,
     ]
 
     #if DEBUG
@@ -265,6 +267,11 @@ import simd
     private static let aimLaserFingerprint = "1291f1ada677cd9b"
     #else
     private static let aimLaserFingerprint = "07e1c8732a2ba29b"
+    #endif
+    #if DEBUG
+    private static let bumpStyleFingerprint = "6fc424a4b352c31e"
+    #else
+    private static let bumpStyleFingerprint = "80c46715b90e3815"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
