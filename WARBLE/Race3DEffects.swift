@@ -79,6 +79,13 @@ final class Race3DEffects {
     private var radius = 0.06
     private var r: Float { Float(radius * Race3DStage.scale) }
     private var twinkle = 0.0
+    /// Ships stir the dry ice (Ian 2026-12-28: "when you drive by those
+    /// clouds, I feel like it interacting with pilots"): a ship under way
+    /// leaves curls of mist peeling off either side behind it, thicker near
+    /// an edge, where the mist is. Sizes in ship radii, speeds in radii a second.
+    static let wake = (every: 0.08, life: 1.5, from: 0.7, to: 2.6, part: 0.9, thin: 0.045, thick: 0.15, near: 3.6, most: 140)
+    private struct Curl { var at: SIMD3<Float>, way: SIMD3<Float>, tint: SIMD3<Float>, alpha: Float, turn: Float, age = 0.0 }
+    private var curls: [Curl] = [], wakeClock: [Double] = []
     /// Crystals in the road (Ian 2026-12-27: "crystals or minerals embedded
     /// and they lit up in response to the neon"): dark until a ship's light
     /// is on them. `reach` and `pool` are in ship radii.
@@ -131,7 +138,7 @@ final class Race3DEffects {
     }()
 
     func clear() {
-        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; balls = []; blastSlow = 0; gauge = nil; plumeHeights = []
+        sparks = []; chips = []; rings = []; streaks = []; pluses = []; puffs = []; curls = []; wakeClock = []; balls = []; blastSlow = 0; gauge = nil; plumeHeights = []
         surface = nil
         light.geometry = nil
         smoke.geometry = nil
@@ -365,6 +372,26 @@ final class Race3DEffects {
             let home = min(max(0, car.sampleIndex), count - 1)
             let ground = SIMD3(Float(car.position.x * s), Float(car.position.y * s),
                                Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.12 * radius) * s))
+            // Its wake in the mist.
+            if wakeClock.count != state.cars.count { wakeClock = Array(repeating: 0, count: state.cars.count) }
+            wakeClock[index] += dt
+            let pace = simd_length(car.velocity)
+            if wakeClock[index] >= Self.wake.every, pace > radius * 3, curls.count < Self.wake.most, car.adrift == nil {
+                wakeClock[index] = 0
+                let along = car.velocity / pace, across = SIMD2(-along.y, along.x)
+                let side: Double = curls.count % 2 == 0 ? 1 : -1
+                let edge = min(surface.left[home] - car.railOffset, car.railOffset + surface.right[home]) / radius
+                let close = min(1, max(0, 1 - edge / Self.wake.near))
+                let from = car.position - along * radius * 1.3 + across * side * radius * 0.5
+                let push = across * side * Self.wake.part * radius + along * pace * 0.12
+                curls.append(Curl(
+                    at: SIMD3(Float(from.x * s), Float(from.y * s), ground.z + Float(0.3 * radius * s)),
+                    way: SIMD3(Float(push.x * s), Float(push.y * s), Float(0.35 * radius * s)),
+                    // Grey mist, lit a little by the neon it was stirred by.
+                    tint: SIMD3(0.4, 0.47, 0.53) * 0.7 + tint * 0.3,
+                    alpha: Float(Self.wake.thin + (Self.wake.thick - Self.wake.thin) * close), turn: Float(curls.count) * 1.7
+                ))
+            }
             // The pool lies on the road, bank and all: laid flat it cut into
             // every slope and showed as squares (Ian 2026-12-27).
             let spokes = 12
@@ -521,6 +548,15 @@ final class Race3DEffects {
             billow(p.at + SIMD3(0, 0, r * t), p.from + (p.to - p.from) * t, Float(k), SIMD3(repeating: 0.22), p.alpha * (1 - t))
         }
         puffs.removeAll { $0.age >= $0.life }
+        for k in curls.indices {
+            curls[k].age += dt
+            let c = curls[k], t = Float(min(1, c.age / Self.wake.life))
+            // Out fast, then hanging: most of the drift is in the first third.
+            let drift = 1 - (1 - t) * (1 - t)
+            let size = Float(Self.wake.from + (Self.wake.to - Self.wake.from) * Double(drift)) * r
+            billow(c.at + c.way * drift * Float(Self.wake.life), size, c.turn + t * 0.8, c.tint, c.alpha * min(1, t * 8) * (1 - t) * (1 - t))
+        }
+        curls.removeAll { $0.age >= Self.wake.life }
         // The engines' own smoke is worked out in 2D; here it is stood up.
         if plumeHeights.count != plumes.count { plumeHeights = Array(repeating: (.infinity, 0), count: plumes.count) }
         let world = Race3DStage.scale / points
