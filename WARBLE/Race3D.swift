@@ -165,6 +165,12 @@ final class Race3DStage {
         scene.rootNode.addChildNode(sun)
     }
 
+    /// The Track Builder's 3D look: lay this track and nothing else.
+    func preview(track: TrackGeometry, configuration: TrackConfiguration) {
+        builtKey = "preview|\(UUID().uuidString)"
+        build(track: track, configuration: configuration)
+    }
+
     /// Forget the built track; the next frame lays it again.
     func invalidate() { builtKey = "" }
 

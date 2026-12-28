@@ -48,6 +48,8 @@ extension TrackEngine {
                                          closing: closing, configuration: configuration)
                     state.cars[a] = first
                     state.cars[b] = second
+                    touch(a, by: b)
+                    touch(b, by: a)
 
                     let hurt = max(0, effectiveCrashSpeed - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8
                     let (rearA, rearB) = Self.rammerShares(a: state.cars[a].velocity, b: state.cars[b].velocity, normal: normal,

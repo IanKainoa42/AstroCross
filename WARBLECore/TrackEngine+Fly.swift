@@ -184,9 +184,13 @@ extension TrackEngine {
         // Limited fuel: an empty tank cuts the engine, so the burn acts as
         // if the gas were up (no thrust, no flame, no thrust grip).
         let burning = control.thrust && !(configuration.limitedFuel && car.fuel <= 0)
+        if configuration.thrustPressure > 0 {
+            car.pressure = burning ? max(0, car.pressure - dt / TrackConfiguration.pressureSpendSeconds)
+                : min(1, car.pressure + dt / TrackConfiguration.pressureFillSeconds)
+        }
         if burning {
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
-                * (ship.grind.spine ? TrackGrind.spineThrust : 1)
+                * (ship.grind.spine ? TrackGrind.spineThrust : 1) * (1 + configuration.thrustPressure * ship.pressure)
             if configuration.glideEnabled {
                 // Speed carries the ramp through short lifts. Ease into the
                 // ceiling on a forward burn, keeping full steering authority.

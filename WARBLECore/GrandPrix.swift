@@ -27,6 +27,9 @@ public struct GrandPrix: Codable, Equatable, Sendable {
     /// repaired (Ian, 2026-11-05). Nil before the first round and after a
     /// restart.
     public var damage: [Double]?
+    /// Points on top of the places: one per kill so far (edge bumpers off,
+    /// Ian 2026-12-28). Nil until someone scores one.
+    public var bonus: [Int]?
 
     public init(rounds: Int, cars: Int, results: [[Int]] = [], trackIDs: [String] = [], previousRace: [Int]? = nil) {
         self.rounds = max(1, min(GrandPrix.maximumRounds, rounds))
@@ -73,7 +76,7 @@ public struct GrandPrix: Codable, Equatable, Sendable {
     }
 
     public func points(of car: Int) -> Int {
-        results.enumerated().reduce(0) { total, round in
+        results.enumerated().reduce(bonus.flatMap { car < $0.count ? $0[car] : nil } ?? 0) { total, round in
             guard let place = round.element.firstIndex(of: car) else { return total }
             return total + Self.points(forPlace: place + 1, round: round.offset + 1, of: rounds)
         }
@@ -108,17 +111,22 @@ public struct GrandPrix: Codable, Equatable, Sendable {
 
     /// Records a round's finishing order. Past the last round the call is
     /// ignored, so a stray results card cannot lengthen a finished series.
-    public mutating func record(_ order: [Int], cars: [CarState]? = nil) {
+    public mutating func record(_ order: [Int], cars: [CarState]? = nil, kills: [Int]? = nil) {
         guard !isComplete else { return }
         results.append(order)
+        if let kills, kills.contains(where: { $0 > 0 }) {
+            var total = bonus ?? Array(repeating: 0, count: self.cars)
+            for (car, count) in kills.enumerated() where car < total.count { total[car] += count }
+            bonus = total
+        }
         if let cars { damage = cars.map { $0.wrecked ? 0 : $0.damage } }
     }
 
     /// The table as it would stand with `order` recorded: what the results
     /// card shows before the pilot moves on.
-    public func recording(_ order: [Int]) -> GrandPrix {
+    public func recording(_ order: [Int], kills: [Int]? = nil) -> GrandPrix {
         var next = self
-        next.record(order)
+        next.record(order, kills: kills)
         return next
     }
 

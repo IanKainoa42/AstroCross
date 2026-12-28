@@ -105,7 +105,7 @@ import simd
         for _ in 0 ..< 240 {
             TrackEngine.rut(&car, lane: lane, placement: placement, track: t, configuration: configuration)
         }
-        let cap = TrackEngine.raceTop(configuration) * TrackEngine.rutCeiling
+        let cap = TrackEngine.raceTop(configuration) * TrackEngine.rutCleanCeiling
         #expect(car.speed > old * 1.01 + 1e-4)
         #expect(car.speed <= cap + 1e-9)
     }

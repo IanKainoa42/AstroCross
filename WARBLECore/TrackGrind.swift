@@ -8,10 +8,10 @@ public enum TrackGrind {
     /// "Electric speed" off the sheet: how hard each rail pushes, as a share
     /// of the ship's own full-burn top speed a second (times 1.1, the sheet's
     /// own rate), and how far past that top speed it may carry a ship.
-    static let spineSpeed = 0.3, lipSpeed = 0.3
+    static let spineSpeed = 0.3, lipSpeed = 0.1
     // Ian 2026-12-26: "way too much speed given for fun things to do. It
     // could give us maybe a 5% to 10% boost."
-    static let spineCeiling = 1.08, lipCeiling = 1.08
+    static let spineCeiling = 1.16, lipCeiling = 1.1
     /// What is left of the engine on a spine's bar: enough to feather the
     /// slide, not to drive straight across it.
     static let spineThrust = 1.0

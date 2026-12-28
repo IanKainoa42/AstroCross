@@ -156,6 +156,18 @@ struct TrackView: View {
                         .transition(.opacity)
                 }
 
+                if session.playerKills > 0 {
+                    Text("KILLS \(session.playerKills)  +\(session.playerKills) PT")
+                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Color(red: 1, green: 0.35, blue: 0.3))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.black.opacity(0.55), in: Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, hudBottom + 10)
+                        .allowsHitTesting(false)
+                        .transition(.scale.combined(with: .opacity))
+                }
+
                 FlipMeter(charge: session.flipCharge, ready: session.flipReady)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.leading, session.tuning.hullDamage ? 66 : 18)

@@ -21,6 +21,10 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.number.precision(.fractionLength(1))) + "×" },
                      detail: "How long a jump off a berm's lip hangs. 1× is the old quick hop. Online flies 2×.")
             .accessibilityIdentifier("jump-float-slider")
+        TuningSlider(title: "Thrust pressure", value: $tuning.thrustPressure, range: TrackTuningSnapshot.thrustPressureRange, step: 0.02,
+                     readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                     detail: "Coasting stores pressure: a full second off the gas gives this much extra push for the first half second back on it. Solo only.")
+            .accessibilityIdentifier("thrust-pressure-slider")
         TuningSlider(title: "Air turn", value: $tuning.airTurn, range: TrackTuningSnapshot.airTurnRange, step: 0.05,
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                      detail: "How fast you turn in the air against the ground. Online flies 120%.")
@@ -37,6 +41,12 @@ struct RaceTuningView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("bump-style-picker")
             Text(tuning.bumpStyle.detail + " Solo only; takes effect on the next grid.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
+                .accessibilityIdentifier("edge-bumpers-toggle")
+            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Solo only; takes effect on the next grid.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

@@ -75,7 +75,8 @@ import simd
     func carveOffIsTheOldBounce() {
         let bounce = BermCurveTests.configuration { $0.bermBowlCarve = 0; $0.bermSquishKick = 0.6; $0.bermBowlReturn = 1; $0.bermPump = 0; $0.bermBowlWidth = 0.7 }
         let run = Self.fling(speed: 4.5, configuration: bounce)
-        #expect(run.inward > 1.8, "159's bowl flung 2.2, got \(run.inward)")
+        // Sim 140: the lip rail charges slower, so the old bounce comes back at 1.69.
+        #expect(run.inward > 1.5, "159's bowl flung 2.2, got \(run.inward)")
         let carved = Self.fling(speed: 4.5, configuration: BermCurveTests.configuration())
         #expect(carved.inward < run.inward * 0.4)
     }

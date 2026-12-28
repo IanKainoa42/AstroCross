@@ -378,7 +378,7 @@ final class Race3DCourse: @unchecked Sendable {
     /// How bright the arena's own surfaces are (Ian 2026-12-27: "darken the
     /// arena so that the lights light up more instead of everything being
     /// blown out"). The neon is not lit by this.
-    static let arena: Float = 0.42
+    static let arena: Float = 0.3
     private func relief(_ normal: SIMD3<Float>, _ i: Int) -> Float {
         let sample = track.samples[i]
         let across = abs(normal.x * Float(sample.normal.x) + normal.y * Float(sample.normal.y))
@@ -441,6 +441,14 @@ final class Race3DCourse: @unchecked Sendable {
                     // rail is the edge (`layDecks`).
                     if surface.lip(side, k) != nil, !masks.jumps[s][k], !masks.teeth[s][k] {
                         mesh.quad(a[0], b[0], b[3], a[3], slate)
+                        mesh.quad(a[3], b[3], b[4], a[4], slate)
+                        a = b
+                        continue
+                    }
+                    // Edge bumpers off: a bare edge has no rail, only a red
+                    // line where the road ends.
+                    if configuration.openEdges, TrackEngine.edgeIsOpen(side, at: k, track: track) {
+                        mesh.quad(a[0], b[0], b[3], a[3], SIMD3<Float>(0.9, 0.08, 0.06))
                         mesh.quad(a[3], b[3], b[4], a[4], slate)
                         a = b
                         continue

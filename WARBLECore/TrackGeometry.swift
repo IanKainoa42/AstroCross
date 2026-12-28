@@ -575,7 +575,18 @@ public struct TrackGeometry: Equatable, Sendable {
                     // Read as a painted stretch, below.
                 } else {
                     (inLeft, inRight) = Self.kick(warble, style: pieces[slot].toothStyle, at: s - bounds.start, along: bounds.end - bounds.start)
-                    if case .teeth = warble { toothLeft[index] = inLeft; toothRight[index] = inRight }
+                    if case .teeth = warble {
+                        // Teeth come last (Ian 2026-12-28: "they should have
+                        // the least priority"): where a berm stands on the
+                        // same rail they bow down as it rises, and are gone
+                        // by the time it is a third up.
+                        func berm(_ side: RailSide) -> Double {
+                            stretches.reduce(0) { $1.side == side ? max($0, Self.bermRun($1, at: s, length: laid.length).strength) : $0 }
+                        }
+                        inLeft *= 1 - Self.smoothstep(0, 0.35, berm(.left))
+                        inRight *= 1 - Self.smoothstep(0, 0.35, berm(.right))
+                        toothLeft[index] = inLeft; toothRight[index] = inRight
+                    }
                 }
             }
             let shapedLeft = pulled[RailSide.left.rawValue][index]

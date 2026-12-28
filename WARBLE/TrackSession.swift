@@ -45,6 +45,8 @@ final class TrackSession {
     /// twentieths), and whether a burst is charged waiting for a gas press.
     private(set) var flipCharge = 0.0
     private(set) var flipReady = false
+    /// Ships the pilot has put out this race (solo; `TrackEngine.kills`).
+    private(set) var playerKills = 0
     private(set) var isPaused = false
 
     @ObservationIgnored var torque = 0.0
@@ -339,7 +341,7 @@ final class TrackSession {
     }
 
     /// The table as the results card shows it: this race's order counted.
-    var seriesAfterThisRace: GrandPrix { series.recording(board.standings) }
+    var seriesAfterThisRace: GrandPrix { series.recording(board.standings, kills: isOnline ? nil : engine.kills) }
 
     /// This race's finishing order as the host sees it, for the host's
     /// table. Only meaningful on the host, where local is host order.
@@ -353,7 +355,7 @@ final class TrackSession {
     func nextRound() {
         guard !isOnline else { return }
         settleForm()
-        soloSeries.record(state.standings, cars: engine.state.cars)
+        soloSeries.record(state.standings, cars: engine.state.cars, kills: engine.kills)
         if soloSeries.isComplete { soloSeries = soloSeries.restarted() }
         if let next = soloSeries.nextTrackID { tuning.trackID = next }
         restart()
@@ -488,6 +490,11 @@ final class TrackSession {
         let quantizedFlip = (min(1, wound) * 20).rounded() / 20
         if flipCharge != quantizedFlip { flipCharge = quantizedFlip }
         if flipReady != player.counterBurnHeld { flipReady = player.counterBurnHeld }
+        let kills = isOnline ? 0 : engine.kills.first ?? 0
+        if playerKills != kills {
+            if kills > playerKills { FeedbackCenter.shared.shipContact(severity: 1, positionX: 0) }
+            playerKills = kills
+        }
     }
 
     private func refreshPreferences() {
