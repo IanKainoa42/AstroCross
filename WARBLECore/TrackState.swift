@@ -759,6 +759,12 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Trading paint: how fast a ship sliding along another drags it along
     /// (1/s, split between the two).
     public var shipPaintDrag = 1.5
+    /// Shouldering (Ian 2026-12-27): a ship burning with its nose into the
+    /// other counts up to `1 + shipBrace` times as heavy in the push, so
+    /// position and thrust move a rival, not closing speed. 0 is stock.
+    public var shipBrace = 0.0
+    /// The bounce a soft touch keeps (a lean has none in stock).
+    public var shipLeanBounce = 0.0
     /// Mid-air pull toward the next jump pocket before touchdown (world accel).
     public var tossLandingAssist = 2.4
     /// How far ahead a toss landing may be magnetized (arc length units).

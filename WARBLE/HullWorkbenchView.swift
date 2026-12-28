@@ -20,7 +20,7 @@ struct HullWorkbenchView: View {
     @State private var burning = false
     @State private var note: String?
     @State private var confirmDelete = false
-    @AppStorage("warble.view3D") private var view3D = false
+    @AppStorage("warble.view3D") private var view3D = true
 
     init(close: @escaping () -> Void) {
         self.close = close

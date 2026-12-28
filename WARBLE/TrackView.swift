@@ -26,7 +26,7 @@ struct TrackView: View {
     /// Dragging the pads about (`TouchControls`), from the pause card.
     @AppStorage("arrangePads") private var arrangingPads = false
     /// The real 3D race view (phase 1, off by default).
-    @AppStorage("warble.view3D") private var view3D = false
+    @AppStorage("warble.view3D") private var view3D = true
     /// The 3D camera's sliders are up over the paused race.
     @State private var settingCamera = false
     /// Online there is no pause: the corner button opens this over the live race.

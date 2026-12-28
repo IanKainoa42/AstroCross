@@ -8,7 +8,7 @@ struct RaceTuningView: View {
     /// Present while a race is running, so a change can be taken.
     var restart: (() -> Void)?
 
-    @AppStorage("warble.view3D") private var view3D = false
+    @AppStorage("warble.view3D") private var view3D = true
     @AppStorage("soundEnabled") private var soundEnabled = true
     @AppStorage("masterVolume2") private var masterVolume = PreferenceDefaults.masterVolume
     @AppStorage("engineVolume2") private var engineVolume = PreferenceDefaults.engineVolume
@@ -29,6 +29,16 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.number.precision(.fractionLength(1))) },
                      detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 2.")
             .accessibilityIdentifier("berm-face-grip-slider")
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Bumping").font(.subheadline.weight(.semibold))
+            Picker("Bumping", selection: $tuning.bumpStyle) {
+                ForEach(BumpStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("bump-style-picker")
+            Text(tuning.bumpStyle.detail + " Solo only; takes effect on the next grid.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private var thrustControls: some View {

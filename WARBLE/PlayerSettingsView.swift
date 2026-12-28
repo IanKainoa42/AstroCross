@@ -12,7 +12,7 @@ struct PlayerSettingsView: View {
     @AppStorage("sfxVolume2") private var sfxVolume = PreferenceDefaults.sfxVolume
     @AppStorage("uiVolume") private var uiVolume = PreferenceDefaults.uiVolume
     @AppStorage("haptics") private var haptics = true
-    @AppStorage("warble.view3D") private var view3D = false
+    @AppStorage("warble.view3D") private var view3D = true
     @AppStorage("glanceHaptics") private var glanceHaptics = PreferenceDefaults.glanceHaptics
 
     // Pilot & Customization
@@ -214,10 +214,10 @@ struct PlayerSettingsView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("screen-shake-toggle")
 
-                        Toggle("3D View (Preview)", isOn: $view3D)
+                        Toggle("3D View", isOn: $view3D)
                             .tint(.cyan)
                             .accessibilityIdentifier("view-3d-toggle")
-                        Text("A real 3D track and ships, seen from a tilted camera. Early: weapons, jumps and effects are not drawn in it yet.")
+                        Text("A real 3D track and ships, seen from a tilted camera. Off is the flat top-down view.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         if view3D { Race3DCameraSliders() }
