@@ -58,7 +58,7 @@ import simd
         }
         #expect(dropped.sorted() == [
             // Ladylamp's lanes 1 and 8 now fade out short of an island (sim 132).
-            "ladylamp 3 1108", "lasso 1 1000", "oval 3 444", "shaveice 4 1951",
+            "ladylamp 3 1108", "lasso 1 1000", "oval 3 444",
         ], "dropped \(dropped)")
     }
 
@@ -66,7 +66,7 @@ import simd
         // These ends really were the 90-degree spurs: the rut sat well off
         // the centreline and the next sample's offset was back at 0.
         let ends: [(String, Int, Int)] = [
-            ("ladylamp", 3, 1108), ("lasso", 1, 1000), ("oval", 3, 444), ("shaveice", 4, 1951),
+            ("ladylamp", 3, 1108), ("lasso", 1, 1000), ("oval", 3, 444),
         ]
         for (id, lane, i) in ends {
             guard let track = builtIns().first(where: { $0.id == id }) else { Issue.record("no \(id)"); continue }

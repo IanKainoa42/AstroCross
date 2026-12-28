@@ -233,6 +233,9 @@ extension TrackScene {
                 // A beam switched on over nothing flashes once; a catch is
                 // drawn every frame from the ropes in the snapshot.
                 if target == nil { ropeFlash(from: point(from), to: point(to)) }
+            case let .carWrecked(car, _, _, _) where adriftCars.contains(car):
+                // Over the edge: it drifts off, nothing blows up.
+                break
             case let .carWrecked(car, position, velocity, _):
                 explode(at: point(position), velocity: point(velocity), colour: ShipPalette.sk(car))
                 let shakeEnabled = UserDefaults.standard.object(forKey: "screenShake") as? Bool ?? true
@@ -376,7 +379,7 @@ extension TrackScene {
         let car = state.cars[index]
         let cast = TrackEngine.castRope(from: index, charge: 1, state: state, track: track, configuration: configuration)
         if car.aim == 2 || cast.target != nil { return cast.end }
-        return car.position + SIMD2(cos(car.heading), sin(car.heading)) * (configuration.ropeRange * 1.6)
+        return TrackEngine.mount(car, side: car.gunSide, configuration: configuration) + SIMD2(cos(car.heading), sin(car.heading)) * (configuration.ropeRange * 1.6)
     }
 
     func drawLasers(_ snapshot: TrackState) {
@@ -385,7 +388,7 @@ extension TrackScene {
         if effects3D == nil {
             for (index, car) in snapshot.cars.enumerated() where car.aim != 0 && !car.wrecked {
                 let path = car.aim == 1 ? bolts : beams
-                path.move(to: point(car.position))
+                path.move(to: point(TrackEngine.mount(car, side: car.aim == 1 ? car.gunSide : car.lassoSide, configuration: configuration)))
                 path.addLine(to: point(Self.laserEnd(index, snapshot, track: track, configuration: configuration)))
             }
         }

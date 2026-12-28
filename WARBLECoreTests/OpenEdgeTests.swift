@@ -47,4 +47,18 @@ struct OpenEdgeTests {
         series.record([1, 0], kills: engine.kills)
         #expect(series.points(of: 1) == GrandPrix.points(forPlace: 1, round: 1, of: 3) + 1)
     }
+
+    @Test("Over the edge a ship drifts off at the rate it left with, and never stops")
+    func driftsIntoTheVoid() {
+        var engine = shove(open: true)
+        let drift = engine.state.cars[0].adrift
+        #expect(drift != nil && simd_length(drift ?? .zero) > 0.5)
+        let from = engine.state.cars[0].position
+        for _ in 0 ..< 120 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)]) }
+        #expect(engine.state.cars[0].position == from)
+        for _ in 0 ..< 120 { engine.driftFallen(engine.configuration.stepDuration) }
+        let moved = engine.state.cars[0].position - from
+        #expect(simd_length(moved - (drift ?? .zero) * (120 * engine.configuration.stepDuration)) < 1e-6)
+        #expect(engine.state.cars[0].adrift == drift)
+    }
 }

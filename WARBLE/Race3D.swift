@@ -42,6 +42,8 @@ final class Race3DStage {
     /// Twice as far through a lens twice as long since b207: the same
     /// framing from higher up, so near walls loom less (Ian 2026-12-27).
     static let cameraDistance = 300.0
+    /// The haze: clear this many radii nearer the camera than the pilot, full this many past them.
+    static let haze = (near: 6.0, far: 70.0, colour: UIColor(red: 0.05, green: 0.1, blue: 0.14, alpha: 1))
     static let fieldOfView = 6.57
     /// The sun shines this way: low across the road from the camera's left,
     /// so slopes and banks take light on one side and lose it on the other.
@@ -266,7 +268,8 @@ final class Race3DStage {
                 ship.flightFloor = floor > ground ? floor : nil
                 floor = max(floor, ground)
             }
-            let lift = floor + air + configuration.shipRadius * (0.04 + ship.perch + 0.7 * abs(sin(ship.roll / 2)))
+            // Over the edge it sinks at a steady rate, and never stops.
+            let lift = floor + air + configuration.shipRadius * (0.04 + ship.perch + 0.7 * abs(sin(ship.roll / 2)) - Self.voidSink * car.voidSeconds)
             var transform = matrix_identity_float4x4
             transform.columns.0 = SIMD4(SIMD3<Float>(across), 0)
             transform.columns.1 = SIMD4(SIMD3<Float>(forward), 0)
@@ -280,7 +283,7 @@ final class Race3DStage {
                               along: SIMD3<Float>(SIMD3(tangent * way, 0)), across: SIMD3<Float>(abreast),
                               drift: SIMD3<Float>(SIMD3(car.velocity * s, 0)), dt: dt)
             }
-            ship.node.opacity = car.wrecked ? 0.35 : 1
+            ship.node.opacity = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 6)) : car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while
             // one is wound up, and flickering as much as the hull's own does.
             let bursting = car.counterTurnBoostSeconds > 0, charged = car.counterBurnHeld && !car.thrusting && !bursting
@@ -368,6 +371,15 @@ final class Race3DStage {
         // into the high roads of a tall track. Slow motion leans it in.
         let zoom = Self.preference(Self.zoomKey, Self.stockZoom, in: Self.zoomRange), lens = tan(Self.fieldOfView * .pi / 360) / zoom
         let base = Self.cameraDistance * radius * s
+        // Haze in the arena: what is further from the camera than the
+        // pilot fades toward the dark, a little at a time (Ian 2026-12-28).
+        scene.fogColor = Self.haze.colour
+        scene.fogDensityExponent = 1
+        defer {
+            let far = Double(simd_distance(cameraNode.simdPosition, focus ?? cameraNode.simdPosition)), unit = radius * s
+            scene.fogStartDistance = CGFloat(far - Self.haze.near * unit)
+            scene.fogEndDistance = CGFloat(far + Self.haze.far * unit)
+        }
         var reach = base, seen = lens * (watching ? 1 : Double(view.viewScale))
         let glassSize = view.size, aspect = Double(glassSize.width / max(1, glassSize.height))
         if watching {
@@ -443,6 +455,9 @@ final class Race3DStage {
 
     // MARK: Weapons
 
+    /// Radii a second a ship that went over the edge sinks into the void.
+    static let voidSink = 6.0
+
     /// Bolts and beams as thin lasers: a white core in a coloured glow (9B).
     /// `aim` is where the pilot's held beam reaches while it holds nothing.
     private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, configuration: TrackConfiguration, radius: Double, hulls: [Hull], colorSeat: Int) {
@@ -471,14 +486,14 @@ final class Race3DStage {
             case .wall(let anchor):
                 end = place(anchor, near: surface.track.placement(of: anchor, near: owner.sampleIndex).sampleIndex)
             }
-            Self.laser(beams, used, from: place(owner.position, near: owner.sampleIndex), to: end, thick: r * 0.06, glow: cyan, opacity: 1)
+            Self.laser(beams, used, from: place(TrackEngine.mount(owner, side: owner.lassoSide, configuration: configuration), near: owner.sampleIndex), to: end, thick: r * 0.06, glow: cyan, opacity: 1)
             used += 1
         }
         // Targeting lasers: the bolt's a solid red line, the beam's dashed cyan.
         let red = UIColor(red: 1, green: 0.22, blue: 0.15, alpha: 1)
         for (index, car) in state.cars.enumerated() where car.aim != 0 && !car.wrecked {
             let end = TrackScene.laserEnd(index, state, track: surface.track, configuration: configuration)
-            let a = place(car.position, near: car.sampleIndex), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex).sampleIndex)
+            let a = place(TrackEngine.mount(car, side: car.aim == 1 ? car.gunSide : car.lassoSide, configuration: configuration), near: car.sampleIndex), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex).sampleIndex)
             if car.aim == 1 {
                 Self.laser(beams, used, from: a, to: b, thick: r * 0.014, glow: red, opacity: 0.75)
                 used += 1
@@ -492,7 +507,7 @@ final class Race3DStage {
             }
         }
         if let aim, let pilot = state.cars.first {
-            Self.laser(beams, used, from: place(pilot.position, near: pilot.sampleIndex),
+            Self.laser(beams, used, from: place(TrackEngine.mount(pilot, side: pilot.lassoSide, configuration: configuration), near: pilot.sampleIndex),
                        to: place(aim, near: surface.track.placement(of: aim, near: pilot.sampleIndex).sampleIndex), thick: r * 0.04, glow: cyan, opacity: 0.45)
             used += 1
         }
@@ -663,7 +678,7 @@ final class Race3DStage {
             let model = Race3DHull(hull, build: HullBuild(hull: hull, parts: fitted))
             let extent = max(1, model.outline.map { max(abs($0.x), abs($0.y)) }.max() ?? 1)
             let k = Float(radius * HullBank.visualScale * Self.scale) / extent
-            let body = SCNNode(), node = model.body(tint: tint)
+            let body = SCNNode(), node = model.body(tint: tint, shine: car == 0)
             node.simdScale = SIMD3(repeating: k)
             body.addChildNode(node)
             let flame = model.flame(), light = model.magnetLight(tint: tint)
@@ -701,6 +716,7 @@ final class Race3DStage {
                 ghost.renderingOrder = 95
                 ghost.opacity = 0
                 node.addChildNode(ghost)
+                node.addChildNode(model.edgeLight(tint: tint))
                 let ring = SCNTorus(ringRadius: CGFloat(extent) * 1.25, pipeRadius: 0.6)
                 ring.firstMaterial?.lightingModel = .constant
                 ring.firstMaterial?.diffuse.contents = UIColor(red: 0.3, green: 0.86, blue: 1, alpha: 0.7)

@@ -81,6 +81,21 @@ public struct TrackEngine: Sendable {
     static let strikeThreshold = 0.12
     static let contactDamageThreshold = 0.45
 
+    /// How far out along the wing a side mount sits, in hull radii.
+    public static let mountReach = 0.7
+
+    /// Where a weapon on `side` leaves this hull.
+    public static func mount(_ car: CarState, side: Double, configuration: TrackConfiguration) -> SIMD2<Double> {
+        car.position + SIMD2(-sin(car.heading), cos(car.heading)) * (side * mountReach * configuration.shipRadius)
+    }
+
+    /// Bolts a pilot's weapon mounts on (solo; see `CarState.gunSide`).
+    public mutating func fit(_ car: Int, gun: Double, lasso: Double) {
+        guard state.cars.indices.contains(car) else { return }
+        state.cars[car].gunSide = max(-1, min(1, gun))
+        state.cars[car].lassoSide = max(-1, min(1, lasso))
+    }
+
     /// - grid: car indices pole first (`StartingGrid.order`). Nil, or one
     ///   that does not seat this field, is the default grid.
     /// - startHold: seconds the red lights hold before the green.

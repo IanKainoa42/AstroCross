@@ -182,6 +182,8 @@ import simd
         139: widerTracksFingerprint,
         // 140: edge bumpers toggle and kill points; a spine bar is a wall from the side; ruts looser with a clean-slide boost; lip rail charges slower to 10%, spine to 16%; thrust pressure (solo).
         140: openEdgesFingerprint,
+        // 141: gun and lasso mounts (solo); a missed berm landing is scaled hull damage and a rattle, not a wreck; over an open edge a ship drifts off (solo); whole teeth only beside a berm; the outside rail eases in after a hairpin; two Shave Ice inside-line stubs gone.
+        141: weaponMountsFingerprint,
     ]
 
     #if DEBUG
@@ -293,6 +295,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let weaponMountsFingerprint = "8bde61ba299224a4"
+    #else
+    private static let weaponMountsFingerprint = "3e131717d693dce0"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

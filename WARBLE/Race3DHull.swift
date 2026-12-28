@@ -68,11 +68,28 @@ struct Race3DHull {
     // MARK: Nodes
 
     /// The solid ship in the pilot's colour, parts and all in one mesh.
-    func body(tint: UIColor) -> SCNNode {
+    /// `shine`: the canopy catches the light. Only the pilot's own does in a
+    /// race (Ian 2026-12-28: "just ours. The other opponents should just
+    /// race flat and dead. So we can always tell which is ours").
+    func body(tint: UIColor, shine: Bool = true) -> SCNNode {
         let inks = Inks(tint)
         var all = frame(inks)
         for mount in HullMount.allCases { all.add(piece(mount, inks)) }
-        return Self.node(all)
+        return Self.node(all, shine: shine)
+    }
+
+    /// A very thin line of light round the top of the pilot's own hull.
+    func edgeLight(tint: UIColor) -> SCNNode {
+        var mesh = Race3DMesh()
+        let z = Self.hover + 4.5, ink = Race3DMesh.rgb(Self.mix(tint, .white, 0.75))
+        for (k, p) in outline.enumerated() {
+            let q = outline[(k + 1) % outline.count]
+            func at(_ v: SIMD2<Float>, _ share: Float) -> SIMD3<Float> { SIMD3(v.x * share, v.y * share, z) }
+            mesh.quad(at(p, 0.93), at(q, 0.93), at(q, 0.89), at(p, 0.89), ink)
+        }
+        let node = SCNNode(geometry: mesh.geometry(.flat))
+        node.castsShadow = false
+        return node
     }
 
     /// The bare hull, for the workbench, which hangs each mount on its own.
@@ -94,7 +111,7 @@ struct Race3DHull {
         return piece
     }
 
-    private static func node(_ piece: Piece) -> SCNNode {
+    private static func node(_ piece: Piece, shine: Bool = true) -> SCNNode {
         let node = SCNNode()
         if !piece.solid.isEmpty {
             let shell = SCNNode(geometry: piece.solid.geometry(.lit))
@@ -109,7 +126,7 @@ struct Race3DHull {
         for glass in piece.glass {
             let sphere = SCNSphere(radius: 1)
             sphere.segmentCount = 20
-            sphere.firstMaterial?.lightingModel = .blinn
+            sphere.firstMaterial?.lightingModel = shine ? .blinn : .lambert
             sphere.firstMaterial?.diffuse.contents = UIColor(red: 0.04, green: 0.07, blue: 0.12, alpha: 1)
             sphere.firstMaterial?.specular.contents = UIColor.white
             sphere.firstMaterial?.shininess = 0.8

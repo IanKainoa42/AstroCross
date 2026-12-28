@@ -269,6 +269,7 @@ final class TrackSession {
         let engine = Self.engine(
             for: tuning,
             pilots: online?.seating.count ?? 1,
+            online: online != nil,
             grid: Self.grid(for: tuning, online: online, series: nil),
             startHold: guest ? 0 : TrackEngine.randomStartHold(),
             damage: online?.series.damage
@@ -422,7 +423,8 @@ final class TrackSession {
     private static func gridParts(seat: Int, online: OnlineMatchCoordinator?) -> [Int: [String]] {
         var parts: [Int: [String]] = [:]
         for (hostCar, fitted) in online?.hullParts ?? [:] { parts[OnlineSeating.localCar(hostCar, seat: seat)] = fitted }
-        parts[0] = HullBuildStore.shared.equipped?.parts ?? []
+        // Solo the weapon mounts are real, so they are drawn; online they are not.
+        parts[0] = (online == nil ? HullBuildStore.shared.equipped?.fitted : HullBuildStore.shared.equipped?.parts) ?? []
         return parts.filter { !$0.value.isEmpty }
     }
 
@@ -1057,6 +1059,7 @@ final class TrackSession {
             snapshotSentAt = timestamp
             snapshotDue = true
         }
+        engine.driftFallen(elapsed * TrackEngine.fullClock)
         if fieldRacingOn {
             let began = CACurrentMediaTime()
             repeat {
@@ -1092,6 +1095,7 @@ final class TrackSession {
         }
         phaseClock.measure(.view) { syncViewState() }
         if !events.isEmpty {
+            scene.adriftCars = Set(state.cars.indices.filter { state.cars[$0].adrift != nil })
             scene.present(events)
             announce(events)
             recordScores(events)
@@ -1702,14 +1706,20 @@ final class TrackSession {
     private static func engine(
         for tuning: TrackTuningSnapshot,
         pilots: Int,
+        online: Bool = false,
         grid: [Int]? = nil,
         startHold: Double = 0,
         damage: [Double]? = nil
     ) -> TrackEngine {
-        TrackEngine(
+        var engine = TrackEngine(
             track: tuning.track, configuration: tuning.configuration, laps: tuning.racedLaps,
             pilots: pilots, grid: grid, startHold: startHold, damage: damage
         )
+        // Solo, the pilot's weapon mounts are where their shots really start.
+        if !online, let build = HullBuildStore.shared.equipped {
+            engine.fit(0, gun: build.side(of: .gun), lasso: build.side(of: .lasso))
+        }
+        return engine
     }
 
     /// Who starts where. Online it comes from the host's table, which every

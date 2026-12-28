@@ -220,7 +220,9 @@ extension TrackEngine {
         }
         guard car.finishSeconds == nil, !car.wrecked else { car.aim = 0; return .none }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
-        let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
+        let reach = nose * (configuration.shipRadius + configuration.boltRadius)
+        let muzzle = mount(car, side: car.gunSide, configuration: configuration) + reach
+        let emitter = mount(car, side: car.lassoSide, configuration: configuration) + reach
         car.ropeCharge = 0
         let refire = Int((configuration.refireSeconds / configuration.stepDuration).rounded())
         // On the end of a beam a fresh press is the counter, not a shot or
@@ -283,9 +285,9 @@ extension TrackEngine {
             car.velocity -= nose * configuration.ropeRecoil
             trigger.cooldown = refire
             trigger.beaming = true
-            return roped ? .none : .rope(muzzle: muzzle, fresh: true, walls: !trigger.wallSpent)
+            return roped ? .none : .rope(muzzle: emitter, fresh: true, walls: !trigger.wallSpent)
         } else if control.rope, trigger.beaming, !roped {
-            return .rope(muzzle: muzzle, fresh: false, walls: !trigger.wallSpent)
+            return .rope(muzzle: emitter, fresh: false, walls: !trigger.wallSpent)
         }
         return .none
     }
@@ -319,9 +321,11 @@ extension TrackEngine {
     ) -> (target: RopeTarget?, end: SIMD2<Double>) {
         let car = cars[index]
         let nose = SIMD2(cos(car.heading), sin(car.heading))
+        // The beam leaves its mount; the hold still pulls hull to hull.
+        let origin = mount(car, side: car.lassoSide, configuration: configuration)
         let maxReach = configuration.ropeRange * charge
         let reach = clearRun(
-            from: car.position, along: nose, limit: maxReach, near: car.sampleIndex,
+            from: origin, along: nose, limit: maxReach, near: car.sampleIndex,
             track: track, deformation: deformation, stride: configuration.shipRadius
         )
         let catchRadius = configuration.shipRadius * configuration.ropeCatch
@@ -329,7 +333,7 @@ extension TrackEngine {
         var caughtCar: (index: Int, along: Double)?
         for other in cars.indices where other != index && !cars[other].wrecked {
             guard track.sameLevel(car.sampleIndex, cars[other].sampleIndex) else { continue }
-            let gap = cars[other].position - car.position
+            let gap = cars[other].position - origin
             let along = simd_dot(gap, nose)
             guard along > 0, along <= maxReach, along < (caughtCar?.along ?? .infinity) else { continue }
             // A thin tube off the nose, opening into the beam's cone.
@@ -340,7 +344,7 @@ extension TrackEngine {
             // Closer than a held beam lets go at, it would only snap again.
             let length = simd_length(gap)
             guard length > configuration.shipRadius * 2.5 else { continue }
-            guard clearRun(from: car.position, along: gap / length, limit: length, near: car.sampleIndex,
+            guard clearRun(from: origin, along: gap / length, limit: length, near: car.sampleIndex,
                            track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
             else { continue }
             caughtCar = (other, along)
@@ -348,10 +352,10 @@ extension TrackEngine {
         if let caught = caughtCar {
             return (.car(caught.index), cars[caught.index].position)
         } else if reach < maxReach - 0.01, reach > configuration.shipRadius * 1.2 {
-            let hit = car.position + nose * reach
+            let hit = origin + nose * reach
             return (.wall(hit), hit)
         }
-        return (nil, car.position + nose * reach)
+        return (nil, origin + nose * reach)
     }
 
     /// How far a straight line runs before it leaves the road.

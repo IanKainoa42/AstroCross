@@ -82,7 +82,9 @@ final class Race3DEffects {
     /// Crystals in the road (Ian 2026-12-27: "crystals or minerals embedded
     /// and they lit up in response to the neon"): dark until a ship's light
     /// is on them. `reach` and `pool` are in ship radii.
-    static let crystal = (reach: 12.0, size: 0.05, most: 4, glow: 2.6, pool: 7.0, poolGlow: 0.3)
+    /// How much brighter a full store of thrust pressure makes a ship's pool.
+    static let pressureGlow = 1.6
+    static let crystal = (reach: 12.0, size: 0.05, most: 4, glow: 2.6, pool: 16.0, poolGlow: 0.6, decay: 7.0)
     /// A sample's crystals: where across the road (-1...1) and how each twinkles.
     private static func crystals(_ i: Int) -> [(across: Double, phase: Double, hue: Float)] {
         var seed = UInt64(truncatingIfNeeded: i) &* 0x9E3779B97F4A7C15 &+ 0xD1B54A32D192ED03
@@ -106,7 +108,10 @@ final class Race3DEffects {
             part.renderingOrder = order
             node.addChildNode(part)
         }
-        lightInk.blendMode = .add
+        // Screen, not add (Ian 2026-12-28: "they're so opaque that that's the
+        // only thing I notice ... a screen"): light lifts the road under it
+        // and never piles up into a solid disc.
+        lightInk.blendMode = .screen
         smokeInk.blendMode = .alpha
         smokeInk.diffuse.contents = Self.billow
     }
@@ -362,21 +367,29 @@ final class Race3DEffects {
                                Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.12 * radius) * s))
             // The pool lies on the road, bank and all: laid flat it cut into
             // every slope and showed as squares (Ian 2026-12-27).
-            let spokes = 14
+            let spokes = 12
+            // Street-racing neons (Ian 2026-12-28): strong right under the
+            // hull, dying off exponentially, with a very wide faint skirt.
+            func neon(_ ring: Double) -> Double { look.poolGlow * charge * (exp(-look.decay * ring) - exp(-look.decay)) / (1 - exp(-look.decay)) }
+            // Stored thrust pressure shows as the neon under the hull brightening, no meter.
+            let charge = 1 + (index == 0 ? Self.pressureGlow * car.pressure : 0)
             func drape(_ ring: Double, _ k: Int) -> (at: SIMD3<Float>, ink: SIMD4<Float>) {
                 let turn = 2 * Double.pi * Double(k % spokes) / Double(spokes)
                 let p = car.position + SIMD2(cos(turn), sin(turn)) * (ring * look.pool * radius)
                 let spot = surface.track.placement(of: p, near: home)
                 let i = spot.sampleIndex, inside = spot.offset <= surface.left[i] && spot.offset >= -surface.right[i]
                 let z = surface.height(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + 0.12 * radius
-                return (SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s)), clear(tint, inside ? look.poolGlow * (1 - ring) : 0))
+                return (SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s)), clear(tint, inside ? neon(ring) : 0))
             }
-            let rings = [0.5, 1.0].map { ring in (0 ... spokes).map { drape(ring, $0) } }
-            let heart = clear(tint, look.poolGlow)
+            let rings = [0.05, 0.11, 0.2, 0.33, 0.52, 0.76, 1.0].map { ring in (0 ... spokes).map { drape(ring, $0) } }
+            let heart = clear(tint, neon(0))
             for k in 0 ..< spokes {
-                let a = rings[0][k], b = rings[0][k + 1], c = rings[1][k], d = rings[1][k + 1]
+                let a = rings[0][k], b = rings[0][k + 1]
                 glow.quad(ground, ground, b.at, a.at, heart, heart, b.ink, a.ink)
-                glow.quad(a.at, b.at, d.at, c.at, a.ink, b.ink, d.ink, c.ink)
+                for (near, far) in zip(rings, rings.dropFirst()) {
+                    let a = near[k], b = near[k + 1], c = far[k], d = far[k + 1]
+                    glow.quad(a.at, b.at, d.at, c.at, a.ink, b.ink, d.ink, c.ink)
+                }
             }
             for way in [1, -1] {
                 var j = home, gone = 0.0

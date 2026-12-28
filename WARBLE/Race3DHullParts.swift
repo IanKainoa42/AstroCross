@@ -59,6 +59,13 @@ extension Race3DHull {
         case .nose: [spots.nose]
         case .tail: [spots.tail]
         case .canopy: [spots.canopy]
+        case .gun, .lasso:
+            // Inboard on the wing its part names (hull +x is the right wing),
+            // the gun on top and the emitter slung under it.
+            switch build.side(of: mount) {
+            case 0: [spots.nose]
+            case let side: spots.wingTips.filter { ($0.x < 0) == (side > 0) }.map { SIMD3($0.x * 0.6, $0.y, $0.z + (mount == .gun ? 1.6 : -1.2)) }
+            }
         }
         return at.map { Place(at: $0, side: $0.x < 0 ? -1 : 1) }
     }
@@ -162,6 +169,14 @@ extension Race3DHull {
                     Self.fin(&p.solid, x: w * side, thick: 0.9, [(y + 2.6, -0.4), (y - 5, 3.8), (y - 2, -0.4)], inks.glow)
                 }
             }
+
+        // MARK: Weapon mounts. A barrel for bolts, a ringed emitter for the beam.
+        case "gun_left", "gun_right":
+            Self.tube(&p.solid, [(9, 0.55), (8.6, 0.8), (-3, 0.8), (-4, 1.3), (-7, 1.3)], inks.steel)
+            Self.tube(&p.lit, [(9.3, 0.4), (8.9, 0.5)], inks.glow)
+        case "lasso_left", "lasso_right":
+            Self.tube(&p.solid, [(5, 0.9), (-5, 1.1)], inks.dark)
+            Self.ring(&p.lit, at: SIMD3(0, 5.4, 0), inner: 0.9, outer: 1.6, thick: 0.6, inks.hot)
 
         // MARK: Nose. The point of the hull is at y 0.
         case "nose_ram":

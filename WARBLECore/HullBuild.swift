@@ -3,7 +3,10 @@ import Foundation
 /// The places a part bolts on. Same slots as `docs/hull-mods-plan.md`, plus
 /// the ones that are only ever looks.
 public enum HullMount: String, Codable, CaseIterable, Sendable, Identifiable {
-    case wings, jets, armor, nose, tail, canopy, magnets
+    case wings, jets, armor, nose, tail, canopy, magnets, gun, lasso
+
+    /// A weapon mount is where a shot really leaves the hull, not a look.
+    public var isWeapon: Bool { self == .gun || self == .lasso }
 
     public var id: String { rawValue }
     /// The part every hull carries until something else is bolted on.
@@ -55,6 +58,12 @@ public enum HullPartCatalog {
         HullPart(id: "magnet_stock", mount: .magnets, name: "Stock"),
         HullPart(id: "magnet_disc", mount: .magnets, name: "Disc"),
         HullPart(id: "magnet_sled", mount: .magnets, name: "Sled"),
+        HullPart(id: "gun_stock", mount: .gun, name: "Nose", isBare: true),
+        HullPart(id: "gun_left", mount: .gun, name: "Left wing"),
+        HullPart(id: "gun_right", mount: .gun, name: "Right wing"),
+        HullPart(id: "lasso_stock", mount: .lasso, name: "Nose", isBare: true),
+        HullPart(id: "lasso_left", mount: .lasso, name: "Left wing"),
+        HullPart(id: "lasso_right", mount: .lasso, name: "Right wing"),
     ]
 
     private static let byMount = Dictionary(grouping: all, by: \.mount)
@@ -97,9 +106,20 @@ public struct HullBuild: Codable, Equatable, Sendable, Identifiable {
     /// Every part fits one way only (Ian 2026-12-25): no sizing, no turning.
     public mutating func bolt(_ part: HullPart) { fits[part.mount.rawValue] = Bolted(part: part.id) }
 
-    /// The IDs of everything that is not stock, in mount order: all another
-    /// board is told. The build's name and id stay on this device.
-    public var parts: [String] { HullMount.allCases.map { part(on: $0) }.filter { !$0.isStock }.map(\.id) }
+    /// The IDs of every look that is not stock, in mount order: all another
+    /// board is told. The build's name and id stay on this device. Weapon
+    /// mounts are left out: online every shot leaves the nose, so no board
+    /// may draw one anywhere else.
+    public var parts: [String] { fitted.filter { id in !HullPartCatalog.all.contains { $0.id == id && $0.mount.isWeapon } } }
+
+    /// Everything that is not stock, weapon mounts too: a solo race's ship.
+    public var fitted: [String] { HullMount.allCases.map { part(on: $0) }.filter { !$0.isStock }.map(\.id) }
+
+    /// Which side a weapon leaves from: 1 the left wing, -1 the right, 0 the nose.
+    public func side(of mount: HullMount) -> Double {
+        let id = part(on: mount).id
+        return id.hasSuffix("_left") ? 1 : id.hasSuffix("_right") ? -1 : 0
+    }
 
     /// Another pilot's ship, from the IDs their board sent. An ID this build
     /// has never heard of is left off, and a mount takes one part.
