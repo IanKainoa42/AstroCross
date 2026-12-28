@@ -102,6 +102,10 @@ final class Race3DStage {
         }
     }
     private var focus: SIMD3<Float>?
+    /// How far ahead of the ship the camera looks, eased (Ian 2026-12-27:
+    /// "I wish the camera led the racer ... I don't know what's coming next").
+    private var lead = SIMD2<Float>(0, 0)
+    static let leadKey = "warble.view3DLead1", stockLead = 0.2, leadRange = 0.0 ... 0.4
     /// The pilot's own shape, drawn over whatever hides them.
     private var ghost = SCNNode()
 
@@ -350,7 +354,7 @@ final class Race3DStage {
         let (next, share) = Self.between(spot, near: i, on: track)
         let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float((surface.base[i] * (1 - share) + surface.base[next] * share) * s))
         // On the clock, not the frame: a late frame must not leave the camera behind.
-        let eased = focus.map { $0 + (target - $0) * Float(1 - exp(-20 * dt)) } ?? target
+        var eased = focus.map { $0 + (target - $0) * Float(1 - exp(-20 * dt)) } ?? target
         focus = eased
         let tilt = Float(Self.preference(Self.angleKey, Self.tiltDegrees, in: Self.angleRange) * .pi / 180)
         cameraNode.eulerAngles.x = tilt
@@ -375,6 +379,20 @@ final class Race3DStage {
         let across = high / s / Double(max(1, glassSize.height))
         worldPerPoint = SIMD2(across, across / Double(max(0.4, cos(tilt))))
         sight = high / s * hypot(aspect, 1 / Double(max(0.4, cos(tilt)))) / 2 + radius * 4
+        // The ship sits back from the middle, the way it is going, by a share
+        // of the view; slower than the ship itself, so the view swings.
+        var want = SIMD2<Float>(0, 0)
+        let speed = simd_length(subject.velocity)
+        if !watching, !subject.wrecked, speed > 1e-6 {
+            let pace = min(1, speed / max(view.configuration.burnTopSpeed, 1e-6))
+            let share = Self.preference(Self.leadKey, Self.stockLead, in: Self.leadRange)
+            let way = subject.velocity / speed
+            // The glass shows less of the road up and down it than across.
+            want = SIMD2(Float(way.x * high * aspect), Float(way.y * high / Double(max(0.4, cos(tilt))))) * Float(share * pace * 0.5)
+        }
+        lead += (want - lead) * Float(1 - exp(-2.2 * dt))
+        eased += SIMD3(lead.x, lead.y, 0)
+        sight += Double(simd_length(lead)) / s
         cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt), cos(tilt)) * Float(reach)
         if view.shake > 0.2 {
             // The flinch is the camera's alone: `focus` stays steady under it.
@@ -765,6 +783,7 @@ struct Race3DView: UIViewRepresentable {
 struct Race3DCameraSliders: View {
     @AppStorage(Race3DStage.angleKey) private var angle = Race3DStage.tiltDegrees
     @AppStorage(Race3DStage.zoomKey) private var zoom = Race3DStage.stockZoom
+    @AppStorage(Race3DStage.leadKey) private var lead = Race3DStage.stockLead
     var details = true
 
     var body: some View {
@@ -774,6 +793,9 @@ struct Race3DCameraSliders: View {
         TuningSlider(title: "3D Camera Zoom", value: $zoom, range: Race3DStage.zoomRange, step: 0.05,
                      readout: { $0.formatted(.number.precision(.fractionLength(2))) + "×" },
                      detail: details ? "Higher is closer to your ship." : nil)
+        TuningSlider(title: "3D Camera Lead", value: $lead, range: Race3DStage.leadRange, step: 0.05,
+                     readout: { "\(Int(($0 * 100).rounded()))%" },
+                     detail: details ? "How far ahead of your ship the camera looks. 0% keeps the ship dead centre." : nil)
     }
 }
 
