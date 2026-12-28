@@ -224,16 +224,16 @@ final class TrackScene: SKScene {
     /// a dashed cyan one, so a pilot can tell which is on them.
     lazy var boltLaser: SKShapeNode = {
         let node = SKShapeNode()
-        node.lineWidth = 1.4
-        node.strokeColor = UIColor(red: 1, green: 0.22, blue: 0.15, alpha: 0.9)
-        node.glowWidth = 1.5
+        node.lineWidth = 0.7
+        node.strokeColor = UIColor(red: 1, green: 0.22, blue: 0.15, alpha: 0.8)
+        node.glowWidth = 0.5
         node.zPosition = 19
         return node
     }()
     lazy var beamLaser: SKShapeNode = {
         let node = SKShapeNode()
-        node.lineWidth = 1.4
-        node.strokeColor = UIColor(red: 0.1, green: 0.8, blue: 1, alpha: 0.9)
+        node.lineWidth = 0.7
+        node.strokeColor = UIColor(red: 0.1, green: 0.8, blue: 1, alpha: 0.8)
         node.zPosition = 19
         return node
     }()

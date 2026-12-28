@@ -670,6 +670,10 @@ public struct TrackConfiguration: Equatable, Sendable {
         return TrackGeometry.smoothstep(start, max(end, start + 0.01), sine)
     }
     public var toothShove = 0.9
+    /// How much hull a bunker tooth costs against a nose-first rail hit at
+    /// the same speed (0: teeth are plain rail, and notch the berm facing
+    /// them, as before sim 138).
+    public var toothBite = 0.0
     public var bendPerHit = 0.03
     /// Arc length a dent spreads over either side of the strike. 0.12 (two
     /// and a half hulls) read as sharp little nicks; a dent is now a wider,

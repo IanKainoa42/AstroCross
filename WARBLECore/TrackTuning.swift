@@ -578,6 +578,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
         BumpStyle(rawValue: bumpStyle ?? 0)?.apply(to: &configuration)
+        configuration.toothBite = 1.5
         configuration.bermFaceGrip = Self.clamped(bermFaceGrip ?? Self.defaultBermFaceGrip, to: Self.bermFaceGripRange, fallback: Self.defaultBermFaceGrip)
         glideMode?.apply(
             to: &configuration,
