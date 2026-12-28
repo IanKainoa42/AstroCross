@@ -11,6 +11,11 @@ extension TrackEngine {
         /// until the pad comes up.
         var wallSpent = false
         var cooldown = 0
+        /// Ticks the targeting laser has been on.
+        var aimTicks = 0
+        /// This hold of the beam pad began with the laser up and shown: it
+        /// switches the beam on.
+        var ropeLive = false
     }
 
     public var localTriggerReady: Bool { (triggers.first?.cooldown ?? 0) == 0 }
@@ -27,6 +32,7 @@ extension TrackEngine {
                 roped: state.ropes.contains { $0.owner == index },
                 held: state.ropes.contains { $0.target == .car(index) },
                 weaponsCold: weaponsCold,
+                auto: index >= humanSeats,
                 configuration: configuration
             )
             switch pull {
@@ -166,8 +172,17 @@ extension TrackEngine {
         roped: Bool,
         held: Bool = false,
         weaponsCold: Bool,
+        auto: Bool = false,
         configuration: TrackConfiguration
     ) -> TriggerPull {
+        // A bot taps its beam pad for one tick: the laser shows from that tap
+        // and the tap itself lands once it has been seen.
+        var control = control
+        if auto, configuration.aimLaser, car.aim == 2,
+           trigger.aimTicks + 1 >= Int((configuration.aimWarnSeconds / configuration.stepDuration).rounded()) {
+            control.rope = true
+            trigger.ropeLive = true
+        }
         defer {
             trigger.fireHeld = control.fire
             trigger.ropeHeld = control.rope
@@ -175,6 +190,7 @@ extension TrackEngine {
         if !control.rope {
             trigger.beaming = false
             trigger.wallSpent = false
+            trigger.ropeLive = false
         }
         // Letting go of the pad lets go of the catch, even during the
         // refire delay.
@@ -188,9 +204,10 @@ extension TrackEngine {
         if weaponsCold {
             car.ropeCharge = 0
             trigger.beaming = false
+            car.aim = 0
             return .none
         }
-        guard car.finishSeconds == nil, !car.wrecked else { return .none }
+        guard car.finishSeconds == nil, !car.wrecked else { car.aim = 0; return .none }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let muzzle = car.position + nose * (configuration.shipRadius + configuration.boltRadius)
         car.ropeCharge = 0
@@ -205,23 +222,50 @@ extension TrackEngine {
             trigger.cooldown = refire
             return .counter(zap: true)
         } else if held, !cooling, control.rope, !trigger.ropeHeld {
+            // Nothing left to throw, nothing to fight back with (Ian 2026-12-27).
+            guard car.lassoAmmo > 0 else { return .none }
+            car.lassoAmmo -= 1
             car.velocity += nose * configuration.slingKick
             trigger.cooldown = refire
             return .counter(zap: false)
         }
-        if !cooling, control.fire, !trigger.fireHeld {
+        // The targeting laser: a weapon's first tap only lights it, for
+        // every board to see; the second fires. A bot's fires by itself once
+        // the laser has shown.
+        let warn = Int((configuration.aimWarnSeconds / configuration.stepDuration).rounded())
+        if car.aim != 0 {
+            trigger.aimTicks += 1
+            if trigger.aimTicks > Int((configuration.aimHoldSeconds / configuration.stepDuration).rounded()) { car.aim = 0 }
+        }
+        let shown = trigger.aimTicks >= warn
+        let firePress = control.fire && !trigger.fireHeld, ropePress = control.rope && !trigger.ropeHeld
+        let laser = configuration.aimLaser
+        if laser, firePress, car.aim != 1, car.boltAmmo > 0, !trigger.beaming {
+            car.aim = 1
+            trigger.aimTicks = 0
+            return .none
+        }
+        if laser, ropePress, car.aim != 2, car.lassoAmmo > 0, !roped {
+            car.aim = 2
+            trigger.aimTicks = 0
+            return .none
+        }
+        if car.aim == 2, shown, ropePress { trigger.ropeLive = true }
+        if !cooling, laser ? car.aim == 1 && shown && (firePress || auto) : firePress {
             // Five bolts a race: an empty rack does nothing, no recoil, no delay.
-            guard car.boltAmmo > 0 else { return .none }
+            guard car.boltAmmo > 0 else { car.aim = 0; return .none }
+            car.aim = 0
             car.boltAmmo -= 1
             let velocity = car.velocity + nose * configuration.boltSpeed
             car.velocity -= nose * configuration.boltRecoil
             trigger.cooldown = refire
             return .bolt(muzzle: muzzle, velocity: velocity)
-        } else if !cooling, control.rope, !trigger.beaming {
+        } else if !cooling, control.rope, trigger.ropeLive || !laser, !trigger.beaming {
             // A pad held through the refire delay switches on the moment
             // it ends. Switching on is what costs speed; the sweep is free.
             // Five lasso casts a race, charged once when the beam switches on.
-            guard car.lassoAmmo > 0 else { return .none }
+            guard car.lassoAmmo > 0 else { car.aim = 0; return .none }
+            car.aim = 0
             car.lassoAmmo -= 1
             car.velocity -= nose * configuration.ropeRecoil
             trigger.cooldown = refire

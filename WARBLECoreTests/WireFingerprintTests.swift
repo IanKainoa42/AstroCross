@@ -172,6 +172,8 @@ import simd
         134: bermGripFingerprint,
         // 135: a berm's lip stands at 45 degrees; face grip 2; carve build and scrub 0.15.
         135: lip45Fingerprint,
+        // 136: a weapon's first tap lights its targeting laser, the second fires; a sling costs a lasso.
+        136: aimLaserFingerprint,
     ]
 
     #if DEBUG
@@ -258,6 +260,11 @@ import simd
     private static let lip45Fingerprint = "cfde6962e8d3ad78"
     #else
     private static let lip45Fingerprint = "7455327f230c032b"
+    #endif
+    #if DEBUG
+    private static let aimLaserFingerprint = "1291f1ada677cd9b"
+    #else
+    private static let aimLaserFingerprint = "07e1c8732a2ba29b"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"

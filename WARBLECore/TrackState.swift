@@ -82,6 +82,10 @@ public struct CarState: Equatable, Sendable {
     public var boltAmmo = CarState.raceAmmo
     /// Lasso casts left this race; spent once when the beam switches on.
     public var lassoAmmo = CarState.raceAmmo
+    /// The targeting laser this ship has on, for every board to draw (Ian
+    /// 2026-12-27: "at least there's a warning before they shoot you"):
+    /// 0 none, 1 the bolt's, 2 the tractor beam's. Rides f[17] with the tilt.
+    public var aim = 0
     /// Fuel left, 1 full to 0 empty. Only matters with `limitedFuel` on.
     public var fuel = 1.0
     /// Grind balance on a rounded coping or spine rail (on the wire in f[17-18]).
@@ -437,6 +441,14 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Seconds both weapon pads stay dead after a bolt or a cast. 0.65,
     /// not 0.5 (Ian, 2026-10-07: "a little longer"); a solo slider.
     public var refireSeconds = 0.58
+    /// A weapon's first tap only switches on its targeting laser. The second
+    /// tap fires, once the laser has shown this long; it goes dark by itself
+    /// after `aimHoldSeconds`.
+    public var aimWarnSeconds = 0.3
+    /// Off in a bare configuration (one press fires, as before sim 136); on
+    /// from every tuning snapshot, so every race flies it.
+    public var aimLaser = false
+    public var aimHoldSeconds = 4.0
     /// How far a ship-to-ship hurt tilts onto the ship that drove into the
     /// other (`TrackEngine.rammerShares`): a pure rear-ender takes 1.75× and
     /// the ship it hit 0.25×. Discourages punting through the field.

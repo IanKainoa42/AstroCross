@@ -288,8 +288,9 @@ private struct Table {
         var hauled = 0
         for tick in 0 ..< 120 * 12 {
             var input = pads(tick: tick)
-            input.fire = tick % 240 < 4
-            input.rope = tick % 240 >= 120 && tick % 240 < 150
+            // Two taps each: the first lights the targeting laser, the second fires.
+            input.fire = tick % 240 < 4 || (60 ..< 64).contains(tick % 240)
+            input.rope = (120 ..< 124).contains(tick % 240) || (180 ..< 210).contains(tick % 240)
             let stepped = TrackEngine.stepShip(
                 ship,
                 control: input,
@@ -378,8 +379,9 @@ private struct Table {
         var table = Table(trackID: "serpent", delay: 12)
         table.script = { tick in
             var input = pads(tick: tick)
-            input.fire = tick % 240 < 4
-            input.rope = tick % 240 >= 120 && tick % 240 < 124
+            // Two taps each: the first lights the targeting laser, the second fires.
+            input.fire = tick % 240 < 4 || (60 ..< 64).contains(tick % 240)
+            input.rope = (120 ..< 124).contains(tick % 240) || (180 ..< 184).contains(tick % 240)
             return input
         }
         // Past the cold start and onto lap two, as the guest's own count will be.

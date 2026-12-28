@@ -150,6 +150,7 @@ struct LagCompensationTests {
         let track = SlowMotionTests.sprintTrack
         var config = TrackTuningSnapshot.defaults.configuration
         config.rivalCount = 1
+        config.aimLaser = false  // one press fires: this is not about the targeting laser
         var engine = TrackEngine(track: track, configuration: config, laps: 3, pilots: 2)
         engine.state.phase = .racing
         let s = SlowMotionTests.zoneSample(track)
@@ -208,6 +209,7 @@ struct LagCompensationTests {
         let track = SlowMotionTests.sprintTrack
         var config = TrackTuningSnapshot.defaults.configuration
         config.rivalCount = 1
+        config.aimLaser = false  // one press fires: this is not about the targeting laser
         var engine = TrackEngine(track: track, configuration: config, laps: 3, pilots: 2)
         engine.state.phase = .racing
         let s = SlowMotionTests.zoneSample(track)
@@ -248,6 +250,7 @@ struct LagCompensationTests {
         let track = SlowMotionTests.sprintTrack
         var config = TrackTuningSnapshot.defaults.configuration
         config.rivalCount = 1
+        config.aimLaser = false  // one press fires: this is not about the targeting laser
         var engine = TrackEngine(track: track, configuration: config, laps: 3, pilots: 2)
         engine.state.phase = .racing
         let s = SlowMotionTests.zoneSample(track)

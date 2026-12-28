@@ -59,6 +59,7 @@ import Testing
 
     private func held(gap: Double) -> TrackEngine {
         var race = F.engine()
+        race.configuration.aimLaser = false  // one press fires: this is not about the targeting laser
         F.place(&race, car: 0, arc: F.straight - gap, speed: 0)
         F.place(&race, car: 1, arc: F.straight, speed: 0)
         race.step(input: PlayerInput(tick: 0, torque: 0, thrust: false, rope: true), rivalInputs: [.idle(tick: 0)])
