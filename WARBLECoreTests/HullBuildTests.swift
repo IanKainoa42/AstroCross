@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 @testable import WARBLECore
 
@@ -69,5 +70,30 @@ struct HullBuildTests {
         #expect(HullBuild(hull: .lancet, parts: ["", "wing_from_the_future", "wing_stock"]).parts.isEmpty)
         let crowded = HullBuild(hull: .lancet, parts: HullPartCatalog.all.map(\.id)).parts
         #expect(crowded.count <= HullMount.allCases.count)
+    }
+}
+
+@Suite struct WeaponMountTests {
+    @Test func aWingGunFiresFromTheWing() {
+        var configuration = TrackConfiguration()
+        configuration.aimLaser = false
+        var engine = TrackEngine(track: TrackCatalog.all[0], configuration: configuration, laps: 3, pilots: 1)
+        engine.fit(0, gun: 1, lasso: -1)
+        let car = engine.state.cars[0]
+        let left = SIMD2(-sin(car.heading), cos(car.heading))
+        let gun = TrackEngine.mount(car, side: car.gunSide, configuration: configuration)
+        let lasso = TrackEngine.mount(car, side: car.lassoSide, configuration: configuration)
+        let reach = TrackEngine.mountReach * configuration.shipRadius
+        #expect(abs(simd_dot(gun - car.position, left) - reach) < 1e-9)
+        #expect(abs(simd_dot(lasso - car.position, left) + reach) < 1e-9)
+    }
+
+    @Test func weaponMountsStayOffTheWire() {
+        var build = HullBuild(name: "", hull: .lancet)
+        build.bolt(HullPartCatalog.parts(for: .gun)[1])
+        build.bolt(HullPartCatalog.parts(for: .wings)[1])
+        #expect(build.parts == ["wing_keel"])
+        #expect(build.fitted == ["wing_keel", "gun_left"])
+        #expect(build.side(of: .gun) == 1 && build.side(of: .lasso) == 0)
     }
 }

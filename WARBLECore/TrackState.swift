@@ -90,6 +90,16 @@ public struct CarState: Equatable, Sendable {
     /// 2026-12-27: "at least there's a warning before they shoot you"):
     /// 0 none, 1 the bolt's, 2 the tractor beam's. Rides f[17] with the tilt.
     public var aim = 0
+    /// Where this ship's bolt and beam leave the hull, from its workbench
+    /// mounts: 1 the left wing, -1 the right, 0 the nose. Not on the wire;
+    /// online every ship fires from the nose.
+    public var gunSide = 0.0
+    /// Over an open edge and gone: the velocity this ship drifts off into
+    /// the void at, for good, and how long it has been falling. It is out
+    /// of the race like a wreck, but nothing blew up. Not on the wire.
+    public var adrift: SIMD2<Double>?
+    public var voidSeconds = 0.0
+    public var lassoSide = 0.0
     /// Fuel left, 1 full to 0 empty. Only matters with `limitedFuel` on.
     public var fuel = 1.0
     /// Grind balance on a rounded coping or spine rail (on the wire in f[17-18]).

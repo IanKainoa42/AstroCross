@@ -202,6 +202,37 @@ final class Race3DCourse: @unchecked Sendable {
         return SIMD3(Float(point.x * scale), Float(point.y * scale), Float((h + lift * radius) * scale))
     }
 
+    /// How bright and how tight the highlight on the arena's surfaces is.
+    static let sheen = (light: 0.3, tight: CGFloat(0.45))
+
+    /// Dry ice (Ian 2026-12-28: "I like the fog layer that's almost just on
+    /// the ground ... more like dry ice"): slow banks of pale mist rolling
+    /// over whatever lies flat, thinner on a slope and gone on a wall. Two
+    /// sizes of soft cloud drifting across each other, fixed to the world;
+    /// a very fine grain under it keeps the floor from reading as plastic.
+    static let frost = """
+    float mistCloud(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = fract(sin(dot(i, vec2(12.9898, 78.233))) * 43758.5453);
+        float b = fract(sin(dot(i + vec2(1.0, 0.0), vec2(12.9898, 78.233))) * 43758.5453);
+        float c = fract(sin(dot(i + vec2(0.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+        float d = fract(sin(dot(i + vec2(1.0, 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }
+    #pragma body
+    vec3 mistAt = (scn_frame.inverseViewTransform * vec4(_surface.position, 1.0)).xyz;
+    vec3 mistUp = (scn_frame.inverseViewTransform * vec4(_surface.normal, 0.0)).xyz;
+    float mistTime = scn_frame.time;
+    float banks = mistCloud(mistAt.xy * 0.05 + vec2(mistTime * 0.11, mistTime * 0.04));
+    float wisps = mistCloud(mistAt.xy * 0.17 - vec2(mistTime * 0.19, -mistTime * 0.13));
+    float mist = smoothstep(0.35, 0.95, banks * 0.65 + wisps * 0.35) * smoothstep(0.75, 0.98, abs(mistUp.z));
+    float grain = fract(sin(dot(floor(mistAt.xy * 3.1), vec2(12.9898, 78.233))) * 43758.5453);
+    _surface.diffuse.rgb *= 0.95 + 0.1 * grain;
+    _surface.specular.rgb *= 0.5 + 1.5 * grain * grain;
+    _surface.emission.rgb += vec3(0.55, 0.72, 0.8) * (0.24 * mist);
+    """
+
     static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
 
     /// Hangs a mesh on the span it belongs to, so a faded deck takes its
@@ -209,6 +240,13 @@ final class Race3DCourse: @unchecked Sendable {
     private func hang(_ mesh: Race3DMesh, _ finish: Race3DMesh.Finish, on span: Int, shadow: Bool = false, order: Int? = nil, dress: (SCNMaterial) -> Void = { _ in }) {
         guard !mesh.isEmpty else { return }
         let geometry = mesh.geometry(finish)
+        if finish == .lit, let material = geometry.firstMaterial {
+            // A little sheen, so the arena is not matt plastic (Ian 2026-12-28).
+            material.lightingModel = .blinn
+            material.specular.contents = UIColor(white: Self.sheen.light, alpha: 1)
+            material.shininess = Self.sheen.tight
+            material.shaderModifiers = [.surface: Self.frost]
+        }
         geometry.firstMaterial.map(dress)
         let node = SCNNode(geometry: geometry)
         node.castsShadow = shadow

@@ -575,16 +575,21 @@ public struct TrackGeometry: Equatable, Sendable {
                     // Read as a painted stretch, below.
                 } else {
                     (inLeft, inRight) = Self.kick(warble, style: pieces[slot].toothStyle, at: s - bounds.start, along: bounds.end - bounds.start)
-                    if case .teeth = warble {
+                    if case let .teeth(_, spacing, _) = warble, spacing > 0 {
                         // Teeth come last (Ian 2026-12-28: "they should have
-                        // the least priority"): where a berm stands on the
-                        // same rail they bow down as it rises, and are gone
-                        // by the time it is a third up.
+                        // the least priority"): a tooth that any berm on its
+                        // rail reaches, or comes within half a tooth of, is
+                        // not there at all. Whole teeth only: fading them
+                        // under the berm left one sawn-off stub at its end.
+                        let first = bounds.start + floor(max(0, s - bounds.start) / spacing) * spacing
                         func berm(_ side: RailSide) -> Double {
-                            stretches.reduce(0) { $1.side == side ? max($0, Self.bermRun($1, at: s, length: laid.length).strength) : $0 }
+                            (0 ... 8).reduce(0) { most, step in
+                                let at = first + spacing * (Double(step) / 4 - 0.5)
+                                return stretches.reduce(most) { $1.side == side ? max($0, Self.bermRun($1, at: at, length: laid.length).strength) : $0 }
+                            }
                         }
-                        inLeft *= 1 - Self.smoothstep(0, 0.35, berm(.left))
-                        inRight *= 1 - Self.smoothstep(0, 0.35, berm(.right))
+                        if berm(.left) > 0.02 { inLeft = 0 }
+                        if berm(.right) > 0.02 { inRight = 0 }
                         toothLeft[index] = inLeft; toothRight[index] = inRight
                     }
                 }
@@ -1559,7 +1564,19 @@ public struct TrackGeometry: Equatable, Sendable {
                 let half = (pin.end - pin.start) / 2
                 guard abs(gap) <= half + hairpinMargin else { continue }
                 if pin.turn > 0 { left[index] = unpinchedLeft[index] } else { right[index] = unpinchedRight[index] }
-                guard abs(gap) <= half else { continue }
+                guard abs(gap) <= half else {
+                    // The outside rail eases back to whatever the next bend
+                    // pinches it to: let go at the hairpin's last sample, it
+                    // stepped in all at once, a crease across the road (Ian
+                    // 2026-12-28: "weird crinkles in the map").
+                    let hold = 1 - smoothstep(0, hairpinMargin, abs(gap) - half)
+                    if pin.turn > 0 {
+                        right[index] += (unpinchedRight[index] - right[index]) * hold
+                    } else {
+                        left[index] += (unpinchedLeft[index] - left[index]) * hold
+                    }
+                    continue
+                }
                 inHairpin[index] = true
                 turns[index] = pin.turn > 0 ? 1 : -1
                 let sign: Double = pin.turn > 0 ? 1 : -1

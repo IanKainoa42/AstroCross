@@ -68,6 +68,8 @@ final class TrackScene: SKScene {
     /// The workbench parts on each car, by this board's car numbers. Only the
     /// 3D view draws them.
     var hullParts: [Int: [String]] = [:]
+    /// Ships that went over an open edge: their wreck event draws no blast.
+    var adriftCars: Set<Int> = []
 
     /// Points from each edge of the view the lap must stay clear of: the HUD
     /// and the rounded corners. The pads float over the track.
@@ -1024,7 +1026,8 @@ final class TrackScene: SKScene {
             let flameStretchY = 1 + 0.35 * CGFloat(flare)
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
-            let hullAlpha = car.wrecked ? CGFloat(0.3) : 1
+            // One over the edge shrinks away into the void instead.
+            let hullAlpha = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 4)) : car.wrecked ? CGFloat(0.3) : 1
             ship.glow.alpha = car.wrecked ? 0 : 1
             ship.ring?.alpha = car.wrecked ? 0 : 1
             if car.thrusting {

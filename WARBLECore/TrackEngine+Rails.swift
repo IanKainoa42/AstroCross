@@ -59,14 +59,20 @@ extension TrackEngine {
 
     /// That ship is out: stopped where it blew up, ranked by how far it got.
     /// The pilot's race is over with it.
-    mutating func wreck(_ index: Int, at position: SIMD2<Double>, events: inout [TrackEvent]) {
-        let crashVelocity = state.cars[index].velocity
+    /// `fell`: it went over an open edge. Nothing blows up; it drifts off at
+    /// the speed and turn it left with (Ian 2026-12-28).
+    mutating func wreck(_ index: Int, at position: SIMD2<Double>, fell: Bool = false, events: inout [TrackEvent]) {
+        let crashVelocity = state.cars[index].velocity, tumble = state.cars[index].spin
         if !state.cars[index].wrecked, let touch = lastTouch[index], !state.cars[touch.by].wrecked,
            Double(Int(state.tick) - touch.tick) * configuration.stepDuration <= Self.killSeconds {
             if kills.count < state.cars.count { kills += Array(repeating: 0, count: state.cars.count - kills.count) }
             kills[touch.by] += 1
         }
         state.cars[index] = Self.wrecked(state.cars[index])
+        if fell {
+            state.cars[index].adrift = crashVelocity
+            state.cars[index].spin = max(-3, min(3, tumble))
+        }
         state.ropes.removeAll { rope in
             if rope.owner == index { return true }
             if case .car(let target) = rope.target, target == index { return true }
@@ -77,6 +83,19 @@ extension TrackEngine {
         if index == 0, state.phase == .racing {
             state.phase = .finished
             events.append(.raceFinished(place: place))
+        }
+    }
+
+    /// Carries every ship that went over the edge on through the void:
+    /// nothing out there slows it or turns it. The board calls this on its
+    /// own frame time, not with the ticks, so the drift keeps one rate
+    /// while the rest of the field is fast-forwarded to the flag and after.
+    public mutating func driftFallen(_ seconds: Double) {
+        for index in state.cars.indices {
+            guard let drift = state.cars[index].adrift else { continue }
+            state.cars[index].position += drift * seconds
+            state.cars[index].heading += state.cars[index].spin * seconds
+            state.cars[index].voidSeconds += seconds
         }
     }
 
@@ -116,7 +135,7 @@ extension TrackEngine {
         }
         state.cars[index] = settled.car
         if settled.fell {
-            wreck(index, at: settled.car.position, events: &events)
+            wreck(index, at: settled.car.position, fell: true, events: &events)
             return
         }
         scoreRailHits(of: index, in: settled.events, events: &events)
@@ -196,8 +215,23 @@ extension TrackEngine {
             // Come down past the end of the berm and there is only flat road
             // to land on: a square hit, which Crash Out scores as a wreck.
             let came = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex
-            if down, peak > missedJumpHeight * configuration.shipRadius, !bermAhead(air.side, from: came, forward: simd_dot(car.velocity, track.samples[came].tangent) >= 0, track: track, configuration: configuration) || toothed(air.side, at: came, track: track) {
-                events.append(.railStrike(car: index, position: car.position, severity: 1, angle: 1, impactSpeed: 4 * configuration.crashOutWallSpeed))
+            let height = peak / configuration.shipRadius
+            if down, height > missedJumpHeight, !bermAhead(air.side, from: came, forward: simd_dot(car.velocity, track.samples[came].tangent) >= 0, track: track, configuration: configuration) || toothed(air.side, at: came, track: track) {
+                // Not a wreck by itself (Ian 2026-12-28): hull, by how high
+                // it went and how square to its travel it came down, and a
+                // rattle. A little one costs next to nothing, a standard
+                // overshoot 60%, a big one 75%, and from higher still it is
+                // what a fall onto flat ground would be: the whole hull.
+                let share = hardLanding(height)
+                let smooth = car.speed > 1e-6 ? max(0, simd_dot(SIMD2(cos(car.heading), sin(car.heading)), car.velocity) / car.speed) : 1
+                let hurt = share * (1 - hardLandingSmooth * smooth)
+                if configuration.damagePerHit > 0 { car.damage = min(1, car.damage + hurt) }
+                let rattle = min(1, hurt)
+                car.stunSeconds = max(car.stunSeconds, hardLandingStun * rattle)
+                car.spin += air.side.sign * hardLandingSpin * rattle
+                car.velocity *= 1 - hardLandingScrub * rattle
+                events.append(.railStrike(car: index, position: car.position, severity: rattle, angle: 1,
+                                          impactSpeed: 0.9 * rattle * configuration.crashOutWallSpeed * configuration.stunCrashScale))
             }
             bermCap = max(bermCap, car.speed)
         }
@@ -1403,6 +1437,23 @@ extension TrackEngine {
     }
     /// The smallest jump, in ship radii of height, that can miss its landing.
     static let missedJumpHeight = 0.6
+    /// Hull a missed landing costs by how high the jump went, in radii:
+    /// a standard overshoot 60%, a big one 75%, and past that it climbs to
+    /// more than a whole hull.
+    static let hardLandingCurve: [(height: Double, hull: Double)] = [(0.6, 0), (1.5, 0.6), (3, 0.75), (5, 1.25)]
+    static func hardLanding(_ height: Double) -> Double {
+        guard let last = hardLandingCurve.last, height < last.height else { return hardLandingCurve.last?.hull ?? 0 }
+        for (low, high) in zip(hardLandingCurve, hardLandingCurve.dropFirst()) where height < high.height {
+            return low.hull + (high.hull - low.hull) * max(0, (height - low.height) / (high.height - low.height))
+        }
+        return 0
+    }
+    /// The share a nose-first landing saves, and the rattle: seconds
+    /// without steering, the swing, the speed lost.
+    static let hardLandingSmooth = 0.2
+    static let hardLandingStun = 1.0
+    static let hardLandingSpin = 8.0
+    static let hardLandingScrub = 0.35
     /// The slowest climb over the edge that is a jump and not a landing on the
     /// lip rail, in ship radii a second at Float's pace. A third of top
     /// speed still left at the edge: a jump is meant (Ian 2026-12-26: "I'm
