@@ -27,9 +27,11 @@ import simd
         // 2026-12-26 (sim 132, the dial-in sheet): kickers are gone, so the
         // autopilot no longer zigzags off them. Was itzakadoozie 111.05,
         // wigglywoo 33.47, floopfinity 44.3.
+        // 2026-12-28 (sim 139): Floopfinity scaled up 1.35x
+        // (wider road, bigger corners). Was floopfinity 36.58/15.
         ("itzakadoozie", 65.5, 12, false),
         ("wigglywoo", 29.24, 9, false),
-        ("floopfinity", 36.58, 15, false),
+        ("floopfinity", 44.58, 0, false),
     ]
 
     struct Run { var game: Double; var hits: Int; var wrecked: Bool; var finished: Bool }

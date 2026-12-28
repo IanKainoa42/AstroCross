@@ -178,6 +178,8 @@ import simd
         137: bumpStyleFingerprint,
         // 138: teeth hit square and unpadded, no longer notch the berm facing them; grid 10% tighter.
         138: toothBiteFingerprint,
+        // 139: Claw, Wetzel, Floopfinity, Bozo, Omega and Serpent scaled up (wider road, bigger corners).
+        139: widerTracksFingerprint,
     ]
 
     #if DEBUG
@@ -279,6 +281,11 @@ import simd
     private static let toothBiteFingerprint = "4b7a409fb3b743fe"
     #else
     private static let toothBiteFingerprint = "18f2d658bfc798da"
+    #endif
+    #if DEBUG
+    private static let widerTracksFingerprint = "c70a055af7be7d8d"
+    #else
+    private static let widerTracksFingerprint = "f7f5fe418223e5ec"
     #endif
     private static let playtestTuningFingerprint = "7754ba81cfa36ca7"
     private static let snowboardCarveFingerprint = "04ae9ed287a47ad0"
