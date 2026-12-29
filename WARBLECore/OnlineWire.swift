@@ -754,8 +754,10 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.lassoAmmo = (stores >> 3) & 7
             car.fuel = Double(min(100, (stores >> 6) & 127)) / 100
             car.carveEdge = Double(min(2000, max(0, stores >> 13)) - 1000) / 1000
-            let level = min(15, max(0, ((Double(f[17]) + 2) / 12).rounded(.down)))
-            let marks = Double(f[17]) - 12 * level
+            // A peer's word: never hand a NaN or a huge value to `Int`.
+            let word = f[17].isFinite ? min(191, max(-1, Double(f[17]))) : 0
+            let level = min(15, max(0, ((word + 2) / 12).rounded(.down)))
+            let marks = word - 12 * level
             car.trail = level / 15
             car.aim = min(2, max(0, Int(((marks + 2) / 4).rounded(.down))))
             car.grind.tilt = marks - 4 * Double(car.aim)
