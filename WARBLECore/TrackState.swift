@@ -401,6 +401,15 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var ropeSafeSeconds = 0.34
     /// What a loaded release does to the holder, slack to the cap. The
     /// ship on the other end is left alone.
+    /// The lasso as a pass (Ian 2026-12-28): let a held ship go inside the
+    /// last `ropeSlingWindow` seconds of the safe time and the line slings
+    /// the holder at it by this much. 0 is off.
+    public var ropeSling = 0.0
+    public var ropeSlingWindow = 0.14
+    /// Blocking pays (Ian 2026-12-28): a bolt up the tail of a ship that is
+    /// burning lands with only this share of its shove, spin, stun and
+    /// damage. 1 is off.
+    public var tailGuard = 1.0
     public var ropeSnapSpin = 11.0
     public var ropeSnapYank = 0.4
     public var ropeSnapStun = 0.4

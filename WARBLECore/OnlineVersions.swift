@@ -11,7 +11,7 @@ import Foundation
 /// no longer split TestFlight tables when only tuning or feel moved.
 public enum OnlineVersions {
     public static let formatVersion: UInt16 = 101
-    public static let simulationVersion: UInt16 = 144
+    public static let simulationVersion: UInt16 = 145
 }
 
 /// Matchmaking and decode policy for two boards joining the same table.

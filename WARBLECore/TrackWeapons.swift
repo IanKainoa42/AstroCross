@@ -43,7 +43,7 @@ extension TrackEngine {
                 break
             case .release:
                 guard let attached = state.ropes.first(where: { $0.owner == index }) else { break }
-                state.cars[index] = Self.ropeBacklash(state.cars[index], rope: attached, cars: state.cars, configuration: configuration)
+                state.cars[index] = Self.ropeRelease(state.cars[index], rope: attached, cars: state.cars, configuration: configuration)
                 state.ropes.removeAll { $0.owner == index }
                 events.append(.ropeSnapped(car: index, target: attached.target))
             case let .counter(zap):
@@ -133,6 +133,33 @@ extension TrackEngine {
         let span = configuration.shipRopeSeconds - configuration.ropeSafeSeconds
         guard span > 1e-4 else { return held >= configuration.ropeSafeSeconds ? 1 : 0 }
         return min(1, max(0, (held - configuration.ropeSafeSeconds) / span))
+    }
+
+    /// A bolt within 35 degrees of a ship's own nose line has come up its tail.
+    static let tailCosine = 0.82
+
+    /// Whether letting this ship hold go right now slings the holder: the
+    /// last `ropeSlingWindow` of the safe time, and the tick or two after
+    /// it that `ropeBacklash` forgives.
+    public static func slingReady(_ rope: Rope, configuration: TrackConfiguration) -> Bool {
+        guard configuration.ropeSling > 0, case .car = rope.target else { return false }
+        let held = Double(ropeTicks(configuration, target: rope.target) - rope.ticksLeft) * configuration.stepDuration
+        return held >= configuration.ropeSafeSeconds - configuration.ropeSlingWindow
+            && ropeSnapLate(ticksLeft: rope.ticksLeft, configuration: configuration) <= 0.05
+    }
+
+    /// A ship hold let go: slung at the ship it held if the timing was
+    /// right, otherwise whatever `ropeBacklash` makes of it.
+    static func ropeRelease(_ owner: CarState, rope: Rope, cars: [CarState], configuration: TrackConfiguration) -> CarState {
+        guard slingReady(rope, configuration: configuration), case let .car(index) = rope.target, cars.indices.contains(index) else {
+            return ropeBacklash(owner, rope: rope, cars: cars, configuration: configuration)
+        }
+        let gap = cars[index].position - owner.position
+        let length = simd_length(gap)
+        guard length > 1e-9 else { return owner }
+        var owner = owner
+        owner.velocity += gap / length * configuration.ropeSling
+        return owner
     }
 
     /// A ship line let go after the safe window, or held until it breaks.
@@ -524,7 +551,13 @@ extension TrackEngine {
                 // never speeds the target up along the way it is going; the
                 // sideways and slowing parts stay.
                 // The further back the shooter is running, the harder it lands.
-                let edge = 1 + configuration.trailBoost * (state.cars.count > 1 ? Double(state.place(of: bolt.owner) - 1) / Double(state.cars.count - 1) : 0)
+                var edge = 1 + configuration.trailBoost * (state.cars.count > 1 ? Double(state.place(of: bolt.owner) - 1) / Double(state.cars.count - 1) : 0)
+                // Up the tail of a ship that is burning: its engines take it.
+                let shot = simd_length(relative)
+                if configuration.tailGuard < 1, car.thrusting, shot > 1e-9,
+                   simd_dot(relative / shot, SIMD2(cos(car.heading), sin(car.heading))) > Self.tailCosine {
+                    edge *= max(0, configuration.tailGuard)
+                }
                 var kick = relative * configuration.boltMass * configuration.boltHitShove * edge
                 let going = simd_length(car.velocity)
                 if going > 1e-6 {
@@ -651,7 +684,7 @@ public extension TrackEngine {
                 var cars = field.isEmpty ? [flown] : field
                 if cars.isEmpty { cars = [flown] }
                 cars[0] = flown
-                flown = ropeBacklash(flown, rope: rope, cars: cars, configuration: configuration)
+                flown = ropeRelease(flown, rope: rope, cars: cars, configuration: configuration)
                 events.append(.ropeSnapped(car: 0, target: rope.target))
             }
             arms.rope = nil
