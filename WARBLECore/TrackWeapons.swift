@@ -67,6 +67,7 @@ extension TrackEngine {
                     position: muzzle,
                     velocity: velocity,
                     sampleIndex: state.cars[index].sampleIndex,
+                    forkBranch: state.cars[index].forkBranch,
                     ticksLeft: Int((configuration.boltSeconds / configuration.stepDuration).rounded())
                 ))
                 events.append(.boltFired(car: index, position: muzzle))
@@ -352,7 +353,7 @@ extension TrackEngine {
         let origin = mount(car, side: car.lassoSide, configuration: configuration)
         let maxReach = configuration.ropeRange * charge
         let reach = clearRun(
-            from: origin, along: nose, limit: maxReach, near: car.sampleIndex,
+            from: origin, along: nose, limit: maxReach, near: car.sampleIndex, forkBranch: car.forkBranch,
             track: track, deformation: deformation, stride: configuration.shipRadius
         )
         let catchRadius = configuration.shipRadius * configuration.ropeCatch
@@ -371,7 +372,7 @@ extension TrackEngine {
             // Closer than a held beam lets go at, it would only snap again.
             let length = simd_length(gap)
             guard length > configuration.shipRadius * 2.5 else { continue }
-            guard clearRun(from: origin, along: gap / length, limit: length, near: car.sampleIndex,
+            guard clearRun(from: origin, along: gap / length, limit: length, near: car.sampleIndex, forkBranch: car.forkBranch,
                            track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
             else { continue }
             caughtCar = (other, along)
@@ -386,9 +387,10 @@ extension TrackEngine {
     }
 
     /// How far a straight line runs before it leaves the road.
-    private func clearRun(from origin: SIMD2<Double>, along direction: SIMD2<Double>, limit: Double, near hint: Int) -> Double {
+    private func clearRun(from origin: SIMD2<Double>, along direction: SIMD2<Double>, limit: Double, near hint: Int,
+                          forkBranch: Int = 0) -> Double {
         Self.clearRun(
-            from: origin, along: direction, limit: limit, near: hint,
+            from: origin, along: direction, limit: limit, near: hint, forkBranch: forkBranch,
             track: track, deformation: state.deformation, stride: configuration.shipRadius
         )
     }
@@ -403,6 +405,7 @@ extension TrackEngine {
         along direction: SIMD2<Double>,
         limit: Double,
         near hint: Int,
+        forkBranch: Int = 0,
         track: TrackGeometry,
         deformation: RailDeformation,
         stride: Double
@@ -429,7 +432,8 @@ extension TrackEngine {
             let next = min(limit, run + stride)
             // A stride of a hull radius moves the hint a sample or two, so a
             // narrow window finds it; `placement` widens by itself if not.
-            let placement = track.placement(of: origin + direction * next, near: sample, window: Self.clearRunWindow)
+            let placement = track.placement(of: origin + direction * next, near: sample,
+                                            forkBranch: forkBranch, window: Self.clearRunWindow)
             let side: RailSide = placement.offset >= 0 ? .left : .right
             if abs(placement.offset) > track.halfWidth(side, at: placement, deformation: deformation) { return run }
             sample = placement.sampleIndex
@@ -491,6 +495,7 @@ extension TrackEngine {
                 && !target.wrecked
                 && track.sameLevel(owner.sampleIndex, target.sampleIndex)
                 && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                            forkBranch: owner.forkBranch,
                             track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
             guard holds else { return nil }
             return gap / length * (configuration.ropePull * configuration.stepDuration)
@@ -515,6 +520,7 @@ extension TrackEngine {
               length > configuration.shipRadius * 1.2,
               length < configuration.ropeRange * 1.5,
               clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
+                       forkBranch: owner.forkBranch,
                        track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.1 else { return nil }
         return gap / length * (configuration.ropePull * configuration.ropeWallPull * configuration.stepDuration)
     }
@@ -533,7 +539,8 @@ extension TrackEngine {
             guard bolt.ticksLeft > 0 else { return nil }
             let from = bolt.position
             bolt.position += bolt.velocity * dt
-            let placement = track.placement(of: bolt.position, near: bolt.sampleIndex)
+            let placement = track.placement(of: bolt.position, near: bolt.sampleIndex,
+                                            forkBranch: bolt.forkBranch)
             let side: RailSide = placement.offset >= 0 ? .left : .right
             guard abs(placement.offset) < track.halfWidth(side, at: placement, deformation: state.deformation) else { return nil }
             bolt.sampleIndex = placement.sampleIndex

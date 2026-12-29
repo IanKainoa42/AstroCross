@@ -14,6 +14,7 @@ public struct ResolvedFork: Equatable, Sendable {
     public let samples: [TrackGeometry.Sample]
     public let segmentLength: [Double]
     public let totalLength: Double
+    public let halfWidth: Double
 }
 
 public struct TrackGeometry: Equatable, Sendable {
@@ -148,6 +149,10 @@ public struct TrackGeometry: Equatable, Sendable {
     public let spineOffset: [Double]
     /// Optional fork detours solved from the blueprint.
     public let forks: [ResolvedFork]
+
+    /// Route selection is deliberately single-fork until every consumer can
+    /// carry a route identity through the split and join.
+    public static let maximumSupportedForks = 1
     /// The pilot-drawn ride lines, one array per line in blueprint order:
     /// how much of it lies at each sample (0 off it) and where it runs,
     /// signed like `Placement.offset`. A line that did not lay is all 0.

@@ -13,27 +13,45 @@ extension TrackGeometry {
     ) -> [ResolvedFork] {
         guard !forks.isEmpty, !samples.isEmpty else { return [] }
         var resolved: [ResolvedFork] = []
-        for fork in forks {
+        for fork in forks.prefix(maximumSupportedForks) {
             guard let splitLaid = laidArc(fork.split), let joinLaid = laidArc(fork.join), !fork.alternate.isEmpty else { continue }
             let splitArc = splitLaid / laidLength * running
             let joinArc = joinLaid / laidLength * running
             let splitIndex = samples.firstIndex { $0.arcLength >= splitArc } ?? 0
+            let joinIndex = samples.firstIndex { $0.arcLength >= joinArc } ?? 0
             let start = samples[splitIndex]
             let heading = atan2(start.tangent.y, start.tangent.x)
             var open = layOpen(fork.alternate, from: start.point, heading: heading)
             guard open.count >= 2 else { continue }
+            let joinPoint = samples[joinIndex].point
+            if simd_distance(open.last!, joinPoint) > 1e-9 {
+                open.append(joinPoint)
+            } else {
+                open[open.count - 1] = joinPoint
+            }
             let aside = fork.separation
-            if abs(aside) > 1e-6 {
+            let rawLength = zip(open, open.dropFirst()).reduce(0.0) { partial, pair in
+                partial + simd_distance(pair.0, pair.1)
+            }
+            if rawLength > 1e-9 {
                 let normal = SIMD2(-start.tangent.y, start.tangent.x)
-                open = open.map { $0 + normal * aside }
+                var walked = 0.0
+                open = open.enumerated().map { index, point in
+                    if index > 0 { walked += simd_distance(open[index - 1], open[index]) }
+                    let t = walked / rawLength
+                    let correction = joinPoint - (open.last ?? joinPoint)
+                    let easedAside = sin(.pi * min(1, max(0, t)))
+                    return point + correction * t + normal * (aside * easedAside)
+                }
+                open[open.count - 1] = joinPoint
             }
             var branch: [Sample] = []
             var branchSegments: [Double] = []
             var arc = 0.0
             for index in 0 ..< open.count {
-                let next = open[(index + 1) % open.count]
-                let prev = open[(index - 1 + open.count) % open.count]
-                var tangent = next - prev
+                let previous = open[max(0, index - 1)]
+                let next = open[min(open.count - 1, index + 1)]
+                var tangent = next - previous
                 let length = simd_length(tangent)
                 tangent = length > 1e-9 ? tangent / length : start.tangent
                 branch.append(Sample(point: open[index], tangent: tangent, normal: SIMD2(-tangent.y, tangent.x), arcLength: arc))
@@ -44,7 +62,9 @@ extension TrackGeometry {
                 }
             }
             guard arc > 0.05 else { continue }
-            resolved.append(ResolvedFork(splitArc: splitArc, joinArc: joinArc, samples: branch, segmentLength: branchSegments, totalLength: arc))
+            resolved.append(ResolvedFork(splitArc: splitArc, joinArc: joinArc, samples: branch,
+                                         segmentLength: branchSegments, totalLength: arc,
+                                         halfWidth: fork.alternate.first?.halfWidth ?? 0.5))
         }
         return resolved
     }
@@ -91,14 +111,11 @@ extension TrackGeometry {
     }
 
     /// Placement on the main loop or a fork's alternate when `forkBranch` is 1.
-    func placement(of position: SIMD2<Double>, near hint: Int?, forkBranch: Int) -> Placement {
+    public func placement(of position: SIMD2<Double>, near hint: Int?, forkBranch: Int, window: Int = TrackGeometry.placementWindow) -> Placement {
         guard forkBranch > 0, let fork = forks.first else {
-            return placement(of: position, near: hint)
+            return placement(of: position, near: hint, window: window)
         }
-        let main = placement(of: position, near: hint)
         let local = forkNearest(to: position, in: fork)
-        let onAlternate = arcOnFork(main.progress * totalLength, fork: fork)
-        guard onAlternate else { return main }
         let branchArc = local.progress * fork.totalLength
         let span = forkSpan(fork)
         let unifiedArc = fork.splitArc + (branchArc / fork.totalLength) * span
@@ -115,6 +132,37 @@ extension TrackGeometry {
             sampleIndex: mainIndex,
             t: local.t
         )
+    }
+
+    /// The centerline sample for the selected route at a unified lap arc.
+    /// Main-loop feature arrays remain keyed by the returned sample's main
+    /// sample index; the point and tangent come from the bypass while aboard it.
+    public func routeSample(atArcLength arc: Double, forkBranch: Int) -> Sample {
+        guard forkBranch > 0, let fork = forks.first, fork.totalLength > 1e-9 else {
+            return samples[sampleIndex(atArcLength: arc)]
+        }
+        let span = forkSpan(fork)
+        let wrapped = arc.truncatingRemainder(dividingBy: totalLength)
+        let here = wrapped < 0 ? wrapped + totalLength : wrapped
+        let distanceIntoFork: Double
+        if span > 0, arcOnFork(here, fork: fork) {
+            var delta = here - fork.splitArc
+            if delta < 0 { delta += totalLength }
+            distanceIntoFork = min(fork.totalLength, max(0, delta / span * fork.totalLength))
+        } else {
+            return samples[sampleIndex(atArcLength: here)]
+        }
+        let index = fork.samples.lastIndex { $0.arcLength <= distanceIntoFork } ?? 0
+        guard index + 1 < fork.samples.count else { return fork.samples[index] }
+        let edge = fork.segmentLength[index]
+        let t = edge > 1e-9 ? (distanceIntoFork - fork.samples[index].arcLength) / edge : 0
+        let a = fork.samples[index]
+        let b = fork.samples[index + 1]
+        var tangent = simd_mix(a.tangent, b.tangent, SIMD2(repeating: t))
+        let tangentLength = simd_length(tangent)
+        tangent = tangentLength > 1e-9 ? tangent / tangentLength : a.tangent
+        return Sample(point: simd_mix(a.point, b.point, SIMD2(repeating: t)), tangent: tangent,
+                      normal: SIMD2(-tangent.y, tangent.x), arcLength: here)
     }
 
     private func forkSpan(_ fork: ResolvedFork) -> Double {

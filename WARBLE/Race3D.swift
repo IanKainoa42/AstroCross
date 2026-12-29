@@ -224,17 +224,20 @@ final class Race3DStage {
         for (index, car) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
             let i = min(max(0, car.sampleIndex), count - 1)
+            let routePlacement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
+            let route = track.routeSample(atArcLength: routePlacement.progress * track.totalLength, forkBranch: car.forkBranch)
             let air = car.bermAirborne?.height ?? 0
             // Read between the two samples it is flying past: off the nearest
             // one alone, a ship climbs a tall road in steps.
             let (next, share) = Self.between(car.position, near: i, on: track)
-            let here = Self.offset(of: car, at: i, on: surface), there = Self.offset(of: car, at: next, on: surface)
+            let routeOffset = min(surface.left[i], max(-surface.right[i], simd_dot(car.position - route.point, route.normal)))
+            let here = routeOffset, there = Self.offset(of: car, at: next, on: surface)
             let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
             let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
             // Off the lip the hull runs on along the face, up and back down.
             // On a rail it lies flat, leaning the way it is about to fall.
             var want = lean
-            let abreast = SIMD3(track.samples[i].normal, 0)
+            let abreast = SIMD3(route.normal, 0)
             if let side = car.bermAirborne?.side {
                 want = SIMD3(0, 0, cos(Race3DSurface.airLean)) - abreast * (side.sign * sin(Race3DSurface.airLean))
             } else if car.grind.active {
@@ -484,8 +487,10 @@ final class Race3DStage {
     /// `aim` is where the pilot's held beam reaches while it holds nothing.
     private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, configuration: TrackConfiguration, radius: Double, hulls: [Hull], colorSeat: Int) {
         let s = Self.scale, r = Float(radius * s), count = surface.track.samples.count
-        func place(_ p: SIMD2<Double>, near i: Int) -> SIMD3<Float> {
-            let i = min(max(0, i), count - 1), sample = surface.track.samples[i]
+        func place(_ p: SIMD2<Double>, near i: Int, forkBranch: Int = 0) -> SIMD3<Float> {
+            let placement = surface.track.placement(of: p, near: i, forkBranch: forkBranch)
+            let i = min(max(0, placement.sampleIndex), count - 1)
+            let sample = surface.track.routeSample(atArcLength: placement.progress * surface.track.totalLength, forkBranch: forkBranch)
             let offset = min(surface.left[i], max(-surface.right[i], simd_dot(p - sample.point, sample.normal)))
             return SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.ride(i, offset) + radius * 0.7) * s))
         }
@@ -493,7 +498,18 @@ final class Race3DStage {
             let speed = simd_length(bolt.velocity)
             let along = speed > 1e-6 ? bolt.velocity / speed * radius * 1.6 : SIMD2(radius, 0)
             let primary = Self.hull(bolt.owner, hulls, colorSeat).look.primary
-            Self.laser(bolts, k, from: place(bolt.position - along, near: bolt.sampleIndex), to: place(bolt.position + along, near: bolt.sampleIndex),
+            let branch: Int
+            if state.cars.indices.contains(bolt.owner) {
+                branch = state.cars[bolt.owner].forkBranch
+            } else if !surface.track.forks.isEmpty {
+                let main = surface.track.placement(of: bolt.position, near: bolt.sampleIndex)
+                let alternate = surface.track.placement(of: bolt.position, near: bolt.sampleIndex, forkBranch: 1)
+                branch = simd_distance_squared(alternate.closest, bolt.position)
+                    < simd_distance_squared(main.closest, bolt.position) ? 1 : 0
+            } else {
+                branch = bolt.forkBranch
+            }
+            Self.laser(bolts, k, from: place(bolt.position - along, near: bolt.sampleIndex, forkBranch: branch), to: place(bolt.position + along, near: bolt.sampleIndex, forkBranch: branch),
                        thick: r * 0.08, glow: UIColor(red: primary.x, green: primary.y, blue: primary.z, alpha: 1), opacity: 1)
         }
         Self.trim(bolts, to: state.bolts.count)
@@ -505,20 +521,23 @@ final class Race3DStage {
             switch rope.target {
             case .car(let target):
                 guard state.cars.indices.contains(target) else { continue }
-                end = place(state.cars[target].position, near: state.cars[target].sampleIndex)
+                end = place(state.cars[target].position, near: state.cars[target].sampleIndex,
+                            forkBranch: state.cars[target].forkBranch)
             case .wall(let anchor):
-                end = place(anchor, near: surface.track.placement(of: anchor, near: owner.sampleIndex).sampleIndex)
+                end = place(anchor, near: surface.track.placement(of: anchor, near: owner.sampleIndex,
+                                                                  forkBranch: owner.forkBranch).sampleIndex,
+                            forkBranch: owner.forkBranch)
             }
             // Mint and thick while letting go would sling the holder past.
             let sling = TrackEngine.slingReady(rope, configuration: configuration)
-            Self.laser(beams, used, from: place(TrackEngine.mount(owner, side: owner.lassoSide, configuration: configuration), near: owner.sampleIndex), to: end, thick: r * (sling ? 0.13 : 0.06), glow: sling ? mint : cyan, opacity: 1)
+            Self.laser(beams, used, from: place(TrackEngine.mount(owner, side: owner.lassoSide, configuration: configuration), near: owner.sampleIndex, forkBranch: owner.forkBranch), to: end, thick: r * (sling ? 0.13 : 0.06), glow: sling ? mint : cyan, opacity: 1)
             used += 1
         }
         // Targeting lasers: the bolt's a solid red line, the beam's dashed cyan.
         let red = UIColor(red: 1, green: 0.22, blue: 0.15, alpha: 1)
         for (index, car) in state.cars.enumerated() where car.aim != 0 && !car.wrecked {
             let end = TrackScene.laserEnd(index, state, track: surface.track, configuration: configuration)
-            let a = place(TrackEngine.mount(car, side: car.aim == 1 ? car.gunSide : car.lassoSide, configuration: configuration), near: car.sampleIndex), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex).sampleIndex)
+            let a = place(TrackEngine.mount(car, side: car.aim == 1 ? car.gunSide : car.lassoSide, configuration: configuration), near: car.sampleIndex, forkBranch: car.forkBranch), b = place(end, near: surface.track.placement(of: end, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex, forkBranch: car.forkBranch)
             if car.aim == 1 {
                 Self.laser(beams, used, from: a, to: b, thick: r * 0.014, glow: red, opacity: 0.75)
                 used += 1
@@ -532,8 +551,8 @@ final class Race3DStage {
             }
         }
         if let aim, let pilot = state.cars.first {
-            Self.laser(beams, used, from: place(TrackEngine.mount(pilot, side: pilot.lassoSide, configuration: configuration), near: pilot.sampleIndex),
-                       to: place(aim, near: surface.track.placement(of: aim, near: pilot.sampleIndex).sampleIndex), thick: r * 0.04, glow: cyan, opacity: 0.45)
+            Self.laser(beams, used, from: place(TrackEngine.mount(pilot, side: pilot.lassoSide, configuration: configuration), near: pilot.sampleIndex, forkBranch: pilot.forkBranch),
+                       to: place(aim, near: surface.track.placement(of: aim, near: pilot.sampleIndex, forkBranch: pilot.forkBranch).sampleIndex, forkBranch: pilot.forkBranch), thick: r * 0.04, glow: cyan, opacity: 0.45)
             used += 1
         }
         Self.trim(beams, to: used)

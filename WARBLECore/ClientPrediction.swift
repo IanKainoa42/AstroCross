@@ -376,7 +376,7 @@ public struct ShipPredictor: Sendable {
         var base = authoritative
         // The two things the wire leaves out, rebuilt from the position the
         // host gave: where along the lap it was, and how far off the rail.
-        let placement = track.placement(of: base.position, near: base.sampleIndex)
+        let placement = track.placement(of: base.position, near: base.sampleIndex, forkBranch: base.forkBranch)
         base.lastProgress = placement.progress
         base.railOffset = placement.offset
         car = base

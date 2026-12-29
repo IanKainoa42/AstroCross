@@ -198,6 +198,8 @@ import simd
         147: capsuleHullFingerprint,
         // 148: rails, edges and islands keep the hull off by its real reach (narrower side on, longer nose on), and a ship burning in place for 2.5 s is set back on the road.
         148: hullReachFingerprint,
+        // 149: fork bypasses connect to the main road, preserve route identity for placement, bots and weapons, and support one route consistently.
+        149: forkRouteFingerprint,
     ]
 
     #if DEBUG
@@ -316,6 +318,11 @@ import simd
     private static let hullReachFingerprint = "3371f499e9669e2f"
     #endif
     #if DEBUG
+    private static let forkRouteFingerprint = "7c0ac0b2aec246c7"
+    #else
+    private static let forkRouteFingerprint = "339a65dcac8c3a36"
+    #endif
+    #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"
     #else
     private static let capsuleHullFingerprint = "4b50904c9820c063"
@@ -425,7 +432,7 @@ import simd
         physicsTuning.trackID = race.trackID
         physicsTuning.onlineFrameRate = race.onlineFrameRate
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
-        let physics = Data(String(describing: physicsTuning.configuration).utf8)
+        let physics = Data((String(describing: physicsTuning.configuration) + "|fork-route-v1").utf8)
         // Standard flight alone cannot detect changes to glide acceleration or pump.
         let glide = GlideMode.allCases.map { mode in
             var tuning = physicsTuning
