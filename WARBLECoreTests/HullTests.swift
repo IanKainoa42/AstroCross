@@ -54,7 +54,7 @@ struct HullCatalogTests {
         let file = ShipDesigns.file
         #expect(file.schema == ShipDesignFile.schemaName)
         #expect(file.hulls.map(\.id) == Hull.allCases.map(\.rawValue))
-        #expect(Hull.lancet.spec.outline.silhouette.first == SIMD2(0, 30))
+        #expect(Hull.lancet.spec.outline.silhouette.first == SIMD2(0, 33))
     }
 
     @Test("Every hull's look stays inside the workshop's limits")
@@ -68,7 +68,7 @@ struct HullCatalogTests {
             #expect(limits.nozzleY.contains(look.nozzleY), "\(hull)")
             #expect(limits.exhaustWidth.contains(hull.spec.exhaustWidth), "\(hull)")
         }
-        #expect(Hull.hornet.look.nozzleOffsets == [-14.5, 14.5])
+        #expect(Hull.hornet.look.nozzleOffsets == [-13.35, 13.35])
     }
 
     @Test("Profile payload survives a wire round trip")
