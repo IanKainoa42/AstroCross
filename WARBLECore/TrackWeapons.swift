@@ -247,7 +247,7 @@ extension TrackEngine {
         }
         guard car.finishSeconds == nil, !car.wrecked else { car.aim = 0; return .none }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
-        let reach = nose * (configuration.shipRadius + configuration.boltRadius)
+        let reach = nose * (configuration.shipRadius * max(1, configuration.hullLength) + configuration.boltRadius)
         let muzzle = mount(car, side: car.gunSide, configuration: configuration) + reach
         let emitter = mount(car, side: car.lassoSide, configuration: configuration) + reach
         car.ropeCharge = 0
@@ -524,7 +524,7 @@ extension TrackEngine {
     /// one way, right of it the other, dead centre hardly at all.
     mutating func flyBolts(events: inout [TrackEvent]) {
         let dt = configuration.stepDuration
-        let reach = configuration.shipRadius + configuration.boltRadius
+        let reach = configuration.shipRadius * configuration.hullWidth + configuration.boltRadius
         state.bolts = state.bolts.compactMap { bolt in
             // A guest's bolt is judged against the field its shooter saw.
             let looked = rewind(of: bolt.owner)
@@ -542,8 +542,15 @@ extension TrackEngine {
                 let seen = looked > 0 ? position(of: index, ticksAgo: looked) : car.position
                 // Closest point of this tick's flight to the hull.
                 let flight = bolt.position - from
-                let along = max(0, min(1, simd_dot(seen - from, flight) / max(1e-12, simd_length_squared(flight))))
-                let gap = from + flight * along - seen
+                let gap: SIMD2<Double>
+                if configuration.hullLength > configuration.hullWidth {
+                    let (tail, nose) = Self.hullEnds(car, at: seen, configuration: configuration)
+                    let (onFlight, onHull) = Self.nearest(from, bolt.position, tail, nose)
+                    gap = onFlight - onHull
+                } else {
+                    let along = max(0, min(1, simd_dot(seen - from, flight) / max(1e-12, simd_length_squared(flight))))
+                    gap = from + flight * along - seen
+                }
                 guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
                 let relative = bolt.velocity - car.velocity
                 // A shot from behind used to shove the victim forward along

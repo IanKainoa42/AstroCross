@@ -604,6 +604,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.aimLaser = true
         configuration.stunAnchor = 1
         configuration.edgeRim = 1
+        // The drawn hulls' stretch (b222): 10% longer, 8% narrower.
+        configuration.hullLength = 1.1
+        configuration.hullWidth = 0.92
         configuration.ropeSling = 0.9
         configuration.tailGuard = 0.35
         configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)

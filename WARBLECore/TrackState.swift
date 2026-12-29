@@ -714,6 +714,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var openEdges = false
     /// How strongly an open edge's rim resists (1 = stock, 0 = none).
     public var edgeRim = 0.0
+    /// The hull's hitbox against other ships and bolts, in ship radii: how
+    /// far it reaches fore and aft, and how thick it is. 1 and 1 is a circle.
+    public var hullLength = 1.0
+    public var hullWidth = 1.0
     /// Thrust pressure (Ian 2026-12-28: "a very, very tiny amount that you
     /// can store up"): the extra share of thrust a full charge gives. A
     /// charge takes `pressureFillSeconds` off the gas and lasts

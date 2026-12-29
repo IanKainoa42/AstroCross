@@ -194,6 +194,8 @@ import simd
         145: blockSlingFingerprint,
         // 146: an open edge's last hull width is a rim that soaks speed; Bristler's and Shark Bait's islands moved to mid-road.
         146: edgeRimFingerprint,
+        // 147: the hull meets other hulls and bolts as a capsule, 10% longer and 8% narrower than the old circle.
+        147: capsuleHullFingerprint,
     ]
 
     #if DEBUG
@@ -305,6 +307,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let capsuleHullFingerprint = "eb4094626ee10de1"
+    #else
+    private static let capsuleHullFingerprint = "4b50904c9820c063"
     #endif
     #if DEBUG
     private static let edgeRimFingerprint = "ec3145245054b7bb"
