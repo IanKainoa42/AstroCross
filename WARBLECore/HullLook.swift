@@ -103,7 +103,7 @@ public struct HullLook: Codable, Equatable, Sendable {
     public static let limits = (
         smokeSize: 0.2 ... 3.0, smokeLife: 0.2 ... 3.0, smokeOpacity: 0.1 ... 2.0, smokeAmount: 0.0 ... 3.0,
         flameLength: 0.3 ... 2.5, flicker: 0.0 ... 0.5, nozzles: 1 ... 3, nozzleSpacing: 0.0 ... 40.0,
-        nozzleY: -19.0 ... 0.0, exhaustWidth: 0.3 ... 3.0
+        nozzleY: -21.0 ... 0.0, exhaustWidth: 0.3 ... 3.0
     )
 }
 

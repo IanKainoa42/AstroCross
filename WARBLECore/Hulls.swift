@@ -98,7 +98,7 @@ public struct HullOutline: Codable, Equatable, Sendable {
     }
 
     /// Every hull stays inside this box.
-    public static let envelope = (minX: -22.0, maxX: 22.0, minY: -19.0, maxY: 30.0)
+    public static let envelope = (minX: -22.0, maxX: 22.0, minY: -21.0, maxY: 33.0)
 
     public var fitsEnvelope: Bool {
         (silhouette + details.flatMap(\.points)).allSatisfy {
