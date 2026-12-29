@@ -25,6 +25,14 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                      detail: "Coasting stores pressure: a full second off the gas gives this much extra push for the first half second back on it. Solo only.")
             .accessibilityIdentifier("thrust-pressure-slider")
+        TuningSlider(title: "Catch-up speed", value: $tuning.trailSpeed, range: TrackTuningSnapshot.trailSpeedRange, step: 0.01,
+                     readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                     detail: "The handicap: how much more thrust and top speed last place has than the leader. Everyone between gets a share by place. Online it is the host's.")
+            .accessibilityIdentifier("trail-speed-slider")
+        TuningSlider(title: "Catch-up weapons", value: $tuning.trailBoost, range: TrackTuningSnapshot.trailBoostRange, step: 0.05,
+                     readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                     detail: "How much harder last place's bolt lands than the leader's: shove, spin, stun and hull damage. Online it is the host's.")
+            .accessibilityIdentifier("trail-boost-slider")
         TuningSlider(title: "Air turn", value: $tuning.airTurn, range: TrackTuningSnapshot.airTurnRange, step: 0.05,
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                      detail: "How fast you turn in the air against the ground. Online flies 120%.")

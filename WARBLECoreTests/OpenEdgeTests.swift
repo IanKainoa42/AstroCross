@@ -86,4 +86,20 @@ struct TrailBoostTests {
         #expect(lead > 0)
         #expect(trail > lead * 1.2)
     }
+
+    @Test("Last place has more engine than the leader, by the handicap")
+    func lastPlaceIsFaster() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        tuning.rivalCount = 3
+        var engine = TrackEngine(track: tuning.track, configuration: tuning.configuration, laps: 3, pilots: 1)
+        engine.state.phase = .racing
+        engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)])
+        let order = engine.state.standings
+        #expect(engine.state.cars[order.first!].trail == 0)
+        #expect(engine.state.cars[order.last!].trail == 1)
+        let c = engine.configuration
+        #expect(abs(c.power(of: engine.state.cars[order.last!]) / c.power(of: engine.state.cars[order.first!]) - 1.06) < 1e-9)
+        #expect(TrackConfiguration().trailSpeed == 0)
+    }
 }

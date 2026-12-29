@@ -524,8 +524,7 @@ extension TrackEngine {
                 // never speeds the target up along the way it is going; the
                 // sideways and slowing parts stay.
                 // The further back the shooter is running, the harder it lands.
-                let racing = state.cars.count { !$0.wrecked }
-                let edge = 1 + configuration.trailBoost * (racing > 1 ? Double(state.place(of: bolt.owner) - 1) / Double(state.cars.count - 1) : 0)
+                let edge = 1 + configuration.trailBoost * (state.cars.count > 1 ? Double(state.place(of: bolt.owner) - 1) / Double(state.cars.count - 1) : 0)
                 var kick = relative * configuration.boltMass * configuration.boltHitShove * edge
                 let going = simd_length(car.velocity)
                 if going > 1e-6 {

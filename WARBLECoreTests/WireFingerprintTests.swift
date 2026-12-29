@@ -186,6 +186,8 @@ import simd
         141: weaponMountsFingerprint,
         // 142: edge bumpers are the host's call online and off by default; berm Slope capped at 200% (four tracks clamped); last place's bolt lands up to 35% harder.
         142: fallOnlineFingerprint,
+        // 143: the place handicap is speed too (last place +6% thrust and top speed, by place) and rides the snapshot.
+        143: trailSpeedFingerprint,
     ]
 
     #if DEBUG
@@ -297,6 +299,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let trailSpeedFingerprint = "1b79b67226ca97b7"
+    #else
+    private static let trailSpeedFingerprint = "49d0b5cc70283ddd"
     #endif
     #if DEBUG
     private static let fallOnlineFingerprint = "f69bc834465a2a50"

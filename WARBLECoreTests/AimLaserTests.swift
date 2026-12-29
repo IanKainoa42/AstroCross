@@ -86,6 +86,16 @@ import Testing
         #expect(back.map(\.aim) == [1, 2, 0])
         #expect(abs(back[0].grind.tilt + 0.6) < 1e-5 && abs(back[1].grind.tilt - 0.6) < 1e-5 && back[2].grind.tilt == 0)
     }
+
+    @Test func theHandicapRidesTheSnapshotBesideTheLaser() {
+        var state = TrackState(cars: [Self.ship, Self.ship, Self.ship], lapsToWin: 2, deformation: RailDeformation(sampleCount: 8), rutMap: TrackRutMap(sampleCount: 8))
+        state.cars[0].aim = 2; state.cars[0].grind.tilt = -1; state.cars[0].trail = 1
+        state.cars[1].aim = 1; state.cars[1].grind.tilt = 1; state.cars[1].trail = 7.0 / 15
+        let back = RaceSnapshot(state).state(deformation: state.deformation).cars
+        #expect(back.map(\.aim) == [2, 1, 0])
+        #expect(abs(back[0].trail - 1) < 1e-9 && abs(back[1].trail - 7.0 / 15) < 1e-9 && back[2].trail == 0)
+        #expect(abs(back[0].grind.tilt + 1) < 1e-4 && abs(back[1].grind.tilt - 1) < 1e-4)
+    }
 }
 
 extension AimLaserTests {

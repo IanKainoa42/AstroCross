@@ -232,6 +232,7 @@ public struct TrackEngine: Sendable {
         var events: [TrackEvent] = []
         state.elapsed += dt
         if weaponsColdTicks > 0 { weaponsColdTicks -= 1 }
+        handicap()
         var controls: [PlayerInput] = []
         let snapshot = state
         for index in state.cars.indices {
@@ -324,6 +325,15 @@ public struct TrackEngine: Sendable {
             cars[index].position = position(of: index, ticksAgo: looked)
         }
         return cars
+    }
+
+    /// The handicap: writes each ship's place into it, leader 0 to last 1.
+    /// The host's word every tick; a guest reads it off the snapshot.
+    public mutating func handicap() {
+        guard configuration.trailSpeed > 0, state.cars.count > 1 else { return }
+        for (place, car) in state.standings.enumerated() where state.cars.indices.contains(car) {
+            state.cars[car].trail = (Double(place) / Double(state.cars.count - 1) * 15).rounded() / 15
+        }
     }
 
     /// Every ship is in: over the line or wrecked. Nothing left to race.
