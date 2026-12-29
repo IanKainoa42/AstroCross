@@ -712,6 +712,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Edge bumpers off: a bare edge lets a ship go over, and it is out
     /// (`TrackEngine.edgeIsOpen`). Off in a bare configuration and online.
     public var openEdges = false
+    /// How strongly an open edge's rim resists (1 = stock, 0 = none).
+    public var edgeRim = 0.0
     /// Thrust pressure (Ian 2026-12-28: "a very, very tiny amount that you
     /// can store up"): the extra share of thrust a full charge gives. A
     /// charge takes `pressureFillSeconds` off the gas and lasts

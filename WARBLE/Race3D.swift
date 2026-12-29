@@ -68,6 +68,7 @@ final class Race3DStage {
     private var course: Race3DCourse?
     private var covers: [Float] = []
     private var coverInks: [Int: [SCNMaterial]] = [:]
+    private var coverSteps: [Int] = []
     private var laying: Task<Void, Never>?
     private var ledColours: [SIMD3<Float>] = []
     private var builtKey = ""
@@ -431,21 +432,24 @@ final class Race3DStage {
         let home = course.spans.firstIndex { $0.range.contains(i) }
         var thin = over
         for index in over { for near in [index - 1, index + 1] where course.spans.indices.contains(near) && near != home { thin.insert(near) } }
-        if covers.count != course.spans.count { covers = Array(repeating: 0, count: course.spans.count); coverInks = [:] }
+        if covers.count != course.spans.count { covers = Array(repeating: 0, count: course.spans.count); coverSteps = Array(repeating: 0, count: course.spans.count); coverInks = [:] }
         for (index, span) in course.spans.enumerated() {
             let goal: Float = thin.contains(index) ? 1 : 0, now = covers[index]
             guard now != goal || now > 0 else { continue }
             covers[index] = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal > now ? 0.4 : 0.2)
-            // Just under whole, so the pieces blend at all while they thin.
-            // 0.97, not 0.999: b215 on device drew thinned roads opaque, and a
-            // node this near 1 may be drawn without blending there.
-            span.node.opacity = covers[index] > 0 ? 0.97 : 1
+            // The node's own opacity is the part of the fade that needs no
+            // shader; the soft window on top of it is a step of shader text.
+            span.node.opacity = CGFloat(1 - (1 - Race3DCourse.coverOpacity) * covers[index])
             if coverInks[index] == nil {
                 var inks: [SCNMaterial] = []
                 span.node.enumerateHierarchy { node, _ in inks += node.geometry?.materials ?? [] }
                 coverInks[index] = inks
             }
-            for ink in coverInks[index] ?? [] { Race3DCourse.cover(ink, covers[index]) }
+            let step = Int((covers[index] * Float(Race3DCourse.coverSteps.count - 1)).rounded())
+            if coverSteps[index] != step {
+                coverSteps[index] = step
+                for ink in coverInks[index] ?? [] { Race3DCourse.cover(ink, step: step, unit: course.fadeUnit) }
+            }
         }
         // Behind their own berm the pilot's ship shows through as a shape.
         let own = min(max(0, pilot.sampleIndex), count - 1)

@@ -550,7 +550,7 @@
   "id" : "sharkbait",
   "islands" : [
     {
-      "across" : -0.3,
+      "across": 0,
       "at" : {
         "along" : 0.55,
         "piece" : 7

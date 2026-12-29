@@ -192,6 +192,8 @@ import simd
         144: stunAnchorFingerprint,
         // 145: a bolt up the tail of a burning ship lands at 35%; a ship hold let go at the end of its safe time slings the holder at the ship.
         145: blockSlingFingerprint,
+        // 146: an open edge's last hull width is a rim that soaks speed; Bristler's and Shark Bait's islands moved to mid-road.
+        146: edgeRimFingerprint,
     ]
 
     #if DEBUG
@@ -303,6 +305,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let edgeRimFingerprint = "ec3145245054b7bb"
+    #else
+    private static let edgeRimFingerprint = "1317b45563fe266a"
     #endif
     #if DEBUG
     private static let blockSlingFingerprint = "9931013325037c3b"
