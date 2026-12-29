@@ -168,6 +168,9 @@ public enum OnlineSeating {
         // Edge bumpers are the host's call (format 100): every board must
         // agree where the road stops holding a ship.
         race.openEdges = tuning.openEdges
+        // So is the place handicap.
+        race.trailSpeed = tuning.trailSpeed
+        race.trailBoost = tuning.trailBoost
         // The experimental fuel rules stay solo: online is the one locked
         // ruleset (the stock tuning, fuel unlimited), so every board agrees.
         return race

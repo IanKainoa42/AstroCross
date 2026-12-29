@@ -97,6 +97,10 @@ public struct CarState: Equatable, Sendable {
     /// Over an open edge and gone: the velocity this ship drifts off into
     /// the void at, for good, and how long it has been falling. It is out
     /// of the race like a wreck, but nothing blew up. Not on the wire.
+    /// How far back this ship is running, 0 (leading) to 1 (last), in
+    /// fifteenths: the host's word each tick, on the wire (format 101), so a
+    /// guest flies the same handicap.
+    public var trail = 0.0
     public var adrift: SIMD2<Double>?
     public var voidSeconds = 0.0
     public var lassoSide = 0.0
@@ -466,6 +470,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// weapons ... a constant handicap"): how much harder last place's bolt
     /// lands than the leader's, scaled evenly by place between them.
     public var trailBoost = 0.0
+    /// The same handicap as speed: last place's extra thrust and top speed.
+    public var trailSpeed = 0.0
     public var aimHoldSeconds = 4.0
     /// How far a ship-to-ship hurt tilts onto the ship that drove into the
     /// other (`TrackEngine.rammerShares`): a pure rear-ender takes 1.75× and
@@ -905,6 +911,12 @@ public struct TrackConfiguration: Equatable, Sendable {
         let restored = min(1, 1 - worn + max(0, repairPerRace))
         let health = max(restored, min(1, max(0, startHealthFloor)))
         return min(worn, 1 - health)
+    }
+
+    /// A ship's engine: what its hull's wear leaves it, and the handicap its
+    /// place earns it (`CarState.trail`).
+    public func power(of car: CarState) -> Double {
+        power(damage: car.damage) * (1 + trailSpeed * car.trail)
     }
 
     public func power(damage: Double) -> Double {

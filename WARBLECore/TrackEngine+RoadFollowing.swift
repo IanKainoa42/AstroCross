@@ -31,7 +31,7 @@ extension TrackEngine {
     ) -> PlayerInput {
         let placement = track.placement(of: car.position, near: car.sampleIndex)
         let count = track.samples.count
-        let power = configuration.power(damage: car.damage)
+        let power = configuration.power(of: car)
         // A damaged ship plans on the engine it has, or it takes corners it
         // can no longer hold and wrecks itself further.
         let glide = configuration.glideEnabled

@@ -210,6 +210,11 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var openEdges: Bool?
     /// Thrust pressure (`TrackConfiguration.thrustPressure`); nil is off and stays off the wire.
     public var thrustPressure: Double?
+    /// The place handicap (Ian 2026-12-28): how much more thrust and top
+    /// speed last place has than the leader, and how much harder its bolt
+    /// lands. Nil is stock; online they are the host's.
+    public var trailSpeed: Double?
+    public var trailBoost: Double?
 
     public init(
         trackID: String = TrackCatalog.defaultID,
@@ -290,7 +295,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         bermFaceGrip: Double? = nil,
         bumpStyle: Int? = nil,
         openEdges: Bool? = nil,
-        thrustPressure: Double? = nil
+        thrustPressure: Double? = nil,
+        trailSpeed: Double? = nil,
+        trailBoost: Double? = nil
     ) {
         self.trackID = trackID
         self.laps = laps
@@ -365,7 +372,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.bumpStyle = bumpStyle
         self.openEdges = openEdges
         self.thrustPressure = thrustPressure
+        self.trailSpeed = trailSpeed
+        self.trailBoost = trailBoost
     }
+
+    public static let trailSpeedRange: ClosedRange<Double> = 0 ... 0.2
+    public static let defaultTrailSpeed = 0.06
+    public static let trailBoostRange: ClosedRange<Double> = 0 ... 1
+    public static let defaultTrailBoost = 0.35
 
     /// Ian 2026-12-26: a jump "should float like someone snowboard racing",
     /// turning "a little looser than on the ground".
@@ -588,7 +602,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airHang = Self.clamped(jumpFloat ?? Self.defaultJumpFloat, to: Self.jumpFloatRange, fallback: Self.defaultJumpFloat)
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
-        configuration.trailBoost = 0.35
+        configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)
+        configuration.trailSpeed = Self.clamped(trailSpeed ?? Self.defaultTrailSpeed, to: Self.trailSpeedRange, fallback: Self.defaultTrailSpeed)
         BumpStyle(rawValue: bumpStyle ?? 0)?.apply(to: &configuration)
         configuration.openEdges = openEdges ?? false
         configuration.thrustPressure = Self.clamped(thrustPressure ?? 0, to: Self.thrustPressureRange, fallback: 0)
@@ -665,6 +680,8 @@ public final class TrackTuningStore {
     /// Bumpers on every bare edge. Off, a ship can go over and is out.
     public var edgeBumpers: Bool { didSet { defaults.set(edgeBumpers, forKey: Keys.edgeBumpers) } }
     public var thrustPressure: Double { didSet { defaults.set(thrustPressure, forKey: Keys.thrustPressure) } }
+    public var trailSpeed: Double { didSet { defaults.set(trailSpeed, forKey: Keys.trailSpeed) } }
+    public var trailBoost: Double { didSet { defaults.set(trailBoost, forKey: Keys.trailBoost) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
     public var friction: Double { didSet { defaults.set(friction, forKey: Keys.friction) } }
@@ -744,6 +761,8 @@ public final class TrackTuningStore {
         static let bumpStyle = "warble.bumpStyle1"
         static let edgeBumpers = "warble.edgeBumpers2"
         static let thrustPressure = "warble.thrustPressure1"
+        static let trailSpeed = "warble.trailSpeed1"
+        static let trailBoost = "warble.trailBoost1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
         static let friction = "warble.friction4"
@@ -833,6 +852,8 @@ public final class TrackTuningStore {
         bumpStyle = BumpStyle(rawValue: defaults.integer(forKey: Keys.bumpStyle)) ?? .stock
         edgeBumpers = defaults.object(forKey: Keys.edgeBumpers) as? Bool ?? false
         thrustPressure = TrackTuningSnapshot.clamped(read(Keys.thrustPressure, TrackTuningSnapshot.defaultThrustPressure), to: TrackTuningSnapshot.thrustPressureRange, fallback: TrackTuningSnapshot.defaultThrustPressure)
+        trailSpeed = TrackTuningSnapshot.clamped(read(Keys.trailSpeed, TrackTuningSnapshot.defaultTrailSpeed), to: TrackTuningSnapshot.trailSpeedRange, fallback: TrackTuningSnapshot.defaultTrailSpeed)
+        trailBoost = TrackTuningSnapshot.clamped(read(Keys.trailBoost, TrackTuningSnapshot.defaultTrailBoost), to: TrackTuningSnapshot.trailBoostRange, fallback: TrackTuningSnapshot.defaultTrailBoost)
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
         turnRate = read(Keys.turnRate, fallback.turnRate)
         friction = read(Keys.friction, fallback.friction)
@@ -968,7 +989,9 @@ public final class TrackTuningStore {
             bermFaceGrip: bermFaceGrip == TrackTuningSnapshot.defaultBermFaceGrip ? nil : bermFaceGrip,
             bumpStyle: bumpStyle == .stock ? nil : bumpStyle.rawValue,
             openEdges: edgeBumpers ? nil : true,
-            thrustPressure: thrustPressure > 0 ? thrustPressure : nil
+            thrustPressure: thrustPressure > 0 ? thrustPressure : nil,
+            trailSpeed: trailSpeed == TrackTuningSnapshot.defaultTrailSpeed ? nil : trailSpeed,
+            trailBoost: trailBoost == TrackTuningSnapshot.defaultTrailBoost ? nil : trailBoost
         )
     }
 
@@ -987,6 +1010,8 @@ public final class TrackTuningStore {
         bumpStyle = .stock
         edgeBumpers = false
         thrustPressure = TrackTuningSnapshot.defaultThrustPressure
+        trailSpeed = TrackTuningSnapshot.defaultTrailSpeed
+        trailBoost = TrackTuningSnapshot.defaultTrailBoost
         glideStart = GlideMode.stockStart
         glideBuildup = 1
         terminalSpeed = fallback.terminalSpeed

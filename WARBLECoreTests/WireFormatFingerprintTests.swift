@@ -55,6 +55,8 @@ import Testing
         99: "34e7bf5df45a31cd",
         // 100: no packet changed shape; edge bumpers became the host's setting, which an older build would drop.
         100: "34e7bf5df45a31cd",
+        // 101: a snapshot's tilt word also carries the place handicap, in twelves.
+        101: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -81,6 +83,8 @@ import Testing
         99: "aff931b06674e1e5",
         // 100: no packet changed shape; edge bumpers became the host's setting, which an older build would drop.
         100: "aff931b06674e1e5",
+        // 101: a snapshot's tilt word also carries the place handicap, in twelves.
+        101: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -117,6 +121,8 @@ import Testing
         99: "c394f4297567159e",
         // 100: no packet changed shape; edge bumpers became the host's setting, which an older build would drop.
         100: "c394f4297567159e",
+        // 101: a snapshot's tilt word also carries the place handicap, in twelves.
+        101: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

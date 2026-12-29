@@ -157,7 +157,7 @@ extension TrackEngine {
             car.carveEdge = 0
             return car
         }
-        let power = configuration.power(damage: car.damage)
+        let power = configuration.power(of: car)
         let steer = configuration.steering(damage: car.damage)
         car.lapClock += dt
         let stunned = car.stunSeconds > 0

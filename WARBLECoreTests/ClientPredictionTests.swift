@@ -266,6 +266,8 @@ private struct Table {
         var input = pads(tick: 0)
         input.fire = zap
         input.rope = !zap
+        // The snapshot a guest steps from already carries its handicap.
+        engine.handicap()
         let stepped = TrackEngine.stepShip(
             engine.state.cars[0], control: input, track: tuning.track, configuration: tuning.configuration,
             deformation: engine.state.deformation, rutMap: engine.state.rutMap, phase: engine.state.phase,

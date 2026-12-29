@@ -589,8 +589,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(min(7, max(0, car.boltAmmo)) + 8 * min(7, max(0, car.lassoAmmo))
                     + 64 * Int((min(1, max(0, car.fuel)) * 100).rounded())
                     + 8192 * (Int((min(1, max(-1, car.carveEdge)) * 1000).rounded()) + 1000)),
-                // The tilt (-1...1) and, in fours above it, the targeting laser.
-                Float(car.grind.tilt + 4 * Double(min(2, max(0, car.aim)))),
+                // The tilt (-1...1), in fours above it the targeting laser, and
+                // in twelves above that the place handicap in fifteenths
+                // (format 101).
+                Float(car.grind.tilt + 4 * Double(min(2, max(0, car.aim)))
+                    + 12 * (min(1, max(0, car.trail)) * 15).rounded()),
                 Float(Self.packedGrindForkBerm(car)),
                 Float(car.bermAirborne?.verticalSpeed ?? car.landingSeconds),
             ]
@@ -751,8 +754,11 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.lassoAmmo = (stores >> 3) & 7
             car.fuel = Double(min(100, (stores >> 6) & 127)) / 100
             car.carveEdge = Double(min(2000, max(0, stores >> 13)) - 1000) / 1000
-            car.aim = min(2, max(0, Int(((Double(f[17]) + 2) / 4).rounded(.down))))
-            car.grind.tilt = Double(f[17]) - 4 * Double(car.aim)
+            let level = min(15, max(0, ((Double(f[17]) + 2) / 12).rounded(.down)))
+            let marks = Double(f[17]) - 12 * level
+            car.trail = level / 15
+            car.aim = min(2, max(0, Int(((marks + 2) / 4).rounded(.down))))
+            car.grind.tilt = marks - 4 * Double(car.aim)
             let extra = Self.unpackedGrindForkBerm(Int(f[18]), verticalSpeed: f[19])
             car.grind.active = extra.grind.active
             car.grind.balanced = extra.grind.balanced
