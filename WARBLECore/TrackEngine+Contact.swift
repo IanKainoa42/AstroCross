@@ -2,17 +2,62 @@ import Foundation
 import simd
 
 extension TrackEngine {
+    // MARK: Hitbox
+
+    /// A hull's hitbox is a capsule along its nose (Ian 2026-12-29: "if we
+    /// stretch the hull and change its shape it should effect the hitbox"):
+    /// `hullWidth` of the ship's radius thick, `hullLength` of it from the
+    /// middle to either end. Both 1 is the old circle, bit for bit. Every
+    /// hull shares it; rails, edges and teeth still meet the circle.
+    static func hullEnds(_ car: CarState, at position: SIMD2<Double>? = nil, configuration: TrackConfiguration) -> (SIMD2<Double>, SIMD2<Double>) {
+        let middle = position ?? car.position
+        let half = max(0, configuration.hullLength - configuration.hullWidth) * configuration.shipRadius
+        let nose = SIMD2(cos(car.heading), sin(car.heading)) * half
+        return (middle - nose, middle + nose)
+    }
+
+    /// From the nearest point of one hull's spine to the nearest of the
+    /// other's, and how far apart those may be before the hulls touch.
+    static func hullGap(_ a: CarState, _ b: CarState, configuration: TrackConfiguration) -> (delta: SIMD2<Double>, reach: Double) {
+        let reach = configuration.shipRadius * configuration.hullWidth * 2
+        guard configuration.hullLength > configuration.hullWidth else { return (b.position - a.position, reach) }
+        let (a0, a1) = hullEnds(a, configuration: configuration), (b0, b1) = hullEnds(b, configuration: configuration)
+        let (onA, onB) = nearest(a0, a1, b0, b1)
+        return (onB - onA, reach)
+    }
+
+    /// The nearest points of two line pieces to each other.
+    static func nearest(_ p1: SIMD2<Double>, _ q1: SIMD2<Double>, _ p2: SIMD2<Double>, _ q2: SIMD2<Double>) -> (SIMD2<Double>, SIMD2<Double>) {
+        let d1 = q1 - p1, d2 = q2 - p2, r = p1 - p2
+        let a = simd_length_squared(d1), e = simd_length_squared(d2), f = simd_dot(d2, r)
+        var s = 0.0, t = 0.0
+        if a <= 1e-12, e <= 1e-12 { return (p1, p2) }
+        if a <= 1e-12 {
+            t = min(1, max(0, f / e))
+        } else {
+            let c = simd_dot(d1, r)
+            if e <= 1e-12 {
+                s = min(1, max(0, -c / a))
+            } else {
+                let b = simd_dot(d1, d2), denom = a * e - b * b
+                s = denom > 1e-12 ? min(1, max(0, (b * f - c * e) / denom)) : 0.5
+                t = (b * s + f) / e
+                if t < 0 { t = 0; s = min(1, max(0, -c / a)) } else if t > 1 { t = 1; s = min(1, max(0, (b - c) / a)) }
+            }
+        }
+        return (p1 + d1 * s, p2 + d2 * t)
+    }
+
     // MARK: Contact
 
     mutating func resolveShipContacts(events: inout [TrackEvent]) {
-        let reach = configuration.shipRadius * 2
         let count = state.cars.count
         var pair: UInt64 = 0
         for a in 0 ..< count {
             for b in (a + 1) ..< count {
                 let bit: UInt64 = 1 << pair
                 pair += 1
-                let delta = state.cars[b].position - state.cars[a].position
+                let (delta, reach) = Self.hullGap(state.cars[a], state.cars[b], configuration: configuration)
                 let distance = simd_length(delta)
                 // One on a bridge and one underneath pass straight through,
                 // and so does anything through a wreck.
@@ -168,9 +213,8 @@ extension TrackEngine {
     /// the touch's events stay the host's to call.
     static func predictShipContacts(_ car: inout CarState, field: inout [CarState], track: TrackGeometry, configuration: TrackConfiguration) {
         guard !car.wrecked, field.count > 1 else { return }
-        let reach = configuration.shipRadius * 2
         for other in field.indices.dropFirst() {
-            let delta = field[other].position - car.position
+            let (delta, reach) = hullGap(car, field[other], configuration: configuration)
             let distance = simd_length(delta)
             guard distance < reach, !field[other].wrecked,
                   track.sameLevel(car.sampleIndex, field[other].sampleIndex) else { continue }
