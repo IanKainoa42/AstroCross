@@ -503,7 +503,7 @@ extension RailShapeEditor {
         guard track.jumpZone(stretch.side, at: index) == .clear else { return }
         let inward = -track.samples[index].normal * stretch.side.sign
         let at = view.screen(track.railPoint(stretch.side, index: index) + inward * (track.halfWidth(stretch.side, index: index) * 0.5))
-        let text = Text(BermHeat.label(stretch, defaultWidth: configuration.bermBowlWidth, configuration: configuration)).font(.system(size: 9, weight: .bold)).foregroundColor(.white)
+        let text = Text(BermHeat.label(stretch, defaultWidth: configuration.bermBowlWidth, configuration: configuration)).font(.text(9, .bold)).foregroundColor(.white)
         let resolved = context.resolve(text)
         let size = resolved.measure(in: CGSize(width: 400, height: 40))
         let box = CGRect(x: at.x - size.width / 2 - 5, y: at.y - size.height / 2 - 3, width: size.width + 10, height: size.height + 6)
@@ -1070,7 +1070,7 @@ extension RailShapeEditor {
             context.fill(dot, with: .color(Self.mint.opacity(alpha)))
             context.stroke(dot, with: .color(.black.opacity(0.8)), lineWidth: 1.5)
             if riding {
-                context.draw(Text("\(number + 1)").font(.caption.bold()).foregroundStyle(.white),
+                context.draw(Text("\(number + 1)").font(.text(12, .bold)).foregroundStyle(.white),
                              at: CGPoint(x: at.x, y: at.y - 14))
                 if number == landingIndex {
                     context.stroke(Path(ellipseIn: CGRect(x: at.x - 8, y: at.y - 8, width: 16, height: 16)),
@@ -1117,7 +1117,7 @@ extension RailShapeEditor {
                 let count = track.samples.count
                 let index = (pass.last + 6) % count
                 let spot = view.screen(track.samples[index].point)
-                let label = Text("\(pass.tier)").font(.system(size: 11, weight: .heavy)).foregroundColor(unsafe ? .red : .white)
+                let label = Text("\(pass.tier)").font(.text(11, .heavy)).foregroundColor(unsafe ? .red : .white)
                 context.draw(label, at: spot)
             }
         }
@@ -1503,7 +1503,7 @@ extension RailShapeEditor {
                     : String(format: "%+.2f", handle.offset)
                 context.draw(
                     Text(label)
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .font(.figure(11))
                         .foregroundStyle(heldBack ? .yellow : colour),
                     at: CGPoint(x: knob.x, y: knob.y - 22)
                 )

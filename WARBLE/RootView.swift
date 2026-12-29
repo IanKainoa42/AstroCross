@@ -206,15 +206,15 @@ struct RootView: View {
         let track = TrackCatalog.track(id: tuning.trackID)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(track.name.uppercased())
-                .font(.system(size: 22, weight: .black, design: .rounded))
+                .font(.display(22, weight: 700))
                 .tracking(3)
             Text(track.blurb)
-                .font(.caption)
+                .font(.text(12))
                 .foregroundStyle(.white.opacity(0.65))
                 .lineLimit(1)
             Spacer(minLength: 8)
             Text("\(tuning.snapshot.racedLaps) LAPS")
-                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .font(.figure(12, weight: 700))
                 .foregroundStyle(.cyan)
         }
         .padding(.horizontal, 14)
@@ -256,13 +256,13 @@ struct RootView: View {
     private var onlineSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label(online.status.label ?? gameCenter.status.label, systemImage: "gamecontroller.fill")
-                .font(.caption2.monospaced().weight(.bold))
+                .font(.figure(11))
                 .foregroundStyle(gameCenterStatusColor)
                 .lineLimit(2)
                 .accessibilityIdentifier("game-center-status")
             if let notice = online.inviteNotice {
                 Text(notice.message)
-                    .font(.caption2.monospaced().weight(.bold))
+                    .font(.figure(11))
                     .foregroundStyle(.orange)
                     .lineLimit(2)
             }
@@ -272,9 +272,9 @@ struct RootView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(update.buttonTitle, systemImage: "arrow.down.circle.fill")
-                            .font(.system(size: 12, weight: .black, design: .rounded))
+                            .font(.display(12, weight: 700))
                         Text(update.subtitle)
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .font(.figure(9))
                             .opacity(0.85)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -361,7 +361,7 @@ struct RootView: View {
             if gameCenter.isSignedIn {
                 if online.invitees.isEmpty {
                     Text(online.isLoadingInvitees ? "Loading…" : "Nobody yet · use Invite Friends")
-                        .font(.caption)
+                        .font(.text(12))
                         .foregroundStyle(.white.opacity(0.5))
                         .padding(.top, 2)
                 }
@@ -371,7 +371,7 @@ struct RootView: View {
                             let pilots = invitable.filter { $0.group == group }
                             if !pilots.isEmpty {
                                 Text(group.heading)
-                                    .font(.system(size: 9, weight: .heavy)).tracking(1)
+                                    .font(.text(9, .heavy)).tracking(1)
                                     .foregroundStyle(.white.opacity(0.5))
                                     .padding(.top, 4)
                                 ForEach(pilots) { pilot in
@@ -396,7 +396,7 @@ struct RootView: View {
                 showLog.toggle()
             } label: {
                 Label(showLog ? "HIDE CONNECTION LOG" : "CONNECTION LOG", systemImage: "list.bullet.rectangle")
-                    .font(.system(size: 10, weight: .heavy))
+                    .font(.text(10, .heavy))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -407,7 +407,7 @@ struct RootView: View {
             if showLog {
                 if case let .failed(message) = gameCenter.status {
                     Text(message)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .font(.figure(10))
                         .foregroundStyle(.orange)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -421,7 +421,7 @@ struct RootView: View {
                     isShowingLinkLog = true
                 } label: {
                     Label("FULL LINK LOG · \(online.eventLog.count)", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.text(10, .heavy))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -450,17 +450,22 @@ struct RootView: View {
         HStack(alignment: .top, spacing: 22) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("ASTRO\nCROSS")
-                        .font(.system(size: 42, weight: .black, design: .rounded))
-                        .tracking(6)
-                        .lineSpacing(-6)
-                        .foregroundStyle(LinearGradient(
-                            colors: [.cyan, Color(red: 1, green: 0.78, blue: 0.25)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ))
+                    VStack(alignment: .leading, spacing: -26) {
+                        Text("ASTRO")
+                        Text("CROSS")
+                    }
+                    .font(.display(46))
+                    .tracking(5)
+                    .padding(.vertical, -8)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("AstroCross")
+                    .foregroundStyle(LinearGradient(
+                        colors: [.cyan, Color(red: 1, green: 0.78, blue: 0.25)],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    ))
                     Text("No gravity. No grip. Rails that bend.")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.text(15, .semibold))
                         .foregroundStyle(.white.opacity(0.65))
                         .padding(.bottom, 6)
                     onlineSection
@@ -560,7 +565,7 @@ struct RootView: View {
                     .tint(.white)
                     .accessibilityIdentifier("open-leaderboards")
                 }
-                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .font(.display(14))
             }
             .frame(width: 240)
 
@@ -590,7 +595,7 @@ struct RootView: View {
                     Text(tuning.races == 1
                         ? "RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())"
                         : "GRAND PRIX · \(tuning.races) ROUNDS FROM \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
-                        .font(.system(size: 20, weight: .black, design: .rounded))
+                        .font(.display(20, weight: 700))
                         .tracking(2)
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .contentShape(Rectangle())
@@ -687,10 +692,10 @@ struct TrackCard: View {
                 TrackOutlineView(track: track, tint: selected ? .cyan : .white.opacity(0.7))
                     .frame(height: 70)
                 Text(track.name)
-                    .font(.system(size: 15, weight: .heavy, design: .rounded))
+                    .font(.display(15, weight: 700))
                     .lineLimit(1)
                 Text(track.blurb)
-                    .font(.caption2)
+                    .font(.text(11))
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(2, reservesSpace: true)
                 HStack(spacing: 10) {
@@ -758,8 +763,8 @@ struct TrackCard: View {
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(value).font(.system(size: 13, weight: .black, design: .rounded)).monospacedDigit()
-            Text(label).font(.system(size: 8, weight: .heavy)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
+            Text(value).font(.display(13, weight: 700)).monospacedDigit()
+            Text(label).font(.text(8, .heavy)).tracking(0.8).foregroundStyle(.white.opacity(0.5))
         }
     }
 }
@@ -782,7 +787,7 @@ private struct PilotRow: View {
                     Text(pilot.name).lineLimit(1)
                     Spacer(minLength: 4)
                     Text("INVITE")
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .font(.display(10, weight: 700))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(.cyan.opacity(0.25), in: Capsule())

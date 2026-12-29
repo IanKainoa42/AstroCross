@@ -46,7 +46,7 @@ struct PlayerSettingsView: View {
                 GroupBox {
                     VStack(alignment: .leading, spacing: 14) {
                         Toggle("Master Audio", isOn: $soundEnabled)
-                            .font(.headline)
+                            .font(.text(17, .semibold))
                             .tint(.cyan)
                             .accessibilityIdentifier("sound-enabled-toggle")
 
@@ -132,7 +132,7 @@ struct PlayerSettingsView: View {
                 } label: {
                     Label("Sound & Audio Controls", systemImage: "speaker.wave.2.fill")
                         .foregroundStyle(.cyan)
-                        .font(.headline)
+                        .font(.text(17, .semibold))
                 }
 
                 // Pilot & Ship Customization Section
@@ -140,7 +140,7 @@ struct PlayerSettingsView: View {
                     VStack(alignment: .leading, spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Pilot Callsign")
-                                .font(.subheadline)
+                                .font(.text(15))
                                 .foregroundStyle(.secondary)
                             HStack {
                                 TextField("Enter Callsign (e.g. MAVERICK)", text: $pilotCallsign)
@@ -162,7 +162,7 @@ struct PlayerSettingsView: View {
 
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Ship Hull Paint")
-                                .font(.subheadline)
+                                .font(.text(15))
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 12) {
                                 ForEach(0 ..< ShipPalette.rgb.count, id: \.self) { idx in
@@ -184,7 +184,7 @@ struct PlayerSettingsView: View {
                                 }
                             }
                             Text(ShipPalette.names.indices.contains(playerShipColor) ? ShipPalette.names[playerShipColor] : "Custom")
-                                .font(.caption.weight(.bold))
+                                .font(.text(12, .bold))
                                 .foregroundStyle(.cyan)
                         }
                     }
@@ -192,7 +192,7 @@ struct PlayerSettingsView: View {
                 } label: {
                     Label("Pilot & Ship Customization", systemImage: "person.crop.square.fill")
                         .foregroundStyle(.cyan)
-                        .font(.headline)
+                        .font(.text(17, .semibold))
                 }
 
                 // Display & FX Section
@@ -218,7 +218,7 @@ struct PlayerSettingsView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("view-3d-toggle")
                         Text("A real 3D track and ships, seen from a tilted camera. Off is the flat top-down view.")
-                            .font(.caption)
+                            .font(.text(12))
                             .foregroundStyle(.secondary)
                         if view3D { Race3DCameraSliders() }
 
@@ -252,14 +252,14 @@ struct PlayerSettingsView: View {
                         )
 
                         Text("Ian's Maze sets the shared world zoom. Other courses keep that same size, so larger tracks show less and smaller tracks show more. Follow sets how far the camera tracks your racer; speed sets how quickly it catches up.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                     }
                     .padding(4)
                 } label: {
                     Label("Display & Visual FX", systemImage: "sparkles.tv.fill")
                         .foregroundStyle(.cyan)
-                        .font(.headline)
+                        .font(.text(17, .semibold))
                 }
 
                 // Controls & Handling Section
@@ -278,7 +278,7 @@ struct PlayerSettingsView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("auto-thrust-toggle")
                         Text("Sensitivity is how hard a press turns, up to full lock. With auto-accelerate the engine burns on its own and the pad coasts. These only change your own pads, never the ship, and stay off online.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
 
                         Toggle("Invert Steering", isOn: $invertSteering)
@@ -311,7 +311,7 @@ struct PlayerSettingsView: View {
                             }
                         }
                         Text("Drag every pad where your thumbs want it, over a race laid out exactly as it will be. Also on the pause card mid-race.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
 
                         Picker("Shared Input Delay", selection: $sharedInputDelay) {
@@ -323,14 +323,14 @@ struct PlayerSettingsView: View {
                         }
                         .accessibilityIdentifier("shared-input-delay")
                         Text("Online only, and off by default: the host applies every pad the moment it lands, as AstroCross always flew. Auto delays everyone's pads to match the ping, about 65–100 ms, so the host has no edge. Guests follow the host's choice.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                     }
                     .padding(4)
                 } label: {
                     Label("Controls & Handling", systemImage: "gamecontroller.fill")
                         .foregroundStyle(.cyan)
-                        .font(.headline)
+                        .font(.text(17, .semibold))
                 }
 
                 // Reset Defaults

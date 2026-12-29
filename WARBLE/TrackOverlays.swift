@@ -1,7 +1,8 @@
 import WARBLECore
 import SwiftUI
 
-/// Paused mid-race: the sliders, a way back in, and a way out.
+/// The pause screen (Ian's pick 3B off the menu look sheet, 2026-12-29):
+/// Resume, Restart, Leave, and everything else one tap further in.
 struct RacePauseOverlay: View {
     @Bindable var tuning: TrackTuningStore
     let resume: () -> Void
@@ -14,45 +15,107 @@ struct RacePauseOverlay: View {
     let builder: (() -> Void)?
     let leave: () -> Void
 
+    private enum Panel { case tuning, sound }
+    @State private var panel: Panel?
+
     var body: some View {
         ZStack {
-            Color.black.opacity(0.65).ignoresSafeArea()
-            NavigationStack {
-                RaceTuningView(tuning: tuning, restart: restart)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Resume", action: resume)
-                                .accessibilityIdentifier("resume-race")
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Arrange Pads", action: arrangePads)
-                                .accessibilityIdentifier("arrange-pads-paused")
-                        }
-                        if let camera {
-                            ToolbarItem(placement: .primaryAction) {
-                                Button("Camera", action: camera)
-                                    .accessibilityIdentifier("camera-3d-paused")
-                            }
-                        }
-                        if let builder {
-                            ToolbarItem(placement: .primaryAction) {
-                                Button("Back to Builder", action: builder)
-                                    .accessibilityIdentifier("back-to-builder-paused")
-                            }
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Leave", role: .destructive, action: leave)
-                                .accessibilityIdentifier("leave-race-paused")
+            Color.black.opacity(0.72).ignoresSafeArea()
+            if let panel {
+                NavigationStack {
+                    Group {
+                        switch panel {
+                        case .tuning: RaceTuningView(tuning: tuning, restart: restart)
+                        case .sound: PlayerSettingsView()
                         }
                     }
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Back") { self.panel = nil }
+                                .accessibilityIdentifier("pause-panel-back")
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Resume", action: resume)
+                                .accessibilityIdentifier("resume-race-panel")
+                        }
+                    }
+                }
+                .frame(maxWidth: 620, maxHeight: 460)
+                .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
+                .padding(20)
+            } else {
+                VStack(spacing: 10) {
+                    Text("PAUSED")
+                        .font(.display(34)).tracking(2)
+                    Text(TrackCatalog.track(id: tuning.trackID).name.uppercased())
+                        .font(.figure(12)).tracking(1.5)
+                        .foregroundStyle(.white.opacity(0.6))
+                        .padding(.bottom, 4)
+                    HStack(spacing: 12) {
+                        big("RESUME", icon: "play.fill", fill: .cyan, ink: Color(red: 0.01, green: 0.07, blue: 0.11), action: resume)
+                            .accessibilityIdentifier("resume-race")
+                            .keyboardShortcut(.defaultAction)
+                        big("RESTART", icon: "arrow.counterclockwise", fill: .white.opacity(0.1), ink: .white, edge: .white.opacity(0.25), action: restart)
+                            .accessibilityIdentifier("restart-race-paused")
+                        big("LEAVE", icon: "rectangle.portrait.and.arrow.right", fill: .red.opacity(0.14),
+                            ink: Color(red: 1, green: 0.55, blue: 0.55), edge: .red.opacity(0.6), action: leave)
+                            .accessibilityIdentifier("leave-race-paused")
+                    }
+                    HStack(spacing: 8) {
+                        if let camera {
+                            small("Camera", icon: "video.fill", action: camera)
+                                .accessibilityIdentifier("camera-3d-paused")
+                        }
+                        small("Pads", icon: "hand.tap.fill", action: arrangePads)
+                            .accessibilityIdentifier("arrange-pads-paused")
+                        small("Tuning", icon: "slider.horizontal.3") { panel = .tuning }
+                            .accessibilityIdentifier("tuning-paused")
+                        small("Settings", icon: "gearshape.fill") { panel = .sound }
+                            .accessibilityIdentifier("settings-paused")
+                        if let builder {
+                            small("Builder", icon: "road.lanes.curved.right", action: builder)
+                                .accessibilityIdentifier("back-to-builder-paused")
+                        }
+                    }
+                    .padding(.top, 10)
+                }
+                .foregroundStyle(.white)
+                .padding(20)
             }
-            .frame(maxWidth: 620, maxHeight: 460)
-            .background(.black.opacity(0.9), in: RoundedRectangle(cornerRadius: 22))
-            .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.25)))
-            .padding(20)
         }
         .accessibilityIdentifier("race-pause")
+    }
+
+    private func big(_ title: String, icon: String, fill: Color, ink: Color, edge: Color = .clear, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 17, weight: .bold))
+                Text(title).font(.display(19)).tracking(1.5)
+            }
+            .foregroundStyle(ink)
+            .frame(maxWidth: 220, minHeight: 54)
+            .background(fill, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(edge))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func small(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                    .frame(width: 44, height: 44)
+                    .background(.white.opacity(0.08), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.22)))
+                Text(title).font(.text(10)).foregroundStyle(.white.opacity(0.6))
+            }
+            .frame(width: 72)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -86,11 +149,11 @@ struct RaceResultsOverlay: View {
             }
             if session.fieldRacingOn {
                 Text("THE FIELD RACES ON · PLACES SETTLE WHEN THEY ARE IN")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.orange.opacity(0.85))
             } else if session.online != nil {
                 Text(seriesOver ? "EVERY PILOT IS IN · FINAL TABLE · THEN THE LOBBY" : "EVERY PILOT IS IN · SAME TABLE · BACK TO THE VOTE")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.white.opacity(0.65))
             }
             buttons(series)
@@ -125,11 +188,11 @@ struct RaceResultsOverlay: View {
             }
             VStack(spacing: 2) {
                 Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : solo ? "TIME TRIAL" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
-                    .font(.system(size: 28, weight: .black, design: .rounded)).tracking(2)
+                    .font(.display(28, weight: 700)).tracking(2)
                     .foregroundStyle(place == 1 ? Color.cyan : .orange)
                 if inSeries {
                     Text("GRAND PRIX · \(round)" + (solo ? "" : " · YOU ARE P\(seriesPlace) ON \(series.points(of: 0)) PTS"))
-                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .font(.figure(11, weight: 700))
                         .foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -146,7 +209,7 @@ struct RaceResultsOverlay: View {
                         Text("HULL").frame(width: 42, alignment: .trailing)
                     }
                 }
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .font(.figure(9, weight: 700))
                 .foregroundStyle(.white.opacity(0.5))
                 fitted(VStack(spacing: 4) {
                     ForEach(Array(state.standings.enumerated()), id: \.element) { position, car in
@@ -154,7 +217,7 @@ struct RaceResultsOverlay: View {
                     }
                 })
             }
-            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            .font(.figure(13))
         }
     }
 
@@ -194,17 +257,17 @@ struct RaceResultsOverlay: View {
             VStack(spacing: 2) {
                 if over {
                     Text(solo ? "GRAND PRIX OVER" : seriesPlace == 1 ? "CHAMPION" : "GRAND PRIX P\(seriesPlace)")
-                        .font(.system(size: 30, weight: .black, design: .rounded)).tracking(2)
+                        .font(.display(30, weight: 700)).tracking(2)
                         .foregroundStyle(seriesPlace == 1 ? Color.yellow : .orange)
                     Text("FINAL STANDINGS · \(series.rounds) ROUNDS")
-                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .font(.figure(11, weight: 700))
                         .foregroundStyle(.white.opacity(0.7))
                 } else {
                     Text("GRAND PRIX STANDINGS")
-                        .font(.system(size: 24, weight: .black, design: .rounded)).tracking(2)
+                        .font(.display(24, weight: 700)).tracking(2)
                         .foregroundStyle(.cyan)
                     Text("AFTER ROUND \(series.roundsDone) OF \(series.rounds) · NEXT GRID IN THIS ORDER")
-                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .font(.figure(11, weight: 700))
                         .foregroundStyle(.white.opacity(0.7))
                 }
             }
@@ -216,7 +279,7 @@ struct RaceResultsOverlay: View {
                     }
                     Text("PTS").frame(width: 44, alignment: .trailing)
                 }
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .font(.figure(9, weight: 700))
                 .foregroundStyle(.white.opacity(0.5))
                 fitted(VStack(spacing: 4) {
                     ForEach(Array(series.standings.enumerated()), id: \.element) { position, car in
@@ -224,7 +287,7 @@ struct RaceResultsOverlay: View {
                     }
                 })
             }
-            .font(.system(size: 13, weight: .semibold, design: .monospaced))
+            .font(.figure(13))
         }
     }
 
@@ -303,7 +366,7 @@ struct RaceResultsOverlay: View {
             .tint(.white)
             .accessibilityIdentifier("results-leave")
         }
-        .font(.system(size: 14, weight: .bold, design: .rounded))
+        .font(.display(14))
     }
 
     private func name(of index: Int) -> some View {
@@ -339,17 +402,17 @@ struct LiveFinishBoard: View {
         let waiting = session.pilotsStillRacing
         VStack(alignment: .leading, spacing: 8) {
             Text(state.cars[0].wrecked ? "WRECKED · P\(place)" : place == 1 ? "CHEQUERED FLAG" : "FINISHED P\(place)")
-                .font(.system(size: 20, weight: .black, design: .rounded)).tracking(1.5)
+                .font(.display(20, weight: 700)).tracking(1.5)
                 .foregroundStyle(place == 1 ? Color.cyan : .orange)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(state.standings.enumerated()), id: \.element) { position, index in
                     row(place: position + 1, car: index, state: state)
                 }
             }
-            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .font(.figure(12))
             .animation(.spring(duration: 0.35), value: state.finishOrder)
             Text(waiting == 1 ? "WAITING ON 1 PILOT" : "WAITING ON \(waiting) PILOTS")
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .font(.figure(10, weight: 700))
                 .foregroundStyle(.white.opacity(0.65))
         }
         .padding(14)
@@ -406,22 +469,22 @@ struct SpectatorBar: View {
                         }
                         VStack(alignment: .leading, spacing: 1) {
                             Text(lookingFree ? "FREE LOOK" : "WATCHING")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .font(.figure(9, weight: 700))
                                 .foregroundStyle(.white.opacity(0.6))
                             Text(watched == 0 ? "NOBODY LEFT FLYING" : session.racerName(ofCar: watched))
-                                .font(.system(size: 15, weight: .black, design: .rounded))
+                                .font(.display(15, weight: 700))
                                 .lineLimit(1)
                         }
                         Spacer(minLength: 4)
                         if lookingFree {
                             Label("FOLLOW", systemImage: "scope")
-                                .font(.system(size: 11, weight: .heavy, design: .rounded))
+                                .font(.display(11, weight: 700))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
                                 .background(.cyan.opacity(0.3), in: Capsule())
                         } else if let car {
                             Text(car.finishSeconds != nil ? "FINISHED" : "P\(state.place(of: watched)) · LAP \(min(state.lapsToWin, car.lapsCompleted + 1))/\(state.lapsToWin)")
-                                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                                .font(.figure(11, weight: 700))
                                 .foregroundStyle(.white.opacity(0.8))
                         }
                     }
@@ -440,7 +503,7 @@ struct SpectatorBar: View {
             .background(.black.opacity(0.75), in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.2)))
             Text("DRAG TO LOOK · PINCH TO ZOOM")
-                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                .font(.figure(9, weight: 700))
                 .foregroundStyle(.white.opacity(0.55))
                 .shadow(color: .black, radius: 3)
                 .allowsHitTesting(false)
@@ -470,10 +533,10 @@ struct LinkLostOverlay: View {
     var body: some View {
         VStack(spacing: 14) {
             Text("LINK LOST")
-                .font(.system(size: 28, weight: .black, design: .rounded)).tracking(2)
+                .font(.display(28, weight: 700)).tracking(2)
                 .foregroundStyle(.orange)
             Text(message.uppercased())
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                .font(.figure(13))
                 .multilineTextAlignment(.center)
             Button(action: leave) {
                 Text("LEAVE MATCH").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
@@ -546,10 +609,10 @@ struct PersonalBestBanner: View {
                 .foregroundStyle(.yellow)
             VStack(alignment: .leading, spacing: 2) {
                 Text("NEW PERSONAL BEST")
-                    .font(.system(size: 12, weight: .black, design: .rounded))
+                    .font(.display(12, weight: 700))
                     .tracking(1)
                 Text(subtitle)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.figure(10))
                     .foregroundStyle(.white.opacity(0.8))
             }
             Spacer(minLength: 8)

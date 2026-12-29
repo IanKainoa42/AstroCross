@@ -9,10 +9,10 @@ extension TrackBuilderView {
     var jumpsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Jumps on lap")
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(.display(13))
                 .foregroundStyle(RailShapeEditor.mint)
             Text("Pins may sit anywhere on the track. Select one to edit on the map.")
-                .font(.system(size: 10))
+                .font(.text(10))
                 .foregroundStyle(.secondary)
             ForEach(blueprint.rhythms.indices, id: \.self) { index in
                 let rhythm = blueprint.rhythms[index]
@@ -29,7 +29,7 @@ extension TrackBuilderView {
                             .foregroundStyle(RailShapeEditor.mint)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(jumpSummary(rhythm, index: index))
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .font(.display(12))
                                 .multilineTextAlignment(.leading)
                             if rhythm.toss > 0 {
                                 Text("Auto-toss \(Int((rhythm.toss * 100).rounded()))%")
@@ -79,7 +79,7 @@ extension TrackBuilderView {
                     .foregroundStyle(.white.opacity(0.35))
 
                 Text("#\(index + 1)")
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .font(.figure(12))
                     .foregroundStyle(.white.opacity(0.4))
                     .frame(width: 28, alignment: .leading)
 
@@ -89,15 +89,15 @@ extension TrackBuilderView {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title(for: piece.shape))
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        .font(.display(13))
                     HStack(spacing: 6) {
                         Text(subtitle(for: piece))
-                            .font(.system(size: 11))
+                            .font(.text(11))
                             .foregroundStyle(.white.opacity(0.5))
 
                         ForEach(bermSides(onPiece: index), id: \.self) { side in
                             Text("BERM \(side == .left ? "L" : "R")")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .font(.figure(9, weight: 700))
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(Color.purple.opacity(0.35)))
@@ -108,7 +108,7 @@ extension TrackBuilderView {
                             switch warble {
                             case let .teeth(side, _, _):
                                 Text("BUNKER \(side == .left ? "L" : "R")\((piece.toothStyle ?? .zigzag) == .zigzag ? "" : " · \((piece.toothStyle ?? .zigzag).title.uppercased())")")
-                                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                    .font(.figure(9, weight: 700))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(Color.orange.opacity(0.35)))
@@ -120,7 +120,7 @@ extension TrackBuilderView {
 
                         if let rhythm = blueprint.rhythm(onPiece: index) {
                             Text(rhythm.count == 2 ? "DOUBLE" : rhythm.count == 3 ? "TRIPLE" : "RHYTHM ×\(rhythm.count)")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .font(.figure(9, weight: 700))
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(RailShapeEditor.mint.opacity(0.25)))
@@ -129,7 +129,7 @@ extension TrackBuilderView {
 
                         if piece.raised {
                             Text("BRIDGE")
-                                .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                                .font(.figure(9, weight: 700))
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(Color.blue.opacity(0.3)))
@@ -153,7 +153,7 @@ extension TrackBuilderView {
             .contentShape(Rectangle())
             .draggable(piece.id.uuidString) {
                 Label(title(for: piece.shape), systemImage: iconName(for: piece.shape))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .font(.display(13))
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.cyan.opacity(0.3)))
             }
@@ -204,7 +204,7 @@ extension TrackBuilderView {
             case let .straight(len):
                 HStack {
                     Text("Length:")
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(width: 70, alignment: .leading)
                     Slider(value: Binding(
                         get: { len },
@@ -217,17 +217,17 @@ extension TrackBuilderView {
             case .flex:
                 HStack {
                     Text("Type:")
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(width: 70, alignment: .leading)
                     Text("Flex Straight (auto-solved loop closure)")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.text(12, .semibold))
                         .foregroundStyle(.cyan)
                 }
             case let .arc(radius, degrees):
                 VStack(spacing: 8) {
                     HStack {
                         Text("Degrees:")
-                            .font(.system(size: 12))
+                            .font(.text(12))
                             .frame(width: 70, alignment: .leading)
                         Slider(value: Binding(
                             get: { abs(degrees) },
@@ -242,7 +242,7 @@ extension TrackBuilderView {
                     }
                     HStack {
                         Text("Radius:")
-                            .font(.system(size: 12))
+                            .font(.text(12))
                             .frame(width: 70, alignment: .leading)
                         Slider(value: Binding(
                             get: { radius },
@@ -258,7 +258,7 @@ extension TrackBuilderView {
             case let .hairpin(left):
                 HStack {
                     Text("Turn:")
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(width: 70, alignment: .leading)
                     Picker("Turn", selection: Binding(
                         get: { left },
@@ -270,12 +270,12 @@ extension TrackBuilderView {
                     .pickerStyle(.segmented)
                 }
                 Text("180° round one thin wall, the outside is one wide berm that sweeps you round. Width sets both lanes.")
-                    .font(.system(size: 11))
+                    .font(.text(11))
                     .foregroundStyle(.secondary)
             case let .bankTurn(left):
                 HStack {
                     Text("Turn:")
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(width: 70, alignment: .leading)
                     Picker("Turn", selection: Binding(
                         get: { left },
@@ -287,14 +287,14 @@ extension TrackBuilderView {
                     .pickerStyle(.segmented)
                 }
                 Text("A hairpin whose way in is banked: the bank swings your nose up it and shoves the hull toward the exit. Width sets both lanes.")
-                    .font(.system(size: 11))
+                    .font(.text(11))
                     .foregroundStyle(.secondary)
             }
 
             // Width Slider
             HStack {
                 Text("Width:")
-                    .font(.system(size: 12))
+                    .font(.text(12))
                     .frame(width: 70, alignment: .leading)
                 Slider(value: Binding(
                     get: { piece.halfWidth },
@@ -308,7 +308,7 @@ extension TrackBuilderView {
             // Warble Selector (berms are painted on the map)
             HStack(spacing: 8) {
                 Text("Rail:")
-                    .font(.system(size: 12))
+                    .font(.text(12))
                     .frame(width: 70, alignment: .leading)
 
                 Button("None") {
@@ -329,7 +329,7 @@ extension TrackBuilderView {
                 .buttonStyle(.bordered)
                 .tint(isTeethSide(piece.warble, .right) ? .orange : .white.opacity(0.3))
             }
-            .font(.system(size: 11))
+            .font(.text(11))
 
             if case let .teeth(side, spacing, depth) = piece.warble {
                 bunkerControls(piece: piece, side: side, spacing: spacing, depth: depth)
@@ -342,7 +342,7 @@ extension TrackBuilderView {
                 get: { piece.raised },
                 set: { raised in update(piece.id) { $0.raised = raised } }
             ))
-            .font(.system(size: 12))
+            .font(.text(12))
         }
         .padding(.top, 4)
     }
@@ -351,7 +351,7 @@ extension TrackBuilderView {
         HStack(spacing: 4) {
             Circle().fill(colour).frame(width: 8, height: 8)
             Text("\(label) (\(count))")
-                .font(.system(size: 11, weight: .medium))
+                .font(.text(11, .medium))
                 .foregroundStyle(.white.opacity(0.8))
                 .lineLimit(1)
         }
@@ -365,7 +365,7 @@ extension TrackBuilderView {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("Teeth:")
-                    .font(.system(size: 12))
+                    .font(.text(12))
                     .frame(width: 70, alignment: .leading)
                 Picker("Teeth", selection: Binding(
                     get: { piece.toothStyle ?? .zigzag },
@@ -380,7 +380,7 @@ extension TrackBuilderView {
             }
             HStack {
                 Text("Bite:")
-                    .font(.system(size: 12))
+                    .font(.text(12))
                     .frame(width: 70, alignment: .leading)
                 Slider(value: Binding(
                     get: { depth },
@@ -392,7 +392,7 @@ extension TrackBuilderView {
             }
             HStack {
                 Text("Gap:")
-                    .font(.system(size: 12))
+                    .font(.text(12))
                     .frame(width: 70, alignment: .leading)
                 Slider(value: Binding(
                     get: { spacing },
@@ -419,7 +419,7 @@ extension TrackBuilderView {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         Text("Rhythm:")
-                            .font(.system(size: 12))
+                            .font(.text(12))
                             .frame(width: 70, alignment: .leading)
                         Picker("Pockets", selection: Binding(
                             get: { rhythm.count },
@@ -453,14 +453,14 @@ extension TrackBuilderView {
                     }
                     HStack(spacing: 8) {
                         Text("Map:")
-                            .font(.system(size: 12))
+                            .font(.text(12))
                             .frame(width: 70, alignment: .leading)
                         mapJumpButton("Move pins", "arrow.left.and.right.circle.fill", slot: slot, mode: .move)
                         mapJumpButton("Aim throws", "scope", slot: slot, mode: .aim)
                     }
                     HStack(spacing: 8) {
                         Text("First:")
-                            .font(.system(size: 12))
+                            .font(.text(12))
                             .frame(width: 70, alignment: .leading)
                         Picker("First pocket", selection: Binding(
                             get: { rhythm.startSide },
@@ -475,20 +475,20 @@ extension TrackBuilderView {
                             get: { rhythm.oneWall },
                             set: { on in updateRhythm(slot) { $0.oneWall = on } }
                         ))
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(maxWidth: 130)
                         Toggle("Chicane", isOn: Binding(
                             get: { rhythm.chicane > 0 },
                             set: { on in updateRhythm(slot) { $0.chicane = on ? 0.8 : 0 } }
                         ))
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(maxWidth: 130)
                     }
                     if let aims = rhythm.throwAims, !aims.isEmpty {
                         // Aimed throws size their own pockets; the old depth,
                         // width and toss sliders would do nothing here.
                         Text(aims.enumerated().map { "Throw \($0.offset + 1): \(Int($0.element.heading.rounded()))° · \(Int(($0.element.strength * 100).rounded()))%" }.joined(separator: "   "))
-                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .font(.figure(10))
                             .foregroundStyle(RailShapeEditor.mint.opacity(0.9))
                             .fixedSize(horizontal: false, vertical: true)
                     } else {
@@ -506,7 +506,7 @@ extension TrackBuilderView {
                         ), in: 0 ... 1, percent: true)
                     }
                     Text("Landing lean · straight to forward")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(.text(11)).foregroundStyle(.secondary)
                     let pins = solvedTrack?.lapOrder(of: rhythm).map(\.pocket) ?? Array(rhythm.pockets.indices)
                     ForEach(pins.indices, id: \.self) { position in
                         let pin = pins[position]
@@ -527,7 +527,7 @@ extension TrackBuilderView {
             } else {
                 HStack(spacing: 8) {
                     Text("Rhythm:")
-                        .font(.system(size: 12))
+                        .font(.text(12))
                         .frame(width: 70, alignment: .leading)
                     ForEach([(2, "Add Double"), (3, "Add Triple"), (4, "Add Quad")], id: \.0) { count, title in
                         Button(title) {
@@ -544,7 +544,7 @@ extension TrackBuilderView {
                         .tint(RailShapeEditor.mint)
                     }
                 }
-                .font(.system(size: 11))
+                .font(.text(11))
             }
         }
     }
@@ -552,7 +552,7 @@ extension TrackBuilderView {
     func rhythmSlider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, percent: Bool = false) -> some View {
         HStack {
             Text("\(label):")
-                .font(.system(size: 12))
+                .font(.text(12))
                 .frame(width: 70, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(RailShapeEditor.mint)
@@ -596,7 +596,7 @@ extension TrackBuilderView {
             }
         } label: {
             Label(title, systemImage: symbol)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(.display(11))
                 .frame(minHeight: 22)
         }
         .buttonStyle(.bordered)

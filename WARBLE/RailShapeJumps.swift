@@ -33,7 +33,7 @@ extension RailShapeEditor {
                     withAnimation(.easeInOut(duration: 0.15)) { jumpMode = mode }
                 } label: {
                     Label(mode.title, systemImage: mode.symbol)
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .font(.display(12))
                         .padding(.horizontal, 10)
                         .frame(minHeight: 34)
                         .background(Capsule().fill(on ? Self.mint : .clear))
@@ -68,7 +68,7 @@ extension RailShapeEditor {
             }
             if jumpPreview?.request != jumpRequest { ProgressView().controlSize(.small).padding(.horizontal, 5) }
         }
-        .font(.system(size: 12, weight: .bold, design: .rounded))
+        .font(.display(12))
         .foregroundStyle(.white)
         .padding(3)
         .background(Capsule().fill(.black.opacity(0.75)))
@@ -189,7 +189,7 @@ extension RailShapeEditor {
             if moving || (aiming && chosen) {
                 context.draw(
                     Text("\(order + 1)")
-                        .font(.system(size: moving ? 11 : 8, weight: .heavy, design: .rounded))
+                        .font(.display(moving ? 11 : 8, weight: 700))
                         .foregroundStyle(.black),
                     at: at
                 )
@@ -250,7 +250,7 @@ extension RailShapeEditor {
             let setting = toss.strength == 0 ? "Coast" : "\(Int((toss.strength * 100).rounded()))% · \(Int((toss.pitch * 180 / .pi).rounded()))°"
             context.draw(
                 Text(flight.path.isEmpty && !dragging ? "No release" : setting)
-                    .font(.system(size: 10, weight: active ? .heavy : .semibold, design: .rounded))
+                    .font(.display(10, weight: active ? 700 : 600))
                     .foregroundStyle(.white.opacity(active ? 1 : 0.85)),
                 at: label
             )
@@ -285,7 +285,7 @@ extension RailShapeEditor {
             if let pocket = selectedPocket, rhythm.pockets.indices.contains(pocket) {
                 HStack(spacing: 6) {
                     Text("Pin \(pocket + 1)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.text(10, .semibold))
                         .frame(width: 40, alignment: .leading)
                     nudgeButton("chevron.backward.2", "Slide pin back") { nudgePin(index, pocket, by: -Self.pinNudge * 3) }
                     nudgeButton("chevron.backward", "Slide pin back a little") { nudgePin(index, pocket, by: -Self.pinNudge) }
@@ -299,7 +299,7 @@ extension RailShapeEditor {
             if let link = selectedThrowLink, let aims = rhythm.throwAims, aims.indices.contains(link) {
                 HStack(spacing: 6) {
                     Text("Throw \(link + 1)")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.text(10, .semibold))
                         .frame(width: 48, alignment: .leading)
                     nudgeButton("arrow.counterclockwise", "Turn toward the left rail") { nudgeAim(index, link, degrees: 5) }
                     nudgeButton("arrow.clockwise", "Turn toward the right rail") { nudgeAim(index, link, degrees: -5) }
@@ -331,7 +331,7 @@ extension RailShapeEditor {
                             Image(systemName: "chevron.left").frame(minWidth: 28, minHeight: 28).contentShape(Rectangle())
                         }
                         Text("Line \(active + 1) of \(blueprint.rideLines.count)")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .font(.display(11))
                         Button {
                             rideLineIndex = (active + 1) % blueprint.rideLines.count
                             rideFocus = nil
@@ -347,7 +347,7 @@ extension RailShapeEditor {
                 if let focus = rideFocus, line.points.indices.contains(focus) {
                     HStack(spacing: 6) {
                         Text("Point \(focus + 1)")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .font(.display(11))
                         Button { smoothRideAnchor(focus) } label: {
                             Label("Smooth", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                                 .frame(minHeight: 28).contentShape(Rectangle())
@@ -366,7 +366,7 @@ extension RailShapeEditor {
                         .keyboardShortcut(.delete, modifiers: [])
                     }
                     .buttonStyle(.bordered)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .controlSize(.small)
                 }
                 HStack(spacing: 6) {
@@ -411,11 +411,11 @@ extension RailShapeEditor {
                     .buttonStyle(.bordered)
                     .tint(.red)
                 }
-                .font(.system(size: 11, weight: .semibold))
+                .font(.text(11, .semibold))
                 .controlSize(.small)
             } else {
                 Text("No ride line yet")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.display(11))
                     .foregroundStyle(.white.opacity(0.7))
             }
         }
@@ -426,7 +426,7 @@ extension RailShapeEditor {
 
     private func nudgeTip(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 9, weight: .medium))
+            .font(.text(9, .medium))
             .foregroundStyle(.white.opacity(0.55))
             .fixedSize(horizontal: false, vertical: true)
     }

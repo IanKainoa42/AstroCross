@@ -365,7 +365,7 @@ struct TouchControls: View {
     private var arrangeBanner: some View {
         HStack(spacing: 10) {
             Text("DRAG THE PADS")
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .font(.figure(12))
                 .foregroundStyle(.white.opacity(0.7))
             arrangeChip(largePadsSetting ? "SIZE: LARGE" : "SIZE: STANDARD", identifier: "pad-size-inline") {
                 largePadsSetting.toggle()
@@ -500,7 +500,7 @@ struct TouchControls: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .font(.figure(12))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
@@ -693,7 +693,7 @@ struct TouchControls: View {
                     .foregroundStyle(Color.cyan.opacity(leftPressed ? 0.95 : 0.4))
                 Spacer()
                 Text("STEER")
-                    .font(.system(size: 9, weight: .heavy, design: .monospaced))
+                    .font(.figure(9, weight: 700))
                     .tracking(2.5)
                     .foregroundStyle(Color.cyan.opacity(active ? 0.85 : 0.35))
                 Spacer()
@@ -1010,7 +1010,7 @@ private struct AmmoBadge: View {
         let empty = count <= 0
         let size = max(18, face * 0.34)
         Text("\(max(0, count))")
-            .font(.system(size: size * 0.62, weight: .heavy, design: .rounded))
+            .font(.display(size * 0.62, weight: 700))
             .monospacedDigit()
             .foregroundStyle(empty ? Color.white.opacity(0.55) : Color.white)
             .frame(minWidth: size, minHeight: size)

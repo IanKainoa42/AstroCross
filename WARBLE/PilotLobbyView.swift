@@ -77,7 +77,7 @@ struct PilotLobbyView: View {
                 if lobby.isRefreshing { ProgressView().controlSize(.mini) }
             }
             if let notice = lobby.notice {
-                Text(notice).font(.caption).foregroundStyle(.orange)
+                Text(notice).font(.text(12)).foregroundStyle(.orange)
             }
         }
         .accessibilityIdentifier("lobby-status")
@@ -114,12 +114,12 @@ struct PilotLobbyView: View {
         return Section("HERE NOW · \(pilots.count)") {
             if online.isAtRacingTable && maximumPicks == 0 {
                 Text("GRID FULL · EVERY SEAT AT THIS TABLE IS FLOWN")
-                    .font(.caption.monospaced().weight(.bold))
+                    .font(.figure(12))
                     .foregroundStyle(.orange)
             }
             if pilots.isEmpty {
                 Text("Nobody else has the app open. Ask somebody below — the invite keeps for a day.")
-                    .font(.caption)
+                    .font(.text(12))
                     .foregroundStyle(.secondary)
             }
             ForEach(pilots) { pilot in
@@ -155,7 +155,7 @@ struct PilotLobbyView: View {
         let away = online.invitees.filter { !present.contains($0.gamePlayerID) && !pending.contains($0.gamePlayerID) }
         Section("INVITE ANYTIME · \(away.count)") {
             Text("They do not have to be here. The ask keeps for a day, and they join when they next open the app.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.text(12)).foregroundStyle(.secondary)
             if away.isEmpty {
                 Text(online.isLoadingInvitees ? "Loading friends…" : "No Game Center friends or recent opponents yet.")
                     .foregroundStyle(.secondary)
@@ -168,7 +168,7 @@ struct PilotLobbyView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "person.crop.circle")
                             .font(.title3).foregroundStyle(.secondary)
-                        Text(player.displayName).font(.headline)
+                        Text(player.displayName).font(.text(17, .semibold))
                         Spacer()
                         PickMark(isPicked: picked)
                     }
@@ -203,7 +203,7 @@ struct PilotLobbyView: View {
             VStack(spacing: 4) {
                 if picks.count >= maximumPicks {
                     Text("FULL GRID · \(maximumPicks) \(maximumPicks == 1 ? "SEAT" : "SEATS") LEFT")
-                        .font(.caption2.monospaced().weight(.bold))
+                        .font(.figure(11))
                         .foregroundStyle(.secondary)
                 }
                 Button(action: sendPicks) {
@@ -211,7 +211,7 @@ struct PilotLobbyView: View {
                         "\(online.isAtRacingTable ? "ADD TO RACE" : "RACE") · \(picks.map(\.name).joined(separator: ", "))",
                         systemImage: "flag.checkered"
                     )
-                    .font(.headline)
+                    .font(.text(17, .semibold))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
@@ -267,7 +267,7 @@ private struct LobbyPilotRow: View {
                     .frame(width: 18, height: 18)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(pilot.name).font(.headline)
+                        Text(pilot.name).font(.text(17, .semibold))
                         if isFriend {
                             Image(systemName: "person.2.fill")
                                 .font(.caption2).foregroundStyle(.secondary)
@@ -289,12 +289,12 @@ private struct LobbyPilotRow: View {
     private var trailing: some View {
         if canJoin {
             Label(isInvited ? "ASKED · AGAIN" : "JOIN", systemImage: "arrow.right.circle.fill")
-                .font(.caption.weight(.bold))
+                .font(.text(12, .bold))
                 .foregroundStyle(.green)
         } else if isInvited, !isPicked {
             HStack(spacing: 6) {
                 Text("WAITING")
-                    .font(.caption2.monospaced().weight(.bold))
+                    .font(.figure(11))
                     .foregroundStyle(.secondary)
                 PickMark(isPicked: false)
             }
@@ -316,7 +316,7 @@ private struct StandingInviteRow: View {
                 .fill(CarSwatch.color(invite.hostCar))
                 .frame(width: 18, height: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(isWaitingOnMe ? invite.hostName : invite.guestName).font(.headline)
+                Text(isWaitingOnMe ? invite.hostName : invite.guestName).font(.text(17, .semibold))
                 Text(isWaitingOnMe ? "WANTS A RACE · \(remaining)" : "ASKED · \(remaining)")
                     .font(.caption2.monospaced()).foregroundStyle(.secondary)
             }
@@ -324,7 +324,7 @@ private struct StandingInviteRow: View {
             if isWaitingOnMe {
                 Button(action: accept) {
                     Label("JOIN", systemImage: "flag.checkered")
-                        .font(.caption.weight(.bold)).labelStyle(.titleAndIcon)
+                        .font(.text(12, .bold)).labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.borderedProminent).tint(.cyan)
                 .accessibilityIdentifier("invite-join-\(invite.id)")
@@ -337,7 +337,7 @@ private struct StandingInviteRow: View {
                 .accessibilityIdentifier("invite-decline-\(invite.id)")
             } else {
                 Button(action: decline) {
-                    Text("WITHDRAW").font(.caption2.monospaced().weight(.bold))
+                    Text("WITHDRAW").font(.figure(11))
                 }
                 .buttonStyle(.bordered).tint(.secondary)
                 .accessibilityIdentifier("invite-withdraw-\(invite.id)")

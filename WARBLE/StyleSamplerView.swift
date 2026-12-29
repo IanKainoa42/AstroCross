@@ -129,7 +129,7 @@ struct StyleSamplerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("STYLE SAMPLER")
-                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .font(.display(13, weight: 700))
                     .foregroundStyle(.white)
                 section("Presets") {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -144,7 +144,7 @@ struct StyleSamplerView: View {
                     }
                 }
                 Toggle("Ground Grid", isOn: $store.look.grid)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.text(12, .semibold))
                     .foregroundStyle(.white)
                     .tint(.cyan)
                 ForEach(FeatureLook.Feature.allCases.filter { $0 != .kicker }) { feature in
@@ -163,7 +163,7 @@ struct StyleSamplerView: View {
                     }
                 }
                 Text("Your look shows in every race. Skies are set per track in the builder's Scenery tool.")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.text(10, .medium))
                     .foregroundStyle(.white.opacity(0.5))
             }
             .padding(14)
@@ -199,7 +199,7 @@ struct StyleSamplerView: View {
             .frame(width: 30, height: 30)
             .overlay {
                 if let label {
-                    Text(label).font(.system(size: 11, weight: .heavy)).foregroundStyle(.white.opacity(0.8))
+                    Text(label).font(.text(11, .heavy)).foregroundStyle(.white.opacity(0.8))
                 }
             }
             .overlay(Circle().stroke(Color.white, lineWidth: on ? 2.5 : 0).padding(-3))
@@ -209,7 +209,7 @@ struct StyleSamplerView: View {
 
     private func tag(_ title: String, on: Bool) -> some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.display(11))
             .foregroundStyle(on ? .black : .white)
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -220,7 +220,7 @@ struct StyleSamplerView: View {
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title.uppercased())
-                .font(.system(size: 10, weight: .bold))
+                .font(.text(10, .bold))
                 .foregroundStyle(.white.opacity(0.6))
             content()
         }
@@ -229,7 +229,7 @@ struct StyleSamplerView: View {
     private func pill(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: systemImage)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .font(.display(12))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12)
                 .frame(height: 34)

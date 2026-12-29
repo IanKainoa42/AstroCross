@@ -29,6 +29,15 @@
 	<key>UIAppFonts</key>
 	<array>
 		<string>Exo2Italic.ttf</string>
+		<string>Teko.ttf</string>
+		<string>Barlow-Regular.ttf</string>
+		<string>Barlow-Medium.ttf</string>
+		<string>Barlow-SemiBold.ttf</string>
+		<string>Barlow-Bold.ttf</string>
+		<string>Barlow-Regular.ttf</string>
+		<string>Barlow-Medium.ttf</string>
+		<string>Barlow-SemiBold.ttf</string>
+		<string>Barlow-Bold.ttf</string>
 	</array>
 	<key>UIApplicationSupportsMultipleScenes</key>
 	<false/>

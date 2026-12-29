@@ -26,7 +26,7 @@ struct WarmupBanner: View {
                 Text(notice.message).foregroundStyle(.white.opacity(0.85))
             }
         }
-        .font(.system(size: 10, weight: .heavy, design: .monospaced))
+        .font(.figure(10, weight: 700))
         .lineLimit(1)
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
@@ -128,7 +128,7 @@ struct TrackHUD: View {
                     }
                     .accessibilityIdentifier("hud-roster")
                 }
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .font(.figure(10, weight: 700))
                 .multilineTextAlignment(.trailing)
                 .lineLimit(2)
                 .accessibilityElement(children: .contain)
@@ -139,7 +139,7 @@ struct TrackHUD: View {
         .overlay(alignment: .bottomLeading) {
             if session.debugFPS > 0 {
                 Text("\(session.debugFPS) FPS")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.green.opacity(0.9))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -196,13 +196,13 @@ struct TrackHUD: View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(String(format: "%.2f", car.lapClock))
-                    .font(.system(size: 18, weight: .black, design: .monospaced))
+                    .font(.figure(18, weight: 700))
                 Text("s")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.figure(11))
                     .foregroundStyle(.white.opacity(0.6))
             }
             Text(Self.clock(car.bestLapSeconds))
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                .font(.figure(10, weight: 700))
                 .foregroundStyle(car.bestLapSeconds != nil ? Color.cyan : .white.opacity(0.6))
         }
         .accessibilityElement(children: .combine)
@@ -225,12 +225,12 @@ struct TrackHUD: View {
     private func stat(_ value: String, suffix: String, caption: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value).font(.system(size: 24, weight: .black, design: .rounded))
-                Text(suffix).font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+                Text(value).font(.display(24, weight: 700))
+                Text(suffix).font(.display(13)).foregroundStyle(.white.opacity(0.6))
             }
             .monospacedDigit()
             Text(caption)
-                .font(.system(size: 9, weight: .heavy, design: .rounded)).tracking(1.2)
+                .font(.display(9, weight: 700)).tracking(1.2)
                 .foregroundStyle(tint)
         }
         .accessibilityElement(children: .combine)
@@ -261,10 +261,10 @@ struct ThinEdgeHullMeter: View {
         let tint: Color = mending ? .green : integrity > 0.66 ? .green : integrity > 0.33 ? .yellow : .red
         VStack(spacing: 5) {
             Text("HULL")
-                .font(.system(size: 9, weight: .black, design: .rounded)).tracking(1)
+                .font(.display(9, weight: 700)).tracking(1)
                 .foregroundStyle(tint)
             Text("\(Int((integrity * 100).rounded()))%")
-                .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                .font(.figure(11, weight: 700))
                 .foregroundStyle(.white)
             ZStack(alignment: .bottom) {
                 Capsule()
@@ -299,7 +299,7 @@ struct RepairToast: View {
             Image(systemName: "wrench.and.screwdriver.fill")
                 .font(.system(size: 10, weight: .black))
             Text("+\(max(1, Int((restored * 100).rounded())))% REPAIRED")
-                .font(.system(size: 11, weight: .black, design: .rounded)).tracking(0.8)
+                .font(.display(11, weight: 700)).tracking(0.8)
         }
         .foregroundStyle(.green)
         .padding(.vertical, 6)
@@ -325,7 +325,7 @@ struct FlipMeter: View {
         let tint: Color = ready ? .orange : .cyan
         VStack(spacing: 5) {
             Text(ready ? "READY" : "FLIP")
-                .font(.system(size: 9, weight: .black, design: .rounded)).tracking(1)
+                .font(.display(9, weight: 700)).tracking(1)
                 .foregroundStyle(tint)
             ZStack(alignment: .bottom) {
                 Capsule()
@@ -369,12 +369,12 @@ struct StartLightsView: View {
             .background(.black.opacity(0.7), in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.2)))
             Text(green ? "GO" : lit == 0 ? "STAGING" : lit < 3 ? "GET READY" : "WAIT FOR GREEN")
-                .font(.system(size: green ? 40 : 14, weight: .black, design: .rounded))
+                .font(.display(green ? 40 : 14, weight: 700))
                 .tracking(green ? 4 : 2)
                 .foregroundStyle(green ? Color.green : .white.opacity(0.75))
             if !green {
                 Text("GAS ON THE GREEN FOR A LAUNCH · TOO EARLY STALLS")
-                    .font(.caption2.monospaced().weight(.bold))
+                    .font(.figure(11))
                     .tracking(1)
                     .foregroundStyle(.white.opacity(0.55))
             }
@@ -406,15 +406,15 @@ struct TrackTitleCard: View {
         let track = session.tuning.track
         VStack(spacing: 3) {
             Text(track.name.uppercased())
-                .font(.system(size: 30, weight: .black, design: .rounded))
+                .font(.display(30, weight: 700))
                 .tracking(4)
                 .foregroundStyle(.white)
             Text(track.blurb.uppercased())
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .font(.display(11))
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
             Text(detail)
-                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .font(.figure(12, weight: 700))
                 .foregroundStyle(.cyan)
                 .padding(.top, 2)
         }
@@ -449,7 +449,7 @@ struct LaunchCallout: View {
         VStack(spacing: 4) {
             if let grade {
                 Text(title(grade))
-                    .font(.system(size: 26, weight: .black, design: .rounded))
+                    .font(.display(26, weight: 700))
                     .tracking(2.5)
                     .foregroundStyle(tint(grade))
                     .shadow(color: tint(grade).opacity(0.6), radius: 8)
@@ -457,20 +457,20 @@ struct LaunchCallout: View {
                     .accessibilityIdentifier("launch-call")
                 if grade != .jumped {
                     Text("\(Int((min(max(reaction.isFinite ? reaction : 0, 0), 10) * 1000).rounded())) ms")
-                        .font(.system(size: 14, weight: .heavy, design: .monospaced))
+                        .font(.figure(14, weight: 700))
                         .foregroundStyle(tint(grade))
                         .accessibilityIdentifier("launch-reaction")
                 }
             }
             if let pumpsLeft {
                 Text(pumpsLeft > 0 ? "PUMP THE GAS  " + String(repeating: "●", count: pumpsLeft) : "ENGINE CATCHING…")
-                    .font(.system(size: 13, weight: .heavy, design: .monospaced))
+                    .font(.figure(13, weight: 700))
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("relight-pumps")
             }
             if weaponsCold > 0 {
                 Label(coldFirstLap ? "WEAPONS ARM AFTER LAP 1" : "WEAPONS ARM IN \(Int(weaponsCold.rounded(.up)))", systemImage: "lock.fill")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.white.opacity(0.6))
                     .accessibilityIdentifier("weapons-cold")
             }
@@ -511,11 +511,11 @@ struct FuelGauge: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(level <= 0 ? "FUEL EMPTY" : "FUEL")
-                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+                    .font(.display(10, weight: 700))
                     .tracking(1.2)
                 Spacer(minLength: 0)
                 Text("\(Int((level * 100).rounded()))%")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.display(11))
                     .monospacedDigit()
             }
             .foregroundStyle(low ? color : .white.opacity(0.9))

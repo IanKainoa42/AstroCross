@@ -106,7 +106,7 @@ public struct TrackBuilderView: View {
             Divider().background(Color.white.opacity(0.15))
             if let problem = CustomTrackStore.shared.loadError {
                 Text(problem)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -115,7 +115,7 @@ public struct TrackBuilderView: View {
             }
             if let notice = solvedTrack?.crossingNotice {
                 Text(notice.text)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .foregroundStyle(notice.unsafe ? Color.red : Color.cyan)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -188,13 +188,13 @@ public struct TrackBuilderView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 TextField("Track Name", text: $blueprint.name)
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .font(.display(16))
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
                     .submitLabel(.done)
                 Text("\(blueprint.pieces.count) pieces · \(blueprint.rhythms.count) jumps\(blueprint.origin.map { " · from \($0)" } ?? "")")
                     .lineLimit(1)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .font(.figure(11, weight: 500))
                     .foregroundStyle(.white.opacity(0.45))
             }
             .frame(maxWidth: 200, alignment: .leading)
@@ -240,7 +240,7 @@ public struct TrackBuilderView: View {
                 showToast("Saved \"\(blueprint.name)\" to your tracks")
             } label: {
                 Label("Save", systemImage: "square.and.arrow.down")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.text(12, .semibold))
                     .frame(minHeight: 24)
             }
             .buttonStyle(.bordered)
@@ -250,7 +250,7 @@ public struct TrackBuilderView: View {
                 testDrive()
             } label: {
                 Label("Test Drive", systemImage: "play.fill")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.text(13, .bold))
                     .frame(minHeight: 24)
             }
             .buttonStyle(.borderedProminent)
@@ -269,7 +269,7 @@ public struct TrackBuilderView: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11))
                 Text(error)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.display(11))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -284,7 +284,7 @@ public struct TrackBuilderView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 11))
                 Text(String(format: "Closed · %.0fm", track.totalLength * 100))
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .font(.display(11))
                     .lineLimit(1)
             }
             .padding(.horizontal, 10)
@@ -332,7 +332,7 @@ public struct TrackBuilderView: View {
                     Spacer().frame(height: 52)
                     if let err = validationError {
                         Label(err, systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.text(12, .semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -360,7 +360,7 @@ public struct TrackBuilderView: View {
                                         Image(systemName: choice.symbol)
                                             .font(.system(size: 10, weight: .bold))
                                         Text(choice.rawValue)
-                                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                                            .font(.display(11))
                                             .lineLimit(1)
                                             .fixedSize()
                                     }
@@ -464,7 +464,7 @@ public struct TrackBuilderView: View {
                 } label: {
                     // New pieces go in after the selected one, so it says where.
                     Label(selectedIndex.map { "Add after #\($0 + 1)" } ?? "Add Piece", systemImage: "plus.circle.fill")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.text(12, .bold))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.cyan)

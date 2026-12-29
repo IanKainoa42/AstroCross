@@ -158,7 +158,7 @@ struct TrackView: View {
 
                 if session.playerKills > 0 {
                     Text("KILLS \(session.playerKills)  +\(session.playerKills) PT")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .font(.display(13, weight: 700))
                         .foregroundStyle(Color(red: 1, green: 0.35, blue: 0.3))
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(.black.opacity(0.55), in: Capsule())
@@ -188,7 +188,7 @@ struct TrackView: View {
                         .transition(.opacity)
                 } else if session.showingFinalLap {
                     Text("FINAL LAP")
-                        .font(.system(size: 34, weight: .black, design: .rounded))
+                        .font(.display(34, weight: 700))
                         .tracking(3)
                         .foregroundStyle(.yellow)
                         .shadow(color: .black.opacity(0.6), radius: 6)
@@ -202,7 +202,7 @@ struct TrackView: View {
                     WeaponsFreeGlow()
                         .allowsHitTesting(false)
                     Label("WEAPONS FREE", systemImage: "scope")
-                        .font(.system(size: 15, weight: .heavy, design: .monospaced))
+                        .font(.figure(15, weight: 700))
                         .tracking(2)
                         .foregroundStyle(WeaponsFreeGlow.tint)
                         .shadow(color: .black.opacity(0.6), radius: 4)
@@ -261,7 +261,7 @@ struct TrackView: View {
                 // settings when you're online"): a small card over it, clear of the pads.
                 if onlineMenu, online != nil, session.phase != .finished {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("RACE MENU").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                        Text("RACE MENU").font(.text(12, .bold)).foregroundStyle(.secondary)
                         if view3D { Race3DCameraSliders(details: false) }
                         HStack {
                             Button("Leave Match", role: .destructive) { onlineMenu = false; showLeaveConfirmation = true }
