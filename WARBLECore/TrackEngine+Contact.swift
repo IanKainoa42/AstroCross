@@ -16,6 +16,15 @@ extension TrackEngine {
         return (middle - nose, middle + nose)
     }
 
+    /// How far the hull reaches from its middle toward something whose
+    /// face points along `normal`: its thickness side on, its length nose
+    /// on. What a rail, an edge or an island keeps the middle away by.
+    static func hullReach(_ car: CarState, toward normal: SIMD2<Double>, configuration: TrackConfiguration) -> Double {
+        let nose = SIMD2(cos(car.heading), sin(car.heading))
+        let stretch = configuration.hullLength - configuration.hullWidth
+        return configuration.shipRadius * (configuration.hullWidth + stretch * abs(simd_dot(nose, normal)))
+    }
+
     /// From the nearest point of one hull's spine to the nearest of the
     /// other's, and how far apart those may be before the hulls touch.
     static func hullGap(_ a: CarState, _ b: CarState, configuration: TrackConfiguration) -> (delta: SIMD2<Double>, reach: Double) {

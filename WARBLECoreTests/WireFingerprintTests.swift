@@ -196,6 +196,8 @@ import simd
         146: edgeRimFingerprint,
         // 147: the hull meets other hulls and bolts as a capsule, 10% longer and 8% narrower than the old circle.
         147: capsuleHullFingerprint,
+        // 148: rails, edges and islands keep the hull off by its real reach (narrower side on, longer nose on), and a ship burning in place for 2.5 s is set back on the road.
+        148: hullReachFingerprint,
     ]
 
     #if DEBUG
@@ -307,6 +309,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let hullReachFingerprint = "1445b6e70745934f"
+    #else
+    private static let hullReachFingerprint = "3371f499e9669e2f"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"

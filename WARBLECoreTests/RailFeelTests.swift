@@ -71,7 +71,7 @@ struct RailFeelTests {
         let span = track.pieceSpans[piece]
         let index = track.sampleIndex(atArcLength: span.lowerBound + (span.upperBound - span.lowerBound) * along)
         let sample = track.samples[index]
-        let limit = track.halfWidth(.right, index: index) - configuration.shipRadius
+        let limit = track.halfWidth(.right, index: index) - configuration.shipRadius * configuration.hullWidth
         let position = sample.point - sample.normal * limit
         let placement = track.placement(of: position, near: index)
         race.state.cars[0].position = position

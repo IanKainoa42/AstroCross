@@ -29,6 +29,10 @@ public struct CarState: Equatable, Sendable {
     /// copy restarts at zero on every snapshot and the host's repairs ride
     /// the damage it does send.
     public var calmSeconds = 0.0
+    /// Seconds on the gas without getting anywhere, and where that began.
+    /// Not on the wire: the host frees a stuck guest.
+    public var stuckSeconds = 0.0
+    public var stuckFrom = SIMD2<Double>(0, 0)
     /// Thrust pressure, 0...1: builds while the engine is off and is spent
     /// as extra push on the next burn (`TrackConfiguration.thrustPressure`).
     /// Not on the wire; solo only.
@@ -716,6 +720,9 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var edgeRim = 0.0
     /// The hull's hitbox against other ships and bolts, in ship radii: how
     /// far it reaches fore and aft, and how thick it is. 1 and 1 is a circle.
+    /// A ship on the gas that has gone nowhere for this long is set free
+    /// (`TrackEngine.unstick`). 0 turns it off.
+    public var unstickSeconds = 0.0
     public var hullLength = 1.0
     public var hullWidth = 1.0
     /// Thrust pressure (Ian 2026-12-28: "a very, very tiny amount that you
