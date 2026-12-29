@@ -62,3 +62,28 @@ struct OpenEdgeTests {
         #expect(engine.state.cars[0].adrift == drift)
     }
 }
+
+struct TrailBoostTests {
+    /// How hard a bolt from car 1 spins car 0 when car 1 runs in `place`.
+    private func spin(last: Bool) -> Double {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        tuning.rivalCount = 3
+        var configuration = tuning.configuration
+        configuration.aimLaser = false
+        var engine = TrackEngine(track: tuning.track, configuration: configuration, laps: 3, pilots: 1)
+        engine.state.phase = .racing
+        for index in engine.state.cars.indices { engine.state.cars[index].lapProgress = index == 1 ? (last ? -1 : 9) : Double(index) }
+        let target = engine.state.cars[0]
+        engine.state.bolts = [Bolt(owner: 1, position: target.position - SIMD2(0.05, 0.004), velocity: SIMD2(3, 0), sampleIndex: target.sampleIndex, ticksLeft: 20)]
+        for _ in 0 ..< 6 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)]) }
+        return abs(engine.state.cars[0].spin)
+    }
+
+    @Test("Last place's bolt lands harder than the leader's")
+    func lastPlaceHitsHarder() {
+        let lead = spin(last: false), trail = spin(last: true)
+        #expect(lead > 0)
+        #expect(trail > lead * 1.2)
+    }
+}

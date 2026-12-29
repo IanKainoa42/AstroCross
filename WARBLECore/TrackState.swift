@@ -462,6 +462,10 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Off in a bare configuration (one press fires, as before sim 136); on
     /// from every tuning snapshot, so every race flies it.
     public var aimLaser = false
+    /// The handicap (Ian 2026-12-28: "last place got a little bit stronger
+    /// weapons ... a constant handicap"): how much harder last place's bolt
+    /// lands than the leader's, scaled evenly by place between them.
+    public var trailBoost = 0.0
     public var aimHoldSeconds = 4.0
     /// How far a ship-to-ship hurt tilts onto the ship that drove into the
     /// other (`TrackEngine.rammerShares`): a pure rear-ender takes 1.75× and

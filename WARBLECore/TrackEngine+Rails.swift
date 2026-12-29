@@ -57,22 +57,35 @@ extension TrackEngine {
         return car
     }
 
+    /// The ship as going over an open edge leaves it: out like a wreck, but
+    /// adrift at the speed and turn it left with.
+    static func fallen(_ ship: CarState) -> CarState {
+        var car = wrecked(ship)
+        car.adrift = ship.velocity
+        car.spin = max(-3, min(3, ship.spin))
+        return car
+    }
+
+    /// Whether a point is out past the road's edge: where a ship that fell
+    /// was called out, and nowhere a wreck against a rail can be.
+    public static func pastEdge(_ position: SIMD2<Double>, track: TrackGeometry) -> Bool {
+        let placement = track.placement(of: position)
+        let i = placement.sampleIndex
+        return abs(placement.offset) > (placement.offset > 0 ? track.leftWidth[i] : track.rightWidth[i])
+    }
+
     /// That ship is out: stopped where it blew up, ranked by how far it got.
     /// The pilot's race is over with it.
     /// `fell`: it went over an open edge. Nothing blows up; it drifts off at
     /// the speed and turn it left with (Ian 2026-12-28).
     mutating func wreck(_ index: Int, at position: SIMD2<Double>, fell: Bool = false, events: inout [TrackEvent]) {
-        let crashVelocity = state.cars[index].velocity, tumble = state.cars[index].spin
+        let crashVelocity = state.cars[index].velocity
         if !state.cars[index].wrecked, let touch = lastTouch[index], !state.cars[touch.by].wrecked,
            Double(Int(state.tick) - touch.tick) * configuration.stepDuration <= Self.killSeconds {
             if kills.count < state.cars.count { kills += Array(repeating: 0, count: state.cars.count - kills.count) }
             kills[touch.by] += 1
         }
-        state.cars[index] = Self.wrecked(state.cars[index])
-        if fell {
-            state.cars[index].adrift = crashVelocity
-            state.cars[index].spin = max(-3, min(3, tumble))
-        }
+        state.cars[index] = fell ? Self.fallen(state.cars[index]) : Self.wrecked(state.cars[index])
         state.ropes.removeAll { rope in
             if rope.owner == index { return true }
             if case .car(let target) = rope.target, target == index { return true }
