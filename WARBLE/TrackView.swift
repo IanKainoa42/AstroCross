@@ -249,7 +249,9 @@ struct TrackView: View {
                         session: session,
                         again: online == nil ? { session.nextRound() } : nil,
                         builder: backToBuilder.map { _ in toBuilder },
-                        exit: leave
+                        // Online one stray tap here ended the whole table
+                        // (b219 link logs): ask first, like every other way out.
+                        exit: online != nil ? { showLeaveConfirmation = true } : leave
                     )
                 }
                 if let failure = linkFailure, session.phase != .finished {
@@ -500,6 +502,7 @@ struct TrackView: View {
 
     private func leave() {
         session.stop()
+        online?.note("LEFT BY PILOT · \(session.phase == .finished ? "RESULTS" : "MID-RACE")")
         online?.leaveMatch()
         warmup?.cancelMatchmaking()
         exit()

@@ -26,6 +26,35 @@ struct OpenEdgeTests {
         return engine
     }
 
+    @Test("An open edge's rim slows a ship drifting at it: a slow one stays on, a fast one still goes over")
+    func theRimResists() {
+        func drift(_ speed: Double, rim: Double) -> Bool {
+            var tuning = TrackTuningSnapshot.defaults
+            tuning.trackID = "oval"
+            tuning.rivalCount = 1
+            tuning.openEdges = true
+            var configuration = tuning.configuration
+            configuration.edgeRim = rim
+            var engine = TrackEngine(track: tuning.track, configuration: configuration, laps: 3, pilots: 1)
+            engine.state.phase = .racing
+            let track = engine.track
+            let index = track.samples.indices.first { i in
+                abs(track.curvature[i]) < 1e-6 && TrackEngine.edgeIsOpen(.left, at: i, track: track)
+                    && TrackEngine.edgeIsOpen(.left, at: (i + 12) % track.samples.count, track: track)
+            }!
+            let sample = track.samples[(index + 6) % track.samples.count]
+            engine.state.cars[0].position = sample.point + sample.normal * (track.leftWidth[index] * 0.5)
+            engine.state.cars[0].velocity = sample.normal * speed
+            engine.state.cars[0].lapProgress = 0.5
+            engine.state.cars[0].lastProgress = track.placement(of: engine.state.cars[0].position).progress
+            for _ in 0 ..< 360 where !engine.state.cars[0].wrecked { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)]) }
+            return engine.state.cars[0].wrecked
+        }
+        #expect(drift(0.25, rim: 0))
+        #expect(!drift(0.25, rim: 1))
+        #expect(drift(1.5, rim: 1))
+    }
+
     @Test("With the bumpers on, a bare edge holds a ship in")
     func bumpersHold() {
         #expect(!shove(open: false).state.cars[0].wrecked)
@@ -52,7 +81,7 @@ struct OpenEdgeTests {
     func driftsIntoTheVoid() {
         var engine = shove(open: true)
         let drift = engine.state.cars[0].adrift
-        #expect(drift != nil && simd_length(drift ?? .zero) > 0.5)
+        #expect(drift != nil && simd_length(drift ?? .zero) > 0.05)
         let from = engine.state.cars[0].position
         for _ in 0 ..< 120 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)]) }
         #expect(engine.state.cars[0].position == from)
@@ -163,5 +192,29 @@ struct BlockAndSlingTests {
         #expect(abs(release(after: c.ropeSafeSeconds - 0.05).velocity.x - (2 + c.ropeSling)) < 1e-9)
         let late = release(after: c.shipRopeSeconds - 0.02)
         #expect(late.velocity.x < 2 && late.stunSeconds > 0)
+    }
+}
+
+struct IslandGapTests {
+    @Test("No island leaves a gap to an edge that a hull cannot get through (Bristler pinned ships in one)")
+    func everyGapFitsAHull() {
+        let radius = TrackTuningSnapshot.defaults.configuration.shipRadius
+        for entry in TrackCatalog.all {
+            let track = TrackCatalog.track(id: entry.id)
+            for (number, block) in track.blocks.enumerated() {
+                let n = track.samples.count
+                let per = track.totalLength / Double(n)
+                let span = Int(block.reach / per)
+                var least = (left: Double.infinity, right: Double.infinity)
+                for d in -span ... span {
+                    let k = ((block.sampleIndex + d) % n + n) % n
+                    least.left = min(least.left, track.leftWidth[k] - (block.offset + block.radius))
+                    least.right = min(least.right, track.rightWidth[k] + (block.offset - block.radius))
+                }
+                for gap in [least.left, least.right] {
+                    #expect(gap <= 0 || gap >= radius * 2.2, "\(entry.id) island \(number): gap \(gap), offset \(block.offset), radius \(block.radius), hull \(radius)")
+                }
+            }
+        }
     }
 }

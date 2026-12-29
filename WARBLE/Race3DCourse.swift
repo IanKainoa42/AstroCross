@@ -326,17 +326,25 @@ final class Race3DCourse: @unchecked Sendable {
     /// materials' shininess, over `sheen.tight` (`cover`): a shader argument
     /// of our own (`#pragma arguments`) would not compile here, and a
     /// `uniform` reads 0.
-    static let hole = (reach: 18.0, floor: 0.2)
+    static let hole = (reach: 18.0, floor: 0.35)
     static func holeBody(unit: Double) -> String { """
     float holeGap = length(_surface.position.xy) / \(Float(hole.reach * unit));
     float holeEdge = smoothstep(0.25, 1.0, holeGap);
     _output.color *= mix(1.0, mix(\(Float(hole.floor)), 1.0, holeEdge * holeEdge * (3.0 - 2.0 * holeEdge)), holeCover);
     """ }
-    static func fade(unit: Double) -> String { """
+    static func fade(unit: Double, cover: Float) -> String { """
     #pragma body
-    float holeCover = clamp(_surface.shininess - \(Float(sheen.tight)), 0.0, 1.0);
+    float holeCover = \(cover);
     \(holeBody(unit: unit))
     """ }
+    /// How far a span has thinned is written into its shader's text, one of
+    /// these steps (b220): on device neither a shader argument nor a value
+    /// carried in the material's shininess reached the shader, and roads
+    /// overhead stayed opaque. The node's own opacity carries half the fade
+    /// (`coverOpacity`), which needs no shader at all.
+    static let coverSteps: [Float] = [0, 0.34, 0.67, 1]
+    static let coverOpacity: Float = 0.45
+    static let mistName = "mist"
 
     static func order(tier: Int, paint: Bool) -> Int { tier * 20 + (paint ? 10 : 0) }
 
@@ -356,16 +364,28 @@ final class Race3DCourse: @unchecked Sendable {
     /// The arena's skin and the feathered fade, on every material of a span.
     private func skin(_ material: SCNMaterial, lit: Bool) {
         material.shininess = Self.sheen.tight
-        material.shaderModifiers = [.fragment: Self.fade(unit: radius * scale)]
         guard lit else { return }
         // A little sheen, so the arena is not matt plastic (Ian 2026-12-28).
         material.lightingModel = .blinn
         material.specular.contents = UIColor(white: Self.sheen.light, alpha: 1)
-        material.shaderModifiers?[.surface] = Self.frost(unit: radius * scale)
+        material.shaderModifiers = [.surface: Self.frost(unit: radius * scale)]
     }
 
     /// Fades a span's materials toward the window about the pilot: 0 whole, 1 thinned.
-    static func cover(_ material: SCNMaterial, _ share: Float) { material.shininess = sheen.tight + CGFloat(share) }
+    /// The length every shader here measures in.
+    var fadeUnit: Double { radius * scale }
+
+    /// Sets how far a span's material has thinned: a step of `coverSteps`.
+    static func cover(_ material: SCNMaterial, step: Int, unit: Double) {
+        let share = coverSteps[min(coverSteps.count - 1, max(0, step))]
+        var inks = material.shaderModifiers ?? [:]
+        if material.name == mistName {
+            inks[.fragment] = spill(unit: unit) + (share > 0 ? "\nfloat holeCover = \(share);\n" + holeBody(unit: unit) : "")
+        } else {
+            inks[.fragment] = share > 0 ? fade(unit: unit, cover: share) : nil
+        }
+        material.shaderModifiers = inks
+    }
 
     private func span(of i: Int) -> Int { spans.firstIndex { $0.range.contains(i) } ?? 0 }
 
@@ -611,7 +631,8 @@ final class Race3DCourse: @unchecked Sendable {
                 }
                 hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
                     material.blendMode = .alpha
-                    material.shaderModifiers = self.spillInk
+                    material.name = Self.mistName
+                    material.shaderModifiers = [.fragment: Self.spill(unit: self.radius * self.scale)]
                 }
             }
         }
@@ -659,14 +680,11 @@ final class Race3DCourse: @unchecked Sendable {
                 }
                 hang(mesh, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 6) { material in
                     material.blendMode = .alpha
-                    material.shaderModifiers = self.spillInk
+                    material.name = Self.mistName
+                    material.shaderModifiers = [.fragment: Self.spill(unit: self.radius * self.scale)]
                 }
             }
         }
-    }
-
-    private var spillInk: [SCNShaderModifierEntryPoint: String] {
-        [.fragment: Self.spill(unit: radius * scale) + "\n" + Self.holeBody(unit: radius * scale).replacingOccurrences(of: "holeCover", with: "clamp(_surface.shininess - \(Float(Self.sheen.tight)), 0.0, 1.0)")]
     }
 
     // MARK: Rails

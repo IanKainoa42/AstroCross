@@ -603,6 +603,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
         configuration.stunAnchor = 1
+        configuration.edgeRim = 1
         configuration.ropeSling = 0.9
         configuration.tailGuard = 0.35
         configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)

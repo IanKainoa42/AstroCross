@@ -38,6 +38,10 @@ extension TrackEngine {
     /// A bare edge: nothing stands on it, so with the bumpers off a ship can
     /// go over. Berms, teeth, jumps, ride-line cutouts, hairpins and bridge
     /// decks keep their walls.
+    /// An open edge's rim, per second at the edge itself: how fast it soaks
+    /// speed toward the edge, and how fast it drags all speed.
+    static let rimClimb = 4.0, rimDrag = 1.5
+
     public static func edgeIsOpen(_ side: RailSide, at index: Int, jump: TrackGeometry.JumpZone? = nil, track: TrackGeometry) -> Bool {
         guard track.berm(side, at: index) < 0.02, (jump ?? track.jumpZone(side, at: index)) == .clear else { return false }
         guard (side == .left ? track.toothLeft : track.toothRight)[index] == 0, !track.inHairpin[index] else { return false }
@@ -283,6 +287,20 @@ extension TrackEngine {
         // and is out once its whole hull is past.
         let openEdge = edges && configuration.openEdges && phase == .racing && car.lapProgress >= 0
             && Self.edgeIsOpen(side, at: placement.sampleIndex, jump: jump, track: track)
+        // The last hull's width before an open edge is a raised rough strip
+        // (Ian 2026-12-28: "some resistance instead of just slipping off"):
+        // it soaks speed toward the edge like a climb and drags a little.
+        if openEdge, configuration.edgeRim > 0 {
+            let strip = configuration.shipRadius * 2
+            let share = min(1, max(0, (abs(placement.offset) - (width - strip)) / strip)) * configuration.edgeRim
+            if share > 0 {
+                let outward = placement.normal * side.sign
+                let into = simd_dot(car.velocity, outward)
+                let dt = configuration.stepDuration
+                if into > 0 { car.velocity -= outward * (into * min(1, Self.rimClimb * dt * share)) }
+                car.velocity *= 1 - min(1, Self.rimDrag * dt * share)
+            }
+        }
         if openEdge, abs(placement.offset) > limit {
             car.railContact = false
             if abs(placement.offset) > width + configuration.shipRadius { fell = true }

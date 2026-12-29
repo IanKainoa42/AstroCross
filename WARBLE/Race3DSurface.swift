@@ -25,6 +25,11 @@ struct Race3DSurface: Sendable {
     /// "I wish that it changed the slope like it says it would").
     private var steepLeft: [Double] = [], steepRight: [Double] = []
     private var bendLeft: [Double] = [], bendRight: [Double] = []
+    /// Where an edge is open (bumpers off), 0...1 eased along the lap: the
+    /// last hull's width of road rises to a low rough rim there.
+    private var rimLeft: [Double] = [], rimRight: [Double] = []
+    private var hull = 0.0
+    static let rimHeight = 0.55
     static let bend = (stock: 0.6, least: 0.1)
     /// How deep and how wide each inside berm's slot is cut, by lane and
     /// sample, both in world units; no width, no slot.
@@ -148,6 +153,12 @@ struct Race3DSurface: Sendable {
         func bends(_ slope: [Double]) -> [Double] {
             slope.map { Self.bend.stock - (Self.bend.stock - Self.bend.least) * min(1, max(0, $0 - 1)) }
         }
+        hull = configuration.shipRadius
+        let rims = [RailSide.left, .right].map { side in
+            eased((0 ..< count).map { configuration.openEdges && configuration.edgeRim > 0 && TrackEngine.edgeIsOpen(side, at: $0, track: track) ? 1.0 : 0 })
+        }
+        rimLeft = rims[0]
+        rimRight = rims[1]
         bendLeft = bends(slopes[0])
         bendRight = bends(slopes[1])
         bowlLeft = grown(bowlLeft)
@@ -270,6 +281,15 @@ struct Race3DSurface: Sendable {
         }
         if let bowl = bowlRight[i] {
             h += bowl.strength * steepRight[i] * face((-offset - bowl.foot) / bowl.depth, depth: bowl.depth, bend: bendRight[i])
+        }
+        // An open edge's rim: up over the last hull's width.
+        if rimLeft[i] > 0 {
+            let t = Self.smoothstep(track.leftWidth[i] - hull * 2, track.leftWidth[i], offset)
+            h += rimLeft[i] * t * Self.rimHeight * unit
+        }
+        if rimRight[i] > 0 {
+            let t = Self.smoothstep(track.rightWidth[i] - hull * 2, track.rightWidth[i], -offset)
+            h += rimRight[i] * t * Self.rimHeight * unit
         }
         // A hairpin's hill and a bank turn's bank rise toward the outside.
         h += rise(track.hairpinHill, i, offset) * Self.hillHeight * unit
