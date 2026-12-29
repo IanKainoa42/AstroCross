@@ -255,8 +255,11 @@ extension TrackEngine {
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
-        let limit = width - configuration.shipRadius
-        let across = width + track.halfWidth(side == .left ? .right : .left, at: placement, deformation: deformation) - 2 * configuration.shipRadius
+        // The hull is longer than it is wide: side on it runs closer to a
+        // rail than nose on.
+        let hullReach = Self.hullReach(car, toward: placement.normal, configuration: configuration)
+        let limit = width - hullReach
+        let across = width + track.halfWidth(side == .left ? .right : .left, at: placement, deformation: deformation) - 2 * hullReach
         let bowled = bowlFace(side: side, index: placement.sampleIndex, width: width, limit: limit, reach: across, track: track, configuration: configuration) != nil
         let jump = track.jumpZone(side, at: placement.sampleIndex)
         // A wide face reaches past the centreline (bermBowlWidth over 1):
@@ -303,7 +306,7 @@ extension TrackEngine {
         }
         if openEdge, abs(placement.offset) > limit {
             car.railContact = false
-            if abs(placement.offset) > width + configuration.shipRadius { fell = true }
+            if abs(placement.offset) > width + hullReach { fell = true }
         } else if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
@@ -392,9 +395,9 @@ extension TrackEngine {
             let closest = block.closest(to: car.position)
             let away = car.position - closest
             let distance = simd_length(away)
-            let reach = block.radius + configuration.shipRadius
-            guard distance < reach else { continue }
             let normal = distance > 1e-9 ? away / distance : -placement.tangent
+            let reach = block.radius + Self.hullReach(car, toward: normal, configuration: configuration)
+            guard distance < reach else { continue }
             car.position = closest + normal * reach
             let into = -simd_dot(car.velocity, normal)
             guard into > 0 else { continue }
@@ -612,7 +615,41 @@ extension TrackEngine {
             car.velocity *= bermCap / car.speed
         }
         selfRepair(&car, configuration: configuration)
+        if phase == .racing, !fell { unstick(&car, track: track, configuration: configuration) }
         return SettledShip(car: car, events: events, takeoff: takeoff, finished: finished, fell: fell)
+    }
+
+    /// How far a burning ship must get, in radii, to count as moving.
+    static let stuckReach = 1.0
+
+    /// Nothing holds a ship for good (Ian 2026-12-29: "make sure a ship
+    /// can't get stuck anywhere"). One that has burned for `unstickSeconds`
+    /// and is still within a radius of where it began is set down on clear
+    /// road beside it, nose along the lap, at rest. Off the gas the count
+    /// does not run, so a pilot may sit still.
+    static func unstick(_ car: inout CarState, track: TrackGeometry, configuration: TrackConfiguration) {
+        guard configuration.unstickSeconds > 0, !car.wrecked, car.finishSeconds == nil, car.bermAirborne == nil else { return }
+        let r = configuration.shipRadius
+        if simd_distance(car.position, car.stuckFrom) > stuckReach * r {
+            car.stuckFrom = car.position
+            car.stuckSeconds = 0
+            return
+        }
+        guard car.thrusting else { return }
+        car.stuckSeconds += configuration.stepDuration
+        guard car.stuckSeconds >= configuration.unstickSeconds else { return }
+        let i = car.sampleIndex, sample = track.samples[i]
+        let left = track.leftWidth[i] - r * 1.2, right = track.rightWidth[i] - r * 1.2
+        let spots = [0, 0.5 * left, -0.5 * right, 0.85 * left, -0.85 * right].map { sample.point + sample.normal * $0 }
+        let clear = spots.first { spot in
+            !track.blocks.contains { track.sameLevel(i, $0.sampleIndex) && simd_distance($0.closest(to: spot), spot) < $0.radius + r * 2.2 }
+        }
+        car.position = clear ?? spots[0]
+        car.heading = atan2(sample.tangent.y, sample.tangent.x)
+        car.velocity = .zero
+        car.spin = 0
+        car.stuckFrom = car.position
+        car.stuckSeconds = 0
     }
 
     /// A hull that has gone `selfRepairDelay` seconds without a scratch

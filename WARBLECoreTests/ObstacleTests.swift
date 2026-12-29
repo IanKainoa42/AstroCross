@@ -265,7 +265,7 @@ struct ObstacleTests {
             struck = struck || !RailFeelTests.strikes(race.lastEvents).isEmpty
         }
         #expect(struck)
-        #expect(closest >= block.radius + race.configuration.shipRadius - 1e-6)
+        #expect(closest >= block.radius + race.configuration.shipRadius * race.configuration.hullWidth - 1e-6)
         // Without it, the same line is clear.
         var open = Self.flying(Self.track { _ in }, along: 0.2, offset: 0, speed: 1.2)
         var clear = true
@@ -298,7 +298,7 @@ struct ObstacleTests {
         #expect(track.samples[race.state.player.sampleIndex].arcLength >= end - 0.05, "the pace ship got down the straight")
         // A harmless tangent can sit exactly on the collision boundary;
         // require no penetration or hull damage rather than strict separation.
-        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius)
+        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius * race.configuration.hullWidth)
         // A graze (turn rate 4.0 leaves ~2e-5 on the rail-side island) is not a hit.
         #expect(race.state.player.damage < 0.001, "the pace ship damaged its hull on the island")
     }
@@ -332,7 +332,7 @@ struct ObstacleTests {
         #expect(race.state.player.lapProgress > start + 1, "the pace ship got round")
         // A harmless tangent can sit exactly on the collision boundary;
         // require no penetration or hull damage rather than strict separation.
-        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius)
+        #expect(closest + 1e-9 >= block.radius + race.configuration.shipRadius * race.configuration.hullWidth)
         // A graze (turn rate 4.0 leaves ~2e-5 on the rail-side island) is not a hit.
         #expect(race.state.player.damage < 0.001, "the pace ship damaged its hull on the island")
     }
@@ -388,7 +388,7 @@ struct ObstacleTests {
         // Tactical rivals may bump an island under traffic or weapon pressure.
         // The solid island must still leave every ship outside its hull.
         #expect(zip(closestByBlock,track.blocks).allSatisfy { pair in
-            pair.0 + 1e-9 >= pair.1.radius + configuration.shipRadius
+            pair.0 + 1e-9 >= pair.1.radius + configuration.shipRadius * configuration.hullWidth
         }, "closest approaches \(closestByBlock)")
     }
 

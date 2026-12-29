@@ -21,7 +21,8 @@ extension TrackEngine {
         let side: RailSide = car.railOffset >= 0 ? .left : .right
         // A rail a ride line opened never holds a ship: ride it or leave it.
         guard track.jumpZone(side, at: car.sampleIndex) == .clear, !track.rideOpens(side, at: car.sampleIndex) else { return 0 }
-        let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation) - configuration.shipRadius
+        let limit = track.halfWidth(side, index: car.sampleIndex, deformation: deformation)
+            - hullReach(car, toward: track.samples[car.sampleIndex].normal, configuration: configuration)
         let gap = limit - abs(car.railOffset)
         let grip = 1 - TrackGeometry.smoothstep(0, configuration.shipRadius, gap)
         let b = track.berm(side, at: car.sampleIndex)

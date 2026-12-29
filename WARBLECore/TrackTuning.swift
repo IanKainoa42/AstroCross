@@ -605,6 +605,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.stunAnchor = 1
         configuration.edgeRim = 1
         // The drawn hulls' stretch (b222): 10% longer, 8% narrower.
+        configuration.unstickSeconds = 2.5
         configuration.hullLength = 1.1
         configuration.hullWidth = 0.92
         configuration.ropeSling = 0.9
