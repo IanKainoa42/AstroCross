@@ -9,7 +9,7 @@
       },
       "hold" : 0,
       "side" : 1,
-      "slope" : 2.5,
+      "slope" : 2,
       "squish" : 0.55,
       "to" : {
         "along" : 1,
@@ -56,7 +56,7 @@
       },
       "hold" : 0,
       "side" : 0,
-      "slope" : 2.5,
+      "slope" : 2,
       "squish" : 0.9,
       "to" : {
         "along" : 0.04592834170855313,

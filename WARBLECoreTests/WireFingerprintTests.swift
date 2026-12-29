@@ -184,6 +184,8 @@ import simd
         140: openEdgesFingerprint,
         // 141: gun and lasso mounts (solo); a missed berm landing is scaled hull damage and a rattle, not a wreck; over an open edge a ship drifts off (solo); whole teeth only beside a berm; the outside rail eases in after a hairpin; two Shave Ice inside-line stubs gone.
         141: weaponMountsFingerprint,
+        // 142: edge bumpers are the host's call online and off by default; berm Slope capped at 200% (four tracks clamped); last place's bolt lands up to 35% harder.
+        142: fallOnlineFingerprint,
     ]
 
     #if DEBUG
@@ -295,6 +297,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let fallOnlineFingerprint = "f69bc834465a2a50"
+    #else
+    private static let fallOnlineFingerprint = "76e1e1621c4d765c"
     #endif
     #if DEBUG
     private static let weaponMountsFingerprint = "8bde61ba299224a4"

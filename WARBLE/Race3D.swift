@@ -437,7 +437,9 @@ final class Race3DStage {
             guard now != goal || now > 0 else { continue }
             covers[index] = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal > now ? 0.4 : 0.2)
             // Just under whole, so the pieces blend at all while they thin.
-            span.node.opacity = covers[index] > 0 ? 0.999 : 1
+            // 0.97, not 0.999: b215 on device drew thinned roads opaque, and a
+            // node this near 1 may be drawn without blending there.
+            span.node.opacity = covers[index] > 0 ? 0.97 : 1
             if coverInks[index] == nil {
                 var inks: [SCNMaterial] = []
                 span.node.enumerateHierarchy { node, _ in inks += node.geometry?.materials ?? [] }

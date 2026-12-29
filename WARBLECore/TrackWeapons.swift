@@ -523,7 +523,10 @@ extension TrackEngine {
                 // its own path, so a rear hit cost it nothing. The shove now
                 // never speeds the target up along the way it is going; the
                 // sideways and slowing parts stay.
-                var kick = relative * configuration.boltMass * configuration.boltHitShove
+                // The further back the shooter is running, the harder it lands.
+                let racing = state.cars.count { !$0.wrecked }
+                let edge = 1 + configuration.trailBoost * (racing > 1 ? Double(state.place(of: bolt.owner) - 1) / Double(state.cars.count - 1) : 0)
+                var kick = relative * configuration.boltMass * configuration.boltHitShove * edge
                 let going = simd_length(car.velocity)
                 if going > 1e-6 {
                     let dir = car.velocity / going
@@ -534,7 +537,7 @@ extension TrackEngine {
                 let speed = simd_length(relative)
                 // A hit costs hull on the ship-contact curve, scored on the
                 // shove the target takes.
-                let shove = speed * configuration.boltMass
+                let shove = speed * configuration.boltMass * edge
                 state.cars[index].damage = min(1, state.cars[index].damage
                     + max(0, shove - Self.contactDamageThreshold) * configuration.damagePerHit * 0.8)
                 if speed > 1e-9 {
@@ -544,9 +547,9 @@ extension TrackEngine {
                     // the middle is 0.6, not 0.3, so even a dead-centre rear
                     // hit whips the ship round.
                     let turn = abs(lever) < 0.6 ? (lever < 0 ? -0.6 : 0.6) : lever
-                    state.cars[index].spin += configuration.boltSpin * configuration.boltHitSpinScale * max(-1, min(1, turn))
+                    state.cars[index].spin += configuration.boltSpin * configuration.boltHitSpinScale * edge * max(-1, min(1, turn))
                 }
-                state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds)
+                state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltStunSeconds * edge)
                 state.cars[index].boltTumbleSeconds = max(state.cars[index].boltTumbleSeconds, configuration.boltTumbleSeconds)
                 state.cars[index].stunSeconds = max(state.cars[index].stunSeconds, configuration.boltTumbleSeconds)
                 touch(index, by: bolt.owner)
@@ -711,7 +714,11 @@ public extension TrackEngine {
         // on here, not a round trip on. Only the state: the host's
         // `.carWrecked` still ends the race and plays the blast.
         let hits = railHits(of: settled.car, index: 0, in: settled.events, configuration: configuration, phase: phase)
-        if hits.wreckAt != nil || wornOut(settled.car, configuration: configuration) {
+        if settled.fell {
+            // Over an open edge (the host's race has the bumpers off).
+            settled.car = fallen(settled.car)
+            arms.rope = nil
+        } else if hits.wreckAt != nil || wornOut(settled.car, configuration: configuration) {
             settled.car = wrecked(settled.car)
             arms.rope = nil
         }

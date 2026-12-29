@@ -739,7 +739,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var feltHold: Double { hold ?? 1 }
         public var feltSquish: Double { squish ?? 0 }
         /// Bowl steepness for physics, 1 = the race tuning's stock slope.
-        public var feltSlope: Double { slope ?? 1 }
+        public var feltSlope: Double { min(Self.slopeMost, slope ?? 1) }
+        /// The most a berm's Slope can be (Ian 2026-12-28: "make the maximum 200").
+        public static let slopeMost = 2.0
         /// The Hold slider's deck share, 0 (no deck) through `bermDeckMaxHold`.
         public var feltDeck: Double {
             min(TrackEngine.bermDeckMaxHold, max(0, (deck ?? 0).isFinite ? (deck ?? 0) : 0))

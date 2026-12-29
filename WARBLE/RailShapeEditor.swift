@@ -790,7 +790,7 @@ struct RailShapeEditor: View {
         let order = bermsInLapOrder
         let number = (order.firstIndex(of: index) ?? index) + 1
         return panel("Berm \(number) · \(side == .left ? "left" : "right")", close: { selectedBerm = nil }, accent: Self.violet) {
-            slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... 2.5, format: "%.0f%%", scale: 100)
+            slider("Slope", value: Binding(get: { live()?.feltSlope ?? 1 }, set: { value in update { $0.slope = (value * 20).rounded() / 20 } }), in: 0 ... TrackBlueprint.BermStretch.slopeMost, format: "%.0f%%", scale: 100)
             slider("Thickness", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
             slider("Flare", value: Binding(get: { live()?.flare ?? 0 }, set: { value in update { $0.flare = value < 0.01 ? nil : (value * 100).rounded() / 100 } }), in: 0 ... 0.5, format: "%.0f%%", scale: 100)
             Text("Flare: how gradually the berm forms from each end. 0% runs full thickness to its ends; 50% swells all the way to the middle.")

@@ -47,6 +47,10 @@ final class TrackSession {
     private(set) var flipReady = false
     /// Ships the pilot has put out this race (solo; `TrackEngine.kills`).
     private(set) var playerKills = 0
+    /// A guest's own record of who went over an open edge, from the host's
+    /// `.carWrecked` (the snapshot only says wrecked): the speed it left
+    /// with and how long it has been falling.
+    private var fallen: [Int: (drift: SIMD2<Double>, seconds: Double)] = [:]
     private(set) var isPaused = false
 
     @ObservationIgnored var torque = 0.0
@@ -606,6 +610,7 @@ final class TrackSession {
         lastSentButtons = nil
         lastSeenBolts = []
         hasSeenBoltSnapshot = false
+        fallen = [:]
         if let online, !online.isAuthoritative {
             online.onEvents = { [weak self] in self?.receive($0) }
             online.onRails = { [weak self] in self?.receive($0) }
@@ -1415,6 +1420,11 @@ final class TrackSession {
             shown.ropes.removeAll { $0.owner == 0 }
             if let rope = predictor.rope { shown.ropes.append(rope) }
         }
+        for (car, fall) in fallen where shown.cars.indices.contains(car) {
+            shown.cars[car].adrift = fall.drift
+            shown.cars[car].voidSeconds = fall.seconds
+            fallen[car]?.seconds += elapsed * TrackEngine.fullClock
+        }
         state = shown
         phaseClock.end()
         phaseClock.measure(.view) {
@@ -1565,6 +1575,11 @@ final class TrackSession {
             local.removeAll(where: Self.isPredicted)
         }
         guard !local.isEmpty else { return }
+        for case let .carWrecked(car, position, velocity, _) in local
+        where engine.configuration.openEdges && TrackEngine.pastEdge(position, track: engine.track) {
+            fallen[car] = (velocity, 0)
+        }
+        scene.adriftCars = Set(fallen.keys)
         scene.present(local)
         announce(local)
         recordScores(local)

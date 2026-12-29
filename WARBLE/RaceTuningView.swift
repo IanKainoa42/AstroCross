@@ -46,7 +46,7 @@ struct RaceTuningView: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
                 .accessibilityIdentifier("edge-bumpers-toggle")
-            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Solo only; takes effect on the next grid.")
+            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Online it is the host's choice; takes effect on the next grid.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

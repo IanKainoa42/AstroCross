@@ -63,7 +63,7 @@
       },
       "hold" : 0.25,
       "side" : 1,
-      "slope" : 2.35,
+      "slope" : 2,
       "squish" : 0.35,
       "to" : {
         "along" : 1,

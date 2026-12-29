@@ -312,6 +312,9 @@ struct LobbyView: View {
             Toggle("CRASH OUT", isOn: $tuning.crashOutMode)
                 .tint(.orange)
                 .accessibilityIdentifier("lobby-crash-out")
+            Toggle("EDGE BUMPERS", isOn: $tuning.edgeBumpers)
+                .tint(.orange)
+                .accessibilityIdentifier("lobby-edge-bumpers")
             Stepper(
                 "SPEED: \(Int((tuning.raceSpeed * 100).rounded()))%",
                 value: $tuning.raceSpeed,
