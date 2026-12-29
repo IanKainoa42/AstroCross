@@ -863,7 +863,7 @@ struct Race3DCameraPanel: View {
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("camera-3d-done")
         }
-        .font(.subheadline.weight(.semibold))
+        .font(.text(15, .semibold))
         .tint(.cyan)
         .padding(.horizontal, 18)
         .padding(.vertical, 10)

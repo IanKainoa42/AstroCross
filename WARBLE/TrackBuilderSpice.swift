@@ -66,7 +66,7 @@ extension TrackBuilderView {
     var toastView: some View {
         if let toast {
             Text(toast)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.display(12))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -117,7 +117,7 @@ extension TrackBuilderView {
             }
         } label: {
             Label("Spice It Up", systemImage: "flame.fill")
-                .font(.system(size: 12, weight: .bold))
+                .font(.text(12, .bold))
                 .padding(.horizontal, 4)
                 .frame(minHeight: 26)
         }

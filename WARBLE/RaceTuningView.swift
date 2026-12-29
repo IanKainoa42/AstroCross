@@ -42,20 +42,20 @@ struct RaceTuningView: View {
                      detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 2.")
             .accessibilityIdentifier("berm-face-grip-slider")
         VStack(alignment: .leading, spacing: 6) {
-            Text("Bumping").font(.subheadline.weight(.semibold))
+            Text("Bumping").font(.text(15, .semibold))
             Picker("Bumping", selection: $tuning.bumpStyle) {
                 ForEach(BumpStyle.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("bump-style-picker")
             Text(tuning.bumpStyle.detail + " Solo only; takes effect on the next grid.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.text(12)).foregroundStyle(.secondary)
         }
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
                 .accessibilityIdentifier("edge-bumpers-toggle")
             Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Online it is the host's choice; takes effect on the next grid.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.text(12)).foregroundStyle(.secondary)
         }
     }
 
@@ -88,7 +88,7 @@ struct RaceTuningView: View {
                         }
                     }
                     Text("Resume keeps your place and takes the changes.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.text(13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 GroupBox("Solo flight") {
@@ -96,7 +96,7 @@ struct RaceTuningView: View {
                         Toggle("Ice slide", isOn: $tuning.iceSlide)
                         if tuning.iceSlide {
                             Text("Coast without drag or sideways grip. Classic uses Surge thrust while ice slide is on. Online handling stays unchanged.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.text(13)).foregroundStyle(.secondary)
                         }
                         Picker("Solo flight", selection: $tuning.glideMode) {
                             Text("Classic").tag(GlideMode?.none)
@@ -109,7 +109,7 @@ struct RaceTuningView: View {
                             thrustControls
                         } else {
                             Text("Select Float, Flow or Surge to tune starting thrust and buildup.")
-                                .font(.footnote).foregroundStyle(.secondary)
+                                .font(.text(13)).foregroundStyle(.secondary)
                         }
                         if let restart {
                             Button("Apply and Restart Race", action: restart)
@@ -127,7 +127,7 @@ struct RaceTuningView: View {
                 .tint(.orange)
                 .accessibilityIdentifier("reset-tuning-top")
                 Text("Glide modes let you slide up the berm and back down. Carry more speed to ride higher. Bolts travel slower and the lasso pulls more gently.")
-                    .font(.footnote)
+                    .font(.text(13))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 GroupBox("Race") {
@@ -169,7 +169,7 @@ struct RaceTuningView: View {
                         .accessibilityIdentifier("rivals-stepper")
                         TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01, detail: "How fast the bots fly. Higher is a tougher field.")
                         Text("Online frame rate isn't a setting: every board in a race draws at 120, or at 60 if any board can't do 120. Online, everyone flies the host's track, laps, speed and jump guidance, the host's berm curve, speed and squish, and the standard feel for everything else here.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -313,7 +313,7 @@ struct RaceTuningView: View {
                             .pickerStyle(.segmented)
                             .accessibilityIdentifier("slow-look-hue")
                             Text("Ice is a cold blue, Violet and Amber are warm tones, Mono drains the colour.")
-                                .font(.footnote)
+                                .font(.text(13))
                                 .foregroundStyle(.secondary)
                         }
                         Button("Reset slow-mo look") {
@@ -387,19 +387,19 @@ struct RaceTuningView: View {
                             .tint(.cyan)
                             .accessibilityIdentifier("limited-fuel-toggle")
                         Text("A full tank lasts about 22 seconds of nonstop thrust. At empty the engine cuts out (no thrust, no flame) until fuel is back.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                         Toggle("Coast regen: refill while coasting", isOn: $tuning.fuelCoastRegen)
                             .tint(.green)
                             .accessibilityIdentifier("fuel-coast-regen-toggle")
                         Text("Off the gas and still moving, the tank refills about 2.8% a second. Needs Limited fuel.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                         Toggle("Lap top-up: +10% at the start line", isOn: $tuning.fuelLapTopUp)
                             .tint(.orange)
                             .accessibilityIdentifier("fuel-lap-top-up-toggle")
                         Text("Each lap finished adds a tenth of a tank. Needs Limited fuel.")
-                            .font(.footnote)
+                            .font(.text(13))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -415,7 +415,7 @@ struct RaceTuningView: View {
                         )
                         .accessibilityIdentifier("race-speed-slider")
                         Text("The race clock follows the road: the average of every pilot's bend. Your own screen slows by your own corner.")
-                            .font(.caption)
+                            .font(.text(12))
                             .foregroundStyle(.white.opacity(0.55))
                     }
                 }
@@ -473,7 +473,7 @@ struct RaceTuningView: View {
                 only bend outward, harder the faster and squarer the hit, never \
                 more than most of a hull.
                 """)
-                .font(.caption)
+                .font(.text(12))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if let restart {

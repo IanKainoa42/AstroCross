@@ -21,7 +21,7 @@ final class BackdropStats {
         var bestSet: Bool
     }
 
-    /// Exo 2 Black Italic, pulled to full weight along its `wght` axis.
+    /// Teko Bold, the app's figure face.
     static func font(_ size: CGFloat) -> UIFont {
         if let font = fonts[size] { return font }
         let font = blackFont(size)
@@ -32,12 +32,7 @@ final class BackdropStats {
     private static var fonts: [CGFloat: UIFont] = [:]
 
     private static func blackFont(_ size: CGFloat) -> UIFont {
-        guard let base = UIFont(name: "Exo2-Italic_Thin-Italic", size: size) else { return .systemFont(ofSize: size, weight: .black) }
-        let wght = 0x7767_6874
-        let black = base.fontDescriptor.addingAttributes([
-            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): [wght: 900],
-        ])
-        return UIFont(descriptor: black, size: size)
+        AppType.teko(size * AppType.displayScale, weight: 700)
     }
 
     /// The picture each texture was made from, so the 3D view can hang the

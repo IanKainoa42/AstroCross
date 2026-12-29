@@ -208,7 +208,7 @@ struct TuningSlider: View {
                 .accessibilityHint(detail ?? "")
             if let detail {
                 Text(detail)
-                    .font(.caption)
+                    .font(.text(12))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)

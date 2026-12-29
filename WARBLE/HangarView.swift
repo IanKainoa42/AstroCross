@@ -33,19 +33,19 @@ struct HangarView: View {
                 preview
                     .frame(maxWidth: 280)
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("HULLS").font(.caption.monospaced().weight(.black)).tracking(3)
+                    Text("HULLS").font(.figure(12)).tracking(3)
                         .foregroundStyle(.white.opacity(0.55))
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                         ForEach(HullCatalog.all, id: \.hull) { spec in
                             hullTile(spec)
                         }
                     }
-                    Text("PAINT").font(.caption.monospaced().weight(.black)).tracking(3)
+                    Text("PAINT").font(.figure(12)).tracking(3)
                         .foregroundStyle(.white.opacity(0.55))
                         .padding(.top, 4)
                     paintRow
                     Text("Hulls and paint are cosmetic. Every ship flies, drifts and bounces the same, solo and online.")
-                        .font(.caption2).foregroundStyle(.white.opacity(0.5))
+                        .font(.text(11)).foregroundStyle(.white.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
                     storeFooter
                 }
@@ -75,11 +75,11 @@ struct HangarView: View {
                 .frame(height: 140)
                 .animation(.easeOut(duration: 0.2), value: shown)
             Text(spec.name.uppercased())
-                .font(.system(size: 28, weight: .black, design: .rounded))
+                .font(.display(28, weight: 700))
                 .foregroundStyle(tint)
-            Text(spec.role.uppercased()).font(.caption2.monospaced().weight(.bold)).tracking(2)
+            Text(spec.role.uppercased()).font(.figure(11)).tracking(2)
                 .foregroundStyle(.white.opacity(0.55))
-            Text(spec.blurb).font(.caption).foregroundStyle(.white.opacity(0.75))
+            Text(spec.blurb).font(.text(12)).foregroundStyle(.white.opacity(0.75))
                 .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
             selectButton(spec)
         }
@@ -93,7 +93,7 @@ struct HangarView: View {
     private func selectButton(_ spec: HullSpec) -> some View {
         if shown == profile.selectedHull {
             Label("FLYING", systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.black)).tracking(1)
+                .font(.text(12, .black)).tracking(1)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(.white.opacity(0.08), in: Capsule())
                 .accessibilityIdentifier("hull-selected")
@@ -103,7 +103,7 @@ struct HangarView: View {
                 FeedbackCenter.shared.tap()
             } label: {
                 Label("FLY THE \(spec.name.uppercased())", systemImage: "arrow.up.circle.fill")
-                    .font(.caption.weight(.black)).tracking(1)
+                    .font(.text(12, .black)).tracking(1)
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .contentShape(Rectangle())
             }
@@ -126,7 +126,7 @@ struct HangarView: View {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).tint(.white)
                     Text("CONTACTING THE APP STORE…")
-                        .font(.caption.weight(.black)).tracking(1)
+                        .font(.text(12, .black)).tracking(1)
                 }
                 .frame(maxWidth: .infinity, minHeight: 40)
             } else if let price = store.price(for: spec.hull) {
@@ -136,7 +136,7 @@ struct HangarView: View {
                     Task { await store.purchase(spec.hull) }
                 } label: {
                     Label("UNLOCK · \(price)", systemImage: "lock.open.fill")
-                        .font(.caption.weight(.black)).tracking(1)
+                        .font(.text(12, .black)).tracking(1)
                         .frame(maxWidth: .infinity, minHeight: 40)
                         .contentShape(Rectangle())
                 }
@@ -151,9 +151,9 @@ struct HangarView: View {
                     VStack(spacing: 4) {
                         Label(store.phase == .loading ? "LOADING PRICE…" : "LOCKED · PREMIUM",
                               systemImage: "lock.fill")
-                            .font(.caption.weight(.black)).tracking(1)
+                            .font(.text(12, .black)).tracking(1)
                         Text(store.phase.reason ?? "Fetching the price from the App Store.")
-                            .font(.caption2).foregroundStyle(.white.opacity(0.55))
+                            .font(.text(11)).foregroundStyle(.white.opacity(0.55))
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity, minHeight: 40)
@@ -190,7 +190,7 @@ struct HangarView: View {
                     }
                 }
                 Text(spec.name.uppercased())
-                    .font(.system(size: 9, weight: .black, design: .rounded))
+                    .font(.display(9, weight: 700))
                     .foregroundStyle(unlocked ? .white : .white.opacity(0.5))
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -254,19 +254,19 @@ struct HangarView: View {
                         Text("RESTORE PURCHASES").contentShape(Rectangle())
                     }
                 }
-                .font(.caption2.weight(.black)).tracking(1)
+                .font(.text(11, .black)).tracking(1)
                 .buttonStyle(.plain)
                 .foregroundStyle(.white.opacity(store.isRestoring ? 0.55 : 0.8))
                 .disabled(store.isRestoring)
                 .accessibilityIdentifier("hull-restore")
                 Spacer(minLength: 8)
                 Button("Privacy Policy") { openURL(LegalLinks.privacyPolicy) }
-                    .font(.caption2.weight(.semibold))
+                    .font(.text(11, .semibold))
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("hangar-privacy")
                 Text("·").foregroundStyle(.white.opacity(0.35))
                 Button("Terms of Use") { openURL(LegalLinks.termsOfUse) }
-                    .font(.caption2.weight(.semibold))
+                    .font(.text(11, .semibold))
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("hangar-terms")
             }
@@ -280,7 +280,7 @@ struct HangarView: View {
                         Spacer(minLength: 0)
                         Image(systemName: "xmark").font(.system(size: 8, weight: .black))
                     }
-                    .font(.caption2)
+                    .font(.text(11))
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))

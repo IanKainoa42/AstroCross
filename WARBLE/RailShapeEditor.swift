@@ -268,7 +268,7 @@ struct RailShapeEditor: View {
                     withAnimation(.easeOut(duration: 0.15)) { show3D.toggle() }
                 } label: {
                     Label(show3D ? "Map" : "3D", systemImage: show3D ? "map" : "cube")
-                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .font(.display(13))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Capsule().fill(show3D ? Color.cyan.opacity(0.85) : Color.black.opacity(0.7)))
                         .foregroundStyle(show3D ? .black : .white)
@@ -300,7 +300,7 @@ struct RailShapeEditor: View {
                 // The hint gives way to an open panel; a notice always shows.
                 if notice != nil || !panelOpen || proxy.size.width > 560 {
                     Text(notice ?? (tool == .jumps ? jumpHint : tool.hint))
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .font(.display(11))
                         .foregroundStyle(notice == nil ? .white.opacity(0.7) : .orange)
                         .lineLimit(2)
                         .minimumScaleFactor(0.85)
@@ -421,16 +421,16 @@ struct RailShapeEditor: View {
     private var forkPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Bypass")
-                .font(.system(size: 13, weight: .bold))
+                .font(.text(13, .bold))
             Text("Same distance on the main loop and the bypass — tap both ends on the map. Orange dashed line is the detour.")
-                .font(.system(size: 11))
+                .font(.text(11))
                 .foregroundStyle(.secondary)
             if let lengths = forkLengthSummary() {
                 Text("Main \(lengths.main, format: .number.precision(.fractionLength(2))) · Bypass \(lengths.bypass, format: .number.precision(.fractionLength(2)))")
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.figure(11))
                 if abs(lengths.main - lengths.bypass) > 0.08 {
                     Text("Lengths differ — match if you want the same lap distance.")
-                        .font(.system(size: 10))
+                        .font(.text(10))
                         .foregroundStyle(.orange)
                 }
             }
@@ -442,7 +442,7 @@ struct RailShapeEditor: View {
                 LabeledContent("Separate") {
                     Slider(value: sep, in: 0 ... 0.85)
                 }
-                .font(.system(size: 11))
+                .font(.text(11))
             }
             Button("Match main length (straight)") { syncForkBypass(defaultStraight: true) }
                 .buttonStyle(.borderedProminent)
@@ -455,7 +455,7 @@ struct RailShapeEditor: View {
                 }
                 .buttonStyle(.bordered)
             }
-            .font(.system(size: 11))
+            .font(.text(11))
             if !blueprint.forks.isEmpty {
                 Button("Remove bypass", role: .destructive) {
                     blueprint.forks = []
@@ -575,7 +575,7 @@ struct RailShapeEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 2) {
                 Text(title)
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.display(11))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
@@ -709,7 +709,7 @@ struct RailShapeEditor: View {
             .toggleStyle(.button)
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .font(.system(size: 10, weight: .semibold))
+            .font(.text(10, .semibold))
             .tint(Self.mint)
             jumpNudgeRow(index)
             Toggle("Aim throws", isOn: Binding(
@@ -720,7 +720,7 @@ struct RailShapeEditor: View {
                     }
                 }
             ))
-            .font(.system(size: 11, weight: .semibold))
+            .font(.text(11, .semibold))
             .toggleStyle(.switch)
             .tint(Self.mint)
             if let aims = rhythm.throwAims {
@@ -739,7 +739,7 @@ struct RailShapeEditor: View {
                             Image(systemName: picked ? "scope" : "arrow.up.forward")
                                 .font(.system(size: 9, weight: .bold))
                             Text("Throw \(link + 1) → \(link + 2): \(Int(aim.heading.rounded()))° · \(Int((aim.strength * 100).rounded()))%")
-                                .font(.system(size: 10, weight: picked ? .heavy : .semibold, design: .rounded))
+                                .font(.display(10, weight: picked ? 700 : 600))
                             Spacer(minLength: 0)
                         }
                         .foregroundStyle(picked ? Self.mint : .white.opacity(0.85))
@@ -751,7 +751,7 @@ struct RailShapeEditor: View {
                 if let link = selectedThrowLink, aims.indices.contains(link) {
                     let pocket = TrackBlueprint.Rhythm.metrics(for: aims[link])
                     Text(String(format: "Jump \(link + 1) pocket: depth %.2f · width %.2f", pocket.depth, pocket.width))
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.text(9, .medium))
                         .foregroundStyle(.white.opacity(0.45))
                 }
             } else {
@@ -761,7 +761,7 @@ struct RailShapeEditor: View {
             }
             jumpWallControls(index)
             Text("Landing lean · straight to forward")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.text(11)).foregroundStyle(.secondary)
             ForEach(pins.indices, id: \.self) { position in
                 let pin = pins[position]
                 slider("Pin \(position + 1)", value: Binding(
@@ -794,26 +794,26 @@ struct RailShapeEditor: View {
             slider("Thickness", value: Binding(get: { live()?.bowl ?? configuration.bermBowlWidth }, set: { value in update { $0.bowl = (value * 10).rounded() / 10 } }), in: 0.2 ... 2, format: "%.0f%%", scale: 50)
             slider("Flare", value: Binding(get: { live()?.flare ?? 0 }, set: { value in update { $0.flare = value < 0.01 ? nil : (value * 100).rounded() / 100 } }), in: 0 ... 0.5, format: "%.0f%%", scale: 100)
             Text("Flare: how gradually the berm forms from each end. 0% runs full thickness to its ends; 50% swells all the way to the middle.")
-                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
+                .foregroundStyle(.white.opacity(0.55)).font(.text(11))
             slider("Hold", value: Binding(get: { live()?.feltDeck ?? 0 }, set: { value in update { $0.deck = (value * 20).rounded() / 20 } }), in: 0 ... TrackEngine.bermDeckMaxHold, format: "%.0f%%", scale: 100 / 1.5)
             Text("Hold is the flat top deck in from the rail. 150% is still the old half-ship-wide shelf; higher values reach across for two-level decks.")
-                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
+                .foregroundStyle(.white.opacity(0.55)).font(.text(11))
             Toggle("Rail pull", isOn: Binding(get: { live()?.pullOn ?? true }, set: { on in update { $0.pull = on } }))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.text(11, .semibold))
                 .toggleStyle(.switch)
                 .tint(.mint)
             Text("The lip carries a mint rail. Reach it without the speed to jump and you ride it; it never drops you off the back.")
-                .foregroundStyle(.orange).font(.caption2)
+                .foregroundStyle(.orange).font(.text(11))
             Text(configuration.bermHold > 0
                  ? "Rail pull on: the lip holds a ship riding it. Steer away to drop back in."
                  : "Lip pull is off in this mode. Rail pull only acts on contact grip here.")
-                .foregroundStyle(Color.mint).font(.caption2)
+                .foregroundStyle(Color.mint).font(.text(11))
             Button(role: .destructive) {
                 blueprint.berms.remove(at: index)
                 selectedBerm = nil
             } label: {
                 Label("Remove berm", systemImage: "trash")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
             }
             .buttonStyle(.bordered)
             .tint(.red)
@@ -829,7 +829,7 @@ struct RailShapeEditor: View {
         let island = blueprint.islands[index]
         return panel(island.isSpine ? "Spine \(index + 1)" : "Island \(index + 1)", close: { selectedIsland = nil }, accent: Self.rock) {
             Toggle("Centre spine", isOn: Binding(get: { island.isSpine }, set: { on in update { $0.spine = on } }))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.text(11, .semibold))
                 .toggleStyle(.switch)
                 .tint(.mint)
             if island.isSpine {
@@ -844,7 +844,7 @@ struct RailShapeEditor: View {
                 selectedIsland = nil
             } label: {
                 Label("Remove island", systemImage: "trash")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }
@@ -873,7 +873,7 @@ struct RailShapeEditor: View {
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Drag the dial.\nGrey tick: the way the road runs.")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.text(9, .medium))
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
@@ -881,7 +881,7 @@ struct RailShapeEditor: View {
                         selectedSlope = nil
                     } label: {
                         Label("Remove", systemImage: "trash")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.text(11, .semibold))
                             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -892,7 +892,7 @@ struct RailShapeEditor: View {
             }
             slider("Pull", value: Binding(get: { slope.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
             Toggle("One direction (ignores the turn)", isOn: Binding(get: { slope.fixed == true }, set: { on in update { $0.fixed = on ? true : nil } }))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.text(11, .semibold))
                 .toggleStyle(.switch)
                 .tint(Self.slopeGreen)
         }
@@ -913,7 +913,7 @@ struct RailShapeEditor: View {
                 )
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Drag the dial.\nGrey tick: the way the road runs.")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.text(9, .medium))
                         .foregroundStyle(.white.opacity(0.6))
                         .fixedSize(horizontal: false, vertical: true)
                     Button {
@@ -921,7 +921,7 @@ struct RailShapeEditor: View {
                         selectedPad = nil
                     } label: {
                         Label("Remove", systemImage: "trash")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.text(11, .semibold))
                             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -935,7 +935,7 @@ struct RailShapeEditor: View {
             slider("Across", value: Binding(get: { pad.across }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")
             slider("Pull", value: Binding(get: { pad.depth }, set: { value in update { $0.depth = (value * 20).rounded() / 20 } }), in: 0.1 ... TrackBlueprint.slopeMaxDepth, format: "%.0f%%", scale: 100)
             Toggle("One direction (ignores the turn)", isOn: Binding(get: { pad.fixed == true }, set: { on in update { $0.fixed = on ? true : nil } }))
-                .font(.system(size: 11, weight: .semibold))
+                .font(.text(11, .semibold))
                 .toggleStyle(.switch)
                 .tint(Self.slopeGreen)
         }
@@ -996,7 +996,7 @@ struct RailShapeEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Handle \(index + 1) · \(handle.side == .left ? "left" : "right") rail")
-                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .font(.display(11))
                 Spacer()
                 Button {
                     selected = nil
@@ -1048,7 +1048,7 @@ struct RailShapeEditor: View {
         let range = TrackBlueprint.Rhythm.steepnessRange
         return VStack(alignment: .leading, spacing: 4) {
             Text("Pocket walls · gentle ramp to steep lip")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.text(11)).foregroundStyle(.secondary)
             slider("Takeoff \(degrees(live()?.takeoffSteepness ?? 1))°", value: Binding(
                 get: { live()?.takeoffSteepness ?? 1 },
                 set: { value in update { $0.takeoff = store(value) } }
@@ -1081,13 +1081,13 @@ struct RailShapeEditor: View {
                 update { $0.flare = abs(snapped - 0.47) < 0.001 ? nil : snapped }
             }), in: 0.05 ... 0.5, format: "%.0f%%", scale: 100)
             Text("Thickness: how wide the rut grabs (100% is stock). Flare: how long it takes to swell up and settle at each end -- low is a quick, steep rise, 50% swells the whole way.")
-                .foregroundStyle(.white.opacity(0.55)).font(.caption2)
+                .foregroundStyle(.white.opacity(0.55)).font(.text(11))
             Button(role: .destructive) {
                 blueprint.insideBerms?.remove(at: index)
                 selectedInside = nil
             } label: {
                 Label("Remove inside berm", systemImage: "trash")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }
@@ -1111,7 +1111,7 @@ struct RailShapeEditor: View {
         return panel("Time warp \(index + 1)", close: { selectedPad = nil }, accent: Self.warpViolet) {
             slider("Slow", value: Binding(get: { live()?.warp ?? TrackBlueprint.SlopePad.warpDefault }, set: { value in update { $0.warp = (value * 20).rounded() / 20 } }), in: 0.1 ... 1, format: "%.0f%%", scale: 100)
             Text("Inside, ships bleed speed down to about \(crawl)% of top speed and their spin is soaked.")
-                .foregroundStyle(.white.opacity(0.6)).font(.caption2)
+                .foregroundStyle(.white.opacity(0.6)).font(.text(11))
             slider("Length", value: Binding(get: { live()?.length ?? 1 }, set: { value in update { $0.length = (value * 20).rounded() / 20 } }), in: 0.2 ... 4, format: "%.2f")
             slider("Width", value: Binding(get: { live()?.width ?? 1 }, set: { value in update { $0.width = (value * 20).rounded() / 20 } }), in: 0.2 ... 2, format: "%.2f")
             slider("Across", value: Binding(get: { live()?.across ?? 0 }, set: { value in update { $0.across = (value * 50).rounded() / 50 } }), in: -1 ... 1, format: "%+.2f")
@@ -1120,7 +1120,7 @@ struct RailShapeEditor: View {
                 selectedPad = nil
             } label: {
                 Label("Remove time warp", systemImage: "trash")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }
@@ -1132,7 +1132,7 @@ struct RailShapeEditor: View {
     private func slider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, format: String, scale: Double = 1) -> some View {
         HStack(spacing: 6) {
             Text(label)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.text(10, .semibold))
                 .frame(width: 40, alignment: .leading)
             Slider(value: value, in: range)
                 .tint(.cyan)
@@ -1152,12 +1152,12 @@ struct RailShapeEditor: View {
         return HStack(spacing: 4) {
             cyclerButton("chevron.left", label: "Previous berm") { cycleBerm(-1) }
             Text(position.map { "Berm \($0) of \(count)" } ?? "\(count) berm\(count == 1 ? "" : "s")")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.text(12, .semibold))
                 .foregroundStyle(.white)
                 .frame(minWidth: 78)
             if let side {
                 Text(side == .left ? "L" : "R")
-                    .font(.system(size: 10, weight: .heavy))
+                    .font(.text(10, .heavy))
                     .foregroundStyle(Self.violet)
             }
             cyclerButton("chevron.right", label: "Next berm") { cycleBerm(1) }
@@ -1702,7 +1702,7 @@ struct RailShapeEditor: View {
                 Button("Delete point") { deleteRideAnchor(focus) }
             }
         }
-        .font(.caption.bold())
+        .font(.text(12, .bold))
         .buttonStyle(.bordered)
         .padding(6)
         .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 10))
@@ -1804,7 +1804,7 @@ struct RailShapeEditor: View {
 
     private func chip(_ title: String, systemImage: String) -> some View {
         Label(title, systemImage: systemImage)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.display(11))
             .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .frame(height: 30)
@@ -1844,7 +1844,7 @@ struct RailShapeEditor: View {
                 selectedLandmark = nil
             } label: {
                 Label("Remove landmark", systemImage: "trash")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.text(11, .semibold))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }

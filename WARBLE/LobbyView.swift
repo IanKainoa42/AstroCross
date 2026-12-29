@@ -30,8 +30,8 @@ struct LobbyView: View {
                 if let name = online.lobby.courseName {
                     VStack(spacing: 12) {
                         Label("HOST’S CUSTOM TRACK", systemImage: "flag.checkered")
-                            .font(.caption.bold()).foregroundStyle(.cyan)
-                        Text(name).font(.title.bold())
+                            .font(.text(12, .bold)).foregroundStyle(.cyan)
+                        Text(name).font(.text(28, .bold))
                         if let course = online.selectedCourse, course.blueprint.name == name {
                             TrackOutlineView(track: TrackCatalog.matchTrack(course), tint: .cyan)
                                 .frame(maxHeight: 180)
@@ -122,7 +122,7 @@ struct LobbyView: View {
                 Text("CLASSIC")
             }
         }
-        .font(.caption.bold())
+        .font(.text(12, .bold))
         .foregroundStyle(.cyan)
     }
 
@@ -131,23 +131,23 @@ struct LobbyView: View {
     private var pilotColumn: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(online.stage == .lobby ? "RACE \(online.lobby.race) · " + (online.lobby.courseName == nil ? "TRACK VOTE" : "CUSTOM") : "JOINING THE TABLE")
-                .font(.system(size: 20, weight: .black, design: .rounded))
+                .font(.display(20, weight: 700))
                 .tracking(1.5)
                 .foregroundStyle(.cyan)
             if let line = seriesLine {
                 Text(line)
-                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .font(.figure(11, weight: 700))
                     .foregroundStyle(online.series.isComplete ? .yellow : .white.opacity(0.8))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(statusLine)
-                .font(.caption2.monospaced().weight(.bold))
+                .font(.figure(11))
                 .foregroundStyle(isFailed ? .orange : .white.opacity(0.7))
                 .lineLimit(2)
             if let notice = online.inviteNotice {
                 Text(notice.message)
-                    .font(.caption2.monospaced().weight(.bold))
+                    .font(.figure(11))
                     .foregroundStyle(.orange)
                     .lineLimit(2)
             }
@@ -157,9 +157,9 @@ struct LobbyView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(update.buttonTitle, systemImage: "arrow.down.circle.fill")
-                            .font(.system(size: 12, weight: .black, design: .rounded))
+                            .font(.display(12, weight: 700))
                         Text(update.subtitle)
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .font(.figure(9))
                             .opacity(0.85)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,7 +171,7 @@ struct LobbyView: View {
             }
 
             Text("PILOTS")
-                .font(.system(size: 9, weight: .heavy)).tracking(1)
+                .font(.text(9, .heavy)).tracking(1)
                 .foregroundStyle(.white.opacity(0.5))
                 .padding(.top, 4)
             ForEach(online.pilots) { pilot in
@@ -179,14 +179,14 @@ struct LobbyView: View {
             }
             if online.pilots.isEmpty {
                 Text("Waiting for the seating plan…")
-                    .font(.caption)
+                    .font(.text(12))
                     .foregroundStyle(.white.opacity(0.5))
             }
             if online.isAuthoritative, online.stage == .lobby {
                 raceSetup
             }
             Text("Your ship wears your colour on every phone, with your name under it on track.")
-                .font(.caption2)
+                .font(.text(11))
                 .foregroundStyle(.white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -196,7 +196,7 @@ struct LobbyView: View {
             }
             .buttonStyle(.borderedProminent)
             .tint(.cyan)
-            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .font(.display(12))
             .padding(.top, 4)
             .accessibilityIdentifier("lobby-invite-pilots")
 
@@ -214,7 +214,7 @@ struct LobbyView: View {
                 .tint(.white.opacity(0.6))
                 .accessibilityIdentifier("lobby-log")
             }
-            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .font(.display(12))
             .padding(.top, 4)
 
             if showLog {
@@ -223,7 +223,7 @@ struct LobbyView: View {
                         Text(line)
                     }
                 }
-                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .font(.figure(9, weight: 500))
                 .foregroundStyle(.white.opacity(0.6))
                 .textSelection(.enabled)
             }
@@ -238,7 +238,7 @@ struct LobbyView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text(pilot.name.uppercased())
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
+                        .font(.display(13, weight: 700))
                         .foregroundStyle(tint)
                         .lineLimit(1)
                     if pilot.isLocal { badge("YOU", .cyan) }
@@ -248,7 +248,7 @@ struct LobbyView: View {
                     }
                 }
                 Text(voteLine(pilot))
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .font(.figure(10))
                     .foregroundStyle(pilot.hasLeft ? .orange : .white.opacity(0.65))
                     .lineLimit(1)
             }
@@ -256,9 +256,9 @@ struct LobbyView: View {
             if !online.series.isSingleRace, online.stage == .lobby {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("\(online.series.points(of: pilot.car))")
-                        .font(.system(size: 15, weight: .black, design: .rounded)).monospacedDigit()
+                        .font(.display(15, weight: 700)).monospacedDigit()
                     Text("P\((online.series.standings.firstIndex(of: pilot.car) ?? 0) + 1)")
-                        .font(.system(size: 8, weight: .heavy)).foregroundStyle(.white.opacity(0.5))
+                        .font(.text(8, .heavy)).foregroundStyle(.white.opacity(0.5))
                 }
             }
         }
@@ -278,7 +278,7 @@ struct LobbyView: View {
         let formatOpen = online.formatIsOpen
         return VStack(alignment: .leading, spacing: 6) {
             Text("RACE SETUP")
-                .font(.system(size: 9, weight: .heavy)).tracking(1)
+                .font(.text(9, .heavy)).tracking(1)
                 .foregroundStyle(.white.opacity(0.5))
             Picker("Flight", selection: $tuning.glideMode) {
                 Text("Classic").tag(GlideMode?.none)
@@ -325,11 +325,11 @@ struct LobbyView: View {
             Text(tuning.crashOutMode
                  ? "Slam a wall or a ship too hard and you blow up. Furthest along wins."
                  : formatOpen ? "Bots fill the empty seats." : "Races lock until the Grand Prix ends.")
-                .font(.caption2)
+                .font(.text(11))
                 .foregroundStyle(tuning.crashOutMode ? .orange : .white.opacity(0.5))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 12, weight: .heavy, design: .monospaced))
+        .font(.figure(12, weight: 700))
         .padding(8)
         .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
         .padding(.top, 4)
@@ -337,7 +337,7 @@ struct LobbyView: View {
 
     private func badge(_ text: String, _ tint: Color) -> some View {
         Text(text)
-            .font(.system(size: 8, weight: .black, design: .rounded))
+            .font(.display(8, weight: 700))
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .background(tint.opacity(0.25), in: Capsule())
@@ -358,14 +358,14 @@ struct LobbyView: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(online.stage == .lobby ? "STARTS IN \(online.lobby.secondsLeft)s" : "WAITING FOR THE HOST")
-                    .font(.system(size: 18, weight: .black, design: .rounded))
+                    .font(.display(18, weight: 700))
                     .monospacedDigit()
                 Text(leaderLine)
-                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                    .font(.figure(11, weight: 700))
                     .foregroundStyle(.cyan)
                     .lineLimit(1)
                 Text(online.lobby.courseName == nil ? "TAP A TRACK TO VOTE · MOST VOTES WINS · A TIE IS A COIN TOSS" : "THE HOST PICKED THIS CIRCUIT")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.figure(9))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -374,7 +374,7 @@ struct LobbyView: View {
             if online.isAuthoritative {
                 Button { online.startRace() } label: {
                     Text("START NOW")
-                        .font(.system(size: 17, weight: .black, design: .rounded))
+                        .font(.display(17, weight: 700))
                         .frame(minWidth: 150, minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -384,7 +384,7 @@ struct LobbyView: View {
                 .accessibilityIdentifier("lobby-start")
             } else {
                 Text("THE HOST CAN START EARLY")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.white.opacity(0.55))
             }
         }

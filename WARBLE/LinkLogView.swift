@@ -21,13 +21,13 @@ struct LinkLogView: View {
                     LazyVStack(alignment: .leading, spacing: 3) {
                         if events.isEmpty {
                             Text("NOTHING YET. SIGN IN TO GAME CENTER AND INVITE SOMEBODY.")
-                                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                                .font(.figure(12))
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 24)
                         }
                         ForEach(Array(events.enumerated()), id: \.offset) { index, event in
                             Text(event)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                .font(.figure(11, weight: 500))
                                 .foregroundStyle(index == events.count - 1 ? .primary : .secondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .textSelection(.enabled)

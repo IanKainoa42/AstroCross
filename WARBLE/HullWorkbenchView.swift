@@ -52,7 +52,7 @@ struct HullWorkbenchView: View {
                 if let note {
                     Button { self.note = nil } label: {
                         Label(note, systemImage: "info.circle.fill")
-                            .font(.caption).padding(10)
+                            .font(.text(12)).padding(10)
                             .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(Rectangle())
                     }
@@ -119,7 +119,7 @@ struct HullWorkbenchView: View {
             }
             Button { toggleEquip() } label: {
                 Label(isEquipped ? "ON YOUR SHIP" : "PUT ON MY SHIP", systemImage: isEquipped ? "checkmark.circle.fill" : "arrow.up.circle.fill")
-                    .font(.caption.weight(.black))
+                    .font(.text(12, .black))
                     .frame(maxWidth: .infinity, minHeight: 36)
                     .contentShape(Rectangle())
             }
@@ -197,7 +197,7 @@ struct HullWorkbenchView: View {
                     Text(build.hull.spec.name).lineLimit(1).minimumScaleFactor(0.7)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
                 }
-                .font(.caption.weight(.bold))
+                .font(.text(12, .bold))
                 .frame(width: 96, height: 36)
                 .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
@@ -261,7 +261,7 @@ struct HullWorkbenchView: View {
     // MARK: Pieces of the panel
 
     private func title(_ text: String) -> some View {
-        Text(text).font(.caption2.monospaced().weight(.black)).tracking(2).foregroundStyle(.white.opacity(0.55))
+        Text(text).font(.figure(11)).tracking(2).foregroundStyle(.white.opacity(0.55))
     }
 
     private func icon(_ symbol: String, _ label: String, id: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
@@ -290,7 +290,7 @@ struct HullWorkbenchView: View {
                     ForEach(items[row ..< min(row + 4, items.count)]) { item in
                         Button { pick(item) } label: {
                             Text(name(item))
-                                .font(.caption.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6)
+                                .font(.text(12, .bold)).lineLimit(1).minimumScaleFactor(0.6)
                                 .padding(.horizontal, 4)
                                 .frame(maxWidth: .infinity, minHeight: 36)
                                 .background(isOn(item) ? Color.cyan : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))

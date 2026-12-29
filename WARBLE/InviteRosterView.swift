@@ -13,7 +13,7 @@ struct InviteRosterView: View {
         VStack(alignment: .leading, spacing: 6) {
             if let door = online.doorSecondsRemaining {
                 Label("SEAT HELD · \(clock(door)) LEFT", systemImage: "hourglass")
-                    .font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .font(.figure(10, weight: 700))
                     .foregroundStyle(.yellow)
                     .accessibilityIdentifier("invite-door-clock")
             }
@@ -34,9 +34,9 @@ struct InviteRosterView: View {
         HStack(spacing: 6) {
             Image(systemName: icon(ticket.state))
                 .foregroundStyle(tint(ticket.state))
-                .font(.system(size: 11))
+                .font(.text(11))
             Text(ticket.line(at: now))
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.figure(10))
                 .foregroundStyle(tint(ticket.state))
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -59,7 +59,7 @@ struct InviteRosterView: View {
     private func action(_ title: String, _ tint: Color, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {
             Text(title)
-                .font(.system(size: 9, weight: .heavy, design: .rounded))
+                .font(.display(9, weight: 700))
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
                 .background(tint.opacity(0.22), in: Capsule())
@@ -114,7 +114,7 @@ struct ConnectionLogView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 9, weight: .medium, design: .monospaced))
+        .font(.figure(9, weight: 500))
         .foregroundStyle(.white.opacity(0.6))
         .textSelection(.enabled)
         .accessibilityIdentifier("connection-log")
