@@ -1576,7 +1576,11 @@ final class TrackSession {
         }
         guard !local.isEmpty else { return }
         for case let .carWrecked(car, position, velocity, _) in local
-        where engine.configuration.openEdges && TrackEngine.pastEdge(position, track: engine.track) {
+        where engine.configuration.openEdges && TrackEngine.pastEdge(
+            position,
+            track: engine.track,
+            forkBranch: engine.state.cars.indices.contains(car) ? engine.state.cars[car].forkBranch : 0
+        ) {
             fallen[car] = (velocity, 0)
         }
         scene.adriftCars = Set(fallen.keys)

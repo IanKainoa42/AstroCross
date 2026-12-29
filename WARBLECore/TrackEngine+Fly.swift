@@ -69,7 +69,7 @@ extension TrackEngine {
     static func tossLandingAssist(_ ship: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> CarState {
         var car = ship
         guard configuration.tossLandingAssist > 0, !car.wrecked, car.speed > 0.12 else { return car }
-        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let left = track.halfWidth(.left, at: placement) - placement.offset - configuration.shipRadius
         let right = track.halfWidth(.right, at: placement) + placement.offset - configuration.shipRadius
         guard left > 0.04, right > 0.04 else { return car }

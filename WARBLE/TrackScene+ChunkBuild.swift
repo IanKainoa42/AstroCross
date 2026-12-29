@@ -133,12 +133,48 @@ extension TrackScene {
         railDrawnAt = [:]
         buildPullArrow()
         addIslands()
+        addForkBypasses()
         addWarpPockets()
         addStartLine()
         addSprintZones()
         buildShips()
         isBuilt = true
         buildDeformation = nil
+    }
+
+    /// Forks are not chunked into the main loop: draw their complete road and
+    /// rails as one connected overlay so both split and join visibly meet the
+    /// road the ships leave and re-enter.
+    private func addForkBypasses() {
+        for fork in track.forks where fork.samples.count > 1 {
+            let road = SKShapeNode()
+            let roadPath = CGMutablePath()
+            let left = fork.samples.map { point($0.point + $0.normal * fork.halfWidth) }
+            let right = fork.samples.reversed().map { point($0.point - $0.normal * fork.halfWidth) }
+            roadPath.addLines(between: left + right)
+            roadPath.closeSubpath()
+            road.path = roadPath
+            road.fillColor = Self.tarmac
+            road.strokeColor = .clear
+            road.zPosition = 0.1
+            trackLayer.addChild(road)
+
+            let rails = SKShapeNode()
+            let railPath = CGMutablePath()
+            for edge in [1.0, -1.0] {
+                railPath.move(to: point(fork.samples[0].point + fork.samples[0].normal * (fork.halfWidth * edge)))
+                for sample in fork.samples.dropFirst() {
+                    railPath.addLine(to: point(sample.point + sample.normal * (fork.halfWidth * edge)))
+                }
+            }
+            rails.path = railPath
+            rails.strokeColor = Self.railColor.withAlphaComponent(0.95)
+            rails.lineWidth = stroke(0.018, atLeast: 1.5)
+            rails.lineCap = .round
+            rails.lineJoin = .round
+            rails.zPosition = 1.8
+            trackLayer.addChild(rails)
+        }
     }
 
 
@@ -207,6 +243,15 @@ extension TrackScene {
                 let rail = sample.point + sample.normal * (side.sign * reach)
                 low = simd_min(low, rail)
                 high = simd_max(high, rail)
+            }
+        }
+        for fork in geometry.forks {
+            for sample in fork.samples {
+                let reach = fork.halfWidth + configuration.bendCap
+                for edge in [sample.point + sample.normal * reach, sample.point - sample.normal * reach] {
+                    low = simd_min(low, edge)
+                    high = simd_max(high, edge)
+                }
             }
         }
         return (low, high)
