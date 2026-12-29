@@ -494,6 +494,7 @@ final class Race3DStage {
         }
         Self.trim(bolts, to: state.bolts.count)
         let cyan = UIColor(red: 0.1, green: 0.8, blue: 1, alpha: 1)
+        let mint = UIColor(red: 0.35, green: 1, blue: 0.7, alpha: 1)
         var used = 0
         for rope in state.ropes where state.cars.indices.contains(rope.owner) {
             let owner = state.cars[rope.owner], end: SIMD3<Float>
@@ -504,7 +505,9 @@ final class Race3DStage {
             case .wall(let anchor):
                 end = place(anchor, near: surface.track.placement(of: anchor, near: owner.sampleIndex).sampleIndex)
             }
-            Self.laser(beams, used, from: place(TrackEngine.mount(owner, side: owner.lassoSide, configuration: configuration), near: owner.sampleIndex), to: end, thick: r * 0.06, glow: cyan, opacity: 1)
+            // Mint and thick while letting go would sling the holder past.
+            let sling = TrackEngine.slingReady(rope, configuration: configuration)
+            Self.laser(beams, used, from: place(TrackEngine.mount(owner, side: owner.lassoSide, configuration: configuration), near: owner.sampleIndex), to: end, thick: r * (sling ? 0.13 : 0.06), glow: sling ? mint : cyan, opacity: 1)
             used += 1
         }
         // Targeting lasers: the bolt's a solid red line, the beam's dashed cyan.

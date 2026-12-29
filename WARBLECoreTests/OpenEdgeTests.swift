@@ -122,3 +122,46 @@ struct StunAnchorTests {
         #expect(shot.behind < plain.behind)
     }
 }
+
+struct BlockAndSlingTests {
+    private func spin(burning: Bool, fromBehind: Bool) -> Double {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.trackID = "oval"
+        tuning.rivalCount = 1
+        var configuration = tuning.configuration
+        configuration.aimLaser = false
+        configuration.trailBoost = 0
+        var engine = TrackEngine(track: tuning.track, configuration: configuration, laps: 3, pilots: 2)
+        engine.state.phase = .racing
+        let target = engine.state.cars[0]
+        let nose = SIMD2(cos(target.heading), sin(target.heading)), side = SIMD2(-nose.y, nose.x)
+        let way = fromBehind ? nose : side
+        engine.state.bolts = [Bolt(owner: 1, position: target.position - way * 0.05 + SIMD2(-way.y, way.x) * 0.004, velocity: way * 3, sampleIndex: target.sampleIndex, ticksLeft: 20)]
+        for _ in 0 ..< 4 { engine.step(inputs: [0: PlayerInput(tick: engine.state.tick, torque: 0, thrust: burning), 1: .idle(tick: engine.state.tick)]) }
+        return abs(engine.state.cars[0].spin)
+    }
+
+    @Test("A bolt up the tail of a burning ship lands soft; coasting or side-on it lands whole")
+    func blockingPays() {
+        let guarded = spin(burning: true, fromBehind: true)
+        #expect(guarded > 0)
+        #expect(guarded < spin(burning: false, fromBehind: true) * 0.5)
+        #expect(guarded < spin(burning: true, fromBehind: false) * 0.5)
+    }
+
+    @Test("Letting a held ship go at the end of the safe time slings the holder at it; early drops, late backlashes")
+    func theLassoIsAPass() {
+        let c = TrackTuningSnapshot.defaults.configuration
+        let owner = CarState(position: .zero, heading: 0, velocity: SIMD2(2, 0), sampleIndex: 0)
+        let cars = [owner, CarState(position: SIMD2(1, 0), heading: 0, velocity: SIMD2(2, 0), sampleIndex: 0)]
+        func release(after seconds: Double) -> CarState {
+            let total = TrackEngine.ropeTicks(c, target: .car(1))
+            let rope = Rope(owner: 0, target: .car(1), ticksLeft: total - Int((seconds / c.stepDuration).rounded()))
+            return TrackEngine.ropeRelease(owner, rope: rope, cars: cars, configuration: c)
+        }
+        #expect(release(after: 0.05).velocity == owner.velocity)
+        #expect(abs(release(after: c.ropeSafeSeconds - 0.05).velocity.x - (2 + c.ropeSling)) < 1e-9)
+        let late = release(after: c.shipRopeSeconds - 0.02)
+        #expect(late.velocity.x < 2 && late.stunSeconds > 0)
+    }
+}
