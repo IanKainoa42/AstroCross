@@ -469,6 +469,8 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// The handicap (Ian 2026-12-28: "last place got a little bit stronger
     /// weapons ... a constant handicap"): how much harder last place's bolt
     /// lands than the leader's, scaled evenly by place between them.
+    /// How much of a push from behind a stunned ship refuses (1 = all of it).
+    public var stunAnchor = 0.0
     public var trailBoost = 0.0
     /// The same handicap as speed: last place's extra thrust and top speed.
     public var trailSpeed = 0.0

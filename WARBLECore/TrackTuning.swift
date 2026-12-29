@@ -602,6 +602,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airHang = Self.clamped(jumpFloat ?? Self.defaultJumpFloat, to: Self.jumpFloatRange, fallback: Self.defaultJumpFloat)
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
+        configuration.stunAnchor = 1
         configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)
         configuration.trailSpeed = Self.clamped(trailSpeed ?? Self.defaultTrailSpeed, to: Self.trailSpeedRange, fallback: Self.defaultTrailSpeed)
         BumpStyle(rawValue: bumpStyle ?? 0)?.apply(to: &configuration)

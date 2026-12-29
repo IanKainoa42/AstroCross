@@ -87,6 +87,18 @@ extension TrackEngine {
         // below `shipSpinSoft`, a full knock by `shipSpinHard`.
         let weight = max(0.4, configuration.shipWeight)
         let terminal = max(0.2, configuration.terminalSpeed) * weight
+        let before = (a.velocity, b.velocity)
+        defer {
+            // A ship that has just been shot is dead weight (Ian 2026-12-28:
+            // "the person that gets trampled gets also pushed forward by the
+            // people behind him so nothing really happened"): a touch never
+            // adds to a stunned ship's speed along its own travel, and
+            // whoever ran into it loses what it would have handed over.
+            if configuration.stunAnchor > 0 {
+                Self.anchor(&a, was: before.0, pusher: &b, share: configuration.stunAnchor)
+                Self.anchor(&b, was: before.1, pusher: &a, share: configuration.stunAnchor)
+            }
+        }
         let hard = TrackGeometry.smoothstep(configuration.shipSpinSoft * terminal, configuration.shipSpinHard * terminal, closing)
         // A lean passes the push across a little a tick, so the
         // one leaning moves the other gradually; a knock passes
@@ -137,6 +149,17 @@ extension TrackEngine {
         }
         spun(&a, toward: normal, push: -normal * impulse)
         spun(&b, toward: -normal, push: normal * impulse)
+    }
+
+    static func anchor(_ car: inout CarState, was: SIMD2<Double>, pusher: inout CarState, share: Double) {
+        guard car.stunSeconds > 0 else { return }
+        let going = simd_length(was)
+        guard going > 1e-6 else { return }
+        let along = was / going
+        let gain = simd_dot(car.velocity - was, along) * min(1, share)
+        guard gain > 0 else { return }
+        car.velocity -= along * gain
+        pusher.velocity -= along * gain
     }
 
     /// A guest's own ship (car zero) against the field as it predicts it:

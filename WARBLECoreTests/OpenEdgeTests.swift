@@ -103,3 +103,22 @@ struct TrailBoostTests {
         #expect(TrackConfiguration().trailSpeed == 0)
     }
 }
+
+struct StunAnchorTests {
+    private func rearEnd(stunned: Bool) -> (ahead: Double, behind: Double) {
+        let c = TrackTuningSnapshot.defaults.configuration
+        var ahead = CarState(position: SIMD2(c.shipRadius * 1.9, 0), heading: 0, velocity: SIMD2(1, 0), sampleIndex: 0)
+        var behind = CarState(position: .zero, heading: 0, velocity: SIMD2(3, 0), sampleIndex: 0)
+        if stunned { ahead.stunSeconds = 0.5 }
+        TrackEngine.shipContactPush(&behind, &ahead, normal: SIMD2(1, 0), relativeVelocity: ahead.velocity - behind.velocity, closing: 2, configuration: c)
+        return (ahead.velocity.x, behind.velocity.x)
+    }
+
+    @Test("A ship run into from behind is pushed on; a stunned one is not, and the rammer pays")
+    func aStunnedShipIsNotTowed() {
+        let plain = rearEnd(stunned: false), shot = rearEnd(stunned: true)
+        #expect(plain.ahead > 1.05)
+        #expect(abs(shot.ahead - 1) < 1e-9)
+        #expect(shot.behind < plain.behind)
+    }
+}

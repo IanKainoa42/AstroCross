@@ -188,6 +188,8 @@ import simd
         142: fallOnlineFingerprint,
         // 143: the place handicap is speed too (last place +6% thrust and top speed, by place) and rides the snapshot.
         143: trailSpeedFingerprint,
+        // 144: a stunned ship takes no push along its own travel from a touch, and the ship that ran into it loses that much.
+        144: stunAnchorFingerprint,
     ]
 
     #if DEBUG
@@ -299,6 +301,11 @@ import simd
     private static let openEdgesFingerprint = "eca162eac23dc6c7"
     #else
     private static let openEdgesFingerprint = "e8e3f9aca872728f"
+    #endif
+    #if DEBUG
+    private static let stunAnchorFingerprint = "d91ef487af34b91f"
+    #else
+    private static let stunAnchorFingerprint = "86fb004e836975b2"
     #endif
     #if DEBUG
     private static let trailSpeedFingerprint = "1b79b67226ca97b7"
