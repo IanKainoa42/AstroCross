@@ -168,6 +168,7 @@ public enum OnlineSeating {
         // Edge bumpers are the host's call (format 100): every board must
         // agree where the road stops holding a ship.
         race.openEdges = tuning.openEdges
+        race.edgeRim = tuning.edgeRim
         // So is the place handicap.
         race.trailSpeed = tuning.trailSpeed
         race.trailBoost = tuning.trailBoost
