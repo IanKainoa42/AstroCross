@@ -219,6 +219,8 @@ import simd
         157: supercrossRhythmsFingerprint,
         // 158: Gate Pick's double moves to the start straight; no mound where the grid forms up.
         158: gatePickJumpsFingerprint,
+        // 159: long rolling jumps that pay speed, soft landings, no redline stall, wider gears.
+        159: rollingJumpsFingerprint,
     ]
 
     #if DEBUG
@@ -370,6 +372,11 @@ import simd
     private static let combinedBumpingOnMainFingerprint = "c1f94275a895452f"
     #else
     private static let combinedBumpingOnMainFingerprint = "88aeabb60163a149"
+    #endif
+    #if DEBUG
+    private static let rollingJumpsFingerprint = "105c92047cb0c5dc"
+    #else
+    private static let rollingJumpsFingerprint = "7f9a68f5e702096c"
     #endif
     #if DEBUG
     private static let gatePickJumpsFingerprint = "6a72071b88cd5f3b"

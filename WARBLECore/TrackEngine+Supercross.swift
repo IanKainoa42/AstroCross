@@ -15,9 +15,14 @@ extension TrackEngine {
         return thrusting ? base * 0.68 : base * 1.45
     }
 
+    /// How hard a roller's climb slows a ship and its back side drives it,
+    /// and the share of race top speed the drive can carry it to.
+    static let rollClimb = 0.1, rollDrive = 0.75, rollCeiling = 1.15
+
     /// Minimum upward speed off a mound lip to break contact with the tarmac.
     static func supercrossLaunchFloor(_ configuration: TrackConfiguration) -> Double {
-        0.18 * max(0.5, raceTop(configuration))
+        // Low, so a long roller still lifts a ship at an easy pace.
+        0.1 * max(0.5, raceTop(configuration))
     }
 
     /// Steps 3D Supercross vertical mound physics for one ship. Pure and
@@ -128,8 +133,13 @@ extension TrackEngine {
 
         // Subtle slope feel while rolling over mounds: light climb resistance
         // going up, matching momentum carry rolling down.
+        // A roller pays (Ian 2026-12-30: "long rolling jumps, more like
+        // motocross. And I wanted it to add to the speed"): the climb costs a
+        // little, the back side gives three times as much, up to `rollCeiling`.
         if abs(groundSlope) > 0.08 {
-            let pull = -groundSlope * 0.45 * raceTop(configuration) * dt
+            let top = raceTop(configuration)
+            var pull = -groundSlope * (groundSlope > 0 ? rollClimb : rollDrive) * top * dt
+            if pull > 0 { pull = max(0, min(pull, top * rollCeiling - vAlong)) }
             let nextAlong = vAlong + pull
             if nextAlong > 0.15 {
                 car.velocity += placement.tangent * pull
@@ -173,9 +183,10 @@ extension TrackEngine {
         // 1. Clean downside landing: pump downward energy into forward speed!
         if groundSlope < -0.10 {
             let match = min(1.0, abs(groundSlope) / 0.50)
-            let pump = min(0.24 * top, drop * 0.32 * match)
+            // Coming down a back side always pays something, more from higher.
+            let pump = min(0.24 * top, max(0.05 * top, drop * 0.32) * match)
             let along = max(0, simd_dot(car.velocity, placement.tangent))
-            let ceiling = max(car.speed, top * 1.22)
+            let ceiling = max(car.speed, top * rollCeiling)
             let gain = max(0, min(pump, ceiling - along))
             if gain > 0 {
                 car.velocity += placement.tangent * gain
@@ -201,13 +212,11 @@ extension TrackEngine {
         if groundSlope > 0.12 && fallHeight > 0.35 * r {
             let steep = min(1.4, groundSlope / 0.45)
             let severity = min(1.0, (drop / max(0.25, top * 0.65)) * steep)
-            car.velocity *= max(0.4, 1 - (0.15 + 0.22 * severity))
-            if severity > 0.45 {
-                car.stunSeconds = max(car.stunSeconds, 0.30 * severity)
-                if configuration.damagePerHit > 0 {
-                    car.damage = min(1, car.damage + 0.06 * severity)
-                }
-            }
+            // A jump goes with the slide, never against it (Ian 2026-12-30:
+            // "The jump should complement the slidey smooth nature of this
+            // type of race. It shouldn't be counter"): coming up short costs
+            // a little speed and nothing else. No stun, no hull.
+            car.velocity *= 1 - 0.08 * severity
             car.jumpCallout = JumpCallout(kind: .cased, timer: 0.95)
             events.append(.railStrike(
                 car: index,
@@ -221,14 +230,13 @@ extension TrackEngine {
 
         // 3. Tabletop deck: forgiving flat cushion.
         if onPlateau {
-            car.velocity *= 0.96
             return
         }
 
         // 4. Flat ground landing (overshoot past a mound or small hop).
         if fallHeight > 1.0 * r {
             let impact = min(1.0, drop / max(0.25, top * 0.85))
-            car.velocity *= max(0.75, 1 - 0.12 * impact)
+            car.velocity *= 1 - 0.03 * impact
             if cleared >= 3 {
                 car.jumpCallout = JumpCallout(kind: .quad)
             } else if cleared == 2 {

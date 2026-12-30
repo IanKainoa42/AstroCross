@@ -114,6 +114,11 @@ public enum Gearbox {
     public static let direct = 3
     /// Normalized RPM where the rev limiter / redline begins in gears 1...3.
     public static let redline = 0.94
+    /// Whether holding the redline overheats and stalls the engine. Off
+    /// (Ian 2026-12-30: "let him pin it ... We don't need to teach him
+    /// stalling. We could add that later"): a gear held at its limit just
+    /// holds its top speed.
+    public static let stalls = false
     /// Seconds pinned at full redline before the engine blows/stalls.
     public static let overrevSeconds = 1.8
     /// Seconds per second engine heat cools once below redline or off gas.
@@ -138,12 +143,16 @@ public enum Gearbox {
     /// (1/s when travelling faster than this gear's speed ceiling), and how
     /// hard the hull bites when it turns its travel onto the nose (b230).
     /// Direct drive (0) keeps stock (1, 1, 0, 1).
+    /// Each gear is a tool (Ian 2026-12-30: "a more noticeable difference in
+    /// the takeoffs ... each gear should be a utility"): first launches at more
+    /// than twice the thrust and bites hardest but tops out at half speed;
+    /// fourth pulls at about half thrust, slides, and runs a quarter faster.
     public static func scales(for gear: Int) -> (thrust: Double, cruise: Double, engineBrake: Double, grip: Double) {
         switch min(high, max(0, gear)) {
-        case 1: (1.55, 0.58, 2.60, 1.4)
-        case 2: (1.25, 0.78, 1.60, 1.2)
-        case 3: (1.00, 0.98, 0.85, 1)
-        case 4: (0.72, 1.18, 0.35, 0.75)
+        case 1: (2.2, 0.5, 2.60, 1.6)
+        case 2: (1.5, 0.72, 1.60, 1.25)
+        case 3: (1.00, 0.95, 0.85, 1)
+        case 4: (0.55, 1.25, 0.35, 0.7)
         default: (1.00, 1.00, 0.00, 1)
         }
     }

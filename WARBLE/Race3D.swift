@@ -82,6 +82,21 @@ final class Race3DStage {
     /// world units to a point across and up it, and how far a ship is seen.
     private var worldPerPoint = SIMD2<Double>.zero, sight = 0.0
 
+    /// The flame colour for a share of the redline (0...1).
+    private static func revColour(_ share: Double) -> UIColor {
+        let stops: [(Double, SIMD3<Double>)] = [
+            (0, SIMD3(0.15, 0.45, 1)), (0.35, SIMD3(0.1, 0.9, 1)), (0.55, SIMD3(0.2, 1, 0.3)),
+            (0.75, SIMD3(1, 0.9, 0.1)), (0.9, SIMD3(1, 0.5, 0.05)), (1, SIMD3(1, 0.1, 0.05)),
+        ]
+        let x = min(1, max(0, share))
+        var c = stops[stops.count - 1].1
+        for (a, b) in zip(stops, stops.dropFirst()) where x >= a.0 && x <= b.0 {
+            c = a.1 + (b.1 - a.1) * ((x - a.0) / max(1e-9, b.0 - a.0))
+            break
+        }
+        return UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1)
+    }
+
     @MainActor
     private final class Ship {
         let node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode
@@ -321,21 +336,25 @@ final class Race3DStage {
                     gear: car.gear,
                     thrusting: car.thrusting
                 )
-                let rpmScale = car.gear > 0 ? (0.45 + 1.15 * min(1.08, rpm)) : 1.0
+                let rpmScale = car.gear > 0 ? (0.5 + 1.5 * min(1.08, rpm)) : 1.0
                 let atRedline = car.gear > 0 && car.gear < Gearbox.high && car.thrusting && rpm >= Gearbox.redline
-                let heat = max(car.engineHeat, atRedline ? 0.45 : 0)
+                // Pinned at a gear's limit the engine smokes (Ian 2026-12-30:
+                // "Smoke might be good if you're pinned").
+                if atRedline, Double.random(in: 0 ... 1) < dt * 16 {
+                    effects.puff(at: car.position - SIMD2(cos(car.heading), sin(car.heading)) * (configuration.shipRadius * 1.3),
+                                 size: 1.0, alpha: 0.42, life: 0.8)
+                }
                 let long = charged ? 0.35 : rpmScale + 1.2 * flare
                 let wide = Float((car.gear > 0 ? 0.85 + 0.35 * min(1.1, rpm) : 1.0) + 0.35 * flare)
                 let pulseFreq = car.gear > 0 ? (18.0 + 135.0 * min(1.15, rpm)) : 40.0
                 let flicker = ship.hull.look.flicker
-                // Blend outer exhaust cone from hull flame tint toward searing orange-red near redline/overheat.
+                // The flame's colour is the rev counter (Ian 2026-12-30: "the RPMs
+                // need to be shown by the flame color coming out of your back"):
+                // blue low, green, yellow, orange, red at the limit. With no
+                // gears it keeps the hull's own flame.
                 let baseFlame = ship.hull.look.flame
-                let hotColour = UIColor(
-                    red: CGFloat(baseFlame.x + (1.0 - baseFlame.x) * heat),
-                    green: CGFloat(baseFlame.y + ((0.44 - 0.34 * car.engineHeat) - baseFlame.y) * heat),
-                    blue: CGFloat(baseFlame.z * (1.0 - 0.88 * heat)),
-                    alpha: 1
-                )
+                let hotColour = car.gear > 0 ? Self.revColour(rpm / Gearbox.redline)
+                    : UIColor(red: baseFlame.x, green: baseFlame.y, blue: baseFlame.z, alpha: 1)
                 for (jetIdx, jet) in ship.flame.childNodes.enumerated() {
                     let wave: Double
                     if atRedline {
@@ -403,13 +422,10 @@ final class Race3DStage {
                       at: place + up * (r * 2.6 + 8 * unit) + toward * r, facing: turn, unit: unit, backed: true)
         let ride = pilot.wrecked ? nil : view.ships.first?.bermLabel.flatMap { $0.isHidden ? nil : $0 }
         riding.show(ride?.text, ride?.fontColor ?? .white, at: place - up * (r * 1.7 + 19 * unit) + toward * r, facing: turn, unit: unit, backed: true)
-        if !pilot.wrecked, pilot.engineStalled {
-            jumpTag.show("STALLED · SHIFT TO 1ST", UIColor(red: 1.0, green: 0.30, blue: 0.14, alpha: 1),
-                         at: place + up * (r * 3.1 + 12 * unit) + toward * r, facing: turn, unit: unit, backed: true)
-        } else if !pilot.wrecked, pilot.engineHeat > 0.45 {
-            jumpTag.show("SHIFT UP!", UIColor(red: 1.0, green: 0.65, blue: 0.12, alpha: 1),
-                         at: place + up * (r * 3.1 + 12 * unit) + toward * r, facing: turn, unit: unit, backed: true)
-        } else if !pilot.wrecked, let callout = pilot.jumpCallout {
+        // No words tell a pilot to shift (Ian 2026-12-30: "I don't want to
+        // follow commands. I want to visually see and know"): the flame's
+        // colour is the rev counter.
+        if !pilot.wrecked, let callout = pilot.jumpCallout {
             let colour: UIColor
             switch callout.kind {
             case .quad, .monster: colour = UIColor(red: 1.0, green: 0.85, blue: 0.2, alpha: 1)

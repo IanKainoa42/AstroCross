@@ -67,6 +67,8 @@ import Testing
         105: "34e7bf5df45a31cd",
         // 106: shared courses may carry 3D Supercross vertical rhythm sections and snapshots pack vertical jump air.
         106: "34e7bf5df45a31cd",
+        // 107: same shapes; keeps 231 boards (stalling gearbox, steep mounds) off the table.
+        107: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -104,6 +106,8 @@ import Testing
         105: "aff931b06674e1e5",
         // 106: same snapshot stream constants as 104.
         106: "aff931b06674e1e5",
+        // 107: unchanged.
+        107: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -152,6 +156,8 @@ import Testing
         105: "c394f4297567159e",
         // 106: 3D Supercross rhythm sections on blueprints and vertical jumpAir packed in snapshots.
         106: "c394f4297567159e",
+        // 107: unchanged.
+        107: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
