@@ -117,14 +117,17 @@ public enum Gearbox {
         min(high, max(low, (gear == 0 ? direct : gear) + delta))
     }
 
-    /// Thrust scale, then the cruise the burn holds, relative to the
-    /// configuration. Direct drive and third are both 1, 1.
-    public static func scales(for gear: Int) -> (thrust: Double, cruise: Double) {
+    /// Thrust scale, the top speed the burn holds, and how hard the hull
+    /// bites when it turns its travel onto the nose, relative to the
+    /// configuration. Direct drive and third are all 1. A low gear digs in
+    /// and drives; top gear is fast and loose (Ian 2026-12-30: "the gears
+    /// don't change friction at all? Or drive").
+    public static func scales(for gear: Int) -> (thrust: Double, cruise: Double, grip: Double) {
         switch min(high, max(0, gear)) {
-        case 1: (1.45, 0.72)
-        case 2: (1.18, 0.86)
-        case 4: (0.74, 1.22)
-        default: (1, 1)
+        case 1: (1.45, 0.72, 1.4)
+        case 2: (1.18, 0.86, 1.2)
+        case 4: (0.74, 1.22, 0.75)
+        default: (1, 1, 1)
         }
     }
 }

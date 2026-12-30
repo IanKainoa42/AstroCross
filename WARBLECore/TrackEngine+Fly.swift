@@ -195,7 +195,8 @@ extension TrackEngine {
             if configuration.glideEnabled {
                 // Speed carries the ramp through short lifts. Ease into the
                 // ceiling on a forward burn, keeping full steering authority.
-                let fraction = min(1, car.speed / configuration.terminalSpeed)
+                // The flight modes have no drag, so the gear sets their ceiling.
+                let fraction = min(1, car.speed / (configuration.terminalSpeed * gear.cruise))
                 if fraction > 0.75, car.speed > 0 {
                     let travel = car.velocity / car.speed
                     let forward = max(0, simd_dot(nose, travel))
@@ -270,8 +271,8 @@ extension TrackEngine {
         }
         car.velocity += acceleration * dt
         // Limit only engine gains. A faster exit from a kicker stays fast.
-        if configuration.glideEnabled, car.speed > max(speed, configuration.terminalSpeed) {
-            car.velocity *= max(speed, configuration.terminalSpeed) / car.speed
+        if configuration.glideEnabled, car.speed > max(speed, configuration.terminalSpeed * gear.cruise) {
+            car.velocity *= max(speed, configuration.terminalSpeed * gear.cruise) / car.speed
         }
         let travelSpeed = simd_length(car.velocity)
         // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
@@ -284,7 +285,7 @@ extension TrackEngine {
                 let allowance = slip * turning >= 0 ? configuration.tailSlip : configuration.noseSlip
                 let excess = abs(slip) - allowance
                 if excess > 0 {
-                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage) * dt) * (1 - min(1, wallGrip))
+                    let swing = min(excess, configuration.driftGrip * configuration.driftRate * configuration.grip(damage: car.damage) * gear.grip * dt) * (1 - min(1, wallGrip))
                     let turned = travel + (slip > 0 ? swing : -swing)
                     car.velocity = SIMD2(cos(turned), sin(turned)) * travelSpeed
                 }
@@ -335,7 +336,7 @@ extension TrackEngine {
                         let travel = atan2(car.velocity.y, car.velocity.x)
                         var slip = car.heading - travel
                         slip = atan2(sin(slip), cos(slip))
-                        let maxSwing = configuration.carveScrub * 0.75 * edge * engagement * carveForward * dt
+                        let maxSwing = configuration.carveScrub * 0.75 * edge * engagement * carveForward * gear.grip * dt
                         let swing = min(abs(slip), maxSwing)
                         let turned = travel + (slip > 0 ? swing : -swing)
                         car.velocity = SIMD2(cos(turned), sin(turned)) * postScrubSpeed
