@@ -169,6 +169,18 @@ import simd
         }
     }
 
+    @Test("No built-in track lays a jump where the grid forms up")
+    func noMoundUnderTheGrid() {
+        for track in TrackCatalog.all where track.hasSupercrossMounds {
+            let back = track.totalLength - track.gridDistance(9) - 0.3
+            var along = 0.0
+            for i in track.samples.indices {
+                if along > back { #expect(track.moundHeight[i] < 0.001, "\(track.id): a mound \(track.totalLength - along) before the line") }
+                along += track.segmentLength[i]
+            }
+        }
+    }
+
     @Test("Piece remapping shifts Supercross rhythm spots when pieces are inserted or removed")
     func pieceRemappingPreservesSections() {
         var bp = TrackCatalog.builtInBlueprints.first { $0.id == "whoopyard" }!
