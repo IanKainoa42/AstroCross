@@ -63,6 +63,8 @@ import Testing
         103: "34e7bf5df45a31cd",
         // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
         104: "34e7bf5df45a31cd",
+        // 105: no packet changed shape; a 104 board flies a shifted gear differently.
+        105: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -96,6 +98,8 @@ import Testing
         103: "aff931b06674e1e5",
         // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
         104: "aff931b06674e1e5",
+        // 105: no packet changed shape; a 104 board flies a shifted gear differently.
+        105: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -140,6 +144,8 @@ import Testing
         103: "c394f4297567159e",
         // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
         104: "c394f4297567159e",
+        // 105: no packet changed shape; a 104 board flies a shifted gear differently.
+        105: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
