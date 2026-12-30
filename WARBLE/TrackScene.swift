@@ -49,6 +49,8 @@ final class TrackScene: SKScene {
     var snapshot: TrackState? { didSet { render(); showStage3D() } }
     /// The real 3D view of this race, while it is on screen (`Race3D.swift`).
     var stage3D: Race3DStage?
+    /// The pockets of time warps that take turns, by pad (`showTurnWarps`).
+    var turnWarps: [(pad: Int, node: SKNode)] = []
     /// Times the render's parts for the link log; set by the session.
     var phases: FramePhaseClock?
 
@@ -951,6 +953,7 @@ final class TrackScene: SKScene {
         }
         phases?.end()
         phases?.begin(.weapons)
+        if !turnWarps.isEmpty { showTurnWarps(lap: max(0, (snapshot.cars.indices.contains(focusCar) ? snapshot.cars[focusCar] : snapshot.cars.first)?.lapsCompleted ?? 0)) }
         drawWeapons(snapshot)
         drawAim(snapshot)
         phases?.end()

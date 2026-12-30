@@ -634,6 +634,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// pocket that drags every ship inside it down toward a crawl, this
         /// hard (0...1). It pulls no way at all. Nil: a slope pad.
         public var warp: Double?
+        /// A time warp that takes turns: 0 is live on a ship's first, third
+        /// and fifth laps, 1 on its second and fourth. Nil: every lap.
+        public var turn: Int?
 
         /// A time warp bunker's stock strength.
         public static let warpDefault = 0.6

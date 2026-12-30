@@ -124,6 +124,8 @@ final class Race3DCourse: @unchecked Sendable {
     /// The lowest road anywhere, in scene units: the sky hangs below it, and
     /// a tall track's walls stand on the ground `groundDrop` under it.
     private(set) var floor: Float = 0
+    /// The domes of time warps that take turns, and the laps each is live on.
+    private var turnWarps: [(pad: Int, node: SCNNode)] = []
 
     private let radius: Double
     private let scale: Double
@@ -1127,6 +1129,17 @@ final class Race3DCourse: @unchecked Sendable {
             hang(dome, .paint, on: index, order: Self.order(tier: spans[index].tier, paint: true) + 3) {
                 $0.transparency = CGFloat(0.3 + 0.2 * field.warp)
             }
+            if field.turn != nil, let node = spans[index].node.childNodes.last { turnWarps.append((pad, node)) }
+        }
+        showTurnWarps(lap: 0)
+    }
+
+    /// Shows the warps live for a ship that has finished `lap` laps, and
+    /// leaves the others as a ghost: that is where they stand next lap.
+    func showTurnWarps(lap: Int) {
+        for (pad, node) in turnWarps {
+            let opacity: CGFloat = track.pads[pad].isLive(lap: lap) ? 1 : 0.14
+            if node.opacity != opacity { node.opacity = opacity }
         }
     }
 

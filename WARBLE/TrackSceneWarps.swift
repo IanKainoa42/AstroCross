@@ -10,7 +10,17 @@ extension TrackScene {
     static let warpCore = SKColor(red: 0.28, green: 0.08, blue: 0.62, alpha: 1)
     static let warpRim = SKColor(red: 0.45, green: 0.95, blue: 1.0, alpha: 1)
 
+    /// Warps that take turns: live ones whole, the rest a ghost of where
+    /// they stand next lap.
+    func showTurnWarps(lap: Int) {
+        for (pad, node) in turnWarps where track.pads.indices.contains(pad) {
+            let alpha: CGFloat = track.pads[pad].isLive(lap: lap) ? 1 : 0.18
+            if node.alpha != alpha { node.alpha = alpha }
+        }
+    }
+
     func addWarpPockets() {
+        turnWarps = []
         for pad in track.pads.indices where track.isWarp(pad) {
             let outline = track.padOutline(pad)
             guard outline.count > 2 else { continue }
@@ -31,6 +41,7 @@ extension TrackScene {
             pocket.position = origin
             pocket.zPosition = 2.95 + Self.lift(track.tier(track.pads[pad].centre))
             trackLayer.addChild(pocket)
+            if track.pads[pad].turn != nil { turnWarps.append((pad, pocket)) }
 
             // The pocket itself, breathing slowly.
             let body = SKShapeNode(path: shape(1))

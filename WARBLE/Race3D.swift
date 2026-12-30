@@ -431,6 +431,7 @@ final class Race3DStage {
         glass.show(view, unit: Float(across * s), depth: Float(reach))
         sun.simdPosition = eased - Self.sunlight * Float(base)
 
+        course.showTurnWarps(lap: max(0, subject.lapsCompleted))
         // A road over the ship turns to glass until it is out from under it.
         let follows = !(watching && view.freeLook)
         let over = follows ? course.covering(subject.position, at: i, tilt: Double(tilt)) : []

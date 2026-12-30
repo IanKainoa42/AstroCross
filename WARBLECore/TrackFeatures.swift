@@ -14,6 +14,11 @@ extension TrackGeometry {
         public var world: SIMD2<Double>?
         /// A time warp bunker's strength, 0...1; zero on a slope pad.
         public var warp: Double = 0
+        /// Which laps a time warp is live on (`SlopePad.turn`). Nil: all.
+        public var turn: Int?
+
+        /// Whether it is live for a ship that has finished `lap` laps.
+        public func isLive(lap: Int) -> Bool { turn.map { lap % 2 == $0 } ?? true }
     }
 
     /// One inside berm laid on the samples: how strong it is at each, and
@@ -144,12 +149,13 @@ extension TrackGeometry {
 
     /// How hard the time warp bunkers under a ship at `offset` from the
     /// centreline of sample `index` hold it, 0...1: the strongest pocket
-    /// it is in, easing off over the pocket's soft edge.
-    public func warp(at index: Int, offset: Double) -> Double {
+    /// it is in, easing off over the pocket's soft edge. `lap` is how many
+    /// laps that ship has finished: some pockets take turns.
+    public func warp(at index: Int, offset: Double, lap: Int) -> Double {
         guard !pads.isEmpty, samples.indices.contains(index) else { return 0 }
         var felt = 0.0
         var across: Double?
-        for pad in pads where pad.warp > 0 {
+        for pad in pads where pad.warp > 0 && pad.isLive(lap: lap) {
             let along = pad.weights[index]
             guard along > 0 else { continue }
             let here = across ?? self.across(offset: offset, at: index)
@@ -1167,7 +1173,8 @@ extension TrackGeometry {
                 radians: radians,
                 depth: pad.depth,
                 world: pad.fixed == true ? samples[centre].normal * sin(radians) + samples[centre].tangent * cos(radians) : nil,
-                warp: pad.warp.map { max(0.05, min(1, $0)) } ?? 0
+                warp: pad.warp.map { max(0.05, min(1, $0)) } ?? 0,
+                turn: pad.turn.map { abs($0) % 2 }
             ))
         }
         return fields

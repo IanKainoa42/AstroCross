@@ -566,7 +566,7 @@ extension TrackEngine {
         // A time warp bunker is a sticky pocket: inside it a ship's speed
         // bleeds toward a crawl and its spin is soaked, however hard it
         // burns -- bots and guests alike, so it rides the same on every board.
-        let warp = track.warp(at: placement.sampleIndex, offset: placement.offset)
+        let warp = track.warp(at: placement.sampleIndex, offset: placement.offset, lap: max(0, car.lapsCompleted))
         if warp > 0, !car.wrecked {
             Self.warpDrag(&car, warp: warp, configuration: configuration)
         }
