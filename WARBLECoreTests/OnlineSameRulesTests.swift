@@ -101,6 +101,7 @@ import Testing
     /// included (Ian, 2026-12-15: "one online settings").
     static let sharedFromHost: Set<String> = [
         "trackID", "laps", "races", "sharedCourse", "glideMode", "glideStart", "glideBuildup",
+        "openEdges", "trailSpeed", "trailBoost", "raceSpeed",
         // Set by the match, never by the host's sliders.
         "rivalCount", "onlineFrameRate",
     ]
@@ -119,6 +120,14 @@ import Testing
         // And the audit has teeth: the hostile host moved plenty of fields.
         let touched = moved.filter { $0.value != standard[$0.key] }.keys
         #expect(touched.count > 20)
+    }
+
+    @Test func onlineStockRaceSpeedIsFullClock() {
+        var host = TrackTuningSnapshot.defaults
+        host.raceSpeed = TrackTuningSnapshot.defaultOnlineRaceSpeed
+        let race = OnlineSeating.raceTuning(host, pilots: 2)
+        #expect(race.raceSpeed == 1)
+        #expect(race.configuration.baseSpeed == 1)
     }
 
     @Test func theHostsRaceTuningNeverReachesOnline() throws {
@@ -144,6 +153,7 @@ import Testing
         stock.races = race.races
         stock.rivalCount = race.rivalCount
         stock.onlineFrameRate = race.onlineFrameRate
+        stock.raceSpeed = race.raceSpeed
         #expect(race == stock)
         #expect(race.configuration == stock.configuration)
     }
@@ -165,6 +175,10 @@ import Testing
         stock.races = locked.races
         stock.rivalCount = locked.rivalCount
         stock.onlineFrameRate = locked.onlineFrameRate
+        stock.raceSpeed = locked.raceSpeed
+        stock.openEdges = locked.openEdges
+        stock.trailSpeed = locked.trailSpeed
+        stock.trailBoost = locked.trailBoost
         #expect(locked == stock)
         // And locking twice is the same race.
         #expect(OnlineSeating.locked(locked) == locked)

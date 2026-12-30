@@ -33,6 +33,18 @@ import Testing
         #expect(series.roundsDone == 3)
     }
 
+    @Test("Scoring copy matches the ramp")
+    func scoringCopy() {
+        #expect(GrandPrix.pointsMultiplier(round: 1, of: 5) == 1)
+        #expect(GrandPrix.pointsMultiplier(round: 5, of: 5) == 2)
+        #expect(GrandPrix.pointsMultiplierLabel(round: 3, of: 5) == "×1.5")
+        #expect(GrandPrix.roundScoringLine(round: 3, of: 5)
+            == "PTS ×1.5 · \(GrandPrix.pointsTableLabel(round: 3, of: 5))")
+        var series = GrandPrix(rounds: 4, cars: 2)
+        series.record([0, 1])
+        #expect(series.nextRoundScoringLine == GrandPrix.roundScoringLine(round: 2, of: 4))
+    }
+
     @Test("The last round pays double, round one the plain table")
     func roundsRamp() {
         #expect(GrandPrix.points(forPlace: 1, round: 1, of: 10) == 10)

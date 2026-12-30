@@ -417,6 +417,13 @@ struct TrackTitleCard: View {
                 .font(.figure(12, weight: 700))
                 .foregroundStyle(.cyan)
                 .padding(.top, 2)
+            if series.rounds > 1 {
+                Text(series.scoringLine(forRound: min(series.rounds, series.roundsDone + 1)))
+                    .font(.figure(10, weight: 700))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 10)
@@ -426,10 +433,12 @@ struct TrackTitleCard: View {
         .accessibilityIdentifier("track-title-card")
     }
 
+    private var series: GrandPrix { session.series }
+
     private var detail: String {
         var parts = ["\(session.tuning.racedLaps) LAPS"]
-        let series = session.series
-        if series.rounds > 1 {
+        if self.series.rounds > 1 {
+            let series = self.series
             parts.insert("ROUND \(min(series.rounds, series.roundsDone + 1)) OF \(series.rounds)", at: 0)
         }
         return parts.joined(separator: " · ")
