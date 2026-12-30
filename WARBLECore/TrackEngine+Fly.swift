@@ -417,6 +417,10 @@ extension TrackEngine {
             let rolling = min(1, abs(car.spin) / max(0.1, configuration.boltTumbleFullSpin))
             car.velocity *= max(0, 1 - configuration.boltTumbleScrub * rolling * dt)
         }
+        // Off a Supercross jump a ship is a projectile: it keeps the velocity
+        // it left the lip with. The nose still turns, so it can be pointed
+        // for the landing, but neither the engine nor the edge moves it.
+        if ship.jumpAir != nil { car.velocity = ship.velocity }
         car.position += car.velocity * dt
         car.thrusting = burning
         car.retroing = false

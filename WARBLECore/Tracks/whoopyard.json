@@ -243,19 +243,11 @@
       "mounds": [
         {
           "gap": 0,
-          "height": 1.4,
-          "landing": 0.55,
-          "length": 0.8,
+          "height": 3.6,
+          "landing": 0.6,
+          "length": 0.9,
           "plateau": 0,
-          "takeoff": 0.55
-        },
-        {
-          "gap": 1.1,
-          "height": 1.4,
-          "landing": 0.55,
-          "length": 0.8,
-          "plateau": 0,
-          "takeoff": 0.55
+          "takeoff": 1.0
         }
       ]
     },
@@ -267,19 +259,11 @@
       "mounds": [
         {
           "gap": 0,
-          "height": 1.4,
-          "landing": 0.55,
-          "length": 0.8,
+          "height": 3.6,
+          "landing": 0.6,
+          "length": 0.9,
           "plateau": 0,
-          "takeoff": 0.55
-        },
-        {
-          "gap": 1.1,
-          "height": 1.4,
-          "landing": 0.55,
-          "length": 0.8,
-          "plateau": 0,
-          "takeoff": 0.55
+          "takeoff": 1.0
         }
       ]
     }

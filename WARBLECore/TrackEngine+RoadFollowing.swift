@@ -197,6 +197,12 @@ extension TrackEngine {
             let dir = travelDir * cos(carveAngle) + carveDir * sin(carveAngle)
             wantHeading = atan2(dir.y, dir.x)
         }
+        if car.jumpAir != nil {
+            // A thrown ship is a projectile: no burn or carve moves it, so
+            // the only use of the air is to point the nose where it will
+            // want to go when it lands.
+            wantHeading = atan2(toward.y, toward.x)
+        }
         var headingError = wantHeading - car.heading
         headingError = atan2(sin(headingError), cos(headingError))
         let perTick = configuration.torqueRate * configuration.turnBoost
