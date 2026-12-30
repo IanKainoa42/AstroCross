@@ -316,8 +316,8 @@ struct LobbyView: View {
                 .tint(.orange)
                 .accessibilityIdentifier("lobby-edge-bumpers")
             Stepper(
-                "SPEED: \(Int((tuning.raceSpeed * 100).rounded()))%",
-                value: $tuning.raceSpeed,
+                "SPEED: \(Int((tuning.onlineRaceSpeed * 100).rounded()))%",
+                value: $tuning.onlineRaceSpeed,
                 in: TrackTuningSnapshot.raceSpeedRange,
                 step: 0.1
             )
@@ -422,7 +422,7 @@ struct LobbyView: View {
         if series.isComplete {
             return "GRAND PRIX OVER · NEXT RACE STARTS A NEW ONE"
         }
-        return "GRAND PRIX · ROUND \(series.nextRound) OF \(series.rounds) · 10·8·6·5·4·3·2·1 PTS"
+        return "GRAND PRIX · ROUND \(series.nextRound) OF \(series.rounds) · \(series.nextRoundScoringLine)"
     }
 
     private var isFailed: Bool {

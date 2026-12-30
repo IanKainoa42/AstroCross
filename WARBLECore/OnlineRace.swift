@@ -171,6 +171,8 @@ public enum OnlineSeating {
         // So is the place handicap.
         race.trailSpeed = tuning.trailSpeed
         race.trailBoost = tuning.trailBoost
+        // The host's speed pick is part of the table format, not solo sliders.
+        race.raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(tuning.raceSpeed)
         // The experimental fuel rules stay solo: online is the one locked
         // ruleset (the stock tuning, fuel unlimited), so every board agrees.
         return race

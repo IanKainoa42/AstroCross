@@ -206,6 +206,8 @@ import simd
         151: ovalGlidePaceFingerprint,
         // 152: Bristler widened (`stadiumLane`) and opened so rhythm boxes and parallel straights race cleanly.
         152: bristlerWidthFingerprint,
+        // 153: online stock race speed is 100% (`defaultOnlineRaceSpeed`) and the host's speed pick rides locked tuning.
+        153: "79a18e4219f37e74",
     ]
 
     #if DEBUG
@@ -444,7 +446,14 @@ import simd
     /// (`WireFormatFingerprintTests.formatParts`). Part order is the order the
     /// single fingerprint always hashed (wire, physics, tracks, flight,
     /// snapshots), so every pinned line above stays valid.
-    static func simulationParts(tuning base: TrackTuningSnapshot = .defaults) throws -> [(name: String, hash: String)] {
+    /// Stock online host setup: full race-speed clock, separate from solo defaults.
+    static let onlineHostTuning: TrackTuningSnapshot = {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.raceSpeed = TrackTuningSnapshot.defaultOnlineRaceSpeed
+        return tuning
+    }()
+
+    static func simulationParts(tuning base: TrackTuningSnapshot = onlineHostTuning) throws -> [(name: String, hash: String)] {
         // Online races the locked ruleset, the stock tuning: the physics
         // part is the tuning as the defaults stand (a default change moves
         // it), with the match's own fields as raceTuning sets them.
@@ -487,7 +496,7 @@ import simd
     /// bot autopilot: bot changes run on the host only and must not demand a
     /// bump. Wrecks are off so both ships reach every feature on the lap;
     /// the wreck limits are already in the physics part.
-    static func flight(tuning base: TrackTuningSnapshot = .defaults) -> String {
+    static func flight(tuning base: TrackTuningSnapshot = onlineHostTuning) -> String {
         TrackCatalog.onlineTracks.map { track in
             var tuning = OnlineSeating.raceTuning(base, pilots: 2)
             tuning.trackID = track.id

@@ -191,9 +191,14 @@ struct RaceResultsOverlay: View {
                     .font(.display(28, weight: 700)).tracking(2)
                     .foregroundStyle(place == 1 ? Color.cyan : .orange)
                 if inSeries {
-                    Text("GRAND PRIX · \(round)" + (solo ? "" : " · YOU ARE P\(seriesPlace) ON \(series.points(of: 0)) PTS"))
-                        .font(.figure(11, weight: 700))
-                        .foregroundStyle(.white.opacity(0.7))
+                    VStack(spacing: 2) {
+                        Text("GRAND PRIX · \(round)" + (solo ? "" : " · YOU ARE P\(seriesPlace) ON \(series.points(of: 0)) PTS"))
+                        Text(series.scoringLine(forRound: series.roundsDone))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .font(.figure(11, weight: 700))
+                    .foregroundStyle(.white.opacity(0.7))
                 }
             }
             VStack(spacing: 4) {
@@ -234,7 +239,8 @@ struct RaceResultsOverlay: View {
             Text(Self.lapTime(car.bestLapSeconds)).frame(width: 70, alignment: .trailing)
                 .foregroundStyle(.white.opacity(0.7))
             if let series {
-                Text("+\(GrandPrix.points(forPlace: place, round: series.roundsDone, of: series.rounds))").frame(width: 42, alignment: .trailing)
+                Text("+\(GrandPrix.points(forPlace: place, round: series.roundsDone, of: series.rounds))")
+                    .frame(width: 42, alignment: .trailing)
                     .foregroundStyle(.white.opacity(0.7))
                 Text("\(series.points(of: index))").frame(width: 48, alignment: .trailing)
                     .fontWeight(.black)
@@ -266,16 +272,31 @@ struct RaceResultsOverlay: View {
                     Text("GRAND PRIX STANDINGS")
                         .font(.display(24, weight: 700)).tracking(2)
                         .foregroundStyle(.cyan)
-                    Text("AFTER ROUND \(series.roundsDone) OF \(series.rounds) · NEXT GRID IN THIS ORDER")
-                        .font(.figure(11, weight: 700))
-                        .foregroundStyle(.white.opacity(0.7))
+                    VStack(spacing: 2) {
+                        Text("AFTER ROUND \(series.roundsDone) OF \(series.rounds) · NEXT GRID IN THIS ORDER")
+                        if series.roundsDone < series.rounds {
+                            Text(series.scoringLine(forRound: series.roundsDone + 1))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
+                    .font(.figure(11, weight: 700))
+                    .foregroundStyle(.white.opacity(0.7))
                 }
             }
             VStack(spacing: 4) {
                 HStack(spacing: 6) {
                     Spacer(minLength: 0)
                     ForEach(0 ..< series.rounds, id: \.self) { round in
-                        Text("R\(round + 1)").frame(width: 26, alignment: .trailing)
+                        VStack(spacing: 0) {
+                            Text("R\(round + 1)")
+                            if series.rounds > 1 {
+                                Text(GrandPrix.pointsMultiplierLabel(round: round + 1, of: series.rounds))
+                                    .font(.figure(7, weight: 700))
+                                    .foregroundStyle(.white.opacity(0.45))
+                            }
+                        }
+                        .frame(width: 26, alignment: .trailing)
                     }
                     Text("PTS").frame(width: 44, alignment: .trailing)
                 }
