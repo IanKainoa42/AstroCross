@@ -245,7 +245,8 @@ import Testing
 struct OnlineCourseTests {
     @Test(arguments: GlideMode.allCases)
     func guestFliesTheHostCourse(_ mode: GlideMode) throws {
-        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp"))
+        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp")).migratingPieceBerms()
+        #expect(!bp.berms.isEmpty, "Lady Lamp carries berm pieces the shared-course test can reshape")
         bp.id = "custom_berm_circuit"
         bp.name = "Shared circuit"
         bp.berms[0].slope = 2.25
@@ -292,11 +293,12 @@ struct OnlineCourseTests {
     }
 
     @Test func validatesAndRefreshesEditedTracks() throws {
-        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp"))
+        var bp = try #require(TrackCatalog.blueprint(id: "ladylamp")).migratingPieceBerms()
         #expect(OnlineCourse(bp) == nil)
         bp.id = "custom_revision"
         let first = try #require(OnlineCourse(bp))
         let original = TrackCatalog.matchTrack(first)
+        #expect(!bp.berms.isEmpty)
         bp.berms[0].slope = 0
         let second = try #require(OnlineCourse(bp))
         #expect(TrackCatalog.matchTrack(second) != original)

@@ -80,14 +80,14 @@ enum ProfessionalLayouts {
         name: "Oval",
         blurb: "Two long straights and two big bends. Flat out, all lines.",
         pieces: [
-            .straight(3.0, wide, kickers),
-            .left(1.4, 90, wide, bermRight),
+            .straight(5.2, wide, kickers),
+            .left(1.55, 90, wide, bermRight),
             .flex(wide, teethRight),
-            .left(1.4, 90, wide, bermRight),
+            .left(1.55, 90, wide, bermRight),
             .flex(wide),
-            .left(1.4, 90, wide, bermRight),
-            .straight(0.25, wide),
-            .left(1.4, 90, wide, bermRight),
+            .left(1.55, 90, wide, bermRight),
+            .straight(5.2, wide),
+            .left(1.55, 90, wide, bermRight),
         ]
     )
 
@@ -158,7 +158,7 @@ enum ProfessionalLayouts {
     private static let claw = TrackBlueprint(
         id: "claw",
         name: "DaClaww",
-        blurb: "Seven hairpins snaking wall to wall, then one long drag home.",
+        blurb: "An oval with a dip in the back straight to fight over.",
         pieces: [
             .straight(0.4, wide),
             .straight(12.4, wide, kickers),

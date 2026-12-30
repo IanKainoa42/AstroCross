@@ -606,7 +606,7 @@ extension TrackScene {
     /// A ship riding a rail heats it: a short stretch under the hull flashes
     /// white-hot and cools to orange behind it, brighter the faster it goes.
     func heat(under car: CarState, deformation: RailDeformation) {
-        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let count = track.samples.count
         if let effects3D {

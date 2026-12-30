@@ -57,6 +57,8 @@ import Testing
         100: "34e7bf5df45a31cd",
         // 101: a snapshot's tilt word also carries the place handicap, in twelves.
         101: "34e7bf5df45a31cd",
+        // 102: `.profile` carries the experimental control layout presets and gesture bindings.
+        102: "92fa696277c6da86",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -85,6 +87,8 @@ import Testing
         100: "aff931b06674e1e5",
         // 101: a snapshot's tilt word also carries the place handicap, in twelves.
         101: "aff931b06674e1e5",
+        // 102: same snapshot stream constants as 101.
+        102: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -123,6 +127,8 @@ import Testing
         100: "c394f4297567159e",
         // 101: a snapshot's tilt word also carries the place handicap, in twelves.
         101: "c394f4297567159e",
+        // 102: `.profile` carries the experimental control layout presets and gesture bindings.
+        102: "3eb5cc8682aecfe8",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

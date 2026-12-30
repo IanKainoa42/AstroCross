@@ -72,8 +72,8 @@ extension TrackEngine {
 
     /// Whether a point is out past the road's edge: where a ship that fell
     /// was called out, and nowhere a wreck against a rail can be.
-    public static func pastEdge(_ position: SIMD2<Double>, track: TrackGeometry) -> Bool {
-        let placement = track.placement(of: position)
+    public static func pastEdge(_ position: SIMD2<Double>, track: TrackGeometry, forkBranch: Int = 0) -> Bool {
+        let placement = track.placement(of: position, near: nil, forkBranch: forkBranch)
         let i = placement.sampleIndex
         return abs(placement.offset) > (placement.offset > 0 ? track.leftWidth[i] : track.rightWidth[i])
     }
@@ -421,7 +421,7 @@ extension TrackEngine {
                 ))
                 car.strikeCooldown = 10
             }
-            placement = track.placement(of: car.position, near: placement.sampleIndex)
+            placement = track.placement(of: car.position, near: placement.sampleIndex, forkBranch: car.forkBranch)
         }
 
         // The jump bristles (landing brushes and the forward exit pad) repel
@@ -917,7 +917,7 @@ extension TrackEngine {
         guard !car.wrecked, track.samples.indices.contains(car.sampleIndex),
               bermAssist(side: side, index: car.sampleIndex, track: track, configuration: configuration) > 0,
               wallGrip(car, track: track, configuration: configuration, deformation: deformation) > 0 else { return false }
-        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         return railPull(car, placement: placement, track: track, configuration: configuration, deformation: deformation) != nil
     }
 

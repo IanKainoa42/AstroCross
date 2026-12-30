@@ -185,6 +185,49 @@ import simd
         #expect(track.leftWidth.indices.contains(placed.sampleIndex))
     }
 
+    @Test func forkBypassDriveThroughConnectsForReportedSeparations() throws {
+        for separation in [0.32, 0.85] {
+            var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+            let split = TrackBlueprint.Spot(piece: 0, along: 0.15)
+            let join = TrackBlueprint.Spot(piece: 0, along: 0.85)
+            blueprint.forks = [TrackBlueprint.TrackFork(
+                split: split,
+                join: join,
+                alternate: [.init(shape: .straight(8.0), halfWidth: blueprint.pieces[0].halfWidth)],
+                separation: separation
+            )]
+
+            let track = TrackGeometry(blueprint: blueprint)
+            let fork = try #require(track.forks.first)
+            let splitPoint = track.samples[track.sampleIndex(atArcLength: fork.splitArc)].point
+            let joinPoint = track.samples[track.sampleIndex(atArcLength: fork.joinArc)].point
+
+            #expect(simd_distance(fork.samples.first!.point, splitPoint) < 1e-6)
+            #expect(simd_distance(fork.samples.last!.point, joinPoint) < 1e-6)
+
+            for sample in fork.samples {
+                let placed = track.placement(
+                    of: sample.point,
+                    near: track.sampleIndex(atArcLength: fork.splitArc),
+                    forkBranch: 1
+                )
+                #expect(simd_distance(placed.closest, sample.point) < 1e-6)
+            }
+        }
+    }
+
+    @Test func multipleForksAreRejectedUntilRouteSelectionSupportsThem() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        let fork = TrackBlueprint.TrackFork(
+            split: .init(piece: 0, along: 0.15),
+            join: .init(piece: 0, along: 0.35),
+            alternate: [.init(shape: .straight(2.0), halfWidth: blueprint.pieces[0].halfWidth)]
+        )
+        blueprint.forks = [fork, fork]
+
+        #expect(OnlineCourse(blueprint) == nil)
+    }
+
     @Test func legacyBermSquishStillDecodes() throws {
         let berm = TrackBlueprint.BermStretch(
             side: .left,
