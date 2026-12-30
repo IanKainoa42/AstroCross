@@ -176,11 +176,11 @@ final class SoundBank {
 
     /// Drive the custom Thrust FX layers (subtle background torch + punchy rev burst + release throttle).
     /// `speed` is the ship's speed as a share of full-burn terminal.
-    func driveThrusters(pressed: Bool, positionX: Float, dt: Double, speed: Double = 0) {
-        SlowCall.measure("thrusters") { driveThrustersNow(pressed: pressed, positionX: positionX, dt: dt, speed: speed) }
+    func driveThrusters(pressed: Bool, positionX: Float, dt: Double, speed: Double = 0, gear: Int = 0, rpm: Double? = nil, stalled: Bool = false) {
+        SlowCall.measure("thrusters") { driveThrustersNow(pressed: pressed, positionX: positionX, dt: dt, speed: speed, gear: gear, rpm: rpm, stalled: stalled) }
     }
 
-    private func driveThrustersNow(pressed: Bool, positionX: Float, dt: Double, speed: Double) {
+    private func driveThrustersNow(pressed: Bool, positionX: Float, dt: Double, speed: Double, gear: Int, rpm: Double?, stalled: Bool) {
         guard enabled else {
             stopThrusters()
             return
@@ -192,34 +192,48 @@ final class SoundBank {
         // they want and the audio queue does the node work.
         SpatialAudioCenter.shared.ensureRunning()
         let step = Float(max(0, min(dt, 0.1)))
+        let livePressed = pressed && !stalled
         // Past terminal (a kicker, a slope) still climbs, up to 1.4x.
         let targetSpeed = Float(max(0, min(speed / 1.4, 1)))
         speedShare = Self.approach(speedShare, targetSpeed, step: step, up: Self.speedSpoolUp, down: Self.speedSpoolDown)
 
         // 1. Subtle background torch layer
-        if pressed {
+        if livePressed {
             bgSpool = min(1.0, bgSpool + step / Self.spoolUp)
         } else {
             bgSpool = max(0.0, bgSpool - step / Self.spoolDown)
         }
 
-        // Throttle winds RPM before the ship is fast; speed still wins on long
-        // straights and coasting bleeds the note down after lifting.
-        let throttleRPM = pow(bgSpool, 0.72) * 0.95
-        let targetRPM = pressed ? max(speedShare, throttleRPM) : speedShare
-        rpmShare = Self.approach(rpmShare, targetRPM, step: step, up: Self.rpmSpoolUp, down: Self.rpmSpoolDown)
+        // In manual gears, pitch tracks the active gear's RPM (with rapid
+        // limiter flutter past redline) so upshifts drop pitch and downshifts
+        // rev-match cleanly. Direct drive (0) keeps overall speed RPM.
+        let targetRPM: Float
+        if stalled {
+            targetRPM = 0
+        } else if gear > 0, let rpm {
+            let clamped = Float(max(0, min(1.25, rpm)))
+            let atLimiter = livePressed && gear < Gearbox.high && rpm >= Gearbox.redline
+            let flutter: Float = atLimiter ? (sin(Float(ProcessInfo.processInfo.systemUptime) * 165) > 0 ? 0.06 : -0.08) : 0
+            targetRPM = max(0, min(1.18, clamped * 0.92 + flutter))
+        } else {
+            let throttleRPM = pow(bgSpool, 0.72) * 0.95
+            targetRPM = livePressed ? max(speedShare, throttleRPM) : speedShare
+        }
+        let spoolUp = gear > 0 ? Float(0.14) : Self.rpmSpoolUp
+        let spoolDown = gear > 0 ? Float(0.18) : Self.rpmSpoolDown
+        rpmShare = Self.approach(rpmShare, targetRPM, step: step, up: spoolUp, down: spoolDown)
         let speedRate = (1 + Self.speedPitchClimb * rpmShare) * clockRate
-        let engineOn = rpmShare > 0.02 || bgSpool > 0.001
-        let presence = max(rpmShare, bgSpool * 0.22)
+        let engineOn = !stalled && (rpmShare > 0.02 || bgSpool > 0.001)
+        let presence = stalled ? Float(0) : max(rpmShare, bgSpool * 0.22)
 
         if let bg = bgLoop, let buffer = buffers[.thrustersBackgroundLayer] {
-            let on = bgSpool > 0.001
+            let on = !stalled && bgSpool > 0.001
             let volume = 0.42 * pow(bgSpool, 0.6) * Float(masterVolume * engineVolume)
             driveLoop(bg, buffer: buffer, on: on, volume: volume, rate: speedRate, positionX: positionX)
         }
 
         // 2. Rev burst layer (punchy initial attack over the top, naturally tapering over long burns)
-        if pressed {
+        if livePressed {
             revSpool = min(1.0, revSpool + step / 0.08)
             revSustainTime += step
         } else {

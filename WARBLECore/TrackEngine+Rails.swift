@@ -61,6 +61,11 @@ extension TrackEngine {
         car.retroing = false
         car.ropeCharge = 0
         car.railContact = false
+        car.jumpAir = nil
+        car.jumpCallout = nil
+        car.engineHeat = 0
+        car.engineStalled = false
+        car.engineStallSeconds = 0
         return car
     }
 
@@ -256,6 +261,18 @@ extension TrackEngine {
             bermCap = max(bermCap, car.speed)
         }
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
+        stepSupercross(
+            &car,
+            previous: ship,
+            index: index,
+            placement: placement,
+            track: track,
+            configuration: configuration,
+            phase: phase,
+            events: &events
+        )
+        bermCap = max(bermCap, car.speed)
+        let sxFlying = car.jumpAir != nil
         let side: RailSide = placement.offset >= 0 ? .left : .right
         let width = track.halfWidth(side, at: placement, deformation: deformation)
         // The hull is longer than it is wide: side on it runs closer to a
@@ -267,14 +284,14 @@ extension TrackEngine {
         let jump = track.jumpZone(side, at: placement.sampleIndex)
         // A wide face reaches past the centreline (bermBowlWidth over 1):
         // the face a ship rides is whichever side's reaches it highest.
-        if !wasFlying, jump == .clear,
+        if !wasFlying, !sxFlying, jump == .clear,
            let riding = ridingBowl(offset: placement.offset, index: placement.sampleIndex, track: track, configuration: configuration, width: { track.halfWidth($0, at: placement, deformation: deformation) }) {
             _ = bowl(&car, side: riding.side, placement: placement, width: riding.width, limit: riding.limit, reach: riding.reach, track: track, configuration: configuration)
         }
         let lipSkim = car.bermAirborne != nil
         // On something green: a spine's flat top, a berm's lip or its rail.
-        let onSpine = !lipSkim && spine(&car, placement: placement, track: track, configuration: configuration)
-        let lipGap = lipSkim || onSpine ? nil : lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration)
+        let onSpine = !lipSkim && !sxFlying && spine(&car, placement: placement, track: track, configuration: configuration)
+        let lipGap = lipSkim || sxFlying || onSpine ? nil : lipLock(car, placement: placement, side: side, limit: limit, track: track, configuration: configuration)
         // The bowl hands back on the way down what it took on the way up:
         // the berm's cap must not take that back.
         bermCap = max(bermCap, car.speed)
@@ -390,8 +407,9 @@ extension TrackEngine {
         }
         if car.strikeCooldown > 0 { car.strikeCooldown -= 1 }
 
-        // Islands are solid: round one, or bounce off it.
-        for block in track.blocks where track.sameLevel(placement.sampleIndex, block.sampleIndex) {
+        // Islands are solid: round one, or bounce off it (soaring high off a Supercross jump clears them).
+        let clearsIslands = (car.jumpAir?.height ?? 0) > 2.2 * configuration.shipRadius
+        for block in track.blocks where !clearsIslands && track.sameLevel(placement.sampleIndex, block.sampleIndex) {
             var gap = track.samples[placement.sampleIndex].arcLength - track.samples[block.sampleIndex].arcLength
             gap -= track.totalLength * (gap / track.totalLength).rounded()
             guard abs(gap) < block.reach + configuration.shipRadius + 0.1 else { continue }
@@ -631,7 +649,7 @@ extension TrackEngine {
     /// road beside it, nose along the lap, at rest. Off the gas the count
     /// does not run, so a pilot may sit still.
     static func unstick(_ car: inout CarState, track: TrackGeometry, configuration: TrackConfiguration) {
-        guard configuration.unstickSeconds > 0, !car.wrecked, car.finishSeconds == nil, car.bermAirborne == nil else { return }
+        guard configuration.unstickSeconds > 0, !car.wrecked, car.finishSeconds == nil, car.bermAirborne == nil, car.jumpAir == nil else { return }
         let r = configuration.shipRadius
         if simd_distance(car.position, car.stuckFrom) > stuckReach * r {
             car.stuckFrom = car.position

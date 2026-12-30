@@ -59,9 +59,19 @@ final class TrackSession {
     /// The bump bolt and gravity rope pads.
     @ObservationIgnored var fire = false
     @ObservationIgnored var rope = false
-    /// Sequential shifter position for experimental layouts (0 = direct drive).
-    @ObservationIgnored var playerGear = 0
+    /// Active engine tuning configuration for HUD readouts such as live gear RPM.
+    var activeConfiguration: TrackConfiguration { engine.configuration }
+
+    /// Sequential shifter position (1...4 = manual gears, 0 = direct drive).
+    @ObservationIgnored var playerGear: Int = {
+        #if targetEnvironment(macCatalyst)
+        return Gearbox.low
+        #else
+        return 0
+        #endif
+    }()
     @ObservationIgnored private(set) var experimentalTouchActive = false
+    @ObservationIgnored private var previousStalled = false
     @ObservationIgnored private var experimentalFirePulse = false
     @ObservationIgnored private var experimentalRopePulse = false
     @ObservationIgnored private var previousRope = false
@@ -741,7 +751,17 @@ final class TrackSession {
         newPersonalBestSeconds = nil
         newPersonalBestHundredths = nil
         SoundBank.shared.stopEverything()
-        playerGear = 0
+        playerGear = startingGear
+        previousStalled = false
+    }
+
+    /// Races start in 1st gear on Mac Catalyst or whenever gesture gears are on.
+    private var startingGear: Int {
+        #if targetEnvironment(macCatalyst)
+        return Gearbox.low
+        #else
+        return experimentalTouchActive ? Gearbox.low : 0
+        #endif
     }
 
     /// Solo races pause when the app goes to the background. An online race
@@ -876,17 +896,33 @@ final class TrackSession {
             && rawCold == 0 && !TrackEngine.firstLapCold(state) && (ready || rope)
         scene.beamOn = rope
 
-        let isThrusting = thrust && state.phase == .racing
+        let stalledNow = state.player.engineStalled
+        if stalledNow && !previousStalled {
+            SoundBank.shared.play(.impactThud, positionX: 0, volume: 0.9)
+            FeedbackCenter.shared.controlPressed()
+        }
+        previousStalled = stalledNow
+
+        let isThrusting = thrust && state.phase == .racing && !stalledNow
         if previousThrust && !isThrusting {
             SoundBank.shared.triggerThrottleRelease(positionX: 0)
         }
         previousThrust = isThrusting
 
+        let playerRPM = Gearbox.rpm(
+            speed: state.player.speed,
+            terminalSpeed: engine.configuration.terminalSpeed * engine.configuration.power(of: state.player),
+            gear: state.player.gear,
+            thrusting: isThrusting
+        )
         SoundBank.shared.driveThrusters(
             pressed: isThrusting,
             positionX: 0,
             dt: elapsed,
-            speed: state.player.speed / engine.configuration.terminalSpeed
+            speed: state.player.speed / engine.configuration.terminalSpeed,
+            gear: state.player.gear,
+            rpm: playerRPM,
+            stalled: stalledNow
         )
     }
 
@@ -1282,19 +1318,28 @@ final class TrackSession {
             fire: fireNow,
             tractor: false,
             rope: ropeNow,
-            gear: experimentalTouchActive ? playerGear : 0
+            gear: playerGear
         )
     }
 
     func setExperimentalTouchActive(_ active: Bool) {
         experimentalTouchActive = active
-        if !active { playerGear = 0 }
+        if active && playerGear == 0 {
+            playerGear = Gearbox.low
+        } else if !active {
+            #if !targetEnvironment(macCatalyst)
+            playerGear = 0
+            #endif
+        }
     }
 
     func shiftGear(by delta: Int) {
-        guard experimentalTouchActive else { return }
         guard delta != 0 else { return }
-        playerGear = Gearbox.shifted(playerGear, by: delta)
+        let next = Gearbox.shifted(playerGear, by: delta)
+        if next != playerGear {
+            playerGear = next
+            FeedbackCenter.shared.tap()
+        }
     }
 
     func pulseExperimentalFire() { experimentalFirePulse = true }

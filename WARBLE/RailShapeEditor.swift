@@ -8,6 +8,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case rails = "Rails"
     case berms = "Berms"
     case inside = "Inside"
+    case supercross = "Rhythm"
     case jumps = "Jumps"
     case islands = "Islands"
     case slopes = "Slopes"
@@ -23,6 +24,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .rails: "slider.horizontal.below.rectangle"
         case .berms: "road.lanes.curved.right"
         case .inside: "scribble"
+        case .supercross: "mountain.2.fill"
         case .jumps: "figure.jumprope"
         case .islands: "capsule.fill"
         case .slopes: "triangle.bottomhalf.filled"
@@ -38,6 +40,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Tap twice to add · Tap to tune · Drag ends · Long press to remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
+        case .supercross: "Tap road: drop rhythm · drag: slide · tap hump: tune single or all · hold: remove"
         case .jumps: "Move pins or aim throws: pick the mode top-left"
         case .islands: "Tap the road: island · drag it anywhere · tap it: size · hold: remove"
         case .slopes: "Tap two points on a rail to paint a slope · tap a slope: dial its pull · hold: remove"
@@ -135,6 +138,9 @@ struct RailShapeEditor: View {
     @State var selectedInside: Int?
     /// The handle whose push and reach sliders are up.
     @State var selected: Int?
+    @State var selectedSupercross: Int?
+    @State var selectedSupercrossMound: Int?
+    @State var supercrossPreset: TrackBlueprint.SupercrossRhythm.Preset = .triple
     @State var selectedPocket: Int?
     /// The ride-line anchor whose Bezier handles are showing.
     @State var rideFocus: Int?
@@ -188,6 +194,7 @@ struct RailShapeEditor: View {
         case throwAim(rhythm: Int, link: Int)
         case island(Int)
         case pad(Int)
+        case supercross(Int)
         case landmark(Int)
         case stroke
         case rideStroke
@@ -229,6 +236,50 @@ struct RailShapeEditor: View {
     static let throwReach: CGFloat = 44
 
     var body: some View {
+        mapCanvas
+            .overlay(alignment: .topLeading) { topLeadingBar }
+            .clipped()
+            .preference(key: ShapePanelOpen.self, value: panelOpen)
+            .onChange(of: tool) { _, new in toolChanged(to: new) }
+            .onChange(of: jumpMode) {
+                cancelThrowAimDrag()
+                if jumpMode == .ride { makeRideLineEditable() }
+                if jumpMode != .aim { selectedThrowLink = nil }
+                if jumpMode != .move { selectedPocket = nil }
+                notice = nil
+            }
+            .onAppear {
+                if editsAnchoredLine { makeRideLineEditable() }
+            }
+            .onChange(of: blueprint.pieces) { clearSelection() }
+            .modifier(SelectionResetModifier(
+                handles: blueprint.handles.count,
+                berms: blueprint.berms.count,
+                rhythms: blueprint.rhythms.count,
+                supercross: blueprint.supercrossRhythms.count,
+                islands: blueprint.islands.count,
+                slopes: blueprint.slopes.count,
+                pads: blueprint.pads.count,
+                landmarks: scenery.landmarks.count,
+                onHandlesDrop: { selected = nil },
+                onBermsDrop: { selectedBerm = nil },
+                onRhythmsDrop: { focusedRhythm = nil },
+                onSupercrossDrop: { selectedSupercross = nil; selectedSupercrossMound = nil },
+                onIslandsDrop: { selectedIsland = nil },
+                onSlopesDrop: { selectedSlope = nil },
+                onPadsDrop: { selectedPad = nil },
+                onLandmarksDrop: { selectedLandmark = nil }
+            ))
+            .onChange(of: selectedLandmark) { _, picked in if picked != nil { tuningSky = false } }
+            .onChange(of: focusedRhythm) { _, index in
+                if let index, let pocket = selectedPocket, blueprint.rhythms.indices.contains(index),
+                   !blueprint.rhythms[index].pockets.indices.contains(pocket) {
+                    selectedPocket = nil
+                } else if index == nil { selectedPocket = nil }
+            }
+    }
+
+    private var mapCanvas: some View {
         GeometryReader { proxy in
             let view = mapView(size: proxy.size)
             let request = view.map { BermRequest(blueprint: blueprint, configuration: configuration,
@@ -315,56 +366,29 @@ struct RailShapeEditor: View {
                 }
             }
         }
-        .overlay(alignment: .topLeading) {
-            // Below the builder's tool chips, which sit over the map's top.
-            if tool == .scenery {
-                sceneryBar.padding(.leading, 10).padding(.top, 52)
-            } else if editingInside, let active = activeRide {
-                insideLineBar(active).padding(.leading, 10).padding(.top, 52)
-            } else if tool == .jumps {
-                VStack(alignment: .leading, spacing: 6) {
-                    jumpModeBar
-                    if !track.rhythmPockets.isEmpty || !track.rideCutouts.isEmpty {
-                        jumpSpeedBar
-                    }
-                    if jumpMode == .ride {
-                        rideLineBar
-                        if !track.rideCutouts.isEmpty { rideLandingBar }
-                    }
+    }
+
+    @ViewBuilder
+    private var topLeadingBar: some View {
+        // Below the builder's tool chips, which sit over the map's top.
+        if tool == .scenery {
+            sceneryBar.padding(.leading, 10).padding(.top, 52)
+        } else if tool == .supercross {
+            supercrossStampBar.padding(.leading, 10).padding(.top, 52)
+        } else if editingInside, let active = activeRide {
+            insideLineBar(active).padding(.leading, 10).padding(.top, 52)
+        } else if tool == .jumps {
+            VStack(alignment: .leading, spacing: 6) {
+                jumpModeBar
+                if !track.rhythmPockets.isEmpty || !track.rideCutouts.isEmpty {
+                    jumpSpeedBar
                 }
-                .padding(.leading, 10).padding(.top, 52)
+                if jumpMode == .ride {
+                    rideLineBar
+                    if !track.rideCutouts.isEmpty { rideLandingBar }
+                }
             }
-        }
-        .clipped()
-        .preference(key: ShapePanelOpen.self, value: panelOpen)
-        .onChange(of: tool) { _, new in toolChanged(to: new) }
-        .onChange(of: jumpMode) {
-            cancelThrowAimDrag()
-            if jumpMode == .ride { makeRideLineEditable() }
-            if jumpMode != .aim { selectedThrowLink = nil }
-            if jumpMode != .move { selectedPocket = nil }
-            notice = nil
-        }
-        .onAppear {
-            // Opened straight onto the ride line (launch args, a reopened builder).
-            if editsAnchoredLine { makeRideLineEditable() }
-        }
-        .onChange(of: blueprint.pieces) { clearSelection() }
-        // Selections are indices: one dropped (a remap, a removal) can
-        // leave them pointing at the wrong entry. An append shifts nothing.
-        .onChange(of: blueprint.handles.count) { old, new in if new < old { selected = nil } }
-        .onChange(of: blueprint.berms.count) { old, new in if new < old { selectedBerm = nil } }
-        .onChange(of: blueprint.rhythms.count) { old, new in if new < old { focusedRhythm = nil } }
-        .onChange(of: blueprint.islands.count) { old, new in if new < old { selectedIsland = nil } }
-        .onChange(of: blueprint.slopes.count) { old, new in if new < old { selectedSlope = nil } }
-        .onChange(of: blueprint.pads.count) { old, new in if new < old { selectedPad = nil } }
-        .onChange(of: scenery.landmarks.count) { old, new in if new < old { selectedLandmark = nil } }
-        .onChange(of: selectedLandmark) { _, picked in if picked != nil { tuningSky = false } }
-        .onChange(of: focusedRhythm) { _, index in
-            if let index, let pocket = selectedPocket, blueprint.rhythms.indices.contains(index),
-               !blueprint.rhythms[index].pockets.indices.contains(pocket) {
-                selectedPocket = nil
-            } else if index == nil { selectedPocket = nil }
+            .padding(.leading, 10).padding(.top, 52)
         }
     }
 
@@ -376,6 +400,8 @@ struct RailShapeEditor: View {
             if let index = selected, blueprint.handles.indices.contains(index) { handlePanel(index).padding(10) }
         case .inside:
             if let index = selectedInside, (blueprint.insideBerms ?? []).indices.contains(index) { insidePanel(index).padding(10) }
+        case .supercross:
+            if let index = selectedSupercross, blueprint.supercrossRhythms.indices.contains(index) { supercrossPanel(index).padding(10) }
         case .jumps:
             if let index = focusedRhythm, blueprint.rhythms.indices.contains(index) { rhythmPanel(index).padding(10) }
         case .berms:
@@ -407,6 +433,7 @@ struct RailShapeEditor: View {
     private var panelOpen: Bool {
         switch tool {
         case .rails: selected.map(blueprint.handles.indices.contains) ?? false
+        case .supercross: selectedSupercross.map(blueprint.supercrossRhythms.indices.contains) ?? false
         case .jumps: focusedRhythm.map(blueprint.rhythms.indices.contains) ?? false
         case .islands: selectedIsland.map(blueprint.islands.indices.contains) ?? false
         case .slopes: selectedSlope.map(blueprint.slopes.indices.contains) ?? false
@@ -541,6 +568,8 @@ struct RailShapeEditor: View {
         bermStart = nil
         insideStart = nil
         selected = nil
+        selectedSupercross = nil
+        selectedSupercrossMound = nil
         focusedRhythm = nil
         selectedPocket = nil
         rideFocus = nil
@@ -567,7 +596,7 @@ struct RailShapeEditor: View {
     }
 
     /// A panel of sliders over the map's corner.
-    private func panel<Content: View>(_ title: String, close: @escaping () -> Void, accent: Color, @ViewBuilder content: () -> Content) -> some View {
+    func panel<Content: View>(_ title: String, close: @escaping () -> Void, accent: Color, @ViewBuilder content: () -> Content) -> some View {
         let sliders = content()
         // Never taller than leaves the map usable: long panels scroll, and
         // the chevron folds any panel down to its title.
@@ -1129,7 +1158,7 @@ struct RailShapeEditor: View {
         }
     }
 
-    private func slider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, format: String, scale: Double = 1) -> some View {
+    func slider(_ label: String, value: Binding<Double>, in range: ClosedRange<Double>, format: String, scale: Double = 1) -> some View {
         HStack(spacing: 6) {
             Text(label)
                 .font(.text(10, .semibold))
@@ -1908,5 +1937,23 @@ struct SlopeDial: View {
             if angle > 180 { angle -= 360 }
             if angle <= -180 { angle += 360 }
         }
+    }
+}
+
+private struct SelectionResetModifier: ViewModifier {
+    let handles, berms, rhythms, supercross, islands, slopes, pads, landmarks: Int
+    let onHandlesDrop, onBermsDrop, onRhythmsDrop, onSupercrossDrop: () -> Void
+    let onIslandsDrop, onSlopesDrop, onPadsDrop, onLandmarksDrop: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: handles) { old, new in if new < old { onHandlesDrop() } }
+            .onChange(of: berms) { old, new in if new < old { onBermsDrop() } }
+            .onChange(of: rhythms) { old, new in if new < old { onRhythmsDrop() } }
+            .onChange(of: supercross) { old, new in if new < old { onSupercrossDrop() } }
+            .onChange(of: islands) { old, new in if new < old { onIslandsDrop() } }
+            .onChange(of: slopes) { old, new in if new < old { onSlopesDrop() } }
+            .onChange(of: pads) { old, new in if new < old { onPadsDrop() } }
+            .onChange(of: landmarks) { old, new in if new < old { onLandmarksDrop() } }
     }
 }

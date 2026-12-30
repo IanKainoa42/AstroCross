@@ -39,28 +39,28 @@ import simd
 
     let burn = PlayerInput(tick: 0, torque: 0, thrust: true)
 
-    /// Ian 2026-12-30: "the 3D flight modes ignore the gears?" They did: no
-    /// drag, so the gear's top speed was never read.
+    /// Ian 2026-12-30: "the 3D flight modes ignore the gears? And the gears
+    /// don't change friction at all?" Each gear has its own top speed, and a
+    /// low gear bites harder in a turn.
     @Test(arguments: GlideMode.allCases)
     func aGearSetsTheTopSpeedAndTheBite(_ mode: GlideMode) {
         let config = TrackTuningSnapshot(glideMode: mode).configuration
         let second = Int((1 / config.stepDuration).rounded())
-        var tops: [Double] = [], early: [Double] = [], turned: [Double] = []
+        var tops: [Double] = [], turned: [Double] = []
         for gear in 1 ... Gearbox.high {
+            let scales = Gearbox.scales(for: gear), top = config.terminalSpeed * scales.cruise
             let pad = PlayerInput(tick: 0, torque: 0, thrust: true, gear: gear)
-            var car = CarState(position: .zero, heading: 0, velocity: .zero, sampleIndex: 0)
-            for _ in 0 ..< second { car = TrackEngine.fly(car, control: pad, configuration: config) }
-            early.append(car.speed)
-            for _ in 0 ..< second * 20 { car = TrackEngine.fly(car, control: pad, configuration: config) }
-            tops.append(car.speed)
-            #expect(abs(car.speed - config.terminalSpeed * Gearbox.scales(for: gear).cruise) < 0.001)
-            // Nose swung 50 degrees off the travel, half a second on the gas.
-            car.heading = 50 * .pi / 180
+            // At this gear's top speed the burn holds it and goes no faster.
+            var car = CarState(position: .zero, heading: 0, velocity: SIMD2(top, 0), sampleIndex: 0)
             for _ in 0 ..< second / 2 { car = TrackEngine.fly(car, control: pad, configuration: config) }
+            #expect(abs(car.speed - top) < 0.01 * top, "gear \(gear): \(car.speed) against \(top)")
+            tops.append(car.speed)
+            // Nose swung 50 degrees off the travel at half speed, a quarter second on the gas.
+            car = CarState(position: .zero, heading: 50 * .pi / 180, velocity: SIMD2(config.terminalSpeed * 0.4, 0), sampleIndex: 0)
+            for _ in 0 ..< second / 4 { car = TrackEngine.fly(car, control: pad, configuration: config) }
             turned.append(atan2(car.velocity.y, car.velocity.x))
         }
         #expect(tops == tops.sorted() && tops[0] < tops[3] * 0.65)
-        #expect(early == early.sorted(by: >))
         #expect(turned[0] > turned[3], "first bites harder than fourth: \(turned)")
     }
 

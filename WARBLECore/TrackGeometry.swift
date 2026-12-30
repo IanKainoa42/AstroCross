@@ -179,6 +179,31 @@ public struct TrackGeometry: Equatable, Sendable {
         public var depth: Double
     }
     public let rideCutouts: [RideCutout]
+    /// One solved 3D Supercross mound crest along the lap.
+    public struct MoundCrest: Equatable, Sendable {
+        public var section: Int
+        public var mound: Int
+        public var sampleIndex: Int
+        public var arcLength: Double
+        public var height: Double
+        public var plateau: Double
+        public var startArc: Double
+        public var endArc: Double
+        public var lipArc: Double
+    }
+    /// Vertical Supercross mound height above the base road at each sample,
+    /// in ship radii. Zero off rhythm sections.
+    public let moundHeight: [Double]
+    /// Along-road slope of the Supercross mounds at each sample, in ship
+    /// radii per track unit (positive climbing takeoff, negative descending landing).
+    public let moundSlope: [Double]
+    /// True where a sample sits on a flat tabletop plateau.
+    public let moundPlateau: [Bool]
+    /// Index into `moundCrests` of the mound owning each sample (-1 off mounds).
+    public let moundOwner: [Int]
+    /// Every solved 3D Supercross mound crest on the track.
+    public let moundCrests: [MoundCrest]
+    public var hasSupercrossMounds: Bool { !moundCrests.isEmpty }
     let jumpZones: [[JumpZone]]
     /// The pieces this track was solved from. Kept so renderers read the
     /// warbles off the track they are drawing instead of looking the
@@ -985,6 +1010,19 @@ public struct TrackGeometry: Equatable, Sendable {
             running: running,
             laidLength: laid.length
         )
+        let laidMounds = Self.laySupercrossMounds(
+            blueprint.supercrossRhythms,
+            arc: laidArc,
+            samples: samples,
+            running: running,
+            laidLength: laid.length,
+            sampleAtLaid: sample(atLaid:)
+        )
+        moundHeight = laidMounds.height
+        moundSlope = laidMounds.slope
+        moundPlateau = laidMounds.plateau
+        moundOwner = laidMounds.owner
+        moundCrests = laidMounds.crests
         autoScenery = Scenery.generated(for: self)
         closeCutsAtIslands()
         if !blueprint.rhythms.isEmpty {

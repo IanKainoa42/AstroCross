@@ -976,7 +976,7 @@ final class TrackScene: SKScene {
             let ship = ships[index]
             let heading = CGFloat(car.heading)
             let groundPosition = point(car.position)
-            let lipH = car.bermAirborne?.height ?? 0
+            let lipH = (car.bermAirborne?.height ?? 0) + (car.jumpAir?.height ?? 0)
             // Project height along screen-up even when the world is quarter-turned.
             let rise = CGFloat(lipH) * pointsPerUnit
             let turn = worldLayer.zRotation
@@ -985,7 +985,7 @@ final class TrackScene: SKScene {
             // In 3D the road's height and the ship's are put back on there.
             let effectPosition = stage3D == nil ? drawPosition : groundPosition
             let seen = stage3D?.sees(car.position) ?? cameraNode.contains(ship.body)
-            if car.bermAirborne != nil {
+            if car.bermAirborne != nil || car.jumpAir != nil {
                 ship.bermLipPeak = max(ship.bermLipPeak, lipH)
             } else if ship.bermLipPeak > 0 {
                 bermLipTouchdown(at: groundPosition, world: car.position, peakHeight: ship.bermLipPeak, player: index == 0)

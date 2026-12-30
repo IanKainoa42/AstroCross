@@ -65,6 +65,8 @@ import Testing
         104: "34e7bf5df45a31cd",
         // 105: no packet changed shape; a 104 board flies a shifted gear differently.
         105: "34e7bf5df45a31cd",
+        // 106: shared courses may carry 3D Supercross vertical rhythm sections and snapshots pack vertical jump air.
+        106: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -100,6 +102,8 @@ import Testing
         104: "aff931b06674e1e5",
         // 105: no packet changed shape; a 104 board flies a shifted gear differently.
         105: "aff931b06674e1e5",
+        // 106: same snapshot stream constants as 104.
+        106: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -146,6 +150,8 @@ import Testing
         104: "c394f4297567159e",
         // 105: no packet changed shape; a 104 board flies a shifted gear differently.
         105: "c394f4297567159e",
+        // 106: 3D Supercross rhythm sections on blueprints and vertical jumpAir packed in snapshots.
+        106: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

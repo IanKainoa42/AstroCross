@@ -114,6 +114,10 @@ public struct CarState: Equatable, Sendable {
     public var grind = TrackGrind.State()
     /// Past the berm lip, ballistic return on the same face (2D shadow height).
     public var bermAirborne: BermAirborne?
+    /// Launched vertically off a 3D Supercross mound lip (height above base road).
+    public var jumpAir: JumpAirborne?
+    /// Brief local landing feedback tag (DOUBLE / TRIPLE / QUAD / CASED). Not on the wire.
+    public var jumpCallout: JumpCallout?
     /// Seconds left in which the speed a landing gave back is not soaked.
     /// On the wire in f[19], which a ship in the air uses for its climb.
     public var landingSeconds = 0.0
@@ -124,6 +128,16 @@ public struct CarState: Equatable, Sendable {
     /// Signed snow/carve edge built up under the hull (-1...1) while held
     /// across its direction of travel. Positive when nose is left of travel.
     public var carveEdge = 0.0
+    /// Active sequential gear (0 = direct drive, 1...4 = manual gears).
+    public var gear = 0
+    /// Engine over-rev heat (0...1): builds when burning past redline in
+    /// gears 1...3; cools rapidly once upshifted or off the gas.
+    public var engineHeat = 0.0
+    /// True after over-revving blows the engine: thrust stays cut and hull
+    /// takes escalating damage until the pilot shifts all the way down to 1st.
+    public var engineStalled = false
+    /// How long the engine has been stalled (drives escalating stall damage).
+    public var engineStallSeconds = 0.0
 
     public init(
         position: SIMD2<Double>,

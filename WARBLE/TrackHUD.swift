@@ -193,6 +193,42 @@ struct TrackHUD: View {
             tint: speedTint
         )
         .accessibilityIdentifier("hud-speed")
+        if car.gear > 0 {
+            let rpm = Gearbox.rpm(
+                speed: car.speed,
+                terminalSpeed: session.activeConfiguration.terminalSpeed * session.activeConfiguration.power(of: car),
+                gear: car.gear,
+                thrusting: car.thrusting
+            )
+            let redlining = car.gear < Gearbox.high && rpm >= Gearbox.redline
+            let gearTint: Color = car.engineStalled
+                ? Color(red: 1.0, green: 0.28, blue: 0.14)
+                : (car.engineHeat > 0.25 || redlining)
+                ? .orange
+                : .cyan
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(car.engineStalled ? "STALL" : "G\(car.gear)")
+                        .font(.display(22, weight: 700))
+                        .foregroundStyle(gearTint)
+                    if car.engineStalled {
+                        Text("→1")
+                            .font(.display(12, weight: 700))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.18))
+                        Capsule()
+                            .fill(gearTint)
+                            .frame(width: bar.size.width * CGFloat(min(1, max(0, car.engineStalled ? 1 : rpm))))
+                    }
+                }
+                .frame(width: 44, height: 4)
+            }
+            .accessibilityIdentifier("hud-gear")
+        }
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(String(format: "%.2f", car.lapClock))

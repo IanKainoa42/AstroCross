@@ -1,0 +1,265 @@
+import Foundation
+import simd
+
+extension TrackEngine {
+    /// Gravity for 3D Supercross vertical jumps, scaled by `raceTop^2` so
+    /// doubles, triples, and quads keep the same clear distances across Float,
+    /// Flow, Surge, and Classic flight modes. Holding gas in the air stretches
+    /// flight (float); letting off gas pulls the ship down faster onto the
+    /// nearer downside (scrub).
+    public static func supercrossGravity(_ configuration: TrackConfiguration, thrusting: Bool) -> Double {
+        let v = max(0.5, raceTop(configuration))
+        // Normalize around stock Jump Float (1.4) so the existing slider scales SX hang too.
+        let hangScale = 1.4 / max(0.5, configuration.airHang)
+        let base = 0.95 * v * v * hangScale
+        return thrusting ? base * 0.68 : base * 1.45
+    }
+
+    /// Minimum upward speed off a mound lip to break contact with the tarmac.
+    static func supercrossLaunchFloor(_ configuration: TrackConfiguration) -> Double {
+        0.18 * max(0.5, raceTop(configuration))
+    }
+
+    /// Steps 3D Supercross vertical mound physics for one ship. Pure and
+    /// stateless with respect to non-wired fields so host and predicting guest
+    /// produce bit-identical launches, arcs, and landings across reconciles.
+    static func stepSupercross(
+        _ car: inout CarState,
+        previous ship: CarState,
+        index: Int,
+        placement: TrackGeometry.Placement,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        phase: RacePhase,
+        events: inout [TrackEvent]
+    ) {
+        let dt = configuration.stepDuration
+        if var callout = car.jumpCallout {
+            callout.timer -= dt
+            car.jumpCallout = callout.timer > 0 ? callout : nil
+        }
+        guard track.hasSupercrossMounds, !car.wrecked else {
+            car.jumpAir = nil
+            return
+        }
+        // Berm quarter-pipe flights own the vertical axis while active.
+        if car.bermAirborne != nil {
+            car.jumpAir = nil
+            return
+        }
+
+        let r = configuration.shipRadius
+        let total = max(track.totalLength, 1e-6)
+        let currArc = placement.progress * total
+        let ground = track.moundSample(atArcLength: currArc)
+        let groundH = ground.height * r
+        let groundSlope = ground.slope * r
+
+        // Airborne: ballistic arc with gas-float / off-gas-scrub.
+        if var air = car.jumpAir {
+            let g = supercrossGravity(configuration, thrusting: car.thrusting)
+            air.height += (air.verticalSpeed - 0.5 * g * dt) * dt
+            air.verticalSpeed -= g * dt
+            air.peak = max(air.peak, air.height)
+
+            if air.height <= groundH && air.verticalSpeed <= 0 {
+                car.jumpAir = nil
+                resolveSupercrossLanding(
+                    &car,
+                    air: air,
+                    index: index,
+                    currArc: currArc,
+                    groundH: groundH,
+                    groundSlope: groundSlope,
+                    onPlateau: ground.onPlateau,
+                    owner: ground.owner,
+                    placement: placement,
+                    track: track,
+                    configuration: configuration,
+                    events: &events
+                )
+            } else {
+                car.jumpAir = air
+                car.railContact = false
+            }
+            return
+        }
+
+        // Grounded on or off mounds.
+        guard phase == .racing else { return }
+
+        let vAlong = simd_dot(car.velocity, placement.tangent)
+        guard vAlong > 0.08 else { return }
+
+        // Stateless lip detection: sample the mound profile a short window
+        // behind `currArc` so launch depends only on track + current position
+        // (zero hidden state, 100% guest prediction parity).
+        let back1 = track.moundSample(atArcLength: currArc - 0.03)
+        let back2 = track.moundSample(atArcLength: currArc - 0.07)
+        let back3 = track.moundSample(atArcLength: currArc - 0.11)
+        let peakSlopeBehind = max(back1.slope * r, max(back2.slope * r, back3.slope * r))
+        let maxHeightBehind = max(groundH, max(back1.height * r, back2.height * r))
+
+        // Liftoff: right as we crest a takeoff lip where the slope falls off
+        // sharply from the ramp just behind us.
+        let crested = peakSlopeBehind > 0.16 && groundSlope < peakSlopeBehind * 0.65 && maxHeightBehind > 0.35 * r
+        if crested {
+            let vz = vAlong * peakSlopeBehind
+            let floor = supercrossLaunchFloor(configuration)
+            if vz > floor {
+                let g = supercrossGravity(configuration, thrusting: car.thrusting)
+                let nextH = maxHeightBehind + vz * dt - 0.5 * g * dt * dt
+                if nextH > groundH + 1e-4 {
+                    let owner = back1.owner >= 0 ? back1.owner : (back2.owner >= 0 ? back2.owner : ground.owner)
+                    let crest = owner >= 0 && track.moundCrests.indices.contains(owner) ? track.moundCrests[owner] : nil
+                    car.jumpAir = JumpAirborne(
+                        height: nextH,
+                        verticalSpeed: vz - g * dt,
+                        peak: nextH,
+                        takeoffSection: crest?.section ?? -1,
+                        takeoffMound: crest?.mound ?? -1,
+                        takeoffArc: currArc
+                    )
+                    car.railContact = false
+                    return
+                }
+            }
+        }
+
+        // Subtle slope feel while rolling over mounds: light climb resistance
+        // going up, matching momentum carry rolling down.
+        if abs(groundSlope) > 0.08 {
+            let pull = -groundSlope * 0.45 * raceTop(configuration) * dt
+            let nextAlong = vAlong + pull
+            if nextAlong > 0.15 {
+                car.velocity += placement.tangent * pull
+            }
+        }
+    }
+
+    /// Scores a Supercross touchdown: clean downsides pump forward speed,
+    /// casing an up-face scrubs speed + rattles, tabletops settle softly.
+    /// Physics uses only wired state (`verticalSpeed`, position, velocity).
+    private static func resolveSupercrossLanding(
+        _ car: inout CarState,
+        air: JumpAirborne,
+        index: Int,
+        currArc: Double,
+        groundH: Double,
+        groundSlope: Double,
+        onPlateau: Bool,
+        owner: Int,
+        placement: TrackGeometry.Placement,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        events: inout [TrackEvent]
+    ) {
+        let r = configuration.shipRadius
+        let top = max(0.5, raceTop(configuration))
+        let drop = abs(air.verticalSpeed)
+        // Pure kinematic drop height from wired `verticalSpeed` (guest-parity safe).
+        let baseG = supercrossGravity(configuration, thrusting: true) / 0.68
+        let fallHeight = (drop * drop) / max(1e-6, 2 * baseG)
+        let landingCrest = owner >= 0 && track.moundCrests.indices.contains(owner) ? track.moundCrests[owner] : nil
+
+        // Cleared count is visual callout only (never changes physics).
+        let cleared: Int
+        if air.takeoffSection >= 0, let land = landingCrest, land.section == air.takeoffSection, land.mound >= air.takeoffMound {
+            cleared = land.mound - air.takeoffMound
+        } else {
+            cleared = countClearedCrests(from: air.takeoffArc, to: currArc, track: track)
+        }
+
+        // 1. Clean downside landing: pump downward energy into forward speed!
+        if groundSlope < -0.10 {
+            let match = min(1.0, abs(groundSlope) / 0.50)
+            let pump = min(0.24 * top, drop * 0.32 * match)
+            let along = max(0, simd_dot(car.velocity, placement.tangent))
+            let ceiling = max(car.speed, top * 1.22)
+            let gain = max(0, min(pump, ceiling - along))
+            if gain > 0 {
+                car.velocity += placement.tangent * gain
+            }
+            car.landingSeconds = max(car.landingSeconds, 0.48)
+            if cleared >= 4 {
+                car.jumpCallout = JumpCallout(kind: .monster)
+            } else if cleared == 3 {
+                car.jumpCallout = JumpCallout(kind: .quad)
+            } else if cleared == 2 {
+                car.jumpCallout = JumpCallout(kind: .triple)
+            } else if cleared == 1 {
+                car.jumpCallout = JumpCallout(kind: .double)
+            } else if let land = landingCrest, land.plateau > 0.1 {
+                car.jumpCallout = JumpCallout(kind: .tabletop)
+            } else if fallHeight > 1.2 * r {
+                car.jumpCallout = JumpCallout(kind: .clean)
+            }
+            return
+        }
+
+        // 2. Cased onto an up-face: scrub speed + rattle (no unfair instant Crash Out).
+        if groundSlope > 0.12 && fallHeight > 0.35 * r {
+            let steep = min(1.4, groundSlope / 0.45)
+            let severity = min(1.0, (drop / max(0.25, top * 0.65)) * steep)
+            car.velocity *= max(0.4, 1 - (0.15 + 0.22 * severity))
+            if severity > 0.45 {
+                car.stunSeconds = max(car.stunSeconds, 0.30 * severity)
+                if configuration.damagePerHit > 0 {
+                    car.damage = min(1, car.damage + 0.06 * severity)
+                }
+            }
+            car.jumpCallout = JumpCallout(kind: .cased, timer: 0.95)
+            events.append(.railStrike(
+                car: index,
+                position: car.position,
+                severity: 0.45 * severity,
+                angle: 0,
+                impactSpeed: drop
+            ))
+            return
+        }
+
+        // 3. Tabletop deck: forgiving flat cushion.
+        if onPlateau {
+            car.velocity *= 0.96
+            return
+        }
+
+        // 4. Flat ground landing (overshoot past a mound or small hop).
+        if fallHeight > 1.0 * r {
+            let impact = min(1.0, drop / max(0.25, top * 0.85))
+            car.velocity *= max(0.75, 1 - 0.12 * impact)
+            if cleared >= 3 {
+                car.jumpCallout = JumpCallout(kind: .quad)
+            } else if cleared == 2 {
+                car.jumpCallout = JumpCallout(kind: .triple)
+            } else if cleared == 1 {
+                car.jumpCallout = JumpCallout(kind: .double)
+            }
+            events.append(.railStrike(
+                car: index,
+                position: car.position,
+                severity: 0.25 * impact,
+                angle: 0,
+                impactSpeed: drop
+            ))
+        }
+    }
+
+    private static func countClearedCrests(from startArc: Double, to endArc: Double, track: TrackGeometry) -> Int {
+        let total = track.totalLength
+        guard total > 0 else { return 0 }
+        var span = endArc - startArc
+        if span < 0 { span += total }
+        guard span > 0.15, span < min(total * 0.5, 6.0) else { return 0 }
+        var count = 0
+        for crest in track.moundCrests {
+            var offset = crest.arcLength - startArc
+            if offset < 0 { offset += total }
+            if offset > 0.15 && offset < span - 0.05 {
+                count += 1
+            }
+        }
+        return count
+    }
+}

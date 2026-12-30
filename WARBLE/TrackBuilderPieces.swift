@@ -104,6 +104,15 @@ extension TrackBuilderView {
                                 .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 1.0))
                         }
 
+                        if let sx = blueprint.supercrossRhythms.first(where: { $0.at.piece == index }) {
+                            Text(sx.title.uppercased())
+                                .font(.figure(9, weight: 700))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(RailShapeEditor.supercrossAmber.opacity(0.28)))
+                                .foregroundStyle(RailShapeEditor.supercrossAmber)
+                        }
+
                         if let warble = piece.warble {
                             switch warble {
                             case let .teeth(side, _, _):

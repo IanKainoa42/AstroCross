@@ -1081,6 +1081,8 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         // offset error flips rut on one board and not the other before reconcile.
         let limit: Double = switch trackID {
         case "soggygram": 0.025
+        // Gate Pick's Supercross double: a late snapshot mid-air is a hair further off (0.022).
+        case "gatepick": 0.025
         case "berbymedo": 0.05
         default: 0.02
         }
