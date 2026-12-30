@@ -38,6 +38,38 @@ import Testing
         #expect(1.9 * r < TrackConfiguration().shipRadius * 2)
     }
 
+    /// Ian 2026-12-30: "right now it's too big and you can't squeeze ... I want
+    /// to intentionally touch and knock people off the edge."
+    @Test func shipsTouchWhereTheirHullsAreDrawn() {
+        let configuration = TrackTuningSnapshot.defaults.configuration, r = configuration.shipRadius
+        func touching(_ a: CarState, _ b: CarState) -> Bool {
+            let gap = TrackEngine.hullGap(a, b, configuration: configuration)
+            return simd_length(gap.delta) < gap.reach
+        }
+        let me = car(at: .zero, heading: 0)
+        #expect(!touching(me, car(at: SIMD2(0, 1.1 * r), heading: 0)), "abreast with a sliver of air must pass clean")
+        #expect(touching(me, car(at: SIMD2(0, 0.95 * r), heading: 0)))
+        #expect(touching(me, car(at: SIMD2(1.8 * r, 0), heading: 0)), "nose to tail")
+        // Bolts and rails keep their own reach.
+        #expect(configuration.hullWidth == 0.92)
+    }
+
+    @Test func aKnockOnTheTailsSideTurnsAShip() {
+        let configuration = TrackTuningSnapshot.defaults.configuration, r = configuration.shipRadius
+        func spin(at along: Double) -> Double {
+            var me = car(at: SIMD2(along * r, -0.9 * r), heading: .pi / 2), other = car(at: .zero, heading: 0)
+            me.velocity = SIMD2(0, 1.2)
+            let gap = TrackEngine.hullGap(me, other, configuration: configuration)
+            let normal = simd_normalize(gap.delta), relative = me.velocity - other.velocity
+            TrackEngine.shipContactPush(&me, &other, normal: normal, relativeVelocity: relative, closing: simd_dot(relative, normal),
+                                        armA: gap.armA, armB: gap.armB, configuration: configuration)
+            #expect(other.velocity.y > 0.3, "and it is shoved aside")
+            return other.spin
+        }
+        #expect(abs(spin(at: 0)) < 1e-6, "dead on the middle only pushes")
+        #expect(abs(spin(at: -0.4)) > 0.5, "the tail swings")
+    }
+
     @Test func nearestPointsOfCrossedPiecesMeet() {
         let (a, b) = TrackEngine.nearest(SIMD2(-1, 0), SIMD2(1, 0), SIMD2(0, -1), SIMD2(0, 1))
         #expect(simd_length(a - b) < 1e-12)

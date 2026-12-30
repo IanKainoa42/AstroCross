@@ -719,7 +719,7 @@ public struct TrackConfiguration: Equatable, Sendable {
     /// Edge bumpers off: a bare edge lets a ship go over, and it is out
     /// (`TrackEngine.edgeIsOpen`). Off in a bare configuration and online.
     public var openEdges = false
-    /// How strongly an open edge's rim resists (1 = stock, 0 = none).
+    /// How strongly an open edge's rim resists (1 = b220's strip, 0 = none).
     public var edgeRim = 0.0
     /// The hull's hitbox against other ships and bolts, in ship radii: how
     /// far it reaches fore and aft, and how thick it is. 1 and 1 is a circle.
@@ -728,6 +728,11 @@ public struct TrackConfiguration: Equatable, Sendable {
     public var unstickSeconds = 0.0
     public var hullLength = 1.0
     public var hullWidth = 1.0
+    /// The same for two ships touching: the average drawn hull, about half as
+    /// thick as `hullWidth` (Ian 2026-12-30: "close to form ... right now it's
+    /// too big and you can't squeeze"). Nil: `hullLength` and `hullWidth`.
+    public var bumpLength: Double?
+    public var bumpWidth: Double?
     /// Thrust pressure (Ian 2026-12-28: "a very, very tiny amount that you
     /// can store up"): the extra share of thrust a full charge gives. A
     /// charge takes `pressureFillSeconds` off the gas and lasts

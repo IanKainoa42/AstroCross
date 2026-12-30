@@ -61,6 +61,8 @@ import Testing
         102: "92fa696277c6da86",
         // 103: no packet changed shape; the built-in roads are Ian's originals again, and a 102 board would draw other roads under the same names.
         103: "34e7bf5df45a31cd",
+        // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
+        104: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -92,6 +94,8 @@ import Testing
         // 102: same snapshot stream constants as 101.
         102: "aff931b06674e1e5",
         103: "aff931b06674e1e5",
+        // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
+        104: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -134,6 +138,8 @@ import Testing
         102: "3eb5cc8682aecfe8",
         // 103: the original built-in roads (the fixture course is Lady Lamp, so 102 moved with its replacement and this is 101's again).
         103: "c394f4297567159e",
+        // 104: the tuning snapshot carries the host's edge friction (`edgeRim`).
+        104: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

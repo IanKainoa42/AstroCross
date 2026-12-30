@@ -212,6 +212,9 @@ import simd
         154: combinedBumpingOnMainFingerprint,
         // 155: Ian's own 33 built-in tracks are back (`Tracks/<id>.json` and `TrackCatalog.sourceBlueprints` as of sim 149).
         155: originalTracksFingerprint,
+        // 156: a bare edge resists at 35% of b220's strip, and Race Tuning has the slider (the host's online);
+        // hairpin walls and bridge decks are bare edges too; two ships touch at the average drawn hull and a knock on the tail's side turns it.
+        156: edgeFrictionFingerprint,
     ]
 
     #if DEBUG
@@ -348,6 +351,11 @@ import simd
     private static let bristlerWidthFingerprint = "99bcc5dabe8c7e9a"
     #else
     private static let bristlerWidthFingerprint = "6ba89bc4431284e1"
+    #endif
+    #if DEBUG
+    private static let edgeFrictionFingerprint = "4e3beea2dd74b4ae"
+    #else
+    private static let edgeFrictionFingerprint = "7615116a061666f2"
     #endif
     #if DEBUG
     private static let originalTracksFingerprint = "68cd8a5c51e3dde4"

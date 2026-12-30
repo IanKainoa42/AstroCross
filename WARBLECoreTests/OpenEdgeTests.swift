@@ -1,3 +1,4 @@
+import Foundation
 import simd
 import Testing
 @testable import WARBLECore
@@ -53,6 +54,40 @@ struct OpenEdgeTests {
         #expect(drift(0.25, rim: 0))
         #expect(!drift(0.25, rim: 1))
         #expect(drift(1.5, rim: 1))
+    }
+
+    @Test("Only berms, jumps and teeth hold a ship in: no other wall on any track")
+    func onlyBermsAndJumpsHold() {
+        var decks = 0
+        for track in TrackCatalog.all {
+            for i in track.samples.indices {
+                for side in RailSide.allCases {
+                    let held = track.berm(side, at: i) >= 0.1 || track.jumpZone(side, at: i) != .clear
+                        || (side == .left ? track.toothLeft : track.toothRight)[i] != 0
+                    #expect(TrackEngine.edgeIsOpen(side, at: i, track: track) == !held)
+                    if !held, track.height[i] > 0 { decks += 1 }
+                }
+            }
+        }
+        #expect(decks > 100, "bridges have bare edges to fall off")
+    }
+
+    @MainActor @Test("Edge friction is a slider: gentler stock, clamped, saved, and the host's online")
+    func edgeFrictionSlider() {
+        #expect(TrackConfiguration().edgeRim == 0)
+        #expect(TrackTuningSnapshot.defaults.configuration.edgeRim == 0.35)
+        var tuning = TrackTuningSnapshot.defaults
+        for (set, felt) in [(0.0, 0.0), (0.7, 0.7), (9, 1)] {
+            tuning.edgeRim = set
+            #expect(tuning.configuration.edgeRim == felt)
+            #expect(OnlineSeating.locked(tuning).edgeRim == set)
+        }
+        let suite = "edge-friction-\(UUID().uuidString)", defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = TrackTuningStore(defaults: defaults)
+        #expect(store.snapshot.edgeRim == nil)
+        store.edgeRim = 0.1
+        #expect(TrackTuningStore(defaults: defaults).snapshot.configuration.edgeRim == 0.1)
     }
 
     @Test("With the bumpers on, a bare edge holds a ship in")
