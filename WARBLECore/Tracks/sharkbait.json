@@ -1,0 +1,937 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 0
+      },
+      "side" : 1,
+      "slope" : 1.1,
+      "to" : {
+        "along" : 1.0,
+        "piece" : 1
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.0,
+        "piece" : 2
+      },
+      "side" : 0,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 4
+      },
+      "side" : 1,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 7
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 7
+      },
+      "side" : 1,
+      "slope" : 0.95,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 9
+      },
+      "side" : 1,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 13
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 13
+      },
+      "side" : 0,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 16
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 16
+      },
+      "side" : 0,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 18
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 18
+      },
+      "side" : 1,
+      "slope" : 1.55,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 20
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 20
+      },
+      "side" : 1,
+      "slope" : 1.55,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 22
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 22
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 1.0,
+        "piece" : 23
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.0,
+        "piece" : 24
+      },
+      "side" : 0,
+      "slope" : 1.4,
+      "to" : {
+        "along" : 1.0,
+        "piece" : 25
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.0,
+        "piece" : 26
+      },
+      "side" : 1,
+      "slope" : 1.4,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 0
+      }
+    }
+  ],
+  "blurb" : "Ian's Maze with teeth: every line is bitten into by the rails.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.9962783715260769,
+        "piece" : 7
+      },
+      "offset" : -0.185,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5454761471266487,
+        "piece" : 7
+      },
+      "offset" : 0.19,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.07575952068019955,
+        "piece" : 7
+      },
+      "offset" : -0.065,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.26137334887274977,
+        "piece" : 7
+      },
+      "offset" : 0.28,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.7249790491625319,
+        "piece" : 6
+      },
+      "offset" : 0.08,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.9735603022924539,
+        "piece" : 7
+      },
+      "offset" : 0.305,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.6417558634480017,
+        "piece" : 8
+      },
+      "offset" : 0.95,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.03922060968517893,
+        "piece" : 9
+      },
+      "offset" : -0.085,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.2696738545582214,
+        "piece" : 9
+      },
+      "offset" : 0.335,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.6373362993573861,
+        "piece" : 9
+      },
+      "offset" : 0.1,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.742454087249352,
+        "piece" : 7
+      },
+      "offset" : -0.25,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.45456325168540107,
+        "piece" : 7
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.9416227258407628,
+        "piece" : 8
+      },
+      "offset" : -0.225,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.9167597574047492,
+        "piece" : 9
+      },
+      "offset" : -0.335,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.850142811991728,
+        "piece" : 14
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.3797762492099289,
+        "piece" : 15
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.12049855026389232,
+        "piece" : 15
+      },
+      "offset" : 0.185,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.6853089505767788,
+        "piece" : 15
+      },
+      "offset" : 0.04,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 5.1488310090195674e-05,
+        "piece" : 2
+      },
+      "offset" : 0.09,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.5000309944832078,
+        "piece" : 25
+      },
+      "offset" : 0.19,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.09370645585413322,
+        "piece" : 25
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.4689009116988134,
+        "piece" : 23
+      },
+      "offset" : 0.41,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.027468172044540475,
+        "piece" : 24
+      },
+      "offset" : -0.15,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.4721814696524897,
+        "piece" : 24
+      },
+      "offset" : 0.21,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.47917122750253355,
+        "piece" : 26
+      },
+      "offset" : 0.025,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.604224236253118,
+        "piece" : 25
+      },
+      "offset" : 0.215,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.9275218059476243,
+        "piece" : 25
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.48491272536171115,
+        "piece" : 21
+      },
+      "offset" : -0.23,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.31685589746684556,
+        "piece" : 22
+      },
+      "offset" : 0.115,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.8789232313880333,
+        "piece" : 21
+      },
+      "offset" : -0.165,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.7038135760307861,
+        "piece" : 15
+      },
+      "offset" : 0.24,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.1591892356849423,
+        "piece" : 16
+      },
+      "offset" : 0.15,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.37517061578639366,
+        "piece" : 17
+      },
+      "offset" : 0.2,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.042298554353897226,
+        "piece" : 17
+      },
+      "offset" : -0.05,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.01500392986477131,
+        "piece" : 16
+      },
+      "offset" : 0,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.5834486951455401,
+        "piece" : 16
+      },
+      "offset" : 0.35,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.6043827337447565,
+        "piece" : 17
+      },
+      "offset" : 0.155,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.8078214919161717,
+        "piece" : 18
+      },
+      "offset" : -0.005,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.08392671931238135,
+        "piece" : 19
+      },
+      "offset" : 0.26,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.6924322433265979,
+        "piece" : 18
+      },
+      "offset" : 0.215,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.12430091786537105,
+        "piece" : 20
+      },
+      "offset" : 0.15,
+      "reach" : 1.02,
+      "side" : 1
+    },
+    {
+      "at" : {
+        "along" : 0.4103696356631953,
+        "piece" : 18
+      },
+      "offset" : 0.015,
+      "reach" : 1.02,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.6253311076158375,
+        "piece" : 19
+      },
+      "offset" : 0.21,
+      "reach" : 1.02,
+      "side" : 0
+    }
+  ],
+  "id" : "sharkbait",
+  "islands" : [
+    {
+      "across": 0,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 7
+      },
+      "length" : 0.51,
+      "width" : 0.14
+    }
+  ],
+  "name" : "Shark Bait",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.183,
+      "width" : 0.9
+    }
+  ],
+  "pieces" : [
+    {
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "endHalfWidth" : 0.48,
+      "halfWidth" : 1,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 1.615
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.46,
+      "halfWidth" : 0.68,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -130,
+          "radius" : 1.147
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -55,
+          "radius" : 0.765
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.5,
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 80,
+          "radius" : 0.722
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 0.977
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.42,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.655
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 1.445
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.65,
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.848
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.66,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 40,
+          "radius" : 0.977
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.62,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 50,
+          "radius" : 0.935
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.53,
+      "halfWidth" : 0.56,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 0.807
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.52,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.935
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.38,
+      "halfWidth" : 0.6,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -95,
+          "radius" : 0.977
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.48,
+      "halfWidth" : 0.46,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 0.935
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.58,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.87
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -65,
+          "radius" : 1.147
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.29,
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.125
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.48,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 0.85
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.46,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.68
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 105,
+          "radius" : 0.935
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.722
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.5,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 1.062
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.58,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -80,
+          "radius" : 1.02
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.38,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -50,
+          "radius" : 1.488
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 1,
+          "spacing" : 0.35
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.52,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 65,
+          "radius" : 1.062
+        }
+      }
+    },
+    {
+      "endHalfWidth" : 0.6,
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 75,
+          "radius" : 1.317
+        }
+      },
+      "warble" : {
+        "teeth" : {
+          "depth" : 0.06,
+          "side" : 0,
+          "spacing" : 0.35
+        }
+      }
+    }
+  ]
+}

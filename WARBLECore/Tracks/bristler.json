@@ -1,0 +1,330 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 0
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 2
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 2
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 4
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 6
+      },
+      "side" : 0,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 8
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 10
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 10
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 0
+      }
+    }
+  ],
+  "blurb" : "Tight and bristling: three rhythm sections packed into a small box.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.6439426307260535,
+        "piece" : 11
+      },
+      "offset" : 0.07,
+      "reach" : 0.801,
+      "side" : 1
+    }
+  ],
+  "id" : "bristler",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.7752617072217861,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.866950027932619,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.28582841389625147,
+        "piece" : 7
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.7144255035487443,
+        "piece" : 7
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.5999854761920278,
+        "piece" : 9
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.3999929377607512,
+        "piece" : 11
+      }
+    }
+  ],
+  "islands" : [
+    {
+      "across": 0,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 10
+      },
+      "length" : 0.534,
+      "width" : 0.14
+    }
+  ],
+  "name" : "Bristler",
+  "pads" : [
+    {
+      "across" : 0.45,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 4
+      },
+      "depth" : 0.75,
+      "length" : 0.516,
+      "width" : 0.9
+    }
+  ],
+  "pieces" : [
+    {
+      "halfWidth" : 0.26,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.45
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.56,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.246
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.4,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "halfWidth" : 0.6,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.113
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.74,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.29
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.52,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 0.979
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.023
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.54,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -70,
+          "radius" : 1.202
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.26,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "halfWidth" : 0.44,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 70,
+          "radius" : 1.202
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.26,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.269
+        }
+      },
+      "warble" : {
+        "alternating" : {
+          "depth" : 0.04,
+          "wavelength" : 0.9
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.45,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.157
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "depth" : 0.44,
+      "pockets" : [
+        {
+          "along" : 0.25,
+          "piece" : 0
+        },
+        {
+          "along" : 0.75,
+          "piece" : 0
+        }
+      ],
+      "startSide" : 0,
+      "width" : 2.85
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.59,
+      "pockets" : [
+        {
+          "along" : 0.16666666666666666,
+          "piece" : 2
+        },
+        {
+          "along" : 0.5,
+          "piece" : 2
+        },
+        {
+          "along" : 0.8333333333333334,
+          "piece" : 2
+        }
+      ],
+      "startSide" : 1,
+      "width" : 2.55
+    },
+    {
+      "bermed" : true,
+      "depth" : 0.34,
+      "pockets" : [
+        {
+          "along" : 0.25,
+          "piece" : 8
+        },
+        {
+          "along" : 0.75,
+          "piece" : 8
+        }
+      ],
+      "startSide" : 0,
+      "width" : 1.7
+    }
+  ]
+}

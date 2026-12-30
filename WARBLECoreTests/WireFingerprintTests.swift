@@ -210,6 +210,8 @@ import simd
         153: "79a18e4219f37e74",
         // 154: main's sim 153 plus #195: bully+grapple bumping, void fall keeps spin, guest link stops on match failure.
         154: combinedBumpingOnMainFingerprint,
+        // 155: Ian's own 33 built-in tracks are back (`Tracks/<id>.json` and `TrackCatalog.sourceBlueprints` as of sim 149).
+        155: originalTracksFingerprint,
     ]
 
     #if DEBUG
@@ -346,6 +348,11 @@ import simd
     private static let bristlerWidthFingerprint = "99bcc5dabe8c7e9a"
     #else
     private static let bristlerWidthFingerprint = "6ba89bc4431284e1"
+    #endif
+    #if DEBUG
+    private static let originalTracksFingerprint = "68cd8a5c51e3dde4"
+    #else
+    private static let originalTracksFingerprint = "c09ec6b132944efe"
     #endif
     #if DEBUG
     private static let combinedBumpingOnMainFingerprint = "c1f94275a895452f"
