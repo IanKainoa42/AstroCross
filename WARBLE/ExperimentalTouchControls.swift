@@ -30,7 +30,6 @@ struct ExperimentalTouchControls: View {
     @State private var leftSample = ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: [])
     @State private var rightSample = ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: [])
     @State private var log: [ExperimentalDebugLogEntry] = []
-    @State private var clock = CACurrentMediaTime()
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -56,26 +55,26 @@ struct ExperimentalTouchControls: View {
                 onFlickSampleRight: { rightSample = $0 }
             )
             if showDebug {
-                ExperimentalTouchDebugOverlay(
-                    left: leftSample,
-                    right: rightSample,
-                    torque: torque,
-                    thrust: thrustOn,
-                    gear: playerGear,
-                    log: log,
-                    now: clock
-                )
+                // Keep the 30 Hz expiry animation local to the debug HUD. The
+                // controls themselves should not be invalidated every frame
+                // while a race is running.
+                TimelineView(.periodic(from: .now, by: 1.0 / 30.0)) { context in
+                    ExperimentalTouchDebugOverlay(
+                        left: leftSample,
+                        right: rightSample,
+                        torque: torque,
+                        thrust: thrustOn,
+                        gear: playerGear,
+                        log: log,
+                        now: context.date.timeIntervalSinceReferenceDate
+                    )
+                }
             }
         }
         .onAppear {
             reloadLayout()
-            pruneLog()
         }
         .onChange(of: layoutData) { _, _ in reloadLayout() }
-        .onReceive(Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()) { _ in
-            clock = CACurrentMediaTime()
-            pruneLog()
-        }
     }
 
     @AppStorage("autoThrust") private var autoThrust = false
@@ -83,7 +82,10 @@ struct ExperimentalTouchControls: View {
     private var thrustOn: Bool { coasts ? !thrust : thrust }
 
     private func reloadLayout() {
-        layoutData = ExperimentalControlStorage.migratedLayoutData(existing: layoutData)
+        let migrated = ExperimentalControlStorage.migratedLayoutData(existing: layoutData)
+        if migrated != layoutData {
+            layoutData = migrated
+        }
         if let decoded = ExperimentalControlStorage.decodeLayout(from: layoutData) {
             layout = decoded
         } else {
@@ -116,13 +118,9 @@ struct ExperimentalTouchControls: View {
     }
 
     private func appendLog(_ text: String) {
-        let t = CACurrentMediaTime()
+        let t = Date.timeIntervalSinceReferenceDate
         log.append(ExperimentalDebugLogEntry(text: text, expiresAt: t + 3.5))
         if log.count > 12 { log.removeFirst(log.count - 12) }
-    }
-
-    private func pruneLog() {
-        let t = clock
         log.removeAll { $0.expiresAt <= t }
     }
 }

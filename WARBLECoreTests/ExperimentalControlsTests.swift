@@ -57,6 +57,25 @@ final class ExperimentalControlsTests: XCTestCase {
         XCTAssertEqual(second.first?.action, .fire)
     }
 
+    func testDoubleTapHistoryCanCrossTouchRecognizerInstances() {
+        var first = ExperimentalFlickRecognizer()
+        first.began(x: 40, y: 40, time: 0, doubleTapWindow: 0.32)
+        first.ended(time: 0.1)
+
+        var second = ExperimentalFlickRecognizer()
+        var bindings = ExperimentalZoneBindings()
+        bindings[.doubleTap] = .special
+        second.began(
+            x: 40,
+            y: 40,
+            time: 0.2,
+            doubleTapWindow: 0.32,
+            previousTapEndedAt: 0.1
+        )
+
+        XCTAssertEqual(second.poll(bindings: bindings, tuning: .defaults, verticalOnly: false, time: 0.2).first?.action, .special)
+    }
+
     func testFullCircleBeforeQuarter() {
         var rec = ExperimentalFlickRecognizer()
         var bindings = ExperimentalZoneBindings()

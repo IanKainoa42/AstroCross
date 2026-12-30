@@ -50,6 +50,9 @@ final class SteeringCaptureView: UIView {
         activeTouchID = ObjectIdentifier(touch)
         lastTorque = 0
         beginFlick(touch)
+        // A double tap has no movement phase. Poll immediately after the
+        // second touch begins so tap-only bindings (including gear down) fire.
+        pollFlicks()
         updateTorque(for: touch)
     }
 
@@ -65,7 +68,7 @@ final class SteeringCaptureView: UIView {
         super.touchesEnded(touches, with: event)
         guard let activeID = activeTouchID,
               touches.contains(where: { ObjectIdentifier($0) == activeID }) else { return }
-        endFlick()
+        endFlick(touches.first(where: { ObjectIdentifier($0) == activeID }))
         releaseTouch()
     }
 
@@ -97,15 +100,20 @@ final class SteeringCaptureView: UIView {
         pollFlicks()
     }
 
-    private func endFlick() {
+    private func endFlick(_ touch: UITouch?) {
         guard flickBindings != nil else { return }
+        if let touch {
+            let p = touch.location(in: self)
+            flickRecognizer.moved(x: Double(p.x), y: Double(p.y), time: CACurrentMediaTime())
+            pollFlicks()
+        }
         flickRecognizer.ended(time: CACurrentMediaTime())
         pollFlicks()
         onFlickSample?(flickRecognizer.sample())
     }
 
     private func pollFlicks() {
-        guard let bindings = flickBindings, let onFlickPulse else { return }
+        guard let bindings = flickBindings else { return }
         let time = CACurrentMediaTime()
         let pulses = flickRecognizer.poll(
             bindings: bindings,
@@ -113,7 +121,9 @@ final class SteeringCaptureView: UIView {
             verticalOnly: true,
             time: time
         )
-        for pulse in pulses { onFlickPulse(pulse) }
+        if let onFlickPulse {
+            for pulse in pulses { onFlickPulse(pulse) }
+        }
         onFlickSample?(flickRecognizer.sample())
     }
 
@@ -140,6 +150,7 @@ final class SteeringCaptureView: UIView {
         guard window == nil else { return }
         flickRecognizer.cancel()
         releaseTouch()
+        onFlickSample?(ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: []))
     }
 }
 
@@ -180,6 +191,8 @@ final class PressCaptureView: UIView {
 
     private var pressTracker = ControlPressTracker<ObjectIdentifier>()
     private var flickRecognizers: [ObjectIdentifier: ExperimentalFlickRecognizer] = [:]
+    private var touchOrder: [ObjectIdentifier] = []
+    private var lastTapEndedAt: Double?
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         super.touchesBegan(touches, with: event)
@@ -187,10 +200,17 @@ final class PressCaptureView: UIView {
         for touch in touches {
             let id = ObjectIdentifier(touch)
             pressTracker.began(id)
+            if !touchOrder.contains(id) { touchOrder.append(id) }
             guard flickBindings != nil else { continue }
             var rec = ExperimentalFlickRecognizer()
             let p = touch.location(in: self)
-            rec.began(x: Double(p.x), y: Double(p.y), time: t, doubleTapWindow: flickTuning.doubleTapWindowSeconds)
+            rec.began(
+                x: Double(p.x),
+                y: Double(p.y),
+                time: t,
+                doubleTapWindow: flickTuning.doubleTapWindowSeconds,
+                previousTapEndedAt: lastTapEndedAt
+            )
             flickRecognizers[id] = rec
         }
         pressChanged?(pressTracker.isPressed)
@@ -216,8 +236,17 @@ final class PressCaptureView: UIView {
         for touch in touches {
             let id = ObjectIdentifier(touch)
             pressTracker.ended(id)
-            flickRecognizers[id]?.ended(time: t)
+            lastTapEndedAt = t
+            if var rec = flickRecognizers[id] {
+                let p = touch.location(in: self)
+                rec.moved(x: Double(p.x), y: Double(p.y), time: t)
+                if let bindings = flickBindings {
+                    emit(rec.poll(bindings: bindings, tuning: flickTuning, verticalOnly: false, time: t))
+                }
+                rec.ended(time: t)
+            }
             flickRecognizers.removeValue(forKey: id)
+            touchOrder.removeAll { $0 == id }
         }
         pressChanged?(pressTracker.isPressed)
         pumpFlicks(time: t)
@@ -230,26 +259,31 @@ final class PressCaptureView: UIView {
             pressTracker.cancelled(id)
             flickRecognizers[id]?.cancel()
             flickRecognizers.removeValue(forKey: id)
+            touchOrder.removeAll { $0 == id }
         }
         pressChanged?(pressTracker.isPressed)
         pumpFlicks(time: CACurrentMediaTime())
     }
 
     private func pumpFlicks(time: Double) {
-        guard let bindings = flickBindings, let onFlickPulse else {
+        guard let bindings = flickBindings else {
             onFlickSample?(ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: []))
             return
         }
         for id in flickRecognizers.keys {
             guard var rec = flickRecognizers[id] else { continue }
-            let pulses = rec.poll(bindings: bindings, tuning: flickTuning, verticalOnly: false, time: time)
-            for pulse in pulses { onFlickPulse(pulse) }
+            emit(rec.poll(bindings: bindings, tuning: flickTuning, verticalOnly: false, time: time))
             flickRecognizers[id] = rec
         }
-        let sample = flickRecognizers.values.map { $0.sample() }.first { $0.active }
-            ?? flickRecognizers.values.map { $0.sample() }.last
+        let sample = touchOrder.lazy.compactMap { self.flickRecognizers[$0]?.sample() }.first { $0.active }
+            ?? touchOrder.lazy.compactMap { self.flickRecognizers[$0]?.sample() }.first
             ?? ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: [])
         onFlickSample?(sample)
+    }
+
+    private func emit(_ pulses: [ExperimentalFlickPulse]) {
+        guard let onFlickPulse else { return }
+        for pulse in pulses { onFlickPulse(pulse) }
     }
 
     override func didMoveToWindow() {
@@ -257,6 +291,9 @@ final class PressCaptureView: UIView {
         guard window == nil else { return }
         pressTracker.cancelAll()
         flickRecognizers.removeAll()
+        touchOrder.removeAll()
+        lastTapEndedAt = nil
         pressChanged?(false)
+        onFlickSample?(ExperimentalFlickPadSample(active: false, fingerX: 0, fingerY: 0, anchorX: 0, anchorY: 0, trail: []))
     }
 }

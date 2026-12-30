@@ -258,8 +258,15 @@ public struct ExperimentalFlickRecognizer: Sendable {
 
     public init() {}
 
-    public mutating func began(x: Double, y: Double, time: Double, doubleTapWindow: Double) {
-        if let last = lastTapEndedAt, time - last <= doubleTapWindow {
+    public mutating func began(
+        x: Double,
+        y: Double,
+        time: Double,
+        doubleTapWindow: Double,
+        previousTapEndedAt: Double? = nil
+    ) {
+        let previousTap = previousTapEndedAt ?? lastTapEndedAt
+        if let last = previousTap, time - last <= doubleTapWindow {
             doubleTapPending = true
         } else {
             doubleTapPending = false
@@ -349,10 +356,12 @@ public struct ExperimentalFlickRecognizer: Sendable {
     ) -> [ExperimentalFlickPulse] {
         var pulses: [ExperimentalFlickPulse] = []
 
-        if doubleTapPending, let action = bindings[.doubleTap] {
+        if doubleTapPending {
             doubleTapPending = false
-            pulses.append(ExperimentalFlickPulse(action: action, slot: .doubleTap, label: "Double tap → \(action.rawValue)"))
-            return pulses
+            if let action = bindings[.doubleTap] {
+                pulses.append(ExperimentalFlickPulse(action: action, slot: .doubleTap, label: "Double tap → \(action.rawValue)"))
+                return pulses
+            }
         }
 
         guard active else { return pulses }
@@ -362,20 +371,18 @@ public struct ExperimentalFlickRecognizer: Sendable {
             flickArmed = true
         }
         if flickArmed, speed >= tuning.flickSpeedPointsPerSecond {
-                let vx = lastVX
-                let vy = lastVY
-                let card = ExperimentalCardinal.from(dx: vx, dy: vy, dead: 0.25)
-                if verticalOnly {
-                    guard card == .up || card == .down else { return pulses }
-                    guard abs(vy) >= abs(vx) * tuning.verticalFlickDominance else { return pulses }
-                } else {
-                    guard card == .left || card == .right || card == .up || card == .down else { return pulses }
-                }
-                if let slot = card.flickSlot, let action = bindings[slot] {
-                    pulses.append(ExperimentalFlickPulse(action: action, slot: slot, label: "\(slot.displayName) → \(action.rawValue)"))
-                    flickArmed = false
-                    sequenceArmed = true
-                }
+            let vx = lastVX
+            let vy = lastVY
+            let card = ExperimentalCardinal.from(dx: vx, dy: vy, dead: 0.25)
+            let isCardinal = card == .left || card == .right || card == .up || card == .down
+            let isVertical = card == .up || card == .down
+            let canFlick = isCardinal
+                && (!verticalOnly || (isVertical && abs(vy) >= abs(vx) * tuning.verticalFlickDominance))
+            if canFlick, let slot = card.flickSlot, let action = bindings[slot] {
+                pulses.append(ExperimentalFlickPulse(action: action, slot: slot, label: "\(slot.displayName) → \(action.rawValue)"))
+                flickArmed = false
+                sequenceArmed = true
+            }
         }
 
         if time >= circleCooldownUntil, let circle = detectCircle(bindings: bindings, tuning: tuning) {
@@ -396,6 +403,7 @@ public struct ExperimentalFlickRecognizer: Sendable {
 
     private func detectSequence(bindings: ExperimentalZoneBindings) -> ExperimentalFlickPulse? {
         guard let action = bindings[.sequenceDownUp] else { return nil }
+        guard angleCardinals.count >= 2 else { return nil }
         for i in 0 ..< angleCardinals.count - 1 where angleCardinals[i] == .down && angleCardinals[i + 1] == .up {
             return ExperimentalFlickPulse(action: action, slot: .sequenceDownUp, label: "Down↑ → \(action.rawValue)")
         }
