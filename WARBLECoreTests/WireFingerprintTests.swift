@@ -217,6 +217,8 @@ import simd
         156: edgeFrictionFingerprint,
         // 157: 3D Supercross vertical rhythm sections (doubles, triples, quads, tabletops, whoops) and jumps on Soggy Gram, Whoop Yard, and Gate Pick.
         157: supercrossRhythmsFingerprint,
+        // 158: Gate Pick's double moves to the start straight; no mound where the grid forms up.
+        158: gatePickJumpsFingerprint,
     ]
 
     #if DEBUG
@@ -368,6 +370,11 @@ import simd
     private static let combinedBumpingOnMainFingerprint = "c1f94275a895452f"
     #else
     private static let combinedBumpingOnMainFingerprint = "88aeabb60163a149"
+    #endif
+    #if DEBUG
+    private static let gatePickJumpsFingerprint = "6a72071b88cd5f3b"
+    #else
+    private static let gatePickJumpsFingerprint = "49b576eff25daf7b"
     #endif
     #if DEBUG
     private static let supercrossRhythmsFingerprint = "1c2439766e816c28"
