@@ -138,7 +138,9 @@ import simd
         #expect(cased.jumpAir == nil)
         #expect(clean.speed > startSpeed, "clean downside landing should pump forward speed")
         #expect(clean.jumpCallout?.kind == .double)
-        #expect(cased.speed < startSpeed * 0.88, "casing an up-face should scrub forward speed")
+        #expect(cased.speed < startSpeed, "coming up short costs a little speed")
+        #expect(cased.speed > startSpeed * 0.85, "and only a little: a jump goes with the slide")
+        #expect(cased.stunSeconds == 0, "no stun")
         #expect(cased.jumpCallout?.kind == .cased)
     }
 
@@ -274,45 +276,35 @@ import simd
         #expect(inFourth.speed > config.terminalSpeed * 0.98, "4th gear off gas should coast freely")
     }
 
-    @Test("Over-revving stalls the engine, deals escalating hull damage while stalled, and requires shifting down to 1st to recover")
-    func overrevStallsEscalatesDamageAndRecoversInFirst() {
+    @Test("A gear held at its limit holds its top speed: no stall, no damage")
+    func aPinnedGearNeverStalls() {
         var tuning = TrackTuningSnapshot.defaults
         tuning.glideMode = .surge
         tuning.hullDamage = true
         let config = tuning.configuration
-
-        // Pin 2nd gear at its speed cap until it overheats and stalls.
-        var car = CarState(position: .zero, heading: 0, velocity: SIMD2(config.terminalSpeed * 0.80, 0), sampleIndex: 0)
-        var tick: UInt64 = 0
-        while !car.engineStalled && tick < 480 {
+        var car = CarState(position: .zero, heading: 0, velocity: SIMD2(config.terminalSpeed * 0.6, 0), sampleIndex: 0)
+        for tick: UInt64 in 0 ..< 720 {
             car = TrackEngine.fly(car, control: PlayerInput(tick: tick, torque: 0, thrust: true, gear: 2), configuration: config)
-            tick += 1
         }
-        #expect(car.engineStalled, "staying pinned at redline in 2nd should stall the engine")
-        let damageAtStall = car.damage
-        #expect(damageAtStall > 0, "blowing the engine should deal hull damage")
+        #expect(!car.engineStalled)
+        #expect(car.thrusting)
+        #expect(car.damage == 0)
+        #expect(car.speed > config.terminalSpeed * 0.65 && car.speed < config.terminalSpeed * 0.8)
+    }
 
-        // Staying in 2nd gear keeps the engine stalled and accelerates hull damage.
-        for _ in 0 ..< 120 {
-            car = TrackEngine.fly(car, control: PlayerInput(tick: tick, torque: 0, thrust: true, gear: 2), configuration: config)
-            tick += 1
+    @Test("First gear leaves the line far ahead of fourth, and fourth ends up faster")
+    func eachGearIsATool() {
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.glideMode = .surge
+        let config = tuning.configuration
+        func run(_ gear: Int, ticks: Int) -> CarState {
+            var car = CarState(position: .zero, heading: 0, velocity: .zero, sampleIndex: 0)
+            for tick in 0 ..< ticks {
+                car = TrackEngine.fly(car, control: PlayerInput(tick: UInt64(tick), torque: 0, thrust: true, gear: gear), configuration: config)
+            }
+            return car
         }
-        #expect(car.engineStalled, "engine must stay stalled until shifted all the way down to 1st")
-        #expect(!car.thrusting, "stalled engine cannot burn")
-        let damageAfter1s = car.damage - damageAtStall
-        #expect(damageAfter1s > 0.04, "staying stalled should continue damaging hull")
-
-        let beforeSecond2 = car.damage
-        for _ in 0 ..< 120 {
-            car = TrackEngine.fly(car, control: PlayerInput(tick: tick, torque: 0, thrust: true, gear: 2), configuration: config)
-            tick += 1
-        }
-        let damageDuring2ndSec = car.damage - beforeSecond2
-        #expect(damageDuring2ndSec > damageAfter1s, "stall damage should escalate the longer you stay stalled")
-
-        // Shifting all the way down to 1st gear clears the stall and restores thrust.
-        car = TrackEngine.fly(car, control: PlayerInput(tick: tick, torque: 0, thrust: true, gear: 1), configuration: config)
-        #expect(!car.engineStalled, "shifting down to 1st after the stall beat should relight the engine")
-        #expect(car.thrusting, "thrust should return immediately once relit in 1st")
+        #expect(run(1, ticks: 40).position.x > run(4, ticks: 40).position.x * 2.5)
+        #expect(run(4, ticks: 1800).speed > run(1, ticks: 1800).speed * 2)
     }
 }

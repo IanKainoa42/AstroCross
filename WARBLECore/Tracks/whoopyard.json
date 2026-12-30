@@ -237,73 +237,49 @@
   "supercross": [
     {
       "at": {
-        "along": 0.3,
+        "along": 0.28,
         "piece": 0
       },
       "mounds": [
         {
           "gap": 0,
-          "height": 2.35,
-          "landing": 1.0,
-          "length": 0.76,
+          "height": 1.4,
+          "landing": 0.55,
+          "length": 0.8,
           "plateau": 0,
-          "takeoff": 1.1
+          "takeoff": 0.55
         },
         {
-          "gap": 0.9,
-          "height": 2.0,
-          "landing": 1.0,
-          "length": 0.72,
+          "gap": 1.1,
+          "height": 1.4,
+          "landing": 0.55,
+          "length": 0.8,
           "plateau": 0,
-          "takeoff": 1.0
-        },
-        {
-          "gap": 0.9,
-          "height": 2.35,
-          "landing": 0.9,
-          "length": 0.78,
-          "plateau": 0,
-          "takeoff": 0.95
+          "takeoff": 0.55
         }
       ]
     },
     {
       "at": {
-        "along": 0.15,
+        "along": 0.41,
         "piece": 7
       },
       "mounds": [
         {
           "gap": 0,
-          "height": 2.5,
-          "landing": 1.0,
-          "length": 0.76,
-          "plateau": 0,
-          "takeoff": 1.2
-        },
-        {
-          "gap": 0.88,
-          "height": 2.05,
-          "landing": 1.0,
-          "length": 0.72,
-          "plateau": 0,
-          "takeoff": 1.05
-        },
-        {
-          "gap": 0.88,
-          "height": 2.05,
-          "landing": 1.0,
-          "length": 0.72,
-          "plateau": 0,
-          "takeoff": 1.05
-        },
-        {
-          "gap": 0.88,
-          "height": 2.45,
-          "landing": 0.88,
+          "height": 1.4,
+          "landing": 0.55,
           "length": 0.8,
           "plateau": 0,
-          "takeoff": 0.95
+          "takeoff": 0.55
+        },
+        {
+          "gap": 1.1,
+          "height": 1.4,
+          "landing": 0.55,
+          "length": 0.8,
+          "plateau": 0,
+          "takeoff": 0.55
         }
       ]
     }

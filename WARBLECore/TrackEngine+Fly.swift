@@ -248,7 +248,7 @@ extension TrackEngine {
                     thrusting: burning
                 )
                 // Gears 1...3 overheat when held pinned at redline; 4th is top gear.
-                if gearNumber < Gearbox.high, burning, rpm >= Gearbox.redline {
+                if Gearbox.stalls, gearNumber < Gearbox.high, burning, rpm >= Gearbox.redline {
                     let push = 1.0 + max(0, (rpm - Gearbox.redline) * 2.5)
                     car.engineHeat = min(1, car.engineHeat + (dt / Gearbox.overrevSeconds) * push)
                     if car.engineHeat >= 1 {

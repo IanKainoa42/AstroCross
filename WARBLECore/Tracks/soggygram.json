@@ -336,25 +336,25 @@
   "supercross": [
     {
       "at": {
-        "along": 0.25,
+        "along": 0.27,
         "piece": 4
       },
       "mounds": [
         {
           "gap": 0,
-          "height": 2.2,
-          "landing": 1.0,
-          "length": 0.76,
+          "height": 1.8,
+          "landing": 0.55,
+          "length": 1.1,
           "plateau": 0,
-          "takeoff": 1.0
+          "takeoff": 0.55
         },
         {
-          "gap": 0.9,
-          "height": 2.2,
-          "landing": 0.95,
-          "length": 0.76,
+          "gap": 1.5,
+          "height": 1.8,
+          "landing": 0.55,
+          "length": 1.1,
           "plateau": 0,
-          "takeoff": 0.95
+          "takeoff": 0.55
         }
       ]
     }
