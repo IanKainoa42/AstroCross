@@ -75,7 +75,7 @@ final class Race3DStage {
     private var ships: [Ship] = []
     let effects = Race3DEffects()
     private let glass = Race3DGlass()
-    private let nearMiss = Race3DTag(), riding = Race3DTag()
+    private let nearMiss = Race3DTag(), riding = Race3DTag(), jumpTag = Race3DTag()
     private var ghostClock = 0.0
     private var lastFrame: CFTimeInterval?
     /// What the glass shows, for the 2D scene's spectator drags and culling:
@@ -127,6 +127,7 @@ final class Race3DStage {
         scene.rootNode.addChildNode(effects.node)
         scene.rootNode.addChildNode(nearMiss.node)
         scene.rootNode.addChildNode(riding.node)
+        scene.rootNode.addChildNode(jumpTag.node)
 
         let camera = SCNCamera()
         camera.fieldOfView = Self.fieldOfView
@@ -226,24 +227,36 @@ final class Race3DStage {
             let i = min(max(0, car.sampleIndex), count - 1)
             let routePlacement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
             let route = track.routeSample(atArcLength: routePlacement.progress * track.totalLength, forkBranch: car.forkBranch)
-            let air = car.bermAirborne?.height ?? 0
             // Read between the two samples it is flying past: off the nearest
             // one alone, a ship climbs a tall road in steps.
             let (next, share) = Self.between(car.position, near: i, on: track)
+            let moundH = track.hasSupercrossMounds
+                ? (track.moundHeight[i] * (1 - share) + track.moundHeight[next] * share) * configuration.shipRadius
+                : 0
+            let sxAir = max(0, (car.jumpAir?.height ?? 0) - moundH)
+            let air = (car.bermAirborne?.height ?? 0) + sxAir
             let routeOffset = min(surface.left[i], max(-surface.right[i], simd_dot(car.position - route.point, route.normal)))
             let here = routeOffset, there = Self.offset(of: car, at: next, on: surface)
             let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
             let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
             // Off the lip the hull runs on along the face, up and back down.
-            // On a rail it lies flat, leaning the way it is about to fall.
+            // On a Supercross jump it pitches nose-up on launch and dives
+            // nose-down onto the landing slope. On a rail it lies flat.
             var want = lean
             let abreast = SIMD3(route.normal, 0)
             if let side = car.bermAirborne?.side {
                 want = SIMD3(0, 0, cos(Race3DSurface.airLean)) - abreast * (side.sign * sin(Race3DSurface.airLean))
+            } else if let sx = car.jumpAir {
+                let speed = max(0.35, car.speed)
+                let pitch = max(-0.55, min(0.60, atan2(sx.verticalSpeed, speed)))
+                let travel = car.speed > 0.1
+                    ? SIMD3(car.velocity.x / car.speed, car.velocity.y / car.speed, 0)
+                    : SIMD3(cos(car.heading), sin(car.heading), 0)
+                want = simd_normalize(SIMD3(0, 0, cos(pitch)) + travel * sin(pitch))
             } else if car.grind.active {
                 want = simd_normalize(SIMD3(0, 0, 1) + abreast * tan(0.7 * car.grind.tilt))
             }
-            ship.up += (want - ship.up) * (1 - exp(-dt * (car.bermAirborne != nil || car.grind.active ? 14 : 40)))
+            ship.up += (want - ship.up) * (1 - exp(-dt * (car.bermAirborne != nil || car.jumpAir != nil || car.grind.active ? 14 : 40)))
             let up = simd_length_squared(ship.up) > 1e-6 ? simd_normalize(ship.up) : lean
             let nose = SIMD3(cos(car.heading), sin(car.heading), 0)
             let forward = simd_normalize(nose - up * simd_dot(nose, up))
@@ -294,16 +307,50 @@ final class Race3DStage {
             let voidScale = car.adrift != nil ? Float(VoidFall.scale(voidSeconds: car.voidSeconds)) : 1
             ship.node.scale = SCNVector3(voidScale, voidScale, voidScale)
             ship.node.opacity = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 6)) * CGFloat(voidScale) : car.wrecked ? 0.35 : 1
-            // The jet: longer and wider through a counter-burn, an ember while
-            // one is wound up, and flickering as much as the hull's own does.
+            // The jet visually doubles as the RPM tachometer: calm compact burn
+            // at low RPM, long fast-pulsing jet through the powerband, and rapid
+            // blazing orange-red limiter chatter at redline. Stalled cuts it out.
             let bursting = car.counterTurnBoostSeconds > 0, charged = car.counterBurnHeld && !car.thrusting && !bursting
-            ship.flame.isHidden = !(car.thrusting || bursting || charged) || car.wrecked
+            let stalled = car.engineStalled
+            ship.flame.isHidden = stalled || !(car.thrusting || bursting || charged) || car.wrecked
             if !ship.flame.isHidden {
                 let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
-                let long = charged ? 0.35 : 1 + 1.2 * flare, wide = Float(1 + 0.35 * flare), flicker = ship.hull.look.flicker
-                for jet in ship.flame.childNodes {
-                    let jump = car.thrusting ? Double.random(in: (1 - 2.5 * flicker) ... (1 + 2 * flicker)) : 1
-                    jet.simdScale = SIMD3(wide, Float(long * max(0.2, jump)), wide)
+                let rpm = Gearbox.rpm(
+                    speed: car.speed,
+                    terminalSpeed: configuration.terminalSpeed * configuration.power(of: car),
+                    gear: car.gear,
+                    thrusting: car.thrusting
+                )
+                let rpmScale = car.gear > 0 ? (0.45 + 1.15 * min(1.08, rpm)) : 1.0
+                let atRedline = car.gear > 0 && car.gear < Gearbox.high && car.thrusting && rpm >= Gearbox.redline
+                let heat = max(car.engineHeat, atRedline ? 0.45 : 0)
+                let long = charged ? 0.35 : rpmScale + 1.2 * flare
+                let wide = Float((car.gear > 0 ? 0.85 + 0.35 * min(1.1, rpm) : 1.0) + 0.35 * flare)
+                let pulseFreq = car.gear > 0 ? (18.0 + 135.0 * min(1.15, rpm)) : 40.0
+                let flicker = ship.hull.look.flicker
+                // Blend outer exhaust cone from hull flame tint toward searing orange-red near redline/overheat.
+                let baseFlame = ship.hull.look.flame
+                let hotColour = UIColor(
+                    red: CGFloat(baseFlame.x + (1.0 - baseFlame.x) * heat),
+                    green: CGFloat(baseFlame.y + ((0.44 - 0.34 * car.engineHeat) - baseFlame.y) * heat),
+                    blue: CGFloat(baseFlame.z * (1.0 - 0.88 * heat)),
+                    alpha: 1
+                )
+                for (jetIdx, jet) in ship.flame.childNodes.enumerated() {
+                    let wave: Double
+                    if atRedline {
+                        // Angry ~28 Hz rev-limiter stutter so redline is unmistakable.
+                        wave = sin(now * 175 + Double(jetIdx) * 1.4) > -0.15 ? 1.15 : 0.32
+                    } else if car.thrusting {
+                        let pulse = sin(now * pulseFreq + Double(jetIdx) * 1.7) * (0.10 + 0.14 * min(1, rpm))
+                        wave = 1.0 + pulse + Double.random(in: (-1.5 * flicker) ... (1.5 * flicker))
+                    } else {
+                        wave = 1.0
+                    }
+                    jet.simdScale = SIMD3(wide, Float(long * max(0.2, wave)), wide)
+                    if let outer = jet.childNodes.first {
+                        outer.geometry?.firstMaterial?.diffuse.contents = hotColour
+                    }
                 }
             }
             for (k, copy) in ship.trail.enumerated() where !copy.isHidden {
@@ -356,6 +403,25 @@ final class Race3DStage {
                       at: place + up * (r * 2.6 + 8 * unit) + toward * r, facing: turn, unit: unit, backed: true)
         let ride = pilot.wrecked ? nil : view.ships.first?.bermLabel.flatMap { $0.isHidden ? nil : $0 }
         riding.show(ride?.text, ride?.fontColor ?? .white, at: place - up * (r * 1.7 + 19 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+        if !pilot.wrecked, pilot.engineStalled {
+            jumpTag.show("STALLED · SHIFT TO 1ST", UIColor(red: 1.0, green: 0.30, blue: 0.14, alpha: 1),
+                         at: place + up * (r * 3.1 + 12 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+        } else if !pilot.wrecked, pilot.engineHeat > 0.45 {
+            jumpTag.show("SHIFT UP!", UIColor(red: 1.0, green: 0.65, blue: 0.12, alpha: 1),
+                         at: place + up * (r * 3.1 + 12 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+        } else if !pilot.wrecked, let callout = pilot.jumpCallout {
+            let colour: UIColor
+            switch callout.kind {
+            case .quad, .monster: colour = UIColor(red: 1.0, green: 0.85, blue: 0.2, alpha: 1)
+            case .triple, .double, .tabletop, .clean: colour = UIColor(red: 0.35, green: 1.0, blue: 0.72, alpha: 1)
+            case .cased: colour = UIColor(red: 1.0, green: 0.42, blue: 0.18, alpha: 1)
+            }
+            let text = (callout.kind == .cased || callout.kind == .clean || callout.kind == .tabletop)
+                ? callout.kind.rawValue : "\(callout.kind.rawValue)!"
+            jumpTag.show(text, colour, at: place + up * (r * 3.1 + 12 * unit) + toward * r, facing: turn, unit: unit, backed: true)
+        } else {
+            jumpTag.show(nil, .white, at: place, facing: turn, unit: unit)
+        }
     }
 
     /// The camera rides behind and above the pilot's ship; once they are only
@@ -364,14 +430,21 @@ final class Race3DStage {
         guard let pilot = state.cars.first else { return }
         let s = Self.scale, surface = course.surface, track = view.track, radius = view.configuration.shipRadius
         let watching = view.spectating, count = track.samples.count
-        let subject = watching && state.cars.indices.contains(view.focusCar) ? state.cars[view.focusCar] : pilot
+        let subjectIndex = watching && state.cars.indices.contains(view.focusCar) ? view.focusCar : 0
+        let subject = state.cars.indices.contains(subjectIndex) ? state.cars[subjectIndex] : pilot
         var spot = subject.position, i = min(max(0, subject.sampleIndex), count - 1)
         if watching, view.freeLook {
             spot = view.watchedPlace
             i = track.placement(of: spot).sampleIndex
         }
         let (next, share) = Self.between(spot, near: i, on: track)
-        let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), Float((surface.base[i] * (1 - share) + surface.base[next] * share) * s))
+        let baseZ = Float((surface.base[i] * (1 - share) + surface.base[next] * share) * s)
+        // Follow the ship's real 3D height through berm faces, Supercross mounds,
+        // and airborne arcs so jumps stay centered on the pilot (stop tracking
+        // downward once fallen into the void).
+        let followingShip = !(watching && view.freeLook) && subject.adrift == nil && ships.indices.contains(subjectIndex)
+        let targetZ = followingShip ? max(baseZ, ships[subjectIndex].node.simdPosition.z) : baseZ
+        let target = SIMD3<Float>(Float(spot.x * s), Float(spot.y * s), targetZ)
         // On the clock, not the frame: a late frame must not leave the camera behind.
         var eased = focus.map { $0 + (target - $0) * Float(1 - exp(-20 * dt)) } ?? target
         focus = eased
@@ -411,14 +484,14 @@ final class Race3DStage {
         // of the view; slower than the ship itself, so the view swings.
         var want = SIMD2<Float>(0, 0)
         let speed = simd_length(subject.velocity)
-        if !watching, !subject.wrecked, speed > 1e-6 {
+        if !watching, !subject.wrecked, subject.bermAirborne == nil, speed > 1e-6 {
             let pace = min(1, speed / max(view.configuration.burnTopSpeed, 1e-6))
             let share = Self.preference(Self.leadKey, Self.stockLead, in: Self.leadRange)
             let way = subject.velocity / speed
             // The glass shows less of the road up and down it than across.
             want = SIMD2(Float(way.x * high * aspect), Float(way.y * high / Double(max(0.4, cos(tilt))))) * Float(share * pace * 0.5)
         }
-        lead += (want - lead) * Float(1 - exp(-2.2 * dt))
+        lead += (want - lead) * Float(1 - exp(-(subject.bermAirborne != nil ? 8.0 : 2.2) * dt))
         eased += SIMD3(lead.x, lead.y, 0)
         sight += Double(simd_length(lead)) / s
         cameraNode.simdPosition = eased + SIMD3(0, -sin(tilt), cos(tilt)) * Float(reach)

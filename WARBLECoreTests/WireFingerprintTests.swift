@@ -215,6 +215,8 @@ import simd
         // 156: a bare edge resists at 35% of b220's strip, and Race Tuning has the slider (the host's online);
         // hairpin walls and bridge decks are bare edges too; two ships touch at the average drawn hull and a knock on the tail's side turns it.
         156: edgeFrictionFingerprint,
+        // 157: 3D Supercross vertical rhythm sections (doubles, triples, quads, tabletops, whoops) and jumps on Soggy Gram, Whoop Yard, and Gate Pick.
+        157: supercrossRhythmsFingerprint,
     ]
 
     #if DEBUG
@@ -366,6 +368,11 @@ import simd
     private static let combinedBumpingOnMainFingerprint = "c1f94275a895452f"
     #else
     private static let combinedBumpingOnMainFingerprint = "88aeabb60163a149"
+    #endif
+    #if DEBUG
+    private static let supercrossRhythmsFingerprint = "1c2439766e816c28"
+    #else
+    private static let supercrossRhythmsFingerprint = "0f38f641948e4e49"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"

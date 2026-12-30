@@ -155,7 +155,10 @@ final class Race3DEffects {
         let spot = surface.track.placement(of: p, near: near?.sampleIndex, forkBranch: near?.forkBranch ?? 0)
         let i = spot.sampleIndex
         var z = surface.ride(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + lift * radius
-        if let near, let air = near.bermAirborne?.height, simd_distance(near.position, p) < radius * 2 { z += air }
+        if let near, simd_distance(near.position, p) < radius * 2 {
+            let moundH = surface.track.moundHeight.indices.contains(i) ? surface.track.moundHeight[i] * radius : 0
+            z += (near.bermAirborne?.height ?? 0) + max(0, (near.jumpAir?.height ?? 0) - moundH)
+        }
         return SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s))
     }
 
@@ -374,7 +377,7 @@ final class Race3DEffects {
                                Float((surface.ride(home, min(surface.left[home], max(-surface.right[home], car.railOffset))) + 0.12 * radius) * s))
             // Coming down off a jump blows the mist out in a ring.
             if flying.count != state.cars.count { flying = Array(repeating: false, count: state.cars.count) }
-            let aloft = car.bermAirborne != nil
+            let aloft = car.bermAirborne != nil || car.jumpAir != nil
             if flying[index], !aloft {
                 for k in 0 ..< 10 where curls.count < Self.wake.most + 20 {
                     let turn = 2 * Double.pi * Double(k) / 10, out = SIMD2(cos(turn), sin(turn))
@@ -385,8 +388,27 @@ final class Race3DEffects {
                         tint: SIMD3(0.4, 0.47, 0.53) * 0.7 + tint * 0.3, alpha: 0.2, turn: Float(k) * 1.7
                     ))
                 }
+                if let callout = car.jumpCallout, callout.timer > 1.0 {
+                    let colour: UIColor = callout.kind == .cased
+                        ? UIColor(red: 1.0, green: 0.4, blue: 0.15, alpha: 1)
+                        : (callout.kind == .quad || callout.kind == .monster)
+                            ? UIColor(red: 1.0, green: 0.86, blue: 0.22, alpha: 1)
+                            : UIColor(red: 0.35, green: 1.0, blue: 0.72, alpha: 1)
+                    ring(at: car.position, from: 0.8, to: callout.kind == .cased ? 2.4 : 3.4, colour: colour, fill: 0.1, life: 0.32)
+                }
             }
             flying[index] = aloft
+            // Stalled engine: billow dark tail smoke and sputter sparks so the
+            // blowout reads directly on the hull.
+            if car.engineStalled {
+                let tail = car.position - SIMD2(cos(car.heading), sin(car.heading)) * (radius * 1.1)
+                if puffs.count < 80, Double.random(in: 0 ... 1) < dt * 18 {
+                    puff(at: tail, size: 1.3, alpha: 0.45, life: 0.75)
+                }
+                if sparks.count < 360, Double.random(in: 0 ... 1) < dt * 24 {
+                    burst(at: tail, intensity: 0.28, colour: UIColor(red: 1.0, green: 0.42, blue: 0.08, alpha: 1))
+                }
+            }
             // Its wake in the mist.
             if wakeClock.count != state.cars.count { wakeClock = Array(repeating: 0, count: state.cars.count) }
             wakeClock[index] += dt

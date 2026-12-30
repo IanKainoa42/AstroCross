@@ -145,7 +145,7 @@ extension TrackEngine {
         let dt = configuration.stepDuration
         // In the air the nose comes round a little quicker and the edge has
         // less to bite on (Ian 2026-12-26: "a little looser than on the ground").
-        let flying = ship.bermAirborne != nil
+        let flying = ship.bermAirborne != nil || ship.jumpAir != nil
         let turnRate = configuration.torqueRate * configuration.turnBoost * (flying ? configuration.airTurn : 1)
         let wallGrip = flying ? max(wallGrip, configuration.airSlip) : wallGrip
         var car = ship
@@ -180,23 +180,46 @@ extension TrackEngine {
             if abs(car.spin) < 0.01 { car.spin = 0 }
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
-        let gear = Gearbox.scales(for: control.gear)
+        let gearNumber = min(Gearbox.high, max(0, control.gear))
+        car.gear = gearNumber
+        let gear = Gearbox.scales(for: gearNumber)
         var acceleration = SIMD2<Double>(0, 0)
-        // Limited fuel: an empty tank cuts the engine, so the burn acts as
-        // if the gas were up (no thrust, no flame, no thrust grip).
-        let burning = control.thrust && !(configuration.limitedFuel && car.fuel <= 0)
+        // Over-rev stall: cuts thrust, deals escalating hull damage the longer
+        // you stay stalled, and clears once you shift all the way down to 1st.
+        if car.engineStalled {
+            car.engineStallSeconds += dt
+            if configuration.damagePerHit > 0 {
+                let rate = Gearbox.stallDamageBase + Gearbox.stallDamageRamp * car.engineStallSeconds
+                car.damage = min(1, car.damage + rate * dt)
+            }
+            if gearNumber == Gearbox.low && car.engineStallSeconds >= Gearbox.minStallSeconds {
+                car.engineStalled = false
+                car.engineStallSeconds = 0
+                car.engineHeat = 0.25
+            } else {
+                car.engineHeat = max(0.4, car.engineHeat - 0.15 * dt)
+            }
+        }
+        // Limited fuel or stalled engine cuts the burn.
+        let stalled = car.engineStalled
+        let burning = control.thrust && !stalled && !(configuration.limitedFuel && car.fuel <= 0)
         if configuration.thrustPressure > 0 {
             car.pressure = burning ? max(0, car.pressure - dt / TrackConfiguration.pressureSpendSeconds)
                 : min(1, car.pressure + dt / TrackConfiguration.pressureFillSeconds)
         }
+        let gearTopSpeed = configuration.terminalSpeed * power * gear.cruise
         if burning {
+            // During a Supercross vertical jump, gas floats/extends the arc
+            // (`supercrossGravity`) with light forward drive rather than full ground push.
+            let airThrustScale = ship.jumpAir != nil ? 0.35 : 1.0
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
                 * (ship.grind.spine ? TrackGrind.spineThrust : 1) * (1 + configuration.thrustPressure * ship.pressure)
+                * airThrustScale
             if configuration.glideEnabled {
-                // Speed carries the ramp through short lifts. Ease into the
-                // ceiling on a forward burn, keeping full steering authority.
-                // The flight modes have no drag, so the gear sets their ceiling.
-                let fraction = min(1, car.speed / (configuration.terminalSpeed * gear.cruise))
+                // In manual gears (1...4), the forward thrust tapers against
+                // this gear's own speed cap; direct drive (0) uses terminalSpeed.
+                let taperCap = gearNumber > 0 ? gearTopSpeed : configuration.terminalSpeed
+                let fraction = min(1, car.speed / max(0.1, taperCap))
                 if fraction > 0.75, car.speed > 0 {
                     let travel = car.velocity / car.speed
                     let forward = max(0, simd_dot(nose, travel))
@@ -204,6 +227,43 @@ extension TrackEngine {
                 }
             }
             acceleration += nose * thrust
+        }
+        // Manual gearbox (gears 1...4): engine braking when above the gear's
+        // speed cap (stronger in low gear, off in midair so riders can pre-shift
+        // before landing), plus over-rev heat & stall in gears 1...3.
+        if gearNumber > 0 {
+            let speedNow = simd_length(car.velocity)
+            if !flying, speedNow > gearTopSpeed {
+                let excess = speedNow - gearTopSpeed
+                // Downshifting off the gas brakes harder; staying pinned on the
+                // limiter holds speed near the gear cap with moderate drag.
+                let brakeScale = burning ? 0.55 : 1.0
+                acceleration -= (car.velocity / speedNow) * (excess * gear.engineBrake * brakeScale)
+            }
+            if !stalled {
+                let rpm = Gearbox.rpm(
+                    speed: speedNow,
+                    terminalSpeed: configuration.terminalSpeed * power,
+                    gear: gearNumber,
+                    thrusting: burning
+                )
+                // Gears 1...3 overheat when held pinned at redline; 4th is top gear.
+                if gearNumber < Gearbox.high, burning, rpm >= Gearbox.redline {
+                    let push = 1.0 + max(0, (rpm - Gearbox.redline) * 2.5)
+                    car.engineHeat = min(1, car.engineHeat + (dt / Gearbox.overrevSeconds) * push)
+                    if car.engineHeat >= 1 {
+                        car.engineStalled = true
+                        car.engineStallSeconds = 0
+                        if configuration.damagePerHit > 0 {
+                            car.damage = min(1, car.damage + Gearbox.blownDamage)
+                        }
+                    }
+                } else if car.engineHeat > 0 {
+                    car.engineHeat = max(0, car.engineHeat - Gearbox.coolRate * dt)
+                }
+            }
+        } else if car.engineHeat > 0 {
+            car.engineHeat = max(0, car.engineHeat - Gearbox.coolRate * dt)
         }
         // Counter-turn: re-arm on a forward-facing line, measure deliberate
         // steering away from travel, then grant a sustained burst once the
@@ -270,9 +330,10 @@ extension TrackEngine {
             car.fuel = 1
         }
         car.velocity += acceleration * dt
-        // Limit only engine gains. A faster exit from a kicker stays fast.
-        if configuration.glideEnabled, car.speed > max(speed, configuration.terminalSpeed * gear.cruise) {
-            car.velocity *= max(speed, configuration.terminalSpeed * gear.cruise) / car.speed
+        // Limit only engine gains. A faster exit from a kicker or landing stays fast.
+        let engineCeiling = gearNumber > 0 ? gearTopSpeed : configuration.terminalSpeed
+        if configuration.glideEnabled, car.speed > max(speed, engineCeiling) {
+            car.velocity *= max(speed, engineCeiling) / car.speed
         }
         let travelSpeed = simd_length(car.velocity)
         // Thruster-Dependent Grip (Decoupled Rotation): Drift adjustment ONLY bites if thrust is active!
@@ -296,7 +357,7 @@ extension TrackEngine {
         // starts a feathery scrub that compounds as the edge packs up, and at
         // forward-angled carve lines bends the travel vector toward the nose.
         let carveSpeed = simd_length(car.velocity)
-        if configuration.carveScrub > 0, carveSpeed > 0.05 {
+        if configuration.carveScrub > 0, carveSpeed > 0.05, ship.jumpAir == nil {
             let travelDir = car.velocity / carveSpeed
             let cross = travelDir.x * nose.y - travelDir.y * nose.x
             let along = simd_dot(nose, travelDir)

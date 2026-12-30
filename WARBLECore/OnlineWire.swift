@@ -595,7 +595,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
                 Float(car.grind.tilt + 4 * Double(min(2, max(0, car.aim)))
                     + 12 * (min(1, max(0, car.trail)) * 15).rounded()),
                 Float(Self.packedGrindForkBerm(car)),
-                Float(car.bermAirborne?.verticalSpeed ?? car.landingSeconds),
+                Float(car.jumpAir?.verticalSpeed ?? car.bermAirborne?.verticalSpeed ?? car.landingSeconds),
             ]
         }
     }
@@ -606,6 +606,15 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
 
     private static func packedGrindForkBerm(_ car: CarState) -> Int {
         var word = car.forkBranch
+        if let air = car.jumpAir {
+            // Bit 1 alone (`word & 6 == 2`) is unused by grind (which uses 4 or 6),
+            // so `8 | 2` unambiguously tags a Supercross vertical jump without
+            // colliding with any grind + bermAirborne combination.
+            word |= 8 | 2
+            let height = Int((min(1, max(0, air.height)) * heightUnits).rounded())
+            word |= min(524287, height) << 5
+            return word
+        }
         // Both bits: a berm's lip. The second alone: a spine's bar.
         if car.grind.active { word |= car.grind.spine ? 4 : 6 }
         if let air = car.bermAirborne {
@@ -617,12 +626,16 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         return word
     }
 
-    private static func unpackedGrindForkBerm(_ word: Int, verticalSpeed: Float) -> (grind: TrackGrind.State, forkBranch: Int, bermAirborne: BermAirborne?) {
+    private static func unpackedGrindForkBerm(_ word: Int, verticalSpeed: Float) -> (grind: TrackGrind.State, forkBranch: Int, bermAirborne: BermAirborne?, jumpAir: JumpAirborne?) {
+        let forkBranch = word & 1
+        if word & 8 != 0, word & 6 == 2 {
+            let height = Double((word >> 5) & 524287) / heightUnits
+            return (TrackGrind.State(), forkBranch, nil, JumpAirborne(height: height, verticalSpeed: Double(verticalSpeed)))
+        }
         var grind = TrackGrind.State()
         grind.active = word & 6 != 0
         grind.balanced = grind.active
         grind.spine = word & 6 == 4
-        let forkBranch = word & 1
         let berm: BermAirborne?
         if word & 8 != 0 {
             let side: RailSide = word & 16 != 0 ? .right : .left
@@ -632,7 +645,7 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
         } else {
             berm = nil
         }
-        return (grind, forkBranch, berm)
+        return (grind, forkBranch, berm, nil)
     }
 
     // One-letter keys: a plist stores each key once and short unique text
@@ -767,7 +780,8 @@ public struct RaceSnapshot: Codable, Equatable, Sendable {
             car.grind.spine = extra.grind.spine
             car.forkBranch = extra.forkBranch
             car.bermAirborne = extra.bermAirborne
-            if extra.bermAirborne == nil { car.landingSeconds = min(1, max(0, Double(f[19]))) }
+            car.jumpAir = extra.jumpAir
+            if extra.bermAirborne == nil && extra.jumpAir == nil { car.landingSeconds = min(1, max(0, Double(f[19]))) }
             built.append(car)
         }
         var state = TrackState(cars: built, lapsToWin: lapsToWin, deformation: deformation, rutMap: rutMap)

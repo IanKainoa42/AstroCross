@@ -799,6 +799,9 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     public var rideLines: [RideLine]
     /// Optional fork: an alternate route between split and join.
     public var forks: [TrackFork]
+    /// 3D Supercross vertical rhythm sections (doubles, triples, quads,
+    /// tabletops, whoops, and custom mound lanes).
+    public var supercrossRhythms: [SupercrossRhythm]
     /// Cutouts are solved from all lines together, numbered in lap order.
     private var rideLandings: [Double]?
 
@@ -830,7 +833,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         origin: String? = nil,
         scenery: Scenery? = nil,
         rideLines: [RideLine] = [],
-        forks: [TrackFork] = []
+        forks: [TrackFork] = [],
+        supercrossRhythms: [SupercrossRhythm] = []
     ) {
         self.id = id
         self.name = name
@@ -848,10 +852,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.scenery = scenery
         self.rideLines = rideLines
         self.forks = forks
+        self.supercrossRhythms = supercrossRhythms
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks
+        case supercrossRhythms = "supercross"
     }
 
     /// Tracks saved before handles and painted berms existed carry neither
@@ -876,6 +882,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         rideLines = try container.decodeIfPresent([RideLine].self, forKey: .rideLines)
             ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
         forks = try container.decodeIfPresent([TrackFork].self, forKey: .forks) ?? []
+        supercrossRhythms = try container.decodeIfPresent([SupercrossRhythm].self, forKey: .supercrossRhythms) ?? []
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -897,6 +904,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         try container.encodeIfPresent(rideLandings, forKey: .rideLandings)
         if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
         if !forks.isEmpty { try container.encode(forks, forKey: .forks) }
+        if !supercrossRhythms.isEmpty { try container.encode(supercrossRhythms, forKey: .supercrossRhythms) }
     }
 
     /// The same track with every piece's berm lifted off the piece and
@@ -983,6 +991,12 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             copy.at = moved
             return copy
         }
+        supercrossRhythms = supercrossRhythms.compactMap { section in
+            var copy = section
+            guard let moved = spot(section.at) else { return nil }
+            copy.at = moved
+            return copy
+        }
     }
 
     /// Takes a piece out, and the marks with it: handles on it go, and a
@@ -1000,6 +1014,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             islands = []
             slopes = []
             pads = []
+            supercrossRhythms = []
             return
         }
         func shift(_ spot: Spot) -> Spot {

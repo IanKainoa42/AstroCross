@@ -111,6 +111,8 @@ extension RailShapeEditor {
                 to: track.spot(atArcLength: run.to)
             ))
             insideStart = nil
+        case .supercross:
+            tappedSupercross(point, view)
         case .jumps:
             if jumpMode == .ride {
                 makeRideLineEditable()
@@ -351,6 +353,8 @@ extension RailShapeEditor {
                 insideStart = nil
                 FeedbackCenter.shared.controlPressed()
             }
+        case .supercross:
+            heldSupercross(point, view)
         case .jumps:
             if jumpMode == .ride, let anchor = nearestRideAnchor(to: point, view) {
                 deleteRideAnchor(anchor.index)
@@ -564,6 +568,8 @@ extension RailShapeEditor {
             guard let end = nearestBermEnd(to: start, view) else { return nil }
             bermStart = nil
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
+        case .supercross:
+            return grabSupercross(start, view)
         case .jumps:
             // One mode, one kind of handle: nothing else under the finger
             // can be taken by mistake, and a miss pans the map.
@@ -719,6 +725,8 @@ extension RailShapeEditor {
             switch drag {
             case .throwAim:
                 return
+            case .supercross(let index):
+                dragSupercross(index, toArc: arc)
             case .handle(let index):
                 guard blueprint.handles.indices.contains(index) else { return }
                 let side = blueprint.handles[index].side
@@ -1262,6 +1270,7 @@ extension RailShapeEditor {
             context.stroke(brush, with: .color(Self.mint), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
         }
         drawRideLine(in: &context, view: view, indices: indices)
+        drawSupercrossMounds(in: &context, view: view)
         drawCrossings(in: &context, view: view)
 
         // Where each painted inside berm starts and ends.

@@ -102,14 +102,31 @@ private extension Comparable {
     }
 }
 
-/// A sequential box, like a bike's. Low gear hits sooner and tops out
-/// short. High gear is taller and slower to get there. Third is today's
-/// ship, and so is gear 0, which is what a pad sends with the mode off.
+/// A sequential box, like a dirt bike's. Low gear punches hard out of corners,
+/// caps speed lower, and adds engine-braking drag when downshifting into it.
+/// High gear builds slower and pulls past stock speed on long straights.
+/// Gear 0 is direct drive: stock ship with no gear limits, engine braking, or
+/// over-rev blowout.
 public enum Gearbox {
     public static let low = 1
     public static let high = 4
-    /// Where a fresh shifter starts. Same thrust and cruise as direct drive.
+    /// Where a fresh shifter starts.
     public static let direct = 3
+    /// Normalized RPM where the rev limiter / redline begins in gears 1...3.
+    public static let redline = 0.94
+    /// Seconds pinned at full redline before the engine blows/stalls.
+    public static let overrevSeconds = 1.8
+    /// Seconds per second engine heat cools once below redline or off gas.
+    public static let coolRate = 0.65
+    /// Stall minimum duration (seconds) after blowing the engine before shifting
+    /// down to 1st gear relights it.
+    public static let minStallSeconds = 0.65
+    /// Initial hull wear taken the instant the engine blows from over-revving.
+    public static let blownDamage = 0.05
+    /// Base hull wear per second while stalled, plus ramp per second stalled
+    /// (staying stalled hurts faster the longer you wait to shift down to 1st).
+    public static let stallDamageBase = 0.04
+    public static let stallDamageRamp = 0.04
 
     /// The gear a shift lands in. An unshifted ship (0) drives like
     /// `direct`, so its first shift counts from there.
@@ -117,18 +134,33 @@ public enum Gearbox {
         min(high, max(low, (gear == 0 ? direct : gear) + delta))
     }
 
-    /// Thrust scale, the top speed the burn holds, and how hard the hull
-    /// bites when it turns its travel onto the nose, relative to the
-    /// configuration. Direct drive and third are all 1. A low gear digs in
-    /// and drives; top gear is fast and loose (Ian 2026-12-30: "the gears
-    /// don't change friction at all? Or drive").
-    public static func scales(for gear: Int) -> (thrust: Double, cruise: Double, grip: Double) {
+    /// Thrust scale, top-speed share (`cruise`), engine-braking drag rate
+    /// (1/s when travelling faster than this gear's speed ceiling), and how
+    /// hard the hull bites when it turns its travel onto the nose (b230).
+    /// Direct drive (0) keeps stock (1, 1, 0, 1).
+    public static func scales(for gear: Int) -> (thrust: Double, cruise: Double, engineBrake: Double, grip: Double) {
         switch min(high, max(0, gear)) {
-        case 1: (1.45, 0.72, 1.4)
-        case 2: (1.18, 0.86, 1.2)
-        case 4: (0.74, 1.22, 0.75)
-        default: (1, 1, 1)
+        case 1: (1.55, 0.58, 2.60, 1.4)
+        case 2: (1.25, 0.78, 1.60, 1.2)
+        case 3: (1.00, 0.98, 0.85, 1)
+        case 4: (0.72, 1.18, 0.35, 0.75)
+        default: (1.00, 1.00, 0.00, 1)
         }
+    }
+
+    /// Normalized engine RPM (0...1.35; 1.0 = redline for the active gear).
+    /// Gear 0 (direct drive) reports speed relative to `terminalSpeed`, capped at 1.
+    public static func rpm(speed: Double, terminalSpeed: Double, gear: Int, thrusting: Bool) -> Double {
+        let top = max(0.1, terminalSpeed)
+        guard gear > 0 else {
+            return min(1.0, max(0, speed / top))
+        }
+        let cap = max(0.1, top * scales(for: gear).cruise)
+        let road = max(0, speed / cap)
+        // Throttle spools RPM slightly ahead of road speed at low pace so
+        // launches sound and flame crisp right off the line.
+        let spooled = thrusting ? max(road, min(0.42, road + 0.16)) : road
+        return min(1.35, spooled)
     }
 }
 

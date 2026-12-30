@@ -294,6 +294,10 @@ struct Race3DSurface: Sendable {
         // A hairpin's hill and a bank turn's bank rise toward the outside.
         h += rise(track.hairpinHill, i, offset) * Self.hillHeight * unit
         h += rise(track.bankTurn, i, offset) * Self.bankHeight * unit
+        // 3D Supercross rhythm mounds span across the road.
+        if track.moundHeight.indices.contains(i), track.moundHeight[i] > 0 {
+            h += track.moundHeight[i] * unit
+        }
         return h
     }
 
@@ -450,6 +454,28 @@ struct Race3DSurface: Sendable {
         let sample = track.samples[i]
         let gradient = sample.normal * across + sample.tangent * along
         return simd_normalize(SIMD3(-gradient.x, -gradient.y, 1))
+    }
+
+    /// Supercross mound visual cues at a sample: warm takeoff ramp, crisp
+    /// lip/crest bar, and cool mint landing downside so riders read rhythms
+    /// cleanly from the 45-degree 3D camera.
+    func moundFeature(_ i: Int) -> (takeoff: Double, landing: Double, crest: Double, plateau: Double) {
+        guard track.moundHeight.indices.contains(i), track.moundHeight[i] > 0.02 else {
+            return (0, 0, 0, 0)
+        }
+        let h = track.moundHeight[i]
+        let slope = track.moundSlope[i]
+        let plateau = track.moundPlateau[i] ? 1.0 : 0.0
+        let takeoff = slope > 0.2 ? min(1, slope / 14.0) : 0
+        let landing = slope < -0.2 ? min(1, -slope / 12.0) : 0
+        // Bright crest bar across the peak or tabletop lips.
+        let count = track.samples.count
+        let next = (i + 1) % count
+        let prev = (i + count - 1) % count
+        let peakHere = h >= track.moundHeight[prev] - 0.04 && h >= track.moundHeight[next] - 0.04 && abs(slope) < 4.5 && plateau == 0
+        let lipEdge = plateau > 0 && (!track.moundPlateau[prev] || !track.moundPlateau[next])
+        let crest = (peakHere || lipEdge) ? 1.0 : 0.0
+        return (takeoff, landing, crest, plateau)
     }
 
     /// What the road is at a spot, as how much of each feature's colour to mix in.

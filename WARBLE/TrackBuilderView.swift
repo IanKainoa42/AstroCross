@@ -192,7 +192,7 @@ public struct TrackBuilderView: View {
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
                     .submitLabel(.done)
-                Text("\(blueprint.pieces.count) pieces · \(blueprint.rhythms.count) jumps\(blueprint.origin.map { " · from \($0)" } ?? "")")
+                Text("\(blueprint.pieces.count) pieces · \(blueprint.supercrossRhythms.count) rhythms · \(blueprint.rhythms.count) jumps\(blueprint.origin.map { " · from \($0)" } ?? "")")
                     .lineLimit(1)
                     .font(.figure(11, weight: 500))
                     .foregroundStyle(.white.opacity(0.45))
