@@ -7,7 +7,7 @@ struct ExperimentalControlsSettingsView: View {
     @AppStorage(ExperimentalControlStorage.modeKey) private var modeRaw = ExperimentalControlStorage.Mode.classic.rawValue
     @AppStorage(ExperimentalControlStorage.showDebugKey) private var showDebug = true
 
-    @State private var layout: ExperimentalControlLayout = ExperimentalControlPreset.classicPads.layout()
+    @State private var layout: ExperimentalControlLayout = ExperimentalControlPreset.classicPlusFlicks.layout()
     @State private var conflicts: [ExperimentalBindingConflict] = []
 
     var body: some View {
@@ -18,11 +18,11 @@ struct ExperimentalControlsSettingsView: View {
                         Text("Classic pads").tag(ExperimentalControlStorage.Mode.classic.rawValue)
                         Text("Experimental gestures").tag(ExperimentalControlStorage.Mode.experimental.rawValue)
                     }
-                    Toggle("Show last gesture while racing", isOn: $showDebug)
+                    Toggle("Show debug overlay while racing", isOn: $showDebug)
                 } header: {
                     Text("Mode")
                 } footer: {
-                    Text("Classic keeps today’s pads. Experimental uses invisible sticks on each half of the screen.")
+                    Text("Experimental mode keeps classic steering and gas. Flick up or down on the steer pad for gears; flick sideways on the gas pad while holding to fire.")
                 }
 
                 Section("Presets") {
@@ -37,20 +37,28 @@ struct ExperimentalControlsSettingsView: View {
 
                 Section("Tuning") {
                     TuningSlider(
-                        title: "Stick size",
-                        value: stickRadiusBinding,
-                        range: 48 ... 110,
-                        step: 2,
-                        readout: { "\(Int($0)) pt" },
-                        detail: "How far the thumb can move before the virtual stick maxes out."
-                    )
-                    TuningSlider(
                         title: "Flick speed",
                         value: flickSpeedBinding,
                         range: 280 ... 900,
                         step: 20,
                         readout: { "\(Int($0)) pt/s" },
                         detail: "Minimum swipe speed to count as a flick."
+                    )
+                    TuningSlider(
+                        title: "Flick re-arm",
+                        value: flickRearmBinding,
+                        range: 0.15 ... 0.55,
+                        step: 0.05,
+                        readout: { String(format: "%.0f%%", $0 * 100) },
+                        detail: "How much the thumb must slow before another flick can fire during one hold."
+                    )
+                    TuningSlider(
+                        title: "Vertical flick bias",
+                        value: verticalDominanceBinding,
+                        range: 1.0 ... 2.0,
+                        step: 0.05,
+                        readout: { String(format: "%.2f×", $0) },
+                        detail: "Steer-side gear flicks must be more vertical than horizontal."
                     )
                 }
 
@@ -64,8 +72,8 @@ struct ExperimentalControlsSettingsView: View {
                     }
                 }
 
-                zoneSection(title: "Left half", zone: .left, bindings: $layout.left)
-                zoneSection(title: "Right half", zone: .right, bindings: $layout.right)
+                zoneSection(title: "Steer pad", zone: .left, bindings: $layout.left)
+                zoneSection(title: "Gas pad", zone: .right, bindings: $layout.right)
             }
             .navigationTitle("Gesture controls")
             .navigationBarTitleDisplayMode(.inline)
@@ -122,16 +130,6 @@ struct ExperimentalControlsSettingsView: View {
         }
     }
 
-    private var stickRadiusBinding: Binding<Double> {
-        Binding(
-            get: { layout.tuning.stickRadiusPoints },
-            set: {
-                layout.tuning.stickRadiusPoints = $0
-                persist()
-            }
-        )
-    }
-
     private var flickSpeedBinding: Binding<Double> {
         Binding(
             get: { layout.tuning.flickSpeedPointsPerSecond },
@@ -142,7 +140,28 @@ struct ExperimentalControlsSettingsView: View {
         )
     }
 
+    private var flickRearmBinding: Binding<Double> {
+        Binding(
+            get: { layout.tuning.flickRearmFraction },
+            set: {
+                layout.tuning.flickRearmFraction = $0
+                persist()
+            }
+        )
+    }
+
+    private var verticalDominanceBinding: Binding<Double> {
+        Binding(
+            get: { layout.tuning.verticalFlickDominance },
+            set: {
+                layout.tuning.verticalFlickDominance = $0
+                persist()
+            }
+        )
+    }
+
     private func load() {
+        layoutData = ExperimentalControlStorage.migratedLayoutData(existing: layoutData)
         if let decoded = ExperimentalControlStorage.decodeLayout(from: layoutData) {
             layout = decoded
         }

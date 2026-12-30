@@ -61,6 +61,7 @@ final class TrackSession {
     @ObservationIgnored var rope = false
     /// Sequential shifter position for experimental layouts (0 = direct drive).
     @ObservationIgnored var playerGear = 0
+    @ObservationIgnored private(set) var experimentalTouchActive = false
     @ObservationIgnored private var experimentalFirePulse = false
     @ObservationIgnored private var experimentalRopePulse = false
     @ObservationIgnored private var previousRope = false
@@ -739,6 +740,7 @@ final class TrackSession {
         newPersonalBestSeconds = nil
         newPersonalBestHundredths = nil
         SoundBank.shared.stopEverything()
+        playerGear = 0
     }
 
     /// Solo races pause when the app goes to the background. An online race
@@ -1269,11 +1271,17 @@ final class TrackSession {
             fire: fireNow,
             tractor: false,
             rope: ropeNow,
-            gear: playerGear
+            gear: experimentalTouchActive ? playerGear : 0
         )
     }
 
+    func setExperimentalTouchActive(_ active: Bool) {
+        experimentalTouchActive = active
+        if !active { playerGear = 0 }
+    }
+
     func shiftGear(by delta: Int) {
+        guard experimentalTouchActive else { return }
         guard delta != 0 else { return }
         playerGear = min(Gearbox.high, max(0, playerGear + delta))
     }
