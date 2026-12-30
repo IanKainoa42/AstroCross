@@ -82,4 +82,23 @@ final class ExperimentalControlsTests: XCTestCase {
         let conflicts = ExperimentalBindingValidator.conflicts(in: layout)
         XCTAssertTrue(conflicts.contains { $0.action == .fire && $0.zone == .right })
     }
+
+    func testFirstShiftCountsFromThird() {
+        XCTAssertEqual(Gearbox.shifted(0, by: 1), 4)
+        XCTAssertEqual(Gearbox.shifted(0, by: -1), 2)
+        XCTAssertEqual(Gearbox.shifted(4, by: 1), 4)
+        XCTAssertEqual(Gearbox.shifted(1, by: -1), 1)
+    }
+
+    func testGearKeysShiftAndNeverStealAFlightKey() {
+        let m = KeyboardControlMapping.self
+        XCTAssertEqual(m.gearStep(forKeyCode: m.stockGearUp, up: m.stockGearUp, down: m.stockGearDown), 1)
+        XCTAssertEqual(m.gearStep(forKeyCode: m.stockGearDown, up: m.stockGearUp, down: m.stockGearDown), -1)
+        XCTAssertNil(m.gearStep(forKeyCode: 4, up: 4, down: 7))
+        XCTAssertNil(m.gearStep(forKeyCode: 0, up: 0, down: 0))
+        for key in m.gearKeys {
+            XCTAssertNil(m.action(forKeyCode: key.code))
+            XCTAssertNil(m.command(forKeyCode: key.code))
+        }
+    }
 }

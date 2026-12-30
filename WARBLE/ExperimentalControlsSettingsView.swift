@@ -7,6 +7,9 @@ struct ExperimentalControlsSettingsView: View {
     @AppStorage(ExperimentalControlStorage.modeKey) private var modeRaw = ExperimentalControlStorage.Mode.classic.rawValue
     @AppStorage(ExperimentalControlStorage.showDebugKey) private var showDebug = true
 
+    @AppStorage(KeyboardControlMapping.gearUpKey) private var gearUp = KeyboardControlMapping.stockGearUp
+    @AppStorage(KeyboardControlMapping.gearDownKey) private var gearDown = KeyboardControlMapping.stockGearDown
+
     @State private var layout: ExperimentalControlLayout = ExperimentalControlPreset.classicPlusFlicks.layout()
     @State private var conflicts: [ExperimentalBindingConflict] = []
 
@@ -23,6 +26,24 @@ struct ExperimentalControlsSettingsView: View {
                     Text("Mode")
                 } footer: {
                     Text("Experimental mode keeps classic steering and gas. Flick up or down on the steer pad for gears; flick sideways on the gas pad while holding to fire.")
+                }
+
+                Section {
+                    Picker("Shift up", selection: $gearUp) {
+                        ForEach(KeyboardControlMapping.gearKeys) { Text($0.name).tag($0.code) }
+                    }
+                    Picker("Shift down", selection: $gearDown) {
+                        ForEach(KeyboardControlMapping.gearKeys) { Text($0.name).tag($0.code) }
+                    }
+                    if gearUp != 0, gearUp == gearDown {
+                        Text("Both shifts are on one key: it only shifts up.")
+                            .font(.text(13))
+                            .foregroundStyle(.orange)
+                    }
+                } header: {
+                    Text("Keyboard gears")
+                } footer: {
+                    Text("For a Mac or an attached keyboard. Works while Experimental gestures is on.")
                 }
 
                 Section("Presets") {

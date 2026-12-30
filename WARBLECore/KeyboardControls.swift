@@ -86,6 +86,38 @@ public enum KeyboardControlMapping {
         }
     }
 
+    /// A key a pilot may give to a gear shift (gesture controls). None of
+    /// them flies the ship or works the menu.
+    public struct GearKey: Identifiable, Hashable, Sendable {
+        public let code: Int
+        public let name: String
+        public var id: Int { code }
+    }
+
+    /// 0 means no key.
+    public static let gearKeys: [GearKey] = [
+        GearKey(code: 0, name: "None"),
+        GearKey(code: 29, name: "Z"), GearKey(code: 27, name: "X"), GearKey(code: 6, name: "C"),
+        GearKey(code: 21, name: "R"), GearKey(code: 9, name: "F"),
+        GearKey(code: 225, name: "Left Shift"), GearKey(code: 229, name: "Right Shift"),
+        GearKey(code: 224, name: "Left Control"), GearKey(code: 43, name: "Tab"),
+        GearKey(code: 54, name: ","), GearKey(code: 55, name: "."),
+        GearKey(code: 47, name: "["), GearKey(code: 48, name: "]"),
+    ]
+    public static let gearUpKey = "warble.gearUpKey1"
+    public static let gearDownKey = "warble.gearDownKey1"
+    public static let stockGearUp = 27
+    public static let stockGearDown = 29
+
+    /// +1, -1 or nil for a key, given the pilot's two picks. A pick that is
+    /// not on the list (a flight or menu key, a bad saved value) does nothing.
+    public static func gearStep(forKeyCode code: Int, up: Int, down: Int) -> Int? {
+        guard code != 0, gearKeys.contains(where: { $0.code == code }) else { return nil }
+        if code == up { return 1 }
+        if code == down { return -1 }
+        return nil
+    }
+
     /// Collapses a set of held keys into an engine input. Holding both steering
     /// directions cancels out, which falls out of `FlightControlMapping` rather
     /// than being special-cased here.
