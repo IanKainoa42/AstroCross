@@ -396,8 +396,7 @@ struct PlayerSettingsView: View {
     }
 
     private func seedExperimentalLayoutIfNeeded() {
-        experimentalLayoutData = ExperimentalControlStorage.migratedLayoutData(existing: experimentalLayoutData)
-        guard experimentalLayoutData.isEmpty else { return }
+        guard ExperimentalControlStorage.decodeLayout(from: experimentalLayoutData) == nil else { return }
         experimentalLayoutData = ExperimentalControlStorage.encodeLayout(ExperimentalControlPreset.classicPlusFlicks.layout()) ?? Data()
     }
 }

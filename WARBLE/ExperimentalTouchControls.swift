@@ -81,17 +81,12 @@ struct ExperimentalTouchControls: View {
     private var coasts: Bool { autoThrust && !online }
     private var thrustOn: Bool { coasts ? !thrust : thrust }
 
+    /// Reads the saved layout and never writes it back: a write here fired
+    /// `onChange` again, and with the settings open that looped (b233 hang).
     private func reloadLayout() {
-        let migrated = ExperimentalControlStorage.migratedLayoutData(existing: layoutData)
-        if migrated != layoutData {
-            layoutData = migrated
-        }
-        if let decoded = ExperimentalControlStorage.decodeLayout(from: layoutData) {
-            layout = decoded
-        } else {
-            layout = ExperimentalControlPreset.classicPlusFlicks.layout()
-            layoutData = ExperimentalControlStorage.encodeLayout(layout) ?? Data()
-        }
+        let saved = ExperimentalControlStorage.decodeLayout(from: layoutData)
+            ?? ExperimentalControlPreset.classicPlusFlicks.layout()
+        if saved != layout { layout = saved }
     }
 
     private func handleFlick(_ pulse: ExperimentalFlickPulse) {
