@@ -200,6 +200,10 @@ import simd
         148: hullReachFingerprint,
         // 149: fork bypasses connect to the main road, preserve route identity for placement, bots and weapons, and support one route consistently.
         149: forkRouteFingerprint,
+        // 150: every built-in track redrawn as a shorter professional circuit in `ProfessionalLayouts.swift`; bundled JSON reshapes removed.
+        150: professionalTrackLayoutsFingerprint,
+        // 151: the physics oval's straights and corner radii match its blurb so glide bots finish within pace budget.
+        151: ovalGlidePaceFingerprint,
     ]
 
     #if DEBUG
@@ -321,6 +325,16 @@ import simd
     private static let forkRouteFingerprint = "7c0ac0b2aec246c7"
     #else
     private static let forkRouteFingerprint = "339a65dcac8c3a36"
+    #endif
+    #if DEBUG
+    private static let professionalTrackLayoutsFingerprint = "a106ed668811de97"
+    #else
+    private static let professionalTrackLayoutsFingerprint = "ba7cf2c9fba93594"
+    #endif
+    #if DEBUG
+    private static let ovalGlidePaceFingerprint = "c2fbcbc21aecc336"
+    #else
+    private static let ovalGlidePaceFingerprint = "41c8f4ee7e35607a"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"
