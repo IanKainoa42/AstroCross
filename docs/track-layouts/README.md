@@ -6,7 +6,7 @@ Overview grids: [`before/_overview.svg`](before/_overview.svg) (legacy builder e
 |---|---:|---:|---|---|
 | berbymedo | 4 | 39.7 | Bowl jumps, warp pads | Shorter oval bowl, fewer painted berms |
 | bozo | 4 | 41.5 | Bridge crossing, hairpins | Cleaner loop + bridge sequence |
-| bristler | 4 | 36.7 | Three rhythm boxes | Tight stadium instead of cluttered box |
+| bristler | 4 | ~42 | Three rhythm boxes | Stadium lane widened (`stadiumLane`); see [`bristler-width/`](bristler-width/) |
 | claw | 4 | 35.7 | Back-straight chicane, rhythm | One rhythm section on main straight |
 | command | 4 | 38.3 | High-speed oval | Fewer kinks, even corner radii |
 | croikey | 4 | 40.6 | Hairpin snake | Five readable hairpins + drag |

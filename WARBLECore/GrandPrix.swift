@@ -70,6 +70,52 @@ public struct GrandPrix: Codable, Equatable, Sendable {
         return Int((Double(base) * (1 + step)).rounded())
     }
 
+    /// How much the place table is scaled this round: 1 in round one, 2 in
+    /// the last when there is more than one round.
+    public static func pointsMultiplier(round: Int, of rounds: Int) -> Double {
+        guard rounds > 1 else { return 1 }
+        let step = Double(max(1, min(rounds, round)) - 1) / Double(rounds - 1)
+        return 1 + step
+    }
+
+    /// A short multiplier for UI, e.g. `×1.5` or `×2`.
+    public static func pointsMultiplierLabel(round: Int, of rounds: Int) -> String {
+        let scale = pointsMultiplier(round: round, of: rounds)
+        if scale >= 1.995 { return "×2" }
+        if scale <= 1.005 { return "×1" }
+        return String(format: "×%.1f", scale)
+    }
+
+    /// The pay table this round, first place to last, as `10·8·6…`.
+    public static func pointsTableLabel(round: Int, of rounds: Int, places: Int = pointsTable.count) -> String {
+        let count = max(0, min(places, pointsTable.count))
+        guard count > 0 else { return "" }
+        return (1 ... count)
+            .map { "\(points(forPlace: $0, round: round, of: rounds))" }
+            .joined(separator: "·")
+    }
+
+    /// One line for the grid or lobby: round, multiplier, and the table.
+    public static func roundScoringLine(round: Int, of rounds: Int) -> String {
+        guard rounds > 1 else { return "PTS \(pointsTableLabel(round: 1, of: 1))" }
+        return "PTS \(pointsMultiplierLabel(round: round, of: rounds)) · \(pointsTableLabel(round: round, of: rounds))"
+    }
+
+    /// Brief copy for a multi-race setup: later rounds pay more.
+    public static func seriesEscalationBlurb(rounds: Int) -> String {
+        guard rounds > 1 else { return "" }
+        return "LATER ROUNDS PAY MORE · FINAL \(pointsMultiplierLabel(round: rounds, of: rounds))"
+    }
+
+    public var nextRoundScoringLine: String {
+        Self.roundScoringLine(round: nextRound, of: rounds)
+    }
+
+    /// The round whose points `standings` columns label, if any.
+    public func scoringLine(forRound round: Int) -> String {
+        Self.roundScoringLine(round: round, of: rounds)
+    }
+
     /// What `place` pays in the round on the grid next.
     public func pointsNextRound(forPlace place: Int) -> Int {
         Self.points(forPlace: place, round: nextRound, of: rounds)

@@ -44,7 +44,7 @@ struct TouchControls: View {
     var lassoAmmo = CarState.raceAmmo
     /// Online the pad always burns while held (OnlineInputRules).
     var online = false
-    /// Classic steering/gas with invisible chrome; flicks on each pad zone.
+    /// Classic steering/gas pads drawn as usual, with flicks on each pad zone.
     var flicksMode = false
     var flickLayout = ExperimentalControlPreset.classicPlusFlicks.layout()
     var onFlickPulse: ((ExperimentalFlickPulse) -> Void)?
@@ -188,7 +188,7 @@ struct TouchControls: View {
                 ControlZone(
                     icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : "Thrust", identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: engineSize, bottomPadding: 0,
-                    hideChrome: flicksMode,
+                    hideChrome: false,
                     flickBindings: gasFlickBindings,
                     flickTuning: flickLayout.tuning,
                     onFlickPulse: onFlickPulse,
@@ -374,7 +374,7 @@ struct TouchControls: View {
                 ControlZone(
                     icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
-                    hideChrome: flicksMode,
+                    hideChrome: false,
                     flickBindings: gasFlickBindings,
                     flickTuning: flickLayout.tuning,
                     onFlickPulse: onFlickPulse,
@@ -553,14 +553,11 @@ struct TouchControls: View {
             RoundedRectangle(cornerRadius: 26)
                 .fill(padWash(tint: .cyan, active: leftPressed || rightPressed))
                 .frame(width: chrome.width, height: chrome.height)
-                .opacity(flicksMode ? 0 : 1)
             steeringSeam
                 .frame(width: seamWidth, height: max(0, chrome.height - 48))
-                .opacity(flicksMode ? 0 : 1)
             steeringSlider(width: max(120, chrome.width - 28))
                 .frame(width: chrome.width, height: chrome.height)
                 .allowsHitTesting(false)
-                .opacity(flicksMode ? 0 : 1)
             steeringCapture
         }
         .contentShape(Rectangle())
@@ -672,14 +669,11 @@ struct TouchControls: View {
                 .fill(padWash(tint: .cyan, active: leftPressed || rightPressed))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(12)
-                .opacity(flicksMode ? 0 : 1)
             steeringSeam
                 .frame(width: seamWidth)
                 .padding(.vertical, 32)
-                .opacity(flicksMode ? 0 : 1)
             steeringSlider(width: min(340, steeringChrome.width * 2 - 24))
                 .allowsHitTesting(false)
-                .opacity(flicksMode ? 0 : 1)
             steeringCapture
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -711,7 +705,7 @@ struct TouchControls: View {
             ControlZone(
                 icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                 active: thrustPressed, chrome: thrustChrome,
-                hideChrome: flicksMode,
+                hideChrome: false,
                 flickBindings: gasFlickBindings,
                 flickTuning: flickLayout.tuning,
                 onFlickPulse: onFlickPulse,

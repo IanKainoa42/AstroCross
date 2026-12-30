@@ -109,8 +109,11 @@ struct RootView: View {
         // closed, or it never shows and the race under it takes no taps.
         .onChange(of: online.isPresentingMatchmaker) { _, _ in warmUpIfWaiting() }
         .onChange(of: view3D, initial: true) { _, on in tuning.use(view3D: on) }
-        .onChange(of: tuning.snapshot, initial: true) { _, snapshot in
-            online.preferredTuning = snapshot
+        .onChange(of: tuning.snapshot, initial: true) { _, _ in
+            online.preferredTuning = tuning.onlineSnapshot
+        }
+        .onChange(of: tuning.onlineRaceSpeed) { _, _ in
+            online.preferredTuning = tuning.onlineSnapshot
         }
         .onChange(of: haptics, initial: true) { _, enabled in
             FeedbackCenter.shared.hapticsEnabled = enabled
@@ -589,21 +592,30 @@ struct RootView: View {
                     }
                     .onAppear { scroller.scrollTo(tuning.trackID, anchor: .center) }
                 }
-                Button {
-                    racing = true
-                } label: {
-                    Text(tuning.races == 1
-                        ? "RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())"
-                        : "GRAND PRIX · \(tuning.races) ROUNDS FROM \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
-                        .font(.display(20, weight: 700))
-                        .tracking(2)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .contentShape(Rectangle())
+                VStack(spacing: 4) {
+                    Button {
+                        racing = true
+                    } label: {
+                        Text(tuning.races == 1
+                            ? "RACE \(TrackCatalog.track(id: tuning.trackID).name.uppercased())"
+                            : "GRAND PRIX · \(tuning.races) ROUNDS FROM \(TrackCatalog.track(id: tuning.trackID).name.uppercased())")
+                            .font(.display(20, weight: 700))
+                            .tracking(2)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.cyan)
+                    .accessibilityIdentifier("start-race")
+                    .keyboardShortcut(.defaultAction)
+                    if tuning.races > 1 {
+                        Text(GrandPrix.seriesEscalationBlurb(rounds: tuning.races))
+                            .font(.figure(10, weight: 700))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.cyan)
-                .accessibilityIdentifier("start-race")
-                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(.horizontal, 24)

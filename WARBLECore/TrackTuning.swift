@@ -487,6 +487,9 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     }
 
     public static let defaultRaceSpeed = 0.7
+    /// Online tables fly the host's speed pick (`OnlineSeating.locked`); stock
+    /// online is full clock, solo stays at `defaultRaceSpeed`.
+    public static let defaultOnlineRaceSpeed = 1.0
     public static let raceSpeedRange: ClosedRange<Double> = 0.5 ... 1.0
 
     public static func clampedRaceSpeed(_ value: Double) -> Double {
@@ -738,6 +741,9 @@ public final class TrackTuningStore {
     public var counterTurnBoostDuration: Double { didSet { defaults.set(counterTurnBoostDuration, forKey: Keys.counterTurnBoostDuration) } }
     public var onlineFrameRate: Int { didSet { defaults.set(onlineFrameRate, forKey: Keys.onlineFrameRate) } }
     public var raceSpeed: Double { didSet { defaults.set(raceSpeed, forKey: Keys.raceSpeed) } }
+    /// Host-only: online tables read this, not `raceSpeed` (solo stays slower
+    /// by default). Its own key so a solo slider does not drag online down.
+    public var onlineRaceSpeed: Double { didSet { defaults.set(onlineRaceSpeed, forKey: Keys.onlineRaceSpeed) } }
     public var sprintStraights: Bool { didSet { defaults.set(sprintStraights, forKey: Keys.sprintStraights) } }
     public var jumpGuidance: Double { didSet { defaults.set(jumpGuidance, forKey: Keys.jumpGuidance) } }
     public var jumpGuidanceReach: Double { didSet { defaults.set(jumpGuidanceReach, forKey: Keys.jumpGuidanceReach) } }
@@ -823,6 +829,7 @@ public final class TrackTuningStore {
         static let counterTurnBoostDuration = "warble.counterTurnBoostDuration3"
         static let onlineFrameRate = "warble.onlineFrameRate1"
         static let raceSpeed = "warble.raceSpeed1"
+        static let onlineRaceSpeed = "warble.onlineRaceSpeed1"
         static let sprintStraights = "warble.sprintStraights1"
         static let jumpGuidance = "warble.jumpGuidance1"
         static let jumpGuidanceReach = "warble.jumpGuidanceReach1"
@@ -908,6 +915,9 @@ public final class TrackTuningStore {
         counterTurnBoostDuration = read(Keys.counterTurnBoostDuration, fallback.counterTurnBoostDuration)
         onlineFrameRate = OnlineFrameRate.clamped(defaults.object(forKey: Keys.onlineFrameRate) as? Int ?? fallback.onlineFrameRate)
         raceSpeed = TrackTuningSnapshot.clampedRaceSpeed(read(Keys.raceSpeed, fallback.raceSpeed))
+        onlineRaceSpeed = TrackTuningSnapshot.clampedRaceSpeed(
+            read(Keys.onlineRaceSpeed, TrackTuningSnapshot.defaultOnlineRaceSpeed)
+        )
         sprintStraights = defaults.object(forKey: Keys.sprintStraights) as? Bool ?? fallback.sprintStraights
         jumpGuidance = TrackTuningSnapshot.clampedJumpGuidance(read(Keys.jumpGuidance, fallback.jumpGuidance))
         jumpGuidanceReach = TrackTuningSnapshot.clampedJumpGuidanceReach(read(Keys.jumpGuidanceReach, fallback.jumpGuidanceReach))
@@ -918,6 +928,13 @@ public final class TrackTuningStore {
         limitedFuel = defaults.object(forKey: Keys.limitedFuel) as? Bool ?? fallback.limitedFuel
         fuelCoastRegen = defaults.object(forKey: Keys.fuelCoastRegen) as? Bool ?? fallback.fuelCoastRegen
         fuelLapTopUp = defaults.object(forKey: Keys.fuelLapTopUp) as? Bool ?? fallback.fuelLapTopUp
+    }
+
+    /// The garage setup with the host's online speed substituted for solo.
+    public var onlineSnapshot: TrackTuningSnapshot {
+        var setup = snapshot
+        setup.raceSpeed = onlineRaceSpeed
+        return setup
     }
 
     public var snapshot: TrackTuningSnapshot {
@@ -1067,6 +1084,7 @@ public final class TrackTuningStore {
         counterTurnBoostDuration = fallback.counterTurnBoostDuration
         onlineFrameRate = fallback.onlineFrameRate
         raceSpeed = fallback.raceSpeed
+        onlineRaceSpeed = TrackTuningSnapshot.defaultOnlineRaceSpeed
         sprintStraights = fallback.sprintStraights
         jumpGuidance = fallback.jumpGuidance
         jumpGuidanceReach = fallback.jumpGuidanceReach
