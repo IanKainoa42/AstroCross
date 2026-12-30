@@ -198,6 +198,8 @@ import simd
         147: capsuleHullFingerprint,
         // 148: rails, edges and islands keep the hull off by its real reach (narrower side on, longer nose on), and a ship burning in place for 2.5 s is set back on the road.
         148: hullReachFingerprint,
+        // 149: every built-in track redrawn as a shorter professional circuit in `ProfessionalLayouts.swift`; bundled JSON reshapes removed.
+        149: "04585df6ff1e8d21",
     ]
 
     #if DEBUG

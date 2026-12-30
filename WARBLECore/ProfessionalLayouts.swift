@@ -175,7 +175,7 @@ enum ProfessionalLayouts {
             .straight(0.35, wide),
             .left(1.45, 90, wide, bermRight),
         ],
-        rhythms: [TrackBlueprint.Rhythm(piece: 1, count: 2)]
+        rhythms: [TrackBlueprint.Rhythm(piece: 4, count: 2, depth: 0.24, width: 1.15, toss: 0.35)]
     )
 
     // MARK: - Figure eights
@@ -623,17 +623,17 @@ enum ProfessionalLayouts {
         name: "Outer Bowl",
         blurb: "Two giant bowl sweepers that lean you outward, split by a sudden right-left flick.",
         pieces: [
-            .straight(8.0, wide, kickers),
-            .left(2.3, 140, wide, bermRight),
-            .right(1.15, 40, wide, bermLeft),
-            .left(1.15, 40, wide, bermRight),
+            .straight(7.0, wide, kickers),
+            .left(1.7, 105, wide, bermRight),
+            .right(1.2, 35, wide, bermLeft),
+            .left(1.2, 35, wide, bermRight),
             .flex(wide, teethRight),
-            .left(2.3, 140, wide, bermRight),
+            .left(1.7, 105, wide, bermRight),
             .flex(wide),
-            .left(1.4, 80, wide, bermRight),
+            .left(1.5, 150, wide, bermRight),
         ],
         pads: [
-            TrackBlueprint.SlopePad(at: TrackBlueprint.Spot(piece: 0, along: 0.5), angle: 0, depth: 1.4),
+            TrackBlueprint.SlopePad(at: TrackBlueprint.Spot(piece: 0, along: 0.45), angle: 0, depth: 1.2),
         ]
     )
 
