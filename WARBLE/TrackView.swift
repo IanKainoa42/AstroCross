@@ -106,6 +106,16 @@ struct TrackView: View {
                                 thrust: $session.thrust,
                                 fire: $session.fire,
                                 rope: $session.rope,
+                                largeControls: largeControls,
+                                leftHanded: leftHanded,
+                                arenaFrame: ArenaLayout.arenaFrame(in: geometry),
+                                windowFrame: TouchControls.windowFrame(in: geometry),
+                                weaponsLocked: session.weaponsLocked,
+                                ropeAttached: session.ropeAttached,
+                                boltAmmo: session.boltAmmo,
+                                lassoAmmo: session.lassoAmmo,
+                                online: session.isOnline,
+                                playerGear: session.playerGear,
                                 onFirePulse: { session.pulseExperimentalFire() },
                                 onRopePulse: { session.pulseExperimentalRope() },
                                 onGearStep: { session.shiftGear(by: $0) },
@@ -114,8 +124,7 @@ struct TrackView: View {
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
                                         if specialCallout == "SPECIAL" { specialCallout = nil }
                                     }
-                                },
-                                online: session.isOnline
+                                }
                             )
                         } else {
                             TouchControls(
@@ -406,7 +415,13 @@ struct TrackView: View {
                 // A race never opens with its pads dead from an arrange left
                 // on when the app last closed.
                 arrangingPads = false
+                session.setExperimentalTouchActive(
+                    touchControlMode == ExperimentalControlStorage.Mode.experimental.rawValue
+                )
                 session.start()
+            }
+            .onChange(of: touchControlMode) { _, mode in
+                session.setExperimentalTouchActive(mode == ExperimentalControlStorage.Mode.experimental.rawValue)
             }
             .onDisappear { session.stop() }
             .onChange(of: playInsets(in: geometry), initial: true) { _, insets in
