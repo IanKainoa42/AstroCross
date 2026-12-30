@@ -71,6 +71,8 @@ import Testing
         107: "34e7bf5df45a31cd",
         // 108: same shapes; keeps 234 boards (tiny rollers, powered flight) off the table.
         108: "34e7bf5df45a31cd",
+        // 109: same shapes; keeps 235 boards (kinked fork side roads) off the table.
+        109: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -112,6 +114,8 @@ import Testing
         107: "aff931b06674e1e5",
         // 108: same shapes; keeps 234 boards (tiny rollers, powered flight) off the table.
         108: "aff931b06674e1e5",
+        // 109: same shapes; keeps 235 boards (kinked fork side roads) off the table.
+        109: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -164,6 +168,8 @@ import Testing
         107: "c394f4297567159e",
         // 108: same shapes; keeps 234 boards (tiny rollers, powered flight) off the table.
         108: "c394f4297567159e",
+        // 109: same shapes; keeps 235 boards (kinked fork side roads) off the table.
+        109: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

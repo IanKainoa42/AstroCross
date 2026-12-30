@@ -141,6 +141,38 @@ import simd
         #expect(abs(TrackBlueprint.TrackFork.alternateLaidLength(blueprint.forks[0].alternate) - span) < 1e-6)
     }
 
+    /// Ian 2026-12-30, a custom oval: "getting stuck in the walls". Its side
+    /// road ran 4.2 on its own way and then one straight line doubled back
+    /// to the join, a 177 degree kink no ship could turn.
+    @Test func aForkThatMissesItsJoinIsBentToMeetIt() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        blueprint.forks = [
+            TrackBlueprint.TrackFork(
+                split: .init(piece: 0, along: 0.3),
+                join: .init(piece: 0, along: 0.75),
+                alternate: [
+                    .init(shape: .straight(1.78), halfWidth: 0.45),
+                    .init(shape: .arc(radius: 2.5, degrees: 45), halfWidth: 0.45),
+                    .init(shape: .straight(0.45), halfWidth: 0.45),
+                ]
+            ),
+        ]
+        let track = TrackGeometry(blueprint: blueprint)
+        let fork = try #require(track.forks.first)
+        let sharpest = zip(fork.samples, fork.samples.dropFirst()).map { a, b in
+            abs(atan2(a.tangent.x * b.tangent.y - a.tangent.y * b.tangent.x, simd_dot(a.tangent, b.tangent)))
+        }.max() ?? 0
+        #expect(sharpest < 0.5, "the side road kinks \(sharpest * 180 / .pi) degrees between two samples")
+        // A ship is followed along the side road: its lap never runs backwards.
+        var last = 0.0, hint = track.sampleIndex(atArcLength: fork.splitArc)
+        for sample in fork.samples {
+            let placement = track.placement(of: sample.point + sample.normal * 0.3, near: hint, forkBranch: 1)
+            #expect(placement.progress >= last - 1e-6)
+            last = placement.progress
+            hint = placement.sampleIndex
+        }
+    }
+
     @Test func forkDecodesAndSolves() throws {
         var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
         blueprint.forks = [
