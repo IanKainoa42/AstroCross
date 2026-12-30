@@ -40,7 +40,7 @@ import simd
         }
     }
 
-    @Test("A fast ship launches off a Supercross takeoff lip and flies farther when holding gas than when scrubbing")
+    @Test("A fast ship launches off a Supercross lip and flies the same arc on or off the gas")
     func gasFloatsAndOffGasScrubs() {
         let track = Self.testTrack(with: .preset(.triple, at: .init(piece: 0, along: 0.25)))
         var tuning = TrackTuningSnapshot.defaults
@@ -87,7 +87,9 @@ import simd
         #expect(floated.launched)
         #expect(scrubbed.launched)
         #expect(floated.peak > config.shipRadius * 3.0, "ship should clear substantial vertical height off a triple lip")
-        #expect(floated.landingArc > scrubbed.landingArc + 0.35, "holding gas in air should stretch flight further than scrubbing off-gas")
+        // A projectile, not a missile: the gas changes nothing in the air.
+        #expect(abs(floated.landingArc - scrubbed.landingArc) < 1e-9)
+        #expect(abs(floated.peak - scrubbed.peak) < 1e-9)
         #expect(floated.callout == .triple || floated.callout == .double || floated.callout == .quad)
     }
 

@@ -221,6 +221,8 @@ import simd
         158: gatePickJumpsFingerprint,
         // 159: long rolling jumps that pay speed, soft landings, no redline stall, wider gears.
         159: rollingJumpsFingerprint,
+        // 160: big ballistic jumps: one gravity, no thrust or grip in the air.
+        160: projectileJumpsFingerprint,
     ]
 
     #if DEBUG
@@ -377,6 +379,11 @@ import simd
     private static let rollingJumpsFingerprint = "105c92047cb0c5dc"
     #else
     private static let rollingJumpsFingerprint = "7f9a68f5e702096c"
+    #endif
+    #if DEBUG
+    private static let projectileJumpsFingerprint = "80915ec57cbe86b4"
+    #else
+    private static let projectileJumpsFingerprint = "82cba994681f8e67"
     #endif
     #if DEBUG
     private static let gatePickJumpsFingerprint = "6a72071b88cd5f3b"

@@ -2,17 +2,15 @@ import Foundation
 import simd
 
 extension TrackEngine {
-    /// Gravity for 3D Supercross vertical jumps, scaled by `raceTop^2` so
-    /// doubles, triples, and quads keep the same clear distances across Float,
-    /// Flow, Surge, and Classic flight modes. Holding gas in the air stretches
-    /// flight (float); letting off gas pulls the ship down faster onto the
-    /// nearer downside (scrub).
-    public static func supercrossGravity(_ configuration: TrackConfiguration, thrusting: Bool) -> Double {
+    /// Gravity on a Supercross jump. One figure for the whole flight (Ian
+    /// 2026-12-30: "It should fly more like a projectile and less like a
+    /// missile"): the gas does not stretch the arc and lifting does not cut
+    /// it. Sized so a 45 degree lip met at two thirds of race top speed
+    /// throws a ship about as high as a berm's quarter pipe does. "Jump
+    /// float" stretches it as it does a berm jump.
+    public static func supercrossGravity(_ configuration: TrackConfiguration, thrusting: Bool = false) -> Double {
         let v = max(0.5, raceTop(configuration))
-        // Normalize around stock Jump Float (1.4) so the existing slider scales SX hang too.
-        let hangScale = 1.4 / max(0.5, configuration.airHang)
-        let base = 0.95 * v * v * hangScale
-        return thrusting ? base * 0.68 : base * 1.45
+        return 0.5 * v * v * 1.4 / max(0.5, configuration.airHang)
     }
 
     /// How hard a roller's climb slows a ship and its back side drives it,
@@ -21,8 +19,10 @@ extension TrackEngine {
 
     /// Minimum upward speed off a mound lip to break contact with the tarmac.
     static func supercrossLaunchFloor(_ configuration: TrackConfiguration) -> Double {
-        // Low, so a long roller still lifts a ship at an easy pace.
-        0.1 * max(0.5, raceTop(configuration))
+        // A jump is a jump or it is nothing: under this a ship rolls over the
+        // crest. Lower, every roller threw it a tenth of a hull high over and
+        // over (Ian: "too much bouncing off the floor").
+        0.25 * max(0.5, raceTop(configuration))
     }
 
     /// Steps 3D Supercross vertical mound physics for one ship. Pure and
@@ -168,7 +168,7 @@ extension TrackEngine {
         let top = max(0.5, raceTop(configuration))
         let drop = abs(air.verticalSpeed)
         // Pure kinematic drop height from wired `verticalSpeed` (guest-parity safe).
-        let baseG = supercrossGravity(configuration, thrusting: true) / 0.68
+        let baseG = supercrossGravity(configuration)
         let fallHeight = (drop * drop) / max(1e-6, 2 * baseG)
         let landingCrest = owner >= 0 && track.moundCrests.indices.contains(owner) ? track.moundCrests[owner] : nil
 
@@ -184,7 +184,7 @@ extension TrackEngine {
         if groundSlope < -0.10 {
             let match = min(1.0, abs(groundSlope) / 0.50)
             // Coming down a back side always pays something, more from higher.
-            let pump = min(0.24 * top, max(0.05 * top, drop * 0.32) * match)
+            let pump = min(0.08 * top, max(0.05 * top, drop * 0.32) * match)
             let along = max(0, simd_dot(car.velocity, placement.tangent))
             let ceiling = max(car.speed, top * rollCeiling)
             let gain = max(0, min(pump, ceiling - along))
@@ -244,13 +244,7 @@ extension TrackEngine {
             } else if cleared == 1 {
                 car.jumpCallout = JumpCallout(kind: .double)
             }
-            events.append(.railStrike(
-                car: index,
-                position: car.position,
-                severity: 0.25 * impact,
-                angle: 0,
-                impactSpeed: drop
-            ))
+            // No strike: a flat landing is a thud, not a bounce off the floor.
         }
     }
 
