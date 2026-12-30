@@ -24,11 +24,22 @@ extension TrackGeometry {
             var open = layOpen(fork.alternate, from: start.point, heading: heading)
             guard open.count >= 2 else { continue }
             let joinPoint = samples[joinIndex].point
-            if simd_distance(open.last!, joinPoint) > 1e-9 {
-                open.append(joinPoint)
-            } else {
-                open[open.count - 1] = joinPoint
+            // The laid side road rarely ends on the join. It is turned and
+            // scaled about the split so its end lands there, which keeps its
+            // shape. Tacking the join on as one more point (as this did) left
+            // a straight line doubling back to it: a kink no ship could turn
+            // (Ian 2026-12-30, a custom oval: "getting stuck in the walls").
+            let laidChord = open.last! - start.point, wantChord = joinPoint - start.point
+            let laidReach = simd_length(laidChord), wantReach = simd_length(wantChord)
+            if laidReach > 1e-6, wantReach > 1e-6 {
+                let turn = atan2(wantChord.y, wantChord.x) - atan2(laidChord.y, laidChord.x)
+                let c = cos(turn) * wantReach / laidReach, k = sin(turn) * wantReach / laidReach
+                open = open.map { point in
+                    let d = point - start.point
+                    return start.point + SIMD2(d.x * c - d.y * k, d.x * k + d.y * c)
+                }
             }
+            open[open.count - 1] = joinPoint
             let aside = fork.separation
             let rawLength = zip(open, open.dropFirst()).reduce(0.0) { partial, pair in
                 partial + simd_distance(pair.0, pair.1)
@@ -38,10 +49,9 @@ extension TrackGeometry {
                 var walked = 0.0
                 open = open.enumerated().map { index, point in
                     if index > 0 { walked += simd_distance(open[index - 1], open[index]) }
-                    let t = walked / rawLength
-                    let correction = joinPoint - (open.last ?? joinPoint)
-                    let easedAside = sin(.pi * min(1, max(0, t)))
-                    return point + correction * t + normal * (aside * easedAside)
+                    let t = min(1, max(0, walked / rawLength))
+                    let easedAside = sin(.pi * t)
+                    return point + normal * (aside * easedAside)
                 }
                 open[open.count - 1] = joinPoint
             }
@@ -115,9 +125,26 @@ extension TrackGeometry {
         guard forkBranch > 0, let fork = forks.first else {
             return placement(of: position, near: hint, window: window)
         }
-        let local = forkNearest(to: position, in: fork)
-        let branchArc = local.progress * fork.totalLength
         let span = forkSpan(fork)
+        // Follow the ship along the side road. The nearest stretch of the
+        // whole side road, with no memory, snapped a ship onto another leg
+        // wherever the road bends back near itself: its lap went backwards
+        // and it was held by a wall that was not beside it (Ian 2026-12-30:
+        // "getting stuck in the walls", on a custom track's fork).
+        var around: Double?
+        if let hint, span > 1e-9, samples.indices.contains(hint) {
+            var into = samples[hint].arcLength - fork.splitArc
+            if into < -totalLength / 2 { into += totalLength }
+            around = min(1, max(0, into / span)) * fork.totalLength
+        }
+        var local = forkNearest(to: position, in: fork, around: around)
+        // A stale hint: nowhere near that stretch, or off the end of it, so
+        // look along all of it.
+        if let around, simd_distance(local.closest, position) > fork.halfWidth * 2
+            || abs(local.progress * fork.totalLength - around) > Self.forkFollow * 0.9 {
+            local = forkNearest(to: position, in: fork)
+        }
+        let branchArc = local.progress * fork.totalLength
         let unifiedArc = fork.splitArc + (branchArc / fork.totalLength) * span
         let unified = unifiedArc / totalLength
         // Feature arrays (`leftWidth`, `bermBank`, …) follow the main loop index;
@@ -180,7 +207,10 @@ extension TrackGeometry {
         return here >= a || here <= b
     }
 
-    private func forkNearest(to position: SIMD2<Double>, in fork: ResolvedFork) -> Placement {
+    /// How far along the side road from where the ship was it may be found.
+    static let forkFollow = 0.9
+
+    private func forkNearest(to position: SIMD2<Double>, in fork: ResolvedFork, around: Double? = nil) -> Placement {
         let samples = fork.samples
         let count = samples.count
         guard count > 1 else {
@@ -192,6 +222,7 @@ extension TrackGeometry {
         var bestClosest = samples[0].point
         var bestDistanceSquared = Double.greatestFiniteMagnitude
         for index in 0 ..< count - 1 {
+            if let around, samples[index + 1].arcLength < around - Self.forkFollow || samples[index].arcLength > around + Self.forkFollow { continue }
             let start = samples[index].point
             let edge = samples[index + 1].point - start
             let lengthSquared = simd_length_squared(edge)
