@@ -204,6 +204,8 @@ import simd
         150: professionalTrackLayoutsFingerprint,
         // 151: the physics oval's straights and corner radii match its blurb so glide bots finish within pace budget.
         151: ovalGlidePaceFingerprint,
+        // 152: Bristler widened (`stadiumLane`) and opened so rhythm boxes and parallel straights race cleanly.
+        152: bristlerWidthFingerprint,
     ]
 
     #if DEBUG
@@ -335,6 +337,11 @@ import simd
     private static let ovalGlidePaceFingerprint = "c2fbcbc21aecc336"
     #else
     private static let ovalGlidePaceFingerprint = "41c8f4ee7e35607a"
+    #endif
+    #if DEBUG
+    private static let bristlerWidthFingerprint = "99bcc5dabe8c7e9a"
+    #else
+    private static let bristlerWidthFingerprint = "6ba89bc4431284e1"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"
