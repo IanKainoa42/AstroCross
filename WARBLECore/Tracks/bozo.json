@@ -1,0 +1,714 @@
+{
+  "berms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 0
+      },
+      "side" : 1,
+      "slope" : 0.8,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 2
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 2
+      },
+      "side" : 1,
+      "slope" : 1.4,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 4
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 4
+      },
+      "side" : 0,
+      "slope" : 0.95,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 6
+      },
+      "side" : 0,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 8
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 8
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 10
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 11
+      },
+      "side" : 1,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 13
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 13
+      },
+      "side" : 1,
+      "slope" : 1.4,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 15
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 16
+      },
+      "side" : 1,
+      "slope" : 0.95,
+      "to" : {
+        "along" : 1.0,
+        "piece" : 17
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.0,
+        "piece" : 18
+      },
+      "side" : 0,
+      "slope" : 0.8,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 19
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 19
+      },
+      "side" : 0,
+      "slope" : 0.95,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 21
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 22
+      },
+      "side" : 0,
+      "slope" : 1.25,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 24
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 24
+      },
+      "side" : 1,
+      "slope" : 1.75,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 26
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.82,
+        "piece" : 26
+      },
+      "side" : 1,
+      "slope" : 0.95,
+      "to" : {
+        "along" : 0.22,
+        "piece" : 28
+      }
+    }
+  ],
+  "blurb" : "Sweeping bends, tight hairpins and a raised crossing, with berms and lasso handles.",
+  "handles" : [
+    {
+      "at" : {
+        "along" : 0.39825144172998395,
+        "piece" : 5
+      },
+      "offset" : 0.42,
+      "reach" : 1.95,
+      "side" : 0
+    },
+    {
+      "at" : {
+        "along" : 0.3647670421890778,
+        "piece" : 2
+      },
+      "offset" : 0.335,
+      "reach" : 3.175,
+      "side" : 1
+    }
+  ],
+  "id" : "bozo",
+  "insideBerms" : [
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.02920485494471195,
+        "piece" : 27
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.6208207375800264,
+        "piece" : 27
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.9133388449145575,
+        "piece" : 19
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.6666708301031476,
+        "piece" : 20
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.32640685475191333,
+        "piece" : 1
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.02917508729682791,
+        "piece" : 2
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.07502798991180121,
+        "piece" : 5
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.6708656432551765,
+        "piece" : 5
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.5093389823839863,
+        "piece" : 6
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8148985115717575,
+        "piece" : 6
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.019256374012923457,
+        "piece" : 9
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.9820768228511219,
+        "piece" : 9
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.30766317868374804,
+        "piece" : 12
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8974242358337601,
+        "piece" : 12
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.14440537201833512,
+        "piece" : 17
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.8777448146390097,
+        "piece" : 17
+      }
+    },
+    {
+      "depth" : 0.08,
+      "from" : {
+        "along" : 0.02563119515564125,
+        "piece" : 23
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.08391547843813633,
+        "piece" : 24
+      }
+    }
+  ],
+  "islands" : [
+    {
+      "across" : 0.335,
+      "at" : {
+        "along" : 0.55,
+        "piece" : 13
+      },
+      "length" : 0.577,
+      "width" : 0.156
+    }
+  ],
+  "name" : "Bozo",
+  "pads" : [
+    {
+      "across" : -0.503,
+      "angle" : 180,
+      "at" : {
+        "along" : 0.5,
+        "piece" : 1
+      },
+      "depth" : 0.75,
+      "length" : 1.347,
+      "width" : 1.006
+    }
+  ],
+  "pieces" : [
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.762
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 2.886
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1.587
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.77
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 2.357
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.732
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 1.058
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.962
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.587
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 0.866
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.491
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.57
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1.491
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.537,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.203
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.559,
+      "raised" : false,
+      "shape" : {
+        "flex" : {}
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 1.78
+        }
+      },
+      "warble" : {
+        "whoops" : {
+          "depth" : 0.05,
+          "wavelength" : 0.8
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : true,
+      "shape" : {
+        "arc" : {
+          "degrees" : -180,
+          "radius" : 2.886
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : true,
+      "shape" : {
+        "straight" : {
+          "_0" : 4.81
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 2.02
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.742
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 3.127
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : -90,
+          "radius" : 1.539
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 1.058
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 180,
+          "radius" : 1.106
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.261
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "arc" : {
+          "degrees" : 90,
+          "radius" : 2.357
+        }
+      }
+    },
+    {
+      "halfWidth" : 0.503,
+      "raised" : false,
+      "shape" : {
+        "straight" : {
+          "_0" : 2.934
+        }
+      }
+    }
+  ],
+  "rhythms" : [
+    {
+      "bermed" : true,
+      "depth" : 0.481,
+      "pockets" : [
+        {
+          "along" : 0.9825000817389952,
+          "piece" : 19
+        },
+        {
+          "along" : 0.225995694108645,
+          "piece" : 19
+        },
+        {
+          "along" : 0.9407789308155865,
+          "piece" : 20
+        },
+        {
+          "along" : 0.18817889040263194,
+          "piece" : 22
+        }
+      ],
+      "startSide" : 0,
+      "toss" : 1,
+      "width" : 4.745
+    },
+    {
+      "bermed" : true,
+      "chicane" : 0.45,
+      "depth" : 0.195,
+      "pockets" : [
+        {
+          "along" : 0.3,
+          "piece" : 5
+        },
+        {
+          "along" : 0.7,
+          "piece" : 5
+        }
+      ],
+      "startSide" : 0,
+      "width" : 1.3
+    }
+  ],
+  "slopes" : [
+    {
+      "depth" : 1.4,
+      "from" : {
+        "along" : 0.9887987687657034,
+        "piece" : 17
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.013270782227208473,
+        "piece" : 19
+      }
+    },
+    {
+      "depth" : 1.15,
+      "from" : {
+        "along" : 0.04809022878038578,
+        "piece" : 3
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.9871852121908176,
+        "piece" : 3
+      }
+    },
+    {
+      "depth" : 3,
+      "from" : {
+        "along" : 0.09263742222218149,
+        "piece" : 7
+      },
+      "side" : 1,
+      "to" : {
+        "along" : 0.9166845686628914,
+        "piece" : 7
+      }
+    },
+    {
+      "depth" : 3,
+      "from" : {
+        "along" : 0.9302328934412583,
+        "piece" : 24
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.977914030600577,
+        "piece" : 25
+      }
+    },
+    {
+      "depth" : 0.6,
+      "from" : {
+        "along" : 0.0033506159328912963,
+        "piece" : 14
+      },
+      "side" : 0,
+      "to" : {
+        "along" : 0.9734265336773894,
+        "piece" : 14
+      }
+    }
+  ]
+}

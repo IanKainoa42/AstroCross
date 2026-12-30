@@ -59,6 +59,8 @@ import Testing
         101: "34e7bf5df45a31cd",
         // 102: `.profile` carries the experimental control layout presets and gesture bindings.
         102: "92fa696277c6da86",
+        // 103: no packet changed shape; the built-in roads are Ian's originals again, and a 102 board would draw other roads under the same names.
+        103: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -89,6 +91,7 @@ import Testing
         101: "aff931b06674e1e5",
         // 102: same snapshot stream constants as 101.
         102: "aff931b06674e1e5",
+        103: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -129,6 +132,8 @@ import Testing
         101: "c394f4297567159e",
         // 102: `.profile` carries the experimental control layout presets and gesture bindings.
         102: "3eb5cc8682aecfe8",
+        // 103: the original built-in roads (the fixture course is Lady Lamp, so 102 moved with its replacement and this is 101's again).
+        103: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
