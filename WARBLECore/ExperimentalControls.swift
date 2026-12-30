@@ -484,7 +484,11 @@ public enum ExperimentalControlStorage {
     public static func encodeLayout(_ layout: ExperimentalControlLayout) -> Data? {
         var copy = layout
         copy.schemaVersion = currentSchemaVersion
-        return try? JSONEncoder().encode(copy)
+        // Sorted keys: a dictionary's own order changes from one encode to the
+        // next, and every view that saw different bytes saved them again.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try? encoder.encode(copy)
     }
 
   /// Drops saved v1 layouts so pilots get the new default bindings.

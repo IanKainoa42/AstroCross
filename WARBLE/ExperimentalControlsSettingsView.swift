@@ -50,7 +50,6 @@ struct ExperimentalControlsSettingsView: View {
                     ForEach(ExperimentalControlPreset.allCases, id: \.rawValue) { preset in
                         Button(preset.title) {
                             layout = preset.layout()
-                            persist()
                             FeedbackCenter.shared.tap()
                         }
                     }
@@ -104,10 +103,7 @@ struct ExperimentalControlsSettingsView: View {
                 }
             }
             .onAppear(perform: load)
-            .onChange(of: layout) { _, _ in
-                conflicts = ExperimentalBindingValidator.conflicts(in: layout)
-                persist()
-            }
+            .onChange(of: layout) { _, _ in persist() }
         }
     }
 
@@ -154,43 +150,35 @@ struct ExperimentalControlsSettingsView: View {
     private var flickSpeedBinding: Binding<Double> {
         Binding(
             get: { layout.tuning.flickSpeedPointsPerSecond },
-            set: {
-                layout.tuning.flickSpeedPointsPerSecond = $0
-                persist()
-            }
+            set: { layout.tuning.flickSpeedPointsPerSecond = $0 }
         )
     }
 
     private var flickRearmBinding: Binding<Double> {
         Binding(
             get: { layout.tuning.flickRearmFraction },
-            set: {
-                layout.tuning.flickRearmFraction = $0
-                persist()
-            }
+            set: { layout.tuning.flickRearmFraction = $0 }
         )
     }
 
     private var verticalDominanceBinding: Binding<Double> {
         Binding(
             get: { layout.tuning.verticalFlickDominance },
-            set: {
-                layout.tuning.verticalFlickDominance = $0
-                persist()
-            }
+            set: { layout.tuning.verticalFlickDominance = $0 }
         )
     }
 
     private func load() {
-        layoutData = ExperimentalControlStorage.migratedLayoutData(existing: layoutData)
         if let decoded = ExperimentalControlStorage.decodeLayout(from: layoutData) {
             layout = decoded
         }
         conflicts = ExperimentalBindingValidator.conflicts(in: layout)
     }
 
+    /// One save per change, and none when the bytes are already there.
     private func persist() {
-        layoutData = ExperimentalControlStorage.encodeLayout(layout) ?? Data()
         conflicts = ExperimentalBindingValidator.conflicts(in: layout)
+        guard let data = ExperimentalControlStorage.encodeLayout(layout), data != layoutData else { return }
+        layoutData = data
     }
 }

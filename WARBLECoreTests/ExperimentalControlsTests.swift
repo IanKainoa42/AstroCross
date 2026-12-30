@@ -120,4 +120,17 @@ final class ExperimentalControlsTests: XCTestCase {
             XCTAssertNil(m.command(forKeyCode: key.code))
         }
     }
+
+    /// The pads under the pause menu re-saved the layout whenever its bytes
+    /// differed from a fresh encode, so the bytes must not move.
+    func testSavedLayoutBytesSettle() {
+        for preset in ExperimentalControlPreset.allCases {
+            var data = ExperimentalControlStorage.encodeLayout(preset.layout())!
+            for _ in 0..<6 {
+                let next = ExperimentalControlStorage.migratedLayoutData(existing: data)
+                XCTAssertEqual(next, data)
+                data = next
+            }
+        }
+    }
 }
