@@ -203,7 +203,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public var jumpFloat: Double?
     public var airTurn: Double?
     public var bermFaceGrip: Double?
-    /// Which bumping sample (`BumpStyle`); nil is stock and stays off the wire.
+    /// Deprecated (b226): bumping is fixed; kept so older wire payloads decode.
     public var bumpStyle: Int?
     /// Edge bumpers off (`TrackConfiguration.openEdges`); nil is on. Stock is off
     /// since b216 (Ian 2026-12-28), and online it is the host's.
@@ -615,7 +615,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.tailGuard = 0.35
         configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)
         configuration.trailSpeed = Self.clamped(trailSpeed ?? Self.defaultTrailSpeed, to: Self.trailSpeedRange, fallback: Self.defaultTrailSpeed)
-        BumpStyle(rawValue: bumpStyle ?? 0)?.apply(to: &configuration)
+        Self.applyBumping(to: &configuration)
         configuration.openEdges = openEdges ?? false
         configuration.thrustPressure = Self.clamped(thrustPressure ?? 0, to: Self.thrustPressureRange, fallback: 0)
         configuration.toothBite = 1.5
@@ -687,7 +687,6 @@ public final class TrackTuningStore {
     public var jumpFloat: Double { didSet { defaults.set(jumpFloat, forKey: Keys.jumpFloat) } }
     public var airTurn: Double { didSet { defaults.set(airTurn, forKey: Keys.airTurn) } }
     public var bermFaceGrip: Double { didSet { defaults.set(bermFaceGrip, forKey: Keys.bermFaceGrip) } }
-    public var bumpStyle: BumpStyle { didSet { defaults.set(bumpStyle.rawValue, forKey: Keys.bumpStyle) } }
     /// Bumpers on every bare edge. Off, a ship can go over and is out.
     public var edgeBumpers: Bool { didSet { defaults.set(edgeBumpers, forKey: Keys.edgeBumpers) } }
     public var thrustPressure: Double { didSet { defaults.set(thrustPressure, forKey: Keys.thrustPressure) } }
@@ -772,7 +771,6 @@ public final class TrackTuningStore {
         static let jumpFloat = "warble.jumpFloat2"
         static let airTurn = "warble.airTurn1"
         static let bermFaceGrip = "warble.bermFaceGrip2"
-        static let bumpStyle = "warble.bumpStyle1"
         static let edgeBumpers = "warble.edgeBumpers2"
         static let thrustPressure = "warble.thrustPressure1"
         static let trailSpeed = "warble.trailSpeed1"
@@ -864,7 +862,6 @@ public final class TrackTuningStore {
         jumpFloat = TrackTuningSnapshot.clamped(read(Keys.jumpFloat, TrackTuningSnapshot.defaultJumpFloat), to: TrackTuningSnapshot.jumpFloatRange, fallback: TrackTuningSnapshot.defaultJumpFloat)
         airTurn = TrackTuningSnapshot.clamped(read(Keys.airTurn, TrackTuningSnapshot.defaultAirTurn), to: TrackTuningSnapshot.airTurnRange, fallback: TrackTuningSnapshot.defaultAirTurn)
         bermFaceGrip = TrackTuningSnapshot.clamped(read(Keys.bermFaceGrip, TrackTuningSnapshot.defaultBermFaceGrip), to: TrackTuningSnapshot.bermFaceGripRange, fallback: TrackTuningSnapshot.defaultBermFaceGrip)
-        bumpStyle = BumpStyle(rawValue: defaults.integer(forKey: Keys.bumpStyle)) ?? .stock
         edgeBumpers = defaults.object(forKey: Keys.edgeBumpers) as? Bool ?? false
         thrustPressure = TrackTuningSnapshot.clamped(read(Keys.thrustPressure, TrackTuningSnapshot.defaultThrustPressure), to: TrackTuningSnapshot.thrustPressureRange, fallback: TrackTuningSnapshot.defaultThrustPressure)
         trailSpeed = TrackTuningSnapshot.clamped(read(Keys.trailSpeed, TrackTuningSnapshot.defaultTrailSpeed), to: TrackTuningSnapshot.trailSpeedRange, fallback: TrackTuningSnapshot.defaultTrailSpeed)
@@ -1012,7 +1009,7 @@ public final class TrackTuningStore {
             jumpFloat: jumpFloat == TrackTuningSnapshot.defaultJumpFloat ? nil : jumpFloat,
             airTurn: airTurn == TrackTuningSnapshot.defaultAirTurn ? nil : airTurn,
             bermFaceGrip: bermFaceGrip == TrackTuningSnapshot.defaultBermFaceGrip ? nil : bermFaceGrip,
-            bumpStyle: bumpStyle == .stock ? nil : bumpStyle.rawValue,
+            bumpStyle: nil,
             openEdges: edgeBumpers ? nil : true,
             thrustPressure: thrustPressure > 0 ? thrustPressure : nil,
             trailSpeed: trailSpeed == TrackTuningSnapshot.defaultTrailSpeed ? nil : trailSpeed,
@@ -1032,7 +1029,6 @@ public final class TrackTuningStore {
         jumpFloat = TrackTuningSnapshot.defaultJumpFloat
         airTurn = TrackTuningSnapshot.defaultAirTurn
         bermFaceGrip = TrackTuningSnapshot.defaultBermFaceGrip
-        bumpStyle = .stock
         edgeBumpers = false
         thrustPressure = TrackTuningSnapshot.defaultThrustPressure
         trailSpeed = TrackTuningSnapshot.defaultTrailSpeed
@@ -1102,44 +1098,15 @@ public final class TrackTuningStore {
     }
 }
 
-/// Bumping samples to try (Ian 2026-12-27: "bumping should be more of a part
-/// of the game... shoulder somebody and position yourself"). Solo only until
-/// one is picked; online flies stock.
-public enum BumpStyle: Int, CaseIterable, Sendable {
-    case stock, shoulder, bully, grapple, bumper
-
-    public var title: String {
-        switch self {
-        case .stock: "Stock"
-        case .shoulder: "Shoulder"
-        case .bully: "Bully"
-        case .grapple: "Grapple"
-        case .bumper: "Bumper"
-        }
-    }
-
-    public var detail: String {
-        switch self {
-        case .stock: "As it is now: a soft touch leans, a hard one knocks and spins."
-        case .shoulder: "Burn with your nose into a rival and you move them; they have to burn back to hold. Touches stay leans up to a higher speed, so less spin."
-        case .bully: "Shoulder, harder: the one burning in counts five times as heavy, and a shove on a rear corner turns them from a light touch."
-        case .grapple: "Hulls stick: sliding past drags you together, so side by side you carry each other and have to steer out."
-        case .bumper: "Every touch bounces, even a slow one. No leaning: you ping off each other."
-        }
-    }
-
-    func apply(to c: inout TrackConfiguration) {
-        switch self {
-        case .stock: break
-        case .shoulder:
-            c.shipBrace = 2; c.shipLeanRate = 18; c.shipSpinSoft = 0.45; c.shipSpinHard = 1.1
-        case .bully:
-            c.shipBrace = 4; c.shipLeanRate = 24; c.shipSpinSoft = 0.45; c.shipSpinHard = 1.1
-            c.shipRearSpinSoft = 0.06; c.shipRearSpinHard = 0.35
-        case .grapple:
-            c.shipBrace = 1; c.shipLeanRate = 14; c.shipPaintDrag = 8; c.shipSpinSoft = 0.45; c.shipSpinHard = 1.1
-        case .bumper:
-            c.shipLeanBounce = 0.9; c.shipLeanRate = 240
-        }
+extension TrackTuningSnapshot {
+    /// Ian 2026-12-29: bully plus grapple — shoulder hard, hulls drag together.
+    fileprivate static func applyBumping(to c: inout TrackConfiguration) {
+        c.shipBrace = 4
+        c.shipLeanRate = 24
+        c.shipSpinSoft = 0.45
+        c.shipSpinHard = 1.1
+        c.shipRearSpinSoft = 0.06
+        c.shipRearSpinHard = 0.35
+        c.shipPaintDrag = 8
     }
 }

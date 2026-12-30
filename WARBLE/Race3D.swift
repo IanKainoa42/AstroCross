@@ -250,7 +250,9 @@ final class Race3DStage {
             let across = simd_cross(forward, up)
             // The hull's own magnets carry it: its zero is the road.
             // A bolt's tumble rolls it right over, then it settles level.
-            if abs(car.spin) > 12, !car.wrecked {
+            if car.adrift != nil {
+                ship.roll += car.spin * dt
+            } else if abs(car.spin) > 12, !car.wrecked {
                 ship.roll += car.spin * dt
             } else {
                 ship.roll = ship.roll.remainder(dividingBy: 2 * .pi) * exp(-dt * 7)
@@ -289,7 +291,9 @@ final class Race3DStage {
                               along: SIMD3<Float>(SIMD3(tangent * way, 0)), across: SIMD3<Float>(abreast),
                               drift: SIMD3<Float>(SIMD3(car.velocity * s, 0)), dt: dt)
             }
-            ship.node.opacity = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 6)) : car.wrecked ? 0.35 : 1
+            let voidScale = car.adrift != nil ? Float(VoidFall.scale(voidSeconds: car.voidSeconds)) : 1
+            ship.node.scale = SCNVector3(voidScale, voidScale, voidScale)
+            ship.node.opacity = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 6)) * CGFloat(voidScale) : car.wrecked ? 0.35 : 1
             // The jet: longer and wider through a counter-burn, an ember while
             // one is wound up, and flickering as much as the hull's own does.
             let bursting = car.counterTurnBoostSeconds > 0, charged = car.counterBurnHeld && !car.thrusting && !bursting

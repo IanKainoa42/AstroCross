@@ -66,7 +66,7 @@ extension TrackEngine {
     static func fallen(_ ship: CarState) -> CarState {
         var car = wrecked(ship)
         car.adrift = ship.velocity
-        car.spin = max(-3, min(3, ship.spin))
+        car.spin = ship.spin
         return car
     }
 

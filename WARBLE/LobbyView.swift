@@ -68,6 +68,13 @@ struct LobbyView: View {
                 }
             }
         }
+        .overlay {
+            if isFailed, let message = online.status.failureReason?.userMessage {
+                LinkLostOverlay(message: message, leave: leave)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black.opacity(0.35).ignoresSafeArea())
+            }
+        }
         .confirmationDialog("Leave Match?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive, action: leave)
             Button("Stay", role: .cancel) {}

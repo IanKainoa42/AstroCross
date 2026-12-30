@@ -393,7 +393,8 @@ final class TrackSession {
         guard let online else { return 0 }
         return online.pilotNames.keys.filter { hostCar in
             let car = OnlineSeating.localCar(hostCar, seat: seat)
-            return car >= board.cars.count || (board.cars[car].finishSeconds == nil && !board.cars[car].wrecked)
+            guard car < board.cars.count else { return false }
+            return board.cars[car].finishSeconds == nil && !board.cars[car].wrecked
         }.count
     }
 
@@ -824,6 +825,16 @@ final class TrackSession {
         recordDebugFPS(timestamp)
         #endif
         guard !isPaused else { return }
+        if isGuest, let online {
+            let failed = if case .failed = online.status { true } else { false }
+            if GuestRaceLink.linkEnded(statusFailed: failed, lifecycle: online.lifecycle) {
+                if frameDriver != nil { stop() }
+                return
+            }
+            if !GuestRaceLink.shouldAdvanceRaceFrames(lifecycle: online.lifecycle) {
+                return
+            }
+        }
         if skipNextFrameGap {
             skipNextFrameGap = false
         } else if FrameHitch.shouldLog(duration: gap) {
@@ -1455,9 +1466,15 @@ final class TrackSession {
             if let rope = predictor.rope { shown.ropes.append(rope) }
         }
         for (car, fall) in fallen where shown.cars.indices.contains(car) {
-            shown.cars[car].adrift = fall.drift
-            shown.cars[car].voidSeconds = fall.seconds
-            fallen[car]?.seconds += elapsed * TrackEngine.fullClock
+            var ship = shown.cars[car]
+            ship.adrift = fall.drift
+            ship.voidSeconds = fall.seconds
+            let dt = elapsed * TrackEngine.fullClock
+            ship.position += fall.drift * dt
+            ship.heading += ship.spin * dt
+            ship.voidSeconds += dt
+            shown.cars[car] = ship
+            fallen[car] = (fall.drift, ship.voidSeconds)
         }
         state = shown
         phaseClock.end()

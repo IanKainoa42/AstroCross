@@ -208,6 +208,8 @@ import simd
         152: bristlerWidthFingerprint,
         // 153: online stock race speed is 100% (`defaultOnlineRaceSpeed`) and the host's speed pick rides locked tuning.
         153: "79a18e4219f37e74",
+        // 154: main's sim 153 plus #195: bully+grapple bumping, void fall keeps spin, guest link stops on match failure.
+        154: combinedBumpingOnMainFingerprint,
     ]
 
     #if DEBUG
@@ -344,6 +346,11 @@ import simd
     private static let bristlerWidthFingerprint = "99bcc5dabe8c7e9a"
     #else
     private static let bristlerWidthFingerprint = "6ba89bc4431284e1"
+    #endif
+    #if DEBUG
+    private static let combinedBumpingOnMainFingerprint = "c1f94275a895452f"
+    #else
+    private static let combinedBumpingOnMainFingerprint = "88aeabb60163a149"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"

@@ -90,6 +90,17 @@ struct OpenEdgeTests {
         #expect(simd_length(moved - (drift ?? .zero) * (120 * engine.configuration.stepDuration)) < 1e-6)
         #expect(engine.state.cars[0].adrift == drift)
     }
+
+    @Test("Over the edge a ship keeps spinning and shrinks as it falls")
+    func voidFallSpinsAndShrinks() {
+        var engine = shove(open: true)
+        engine.state.cars[0].spin = 3.2
+        #expect(engine.state.cars[0].adrift != nil)
+        let heading0 = engine.state.cars[0].heading
+        for _ in 0 ..< 60 { engine.driftFallen(engine.configuration.stepDuration) }
+        #expect(engine.state.cars[0].heading != heading0)
+        #expect(VoidFall.scale(voidSeconds: engine.state.cars[0].voidSeconds) < 0.9)
+    }
 }
 
 struct TrailBoostTests {

@@ -137,7 +137,11 @@ extension OnlineMatchCoordinator {
                     }
                 } else {
                     self.doorSecondsRemaining = nil
-                    if waited >= OnlineTimeouts.connectSeconds {
+                    // A rematch invite can sit on `[] · EXPECTING 0` while
+                    // tickets stay pending and no peer ever attaches.
+                    let invitesExhausted = self.inviteRoster.tickets.allSatisfy { !$0.state.isWaiting }
+                    if waited >= OnlineTimeouts.connectSeconds,
+                       !self.isHoldingSeatsForInvitees || invitesExhausted {
                         self.note("CONNECT TIMED OUT AFTER \(waited)s")
                         self.leaveMatch()
                         self.status = .failed(reason: .connectTimeout)
@@ -455,9 +459,7 @@ extension OnlineMatchCoordinator {
             }
             note("HOST \(name) LEFT")
             heartbeatTask?.cancel()
-            lifecycle.finish()
-            disconnectTransport()
-            status = .failed(reason: .hostLeft(name: name))
+            terminateLink(.hostLeft(name: name))
             return
         }
         arrivals.remove(playerID)
@@ -1326,9 +1328,22 @@ extension OnlineMatchCoordinator {
         Task { @MainActor [weak self] in
             guard let self, self.match === match else { return }
             self.note("MATCH FAILED: \(reason.userMessage)")
-            guard self.lifecycle.acceptsNetworkMessages else { return }
-            self.status = .failed(reason: reason)
+            self.terminateLink(reason)
         }
+    }
+
+    /// GameKit said the transport is dead, or the host left: stop treating the
+    /// table as live so guests do not sit in a race view pumping empty frames.
+    func terminateLink(_ reason: ConnectionFailureReason) {
+        guard lifecycle.acceptsNetworkMessages || lifecycle.acceptsGameplayData else { return }
+        status = .failed(reason: reason)
+        acceptedConnectTask?.cancel()
+        doorTask?.cancel()
+        handshakeTask?.cancel()
+        for pending in pendingDisconnects.values { pending.cancel() }
+        pendingDisconnects = [:]
+        if lifecycle.phase != .terminal { lifecycle.finish() }
+        disconnectTransport()
     }
 
     nonisolated func player(_ player: GKPlayer, didAccept invite: GKInvite) {
