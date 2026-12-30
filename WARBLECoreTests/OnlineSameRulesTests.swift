@@ -101,7 +101,7 @@ import Testing
     /// included (Ian, 2026-12-15: "one online settings").
     static let sharedFromHost: Set<String> = [
         "trackID", "laps", "races", "sharedCourse", "glideMode", "glideStart", "glideBuildup",
-        "openEdges", "trailSpeed", "trailBoost", "raceSpeed",
+        "openEdges", "edgeRim", "trailSpeed", "trailBoost", "raceSpeed",
         // Set by the match, never by the host's sliders.
         "rivalCount", "onlineFrameRate",
     ]
@@ -177,6 +177,7 @@ import Testing
         stock.onlineFrameRate = locked.onlineFrameRate
         stock.raceSpeed = locked.raceSpeed
         stock.openEdges = locked.openEdges
+        stock.edgeRim = locked.edgeRim
         stock.trailSpeed = locked.trailSpeed
         stock.trailBoost = locked.trailBoost
         #expect(locked == stock)

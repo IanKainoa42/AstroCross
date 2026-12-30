@@ -27,12 +27,25 @@ extension TrackEngine {
 
     /// From the nearest point of one hull's spine to the nearest of the
     /// other's, and how far apart those may be before the hulls touch.
-    static func hullGap(_ a: CarState, _ b: CarState, configuration: TrackConfiguration) -> (delta: SIMD2<Double>, reach: Double) {
-        let reach = configuration.shipRadius * configuration.hullWidth * 2
-        guard configuration.hullLength > configuration.hullWidth else { return (b.position - a.position, reach) }
-        let (a0, a1) = hullEnds(a, configuration: configuration), (b0, b1) = hullEnds(b, configuration: configuration)
+    static func hullGap(_ a: CarState, _ b: CarState, configuration: TrackConfiguration) -> (delta: SIMD2<Double>, reach: Double, armA: SIMD2<Double>, armB: SIMD2<Double>) {
+        let long = configuration.bumpLength ?? configuration.hullLength, wide = configuration.bumpWidth ?? configuration.hullWidth
+        let reach = configuration.shipRadius * wide * 2
+        guard long > wide else { return (b.position - a.position, reach, .zero, .zero) }
+        func ends(_ car: CarState) -> (SIMD2<Double>, SIMD2<Double>) {
+            let nose = SIMD2(cos(car.heading), sin(car.heading)) * ((long - wide) * configuration.shipRadius)
+            return (car.position - nose, car.position + nose)
+        }
+        let (a0, a1) = ends(a), (b0, b1) = ends(b)
         let (onA, onB) = nearest(a0, a1, b0, b1)
-        return (onB - onA, reach)
+        return (onB - onA, reach, onA - a.position, onB - b.position)
+    }
+
+    /// Which way the touch lies from a hull's middle: where along it the
+    /// other ship met it, so a knock on the tail's side turns it. `out` is
+    /// the way out of the hull there.
+    static func touchPoint(_ arm: SIMD2<Double>, out: SIMD2<Double>, configuration: TrackConfiguration) -> SIMD2<Double> {
+        guard arm != .zero, let wide = configuration.bumpWidth else { return out }
+        return simd_normalize(arm + out * (wide * configuration.shipRadius))
     }
 
     /// The nearest points of two line pieces to each other.
@@ -66,7 +79,7 @@ extension TrackEngine {
             for b in (a + 1) ..< count {
                 let bit: UInt64 = 1 << pair
                 pair += 1
-                let (delta, reach) = Self.hullGap(state.cars[a], state.cars[b], configuration: configuration)
+                let (delta, reach, armA, armB) = Self.hullGap(state.cars[a], state.cars[b], configuration: configuration)
                 let distance = simd_length(delta)
                 // One on a bridge and one underneath pass straight through,
                 // and so does anything through a wreck.
@@ -99,7 +112,7 @@ extension TrackEngine {
                 if closing > 0 {
                     var first = state.cars[a], second = state.cars[b]
                     Self.shipContactPush(&first, &second, normal: normal, relativeVelocity: relativeVelocity,
-                                         closing: closing, configuration: configuration)
+                                         closing: closing, armA: armA, armB: armB, configuration: configuration)
                     state.cars[a] = first
                     state.cars[b] = second
                     touch(a, by: b)
@@ -134,6 +147,8 @@ extension TrackEngine {
         normal: SIMD2<Double>,
         relativeVelocity: SIMD2<Double>,
         closing: Double,
+        armA: SIMD2<Double> = .zero,
+        armB: SIMD2<Double> = .zero,
         configuration: TrackConfiguration
     ) {
         // Heavy ships (Ian 2026-12-07). How hard the touch is,
@@ -201,8 +216,8 @@ extension TrackEngine {
             let kick = configuration.shipContactSpin / weight * lever * (torque / terminal) * spinShare
             car.spin += max(-configuration.shipContactSpin, min(configuration.shipContactSpin, kick))
         }
-        spun(&a, toward: normal, push: -normal * impulse)
-        spun(&b, toward: -normal, push: normal * impulse)
+        spun(&a, toward: touchPoint(armA, out: normal, configuration: configuration), push: -normal * impulse)
+        spun(&b, toward: touchPoint(armB, out: -normal, configuration: configuration), push: normal * impulse)
     }
 
     static func anchor(_ car: inout CarState, was: SIMD2<Double>, pusher: inout CarState, share: Double) {
@@ -223,7 +238,7 @@ extension TrackEngine {
     static func predictShipContacts(_ car: inout CarState, field: inout [CarState], track: TrackGeometry, configuration: TrackConfiguration) {
         guard !car.wrecked, field.count > 1 else { return }
         for other in field.indices.dropFirst() {
-            let (delta, reach) = hullGap(car, field[other], configuration: configuration)
+            let (delta, reach, armA, armB) = hullGap(car, field[other], configuration: configuration)
             let distance = simd_length(delta)
             guard distance < reach, !field[other].wrecked,
                   track.sameLevel(car.sampleIndex, field[other].sampleIndex) else { continue }
@@ -235,7 +250,7 @@ extension TrackEngine {
             let closing = simd_dot(relativeVelocity, normal)
             guard closing > 0 else { continue }
             shipContactPush(&car, &field[other], normal: normal, relativeVelocity: relativeVelocity,
-                            closing: closing, configuration: configuration)
+                            closing: closing, armA: armA, armB: armB, configuration: configuration)
         }
     }
 

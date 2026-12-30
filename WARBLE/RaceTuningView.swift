@@ -41,10 +41,14 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.number.precision(.fractionLength(1))) },
                      detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 2.")
             .accessibilityIdentifier("berm-face-grip-slider")
+        TuningSlider(title: "Edge friction", value: $tuning.edgeRim, range: TrackTuningSnapshot.edgeRimRange, step: 0.05,
+                     readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
+                     detail: "How much a bare edge slows you before you slide off it. 0% is no help at all; 100% is how it was before build 229. Only matters with edge bumpers off. Online it is the host's.")
+            .accessibilityIdentifier("edge-friction-slider")
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
                 .accessibilityIdentifier("edge-bumpers-toggle")
-            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Online it is the host's choice; takes effect on the next grid.")
+            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Only berms, jumps and bunker teeth hold you in. Online it is the host's choice; takes effect on the next grid.")
                 .font(.text(12)).foregroundStyle(.secondary)
         }
     }

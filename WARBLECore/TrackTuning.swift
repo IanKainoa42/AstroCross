@@ -214,6 +214,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     /// speed last place has than the leader, and how much harder its bolt
     /// lands. Nil is stock; online they are the host's.
     public var trailSpeed: Double?
+    /// Edge friction (`TrackConfiguration.edgeRim`); nil is stock, and online it is the host's.
+    public var edgeRim: Double?
     public var trailBoost: Double?
 
     public init(
@@ -297,6 +299,7 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         openEdges: Bool? = nil,
         thrustPressure: Double? = nil,
         trailSpeed: Double? = nil,
+        edgeRim: Double? = nil,
         trailBoost: Double? = nil
     ) {
         self.trackID = trackID
@@ -373,11 +376,16 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         self.openEdges = openEdges
         self.thrustPressure = thrustPressure
         self.trailSpeed = trailSpeed
+        self.edgeRim = edgeRim
         self.trailBoost = trailBoost
     }
 
     public static let trailSpeedRange: ClosedRange<Double> = 0 ... 0.2
     public static let defaultTrailSpeed = 0.06
+    /// How much a bare edge slows a ship about to slide off it, as a share of
+    /// b220's strip (Ian 2026-12-30: "it's too helpful. It's too much friction").
+    public static let edgeRimRange: ClosedRange<Double> = 0 ... 1
+    public static let defaultEdgeRim = 0.35
     public static let trailBoostRange: ClosedRange<Double> = 0 ... 1
     public static let defaultTrailBoost = 0.35
 
@@ -606,11 +614,14 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
         configuration.airTurn = Self.clamped(airTurn ?? Self.defaultAirTurn, to: Self.airTurnRange, fallback: Self.defaultAirTurn)
         configuration.aimLaser = true
         configuration.stunAnchor = 1
-        configuration.edgeRim = 1
+        configuration.edgeRim = Self.clamped(edgeRim ?? Self.defaultEdgeRim, to: Self.edgeRimRange, fallback: Self.defaultEdgeRim)
         // The drawn hulls' stretch (b222): 10% longer, 8% narrower.
         configuration.unstickSeconds = 2.5
         configuration.hullLength = 1.1
         configuration.hullWidth = 0.92
+        // The eight hulls averaged as drawn: 0.47 of a radius at the widest, ends at 1.13 and -0.76.
+        configuration.bumpLength = 0.95
+        configuration.bumpWidth = 0.5
         configuration.ropeSling = 0.9
         configuration.tailGuard = 0.35
         configuration.trailBoost = Self.clamped(trailBoost ?? Self.defaultTrailBoost, to: Self.trailBoostRange, fallback: Self.defaultTrailBoost)
@@ -691,6 +702,7 @@ public final class TrackTuningStore {
     public var edgeBumpers: Bool { didSet { defaults.set(edgeBumpers, forKey: Keys.edgeBumpers) } }
     public var thrustPressure: Double { didSet { defaults.set(thrustPressure, forKey: Keys.thrustPressure) } }
     public var trailSpeed: Double { didSet { defaults.set(trailSpeed, forKey: Keys.trailSpeed) } }
+    public var edgeRim: Double { didSet { defaults.set(edgeRim, forKey: Keys.edgeRim) } }
     public var trailBoost: Double { didSet { defaults.set(trailBoost, forKey: Keys.trailBoost) } }
     public var terminalSpeed: Double { didSet { defaults.set(terminalSpeed, forKey: Keys.terminalSpeed) } }
     public var turnRate: Double { didSet { defaults.set(turnRate, forKey: Keys.turnRate) } }
@@ -774,6 +786,7 @@ public final class TrackTuningStore {
         static let edgeBumpers = "warble.edgeBumpers2"
         static let thrustPressure = "warble.thrustPressure1"
         static let trailSpeed = "warble.trailSpeed1"
+        static let edgeRim = "warble.edgeRim1"
         static let trailBoost = "warble.trailBoost1"
         static let terminalSpeed = "warble.terminalSpeed5"
         static let turnRate = "warble.turnRate4"
@@ -864,6 +877,7 @@ public final class TrackTuningStore {
         bermFaceGrip = TrackTuningSnapshot.clamped(read(Keys.bermFaceGrip, TrackTuningSnapshot.defaultBermFaceGrip), to: TrackTuningSnapshot.bermFaceGripRange, fallback: TrackTuningSnapshot.defaultBermFaceGrip)
         edgeBumpers = defaults.object(forKey: Keys.edgeBumpers) as? Bool ?? false
         thrustPressure = TrackTuningSnapshot.clamped(read(Keys.thrustPressure, TrackTuningSnapshot.defaultThrustPressure), to: TrackTuningSnapshot.thrustPressureRange, fallback: TrackTuningSnapshot.defaultThrustPressure)
+        edgeRim = TrackTuningSnapshot.clamped(read(Keys.edgeRim, TrackTuningSnapshot.defaultEdgeRim), to: TrackTuningSnapshot.edgeRimRange, fallback: TrackTuningSnapshot.defaultEdgeRim)
         trailSpeed = TrackTuningSnapshot.clamped(read(Keys.trailSpeed, TrackTuningSnapshot.defaultTrailSpeed), to: TrackTuningSnapshot.trailSpeedRange, fallback: TrackTuningSnapshot.defaultTrailSpeed)
         trailBoost = TrackTuningSnapshot.clamped(read(Keys.trailBoost, TrackTuningSnapshot.defaultTrailBoost), to: TrackTuningSnapshot.trailBoostRange, fallback: TrackTuningSnapshot.defaultTrailBoost)
         terminalSpeed = TrackTuningSnapshot.clampedTerminalSpeed(read(Keys.terminalSpeed, fallback.terminalSpeed))
@@ -1013,6 +1027,7 @@ public final class TrackTuningStore {
             openEdges: edgeBumpers ? nil : true,
             thrustPressure: thrustPressure > 0 ? thrustPressure : nil,
             trailSpeed: trailSpeed == TrackTuningSnapshot.defaultTrailSpeed ? nil : trailSpeed,
+            edgeRim: edgeRim == TrackTuningSnapshot.defaultEdgeRim ? nil : edgeRim,
             trailBoost: trailBoost == TrackTuningSnapshot.defaultTrailBoost ? nil : trailBoost
         )
     }
@@ -1032,6 +1047,7 @@ public final class TrackTuningStore {
         edgeBumpers = false
         thrustPressure = TrackTuningSnapshot.defaultThrustPressure
         trailSpeed = TrackTuningSnapshot.defaultTrailSpeed
+        edgeRim = TrackTuningSnapshot.defaultEdgeRim
         trailBoost = TrackTuningSnapshot.defaultTrailBoost
         glideStart = GlideMode.stockStart
         glideBuildup = 1

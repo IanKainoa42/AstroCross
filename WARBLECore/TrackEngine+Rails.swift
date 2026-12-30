@@ -35,17 +35,20 @@ extension TrackEngine {
         return (impacts, nil)
     }
 
-    /// A bare edge: nothing stands on it, so with the bumpers off a ship can
-    /// go over. Berms, teeth, jumps, ride-line cutouts, hairpins and bridge
-    /// decks keep their walls.
     /// An open edge's rim, per second at the edge itself: how fast it soaks
     /// speed toward the edge, and how fast it drags all speed.
     static let rimClimb = 4.0, rimDrag = 1.5
 
+    /// A bare edge: with the bumpers off a ship can go over it. Only what
+    /// stands there to be used holds a ship in: a berm, a jump (ride-line
+    /// cutouts too) and a bunker's teeth. Hairpin walls and bridge decks are
+    /// bare like any other (Ian 2026-12-30: "I don't like how some parts have
+    /// rails that keep you up and some don't, besides the berms ... and the
+    /// jumps"), and so is a berm's last sliver, too thin to see.
     public static func edgeIsOpen(_ side: RailSide, at index: Int, jump: TrackGeometry.JumpZone? = nil, track: TrackGeometry) -> Bool {
-        guard track.berm(side, at: index) < 0.02, (jump ?? track.jumpZone(side, at: index)) == .clear else { return false }
-        guard (side == .left ? track.toothLeft : track.toothRight)[index] == 0, !track.inHairpin[index] else { return false }
-        return track.height[index] == 0
+        track.berm(side, at: index) < 0.1
+            && (jump ?? track.jumpZone(side, at: index)) == .clear
+            && (side == .left ? track.toothLeft : track.toothRight)[index] == 0
     }
 
     /// The ship as a wreck leaves it: stopped dead, nothing lit.
