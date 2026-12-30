@@ -7,6 +7,9 @@ enum ProfessionalLayouts {
     typealias P = TrackBlueprint.Piece
 
     private static let wide = 0.45
+    /// Bristler's rhythm boxes need more road than the default lane so pockets
+    /// and parallel straights stay passable.
+    private static let stadiumLane = 0.52
     private static let hairpinLane = 0.33
     private static let kickers = TrackBlueprint.Warble.alternating(wavelength: 0.9, depth: 0.04)
     private static let teethLeft = TrackBlueprint.Warble.teeth(side: .left, spacing: 0.35, depth: 0.06)
@@ -338,19 +341,19 @@ enum ProfessionalLayouts {
         name: "Bristler",
         blurb: "Tight and bristling: three rhythm sections packed into a small box.",
         pieces: [
-            .straight(7.2, wide, kickers),
-            .left(1.25, 90, wide, bermRight),
-            .flex(wide, teethRight),
-            .left(1.25, 90, wide, bermRight),
-            .flex(wide),
-            .left(1.25, 90, wide, bermRight),
-            .straight(7.2, wide, rollers),
-            .left(1.25, 90, wide, bermRight),
+            .straight(8.4, stadiumLane, kickers),
+            .left(1.5, 90, stadiumLane, bermRight),
+            .flex(stadiumLane, teethRight),
+            .left(1.5, 90, stadiumLane, bermRight),
+            .flex(stadiumLane),
+            .left(1.5, 90, stadiumLane, bermRight),
+            .straight(8.4, stadiumLane, rollers),
+            .left(1.5, 90, stadiumLane, bermRight),
         ],
         rhythms: [
-            TrackBlueprint.Rhythm(piece: 0, count: 2),
-            TrackBlueprint.Rhythm(piece: 2, count: 2),
-            TrackBlueprint.Rhythm(piece: 6, count: 2),
+            TrackBlueprint.Rhythm(piece: 0, count: 2, depth: 0.18, width: 1.35),
+            TrackBlueprint.Rhythm(piece: 2, count: 2, depth: 0.18, width: 1.35),
+            TrackBlueprint.Rhythm(piece: 6, count: 2, depth: 0.18, width: 1.35),
         ]
     )
 
