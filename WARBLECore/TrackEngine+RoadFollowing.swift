@@ -29,7 +29,7 @@ extension TrackEngine {
         tick: UInt64,
         targetOffset: Double? = nil
     ) -> PlayerInput {
-        let placement = track.placement(of: car.position, near: car.sampleIndex)
+        let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let count = track.samples.count
         let power = configuration.power(of: car)
         // A damaged ship plans on the engine it has, or it takes corners it
@@ -91,7 +91,10 @@ extension TrackEngine {
             lookahead = max(0.08, min(lookahead, (8 * (narrowest / 3) / sharpest).squareRoot()))
         }
         let targetIndex = track.index(from: placement.sampleIndex, advancing: lookahead)
-        let targetSample = track.samples[targetIndex]
+        let targetSample = track.routeSample(
+            atArcLength: placement.progress * track.totalLength + lookahead,
+            forkBranch: car.forkBranch
+        )
         let room = max(0, track.minimumHalfWidth(at: targetIndex) - configuration.shipRadius - 0.02)
 
         // The line: cut to the inside of the bends ahead, the harder the

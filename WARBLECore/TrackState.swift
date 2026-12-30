@@ -212,13 +212,16 @@ public struct Bolt: Codable, Equatable, Sendable {
     public var position: SIMD2<Double>
     public var velocity: SIMD2<Double>
     public var sampleIndex: Int
+    public var forkBranch: Int
     public var ticksLeft: Int
 
-    public init(owner: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, sampleIndex: Int, ticksLeft: Int) {
+    public init(owner: Int, position: SIMD2<Double>, velocity: SIMD2<Double>, sampleIndex: Int,
+                forkBranch: Int = 0, ticksLeft: Int) {
         self.owner = owner
         self.position = position
         self.velocity = velocity
         self.sampleIndex = sampleIndex
+        self.forkBranch = forkBranch
         self.ticksLeft = ticksLeft
     }
 }

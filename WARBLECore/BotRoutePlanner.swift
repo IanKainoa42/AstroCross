@@ -35,7 +35,7 @@ enum BotRoutePlanner {
                    abs(offset - block.offset) < block.radius + c.configuration.shipRadius { return false }
             }
         }
-        let t = c.track.samples[car.sampleIndex].tangent
+        let t = c.track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch).tangent
         for other in c.traffic where c.track.sameLevel(car.sampleIndex, other.sampleIndex) {
             let delta = other.position - car.position
             let ahead = simd_dot(delta, t)
@@ -61,7 +61,7 @@ enum BotRoutePlanner {
     }
     static func wallAnchorReachable(_ anchor: SIMD2<Double>, context c: BotContext) -> Bool {
         guard c.configuration.ropeSeconds > 0, c.configuration.ropeRange > 0 else { return false }
-        let placement = c.track.placement(of: anchor, near: c.car.sampleIndex)
+        let placement = c.track.placement(of: anchor, near: c.car.sampleIndex, forkBranch: c.car.forkBranch)
         let side: RailSide = simd_dot(anchor - placement.closest, placement.normal) >= 0 ? .left : .right
         let currentWall = c.track.railPoint(side,index: placement.sampleIndex,deformation: c.state.deformation)
         guard simd_distance(anchor,currentWall) < c.configuration.shipRadius * 0.5 else { return false }

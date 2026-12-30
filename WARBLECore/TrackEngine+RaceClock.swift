@@ -58,7 +58,7 @@ extension TrackEngine {
         let ahead = min(max(0, lead.isFinite ? lead : 0), maximumPilotLead) * max(0.05, state.timeScale)
         if ahead > 0, car.velocity.x.isFinite, car.velocity.y.isFinite, simd_length_squared(car.velocity) > 1e-12 {
             let moved = car.position + car.velocity * ahead
-            sample = track.placement(of: moved, near: car.sampleIndex).sampleIndex
+            sample = track.placement(of: moved, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex
         }
         return track.sprintZone.indices.contains(sample) ? track.sprintZone[sample] : 0
     }

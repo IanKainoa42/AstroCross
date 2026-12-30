@@ -25,6 +25,10 @@ struct TrackView: View {
     @AppStorage("leftHanded") private var leftHanded = false
     /// Dragging the pads about (`TouchControls`), from the pause card.
     @AppStorage("arrangePads") private var arrangingPads = false
+    @AppStorage(ExperimentalControlStorage.modeKey) private var touchControlMode =
+        ExperimentalControlStorage.Mode.classic.rawValue
+    @State private var experimentalSettings = false
+    @State private var specialCallout: String?
     /// The real 3D race view (phase 1, off by default).
     @AppStorage("warble.view3D") private var view3D = true
     /// The 3D camera's sliders are up over the paused race.
@@ -95,22 +99,52 @@ struct TrackView: View {
                         if let warmup { WarmupBanner(online: warmup) }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { hudBottom = $0 }
-                    TouchControls(
-                        torque: $session.torque,
-                        thrust: $session.thrust,
-                        fire: $session.fire,
-                        rope: $session.rope,
-                        largeControls: largeControls,
-                        leftHanded: leftHanded,
-                        arenaFrame: ArenaLayout.arenaFrame(in: geometry),
-                        windowFrame: TouchControls.windowFrame(in: geometry),
-                        loadout: .racer,
-                        weaponsLocked: session.weaponsLocked,
-                        ropeAttached: session.ropeAttached,
-                        boltAmmo: session.boltAmmo,
-                        lassoAmmo: session.lassoAmmo,
-                        online: session.isOnline
-                    )
+                    Group {
+                        if touchControlMode == ExperimentalControlStorage.Mode.experimental.rawValue {
+                            ExperimentalTouchControls(
+                                torque: $session.torque,
+                                thrust: $session.thrust,
+                                fire: $session.fire,
+                                rope: $session.rope,
+                                largeControls: largeControls,
+                                leftHanded: leftHanded,
+                                arenaFrame: ArenaLayout.arenaFrame(in: geometry),
+                                windowFrame: TouchControls.windowFrame(in: geometry),
+                                weaponsLocked: session.weaponsLocked,
+                                ropeAttached: session.ropeAttached,
+                                boltAmmo: session.boltAmmo,
+                                lassoAmmo: session.lassoAmmo,
+                                online: session.isOnline,
+                                playerGear: session.playerGear,
+                                onFirePulse: { session.pulseExperimentalFire() },
+                                onRopePulse: { session.pulseExperimentalRope() },
+                                onGearStep: { session.shiftGear(by: $0) },
+                                onSpecial: {
+                                    specialCallout = "SPECIAL"
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                        if specialCallout == "SPECIAL" { specialCallout = nil }
+                                    }
+                                }
+                            )
+                        } else {
+                            TouchControls(
+                                torque: $session.torque,
+                                thrust: $session.thrust,
+                                fire: $session.fire,
+                                rope: $session.rope,
+                                largeControls: largeControls,
+                                leftHanded: leftHanded,
+                                arenaFrame: ArenaLayout.arenaFrame(in: geometry),
+                                windowFrame: TouchControls.windowFrame(in: geometry),
+                                loadout: .racer,
+                                weaponsLocked: session.weaponsLocked,
+                                ropeAttached: session.ropeAttached,
+                                boltAmmo: session.boltAmmo,
+                                lassoAmmo: session.lassoAmmo,
+                                online: session.isOnline
+                            )
+                        }
+                    }
                     // Out of the race, the glass is the spectator's to drag.
                     .allowsHitTesting(!spectating)
                     .opacity(spectating ? 0 : 1)
@@ -154,6 +188,17 @@ struct TrackView: View {
                         .padding(.top, hudBottom + 10)
                         .allowsHitTesting(false)
                         .transition(.opacity)
+                }
+
+                if let specialCallout {
+                    Text(specialCallout)
+                        .font(.display(22, weight: 700))
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .allowsHitTesting(false)
+                        .transition(.scale.combined(with: .opacity))
                 }
 
                 if session.playerKills > 0 {
@@ -370,7 +415,13 @@ struct TrackView: View {
                 // A race never opens with its pads dead from an arrange left
                 // on when the app last closed.
                 arrangingPads = false
+                session.setExperimentalTouchActive(
+                    touchControlMode == ExperimentalControlStorage.Mode.experimental.rawValue
+                )
                 session.start()
+            }
+            .onChange(of: touchControlMode) { _, mode in
+                session.setExperimentalTouchActive(mode == ExperimentalControlStorage.Mode.experimental.rawValue)
             }
             .onDisappear { session.stop() }
             .onChange(of: playInsets(in: geometry), initial: true) { _, insets in

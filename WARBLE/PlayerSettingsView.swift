@@ -35,6 +35,10 @@ struct PlayerSettingsView: View {
     @AppStorage("largeControls") private var largeControls = false
     @AppStorage("leftHanded") private var leftHanded = false
     @AppStorage("padOffsets3") private var padOffsetsData = Data()
+    @AppStorage(ExperimentalControlStorage.modeKey) private var touchControlMode =
+        ExperimentalControlStorage.Mode.classic.rawValue
+    @AppStorage(ExperimentalControlStorage.layoutKey) private var experimentalLayoutData = Data()
+    @State private var experimentalControlsSettings = false
     /// Off (default), auto, or a fixed 1...8 tick override.
     @AppStorage(SharedInputDelay.policyDefaultsKey) private var sharedInputDelay = SharedInputDelay.defaultPolicyStorage
     @State private var arrangingControls = false
@@ -291,6 +295,22 @@ struct PlayerSettingsView: View {
                         Toggle("Left-Handed Touch Layout", isOn: $leftHanded)
                             .tint(.cyan)
 
+                        Picker("Touch control mode", selection: $touchControlMode) {
+                            Text("Classic pads").tag(ExperimentalControlStorage.Mode.classic.rawValue)
+                            Text("Experimental gestures").tag(ExperimentalControlStorage.Mode.experimental.rawValue)
+                        }
+                        .pickerStyle(.segmented)
+
+                        Button {
+                            seedExperimentalLayoutIfNeeded()
+                            experimentalControlsSettings = true
+                        } label: {
+                            Label("Configure gesture controls", systemImage: "hand.draw")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.cyan)
+                        .accessibilityIdentifier("configure-gesture-controls")
+
                         HStack(spacing: 12) {
                             Button {
                                 arrangingControls = true
@@ -370,6 +390,15 @@ struct PlayerSettingsView: View {
         .fullScreenCover(isPresented: $arrangingControls) {
             ControlLayoutEditor()
         }
+        .sheet(isPresented: $experimentalControlsSettings) {
+            ExperimentalControlsSettingsView()
+        }
+    }
+
+    private func seedExperimentalLayoutIfNeeded() {
+        experimentalLayoutData = ExperimentalControlStorage.migratedLayoutData(existing: experimentalLayoutData)
+        guard experimentalLayoutData.isEmpty else { return }
+        experimentalLayoutData = ExperimentalControlStorage.encodeLayout(ExperimentalControlPreset.classicPlusFlicks.layout()) ?? Data()
     }
 }
 

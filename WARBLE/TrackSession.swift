@@ -59,6 +59,11 @@ final class TrackSession {
     /// The bump bolt and gravity rope pads.
     @ObservationIgnored var fire = false
     @ObservationIgnored var rope = false
+    /// Sequential shifter position for experimental layouts (0 = direct drive).
+    @ObservationIgnored var playerGear = 0
+    @ObservationIgnored private(set) var experimentalTouchActive = false
+    @ObservationIgnored private var experimentalFirePulse = false
+    @ObservationIgnored private var experimentalRopePulse = false
     @ObservationIgnored private var previousRope = false
     @ObservationIgnored private var previousFire = false
     @ObservationIgnored private var previewCooldownUntil: CFTimeInterval = 0
@@ -735,6 +740,7 @@ final class TrackSession {
         newPersonalBestSeconds = nil
         newPersonalBestHundredths = nil
         SoundBank.shared.stopEverything()
+        playerGear = 0
     }
 
     /// Solo races pause when the app goes to the background. An online race
@@ -1050,6 +1056,8 @@ final class TrackSession {
             var inputs = remote
             inputs[0] = delayedPads()
             engine.step(inputs: inputs)
+            experimentalFirePulse = false
+            experimentalRopePulse = false
             acknowledger.step(inputs: remote, hostTick: engine.state.tick, delay: sharedDelayTicks)
             online?.noteHostApplyTick(engine.state.tick)
             tick &+= 1
@@ -1254,8 +1262,32 @@ final class TrackSession {
         // a pilot never has to choose between the gas and the beam (Ian,
         // 2026-10-17). A pad any pilot could press, so still fair online.
         let beamBurn = rope && state.phase == .racing && !flooded
-        return PlayerInput(tick: tick, torque: clampedTorque, thrust: burning || beamBurn, fire: fire, tractor: false, rope: rope)
+        let fireNow = fire || experimentalFirePulse
+        let ropeNow = rope || experimentalRopePulse
+        return PlayerInput(
+            tick: tick,
+            torque: clampedTorque,
+            thrust: burning || beamBurn,
+            fire: fireNow,
+            tractor: false,
+            rope: ropeNow,
+            gear: experimentalTouchActive ? playerGear : 0
+        )
     }
+
+    func setExperimentalTouchActive(_ active: Bool) {
+        experimentalTouchActive = active
+        if !active { playerGear = 0 }
+    }
+
+    func shiftGear(by delta: Int) {
+        guard experimentalTouchActive else { return }
+        guard delta != 0 else { return }
+        playerGear = min(Gearbox.high, max(0, playerGear + delta))
+    }
+
+    func pulseExperimentalFire() { experimentalFirePulse = true }
+    func pulseExperimentalRope() { experimentalRopePulse = true }
 
     /// A guest: pads out and into its own predicted ship at once, the host's
     /// race in for everything else.
@@ -1334,6 +1366,8 @@ final class TrackSession {
                 if let events = predictor?.advance(flown, phase: phase) {
                     predicted += events
                 }
+                experimentalFirePulse = false
+                experimentalRopePulse = false
             }
             // Heartbeat at 30 Hz carries the last 200 ms of 120 Hz pads.
             // A fire, rope, gas or gear edge also goes out immediately so a
@@ -1576,7 +1610,11 @@ final class TrackSession {
         }
         guard !local.isEmpty else { return }
         for case let .carWrecked(car, position, velocity, _) in local
-        where engine.configuration.openEdges && TrackEngine.pastEdge(position, track: engine.track) {
+        where engine.configuration.openEdges && TrackEngine.pastEdge(
+            position,
+            track: engine.track,
+            forkBranch: engine.state.cars.indices.contains(car) ? engine.state.cars[car].forkBranch : 0
+        ) {
             fallen[car] = (velocity, 0)
         }
         scene.adriftCars = Set(fallen.keys)

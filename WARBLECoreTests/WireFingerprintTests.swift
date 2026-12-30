@@ -198,8 +198,14 @@ import simd
         147: capsuleHullFingerprint,
         // 148: rails, edges and islands keep the hull off by its real reach (narrower side on, longer nose on), and a ship burning in place for 2.5 s is set back on the road.
         148: hullReachFingerprint,
-        // 149: online stock race speed is 100% (`defaultOnlineRaceSpeed`) and the host's speed pick rides locked tuning.
-        149: "b00628199c422281",
+        // 149: fork bypasses connect to the main road, preserve route identity for placement, bots and weapons, and support one route consistently.
+        149: forkRouteFingerprint,
+        // 150: every built-in track redrawn as a shorter professional circuit in `ProfessionalLayouts.swift`; bundled JSON reshapes removed.
+        150: professionalTrackLayoutsFingerprint,
+        // 151: the physics oval's straights and corner radii match its blurb so glide bots finish within pace budget.
+        151: ovalGlidePaceFingerprint,
+        // 152: online stock race speed is 100% (`defaultOnlineRaceSpeed`) and the host's speed pick rides locked tuning.
+        152: "83f0c724662e74d3",
     ]
 
     #if DEBUG
@@ -318,6 +324,21 @@ import simd
     private static let hullReachFingerprint = "3371f499e9669e2f"
     #endif
     #if DEBUG
+    private static let forkRouteFingerprint = "7c0ac0b2aec246c7"
+    #else
+    private static let forkRouteFingerprint = "339a65dcac8c3a36"
+    #endif
+    #if DEBUG
+    private static let professionalTrackLayoutsFingerprint = "a106ed668811de97"
+    #else
+    private static let professionalTrackLayoutsFingerprint = "ba7cf2c9fba93594"
+    #endif
+    #if DEBUG
+    private static let ovalGlidePaceFingerprint = "c2fbcbc21aecc336"
+    #else
+    private static let ovalGlidePaceFingerprint = "41c8f4ee7e35607a"
+    #endif
+    #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"
     #else
     private static let capsuleHullFingerprint = "4b50904c9820c063"
@@ -434,7 +455,7 @@ import simd
         physicsTuning.trackID = race.trackID
         physicsTuning.onlineFrameRate = race.onlineFrameRate
         physicsTuning.rivalCount = TrackTuningSnapshot.defaults.rivalCount
-        let physics = Data(String(describing: physicsTuning.configuration).utf8)
+        let physics = Data((String(describing: physicsTuning.configuration) + "|fork-route-v1").utf8)
         // Standard flight alone cannot detect changes to glide acceleration or pump.
         let glide = GlideMode.allCases.map { mode in
             var tuning = physicsTuning

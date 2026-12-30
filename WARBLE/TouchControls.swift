@@ -44,6 +44,12 @@ struct TouchControls: View {
     var lassoAmmo = CarState.raceAmmo
     /// Online the pad always burns while held (OnlineInputRules).
     var online = false
+    /// Classic steering/gas pads drawn as usual, with flicks on each pad zone.
+    var flicksMode = false
+    var flickLayout = ExperimentalControlPreset.classicPlusFlicks.layout()
+    var onFlickPulse: ((ExperimentalFlickPulse) -> Void)?
+    var onFlickSampleLeft: ((ExperimentalFlickPadSample) -> Void)?
+    var onFlickSampleRight: ((ExperimentalFlickPadSample) -> Void)?
     private var coasts: Bool { autoThrust && !online }
 
     @State private var leftPressed = false
@@ -182,24 +188,32 @@ struct TouchControls: View {
                 ControlZone(
                     icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : "Thrust", identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: engineSize, bottomPadding: 0,
+                    hideChrome: false,
+                    flickBindings: gasFlickBindings,
+                    flickTuning: flickLayout.tuning,
+                    onFlickPulse: onFlickPulse,
+                    onFlickSample: onFlickSampleRight,
                     pressChanged: setThrustPressed
                 )
                 .frame(width: engineSize.width + slop, height: engineSize.height + slop)
             }
             .position(x: engineX, y: engineY)
             if loadout == .racer {
-                // Each thruster pad on its own side: the left one to the left.
-                placeable("fire", scale: .zero, grip: .station) {
-                    veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
-                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                if flicksMode {
+                    experimentalAmmoStrip
+                        .position(x: engineX, y: retroY)
+                } else {
+                    placeable("fire", scale: .zero, grip: .station) {
+                        veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
+                            .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                    }
+                    .position(x: engineX, y: retroY)
+                    placeable("tractor", scale: .zero, grip: .station) {
+                        veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
+                            .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                    }
+                    .position(x: innerX, y: retroY)
                 }
-                .position(x: engineX, y: retroY)
-                placeable("tractor", scale: .zero, grip: .station) {
-                    veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
-                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                }
-                .position(x: innerX, y: retroY)
-
             } else {
             ControlZone(
                 icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
@@ -271,6 +285,7 @@ struct TouchControls: View {
         let thrustTop = bottom - thrust.height
         var tractorY = thrustTop - gap - (fire.height + slop) / 2
         var fireY = thrustTop + 12 - (fire.height + slop) / 2
+        var ammoBadgeY = tractorY
 
         // The racer: the angled thrusters on the floor, one down and left of
         // thrust and one down and right, the way each one blows. Thrust sits
@@ -295,6 +310,7 @@ struct TouchControls: View {
             fireX = wall + sign * (leftHanded ? innerOut : outerOut)
             thrustX = wall + sign * (innerOut + outerOut) / 2
             let veerY = window.maxY - local.minY - 10 - (veer.height + slop) / 2
+            ammoBadgeY = veerY
             tractorY = veerY
             fireY = veerY
             thrustY = veerY - veer.height / 2 - 2 - thrust.height / 2
@@ -318,24 +334,31 @@ struct TouchControls: View {
             .offset(x: steeringX, y: steeringY)
             // Each thruster pad on its own side of the screen: the inner pad
             // is the left thruster for a right thumb, the right for a left.
-            placeable("tractor", scale: bakedScale) {
-                Group {
-                    if loadout == .racer {
-                        veerPad(left: !leftHanded, chrome: veer, bottomPadding: 0)
-                            .frame(width: veer.width + slop, height: veer.height + slop)
-                    } else {
-                        tractorPad(chrome: fire)
-                            .frame(width: fire.width + slop, height: fire.height + slop)
+            if loadout != .racer || !flicksMode {
+                placeable("tractor", scale: bakedScale) {
+                    Group {
+                        if loadout == .racer {
+                            veerPad(left: !leftHanded, chrome: veer, bottomPadding: 0)
+                                .frame(width: veer.width + slop, height: veer.height + slop)
+                        } else {
+                            tractorPad(chrome: fire)
+                                .frame(width: fire.width + slop, height: fire.height + slop)
+                        }
                     }
                 }
+                .position(x: tractorX, y: tractorY)
             }
-            .position(x: tractorX, y: tractorY)
             if loadout == .racer {
-                placeable("fire", scale: bakedScale) {
-                    veerPad(left: leftHanded, chrome: veer, bottomPadding: 0)
-                        .frame(width: veer.width + slop, height: veer.height + slop)
+                if flicksMode {
+                    experimentalAmmoStrip
+                        .position(x: thrustX, y: ammoBadgeY)
+                } else {
+                    placeable("fire", scale: bakedScale) {
+                        veerPad(left: leftHanded, chrome: veer, bottomPadding: 0)
+                            .frame(width: veer.width + slop, height: veer.height + slop)
+                    }
+                    .position(x: fireX, y: fireY)
                 }
-                .position(x: fireX, y: fireY)
             } else {
                 placeable("fire", scale: bakedScale) {
                     ControlZone(
@@ -351,6 +374,11 @@ struct TouchControls: View {
                 ControlZone(
                     icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
                     active: thrustPressed, chrome: thrust, bottomPadding: loadout == .racer ? 0 : thrustFloor,
+                    hideChrome: false,
+                    flickBindings: gasFlickBindings,
+                    flickTuning: flickLayout.tuning,
+                    onFlickPulse: onFlickPulse,
+                    onFlickSample: onFlickSampleRight,
                     pressChanged: setThrustPressed
                 )
                 // The racer's veer pads own the floor under thrust.
@@ -530,16 +558,28 @@ struct TouchControls: View {
             steeringSlider(width: max(120, chrome.width - 28))
                 .frame(width: chrome.width, height: chrome.height)
                 .allowsHitTesting(false)
-            SteeringCapture(
-                onTorque: { torque = $0 },
-                onActive: { left, right in leftPressed = left; rightPressed = right }
-            )
+            steeringCapture
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Steer")
         .accessibilityValue(leftPressed ? "Rotating left" : rightPressed ? "Rotating right" : "Idle")
         .accessibilityIdentifier("steering-control")
+    }
+
+    private var steeringCapture: some View {
+        SteeringCapture(
+            onTorque: { torque = $0 },
+            onActive: { left, right in leftPressed = left; rightPressed = right },
+            flickBindings: flicksMode ? flickLayout.left : nil,
+            flickTuning: flickLayout.tuning,
+            onFlickPulse: onFlickPulse,
+            onFlickSample: onFlickSampleLeft
+        )
+    }
+
+    private var gasFlickBindings: ExperimentalZoneBindings? {
+        flicksMode ? flickLayout.right : nil
     }
 
     /// The racer's two weapon pads. They sit where the angled thrusters
@@ -634,10 +674,7 @@ struct TouchControls: View {
                 .padding(.vertical, 32)
             steeringSlider(width: min(340, steeringChrome.width * 2 - 24))
                 .allowsHitTesting(false)
-            SteeringCapture(
-                onTorque: { torque = $0 },
-                onActive: { left, right in leftPressed = left; rightPressed = right }
-            )
+            steeringCapture
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
@@ -651,8 +688,12 @@ struct TouchControls: View {
         VStack(spacing: 0) {
             if loadout == .racer {
                 HStack(spacing: 0) {
-                    veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
-                    veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
+                    if flicksMode {
+                        experimentalAmmoStrip
+                    } else {
+                        veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
+                        veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
+                    }
                 }
             } else {
                 tractorPad(chrome: fireChrome)
@@ -663,10 +704,27 @@ struct TouchControls: View {
             }
             ControlZone(
                 icon: coasts ? "pause.fill" : "arrowtriangle.up.fill", label: coasts ? "Coast" : (loadout == .racer ? "Boost" : "Thrust"), identifier: "thrust-control", tint: .green,
-                active: thrustPressed, chrome: thrustChrome, pressChanged: setThrustPressed
+                active: thrustPressed, chrome: thrustChrome,
+                hideChrome: false,
+                flickBindings: gasFlickBindings,
+                flickTuning: flickLayout.tuning,
+                onFlickPulse: onFlickPulse,
+                onFlickSample: onFlickSampleRight,
+                pressChanged: setThrustPressed
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var experimentalAmmoStrip: some View {
+        HStack(spacing: 10) {
+            AmmoBadge(count: boltAmmo, tint: .yellow, face: 36)
+            AmmoBadge(count: lassoAmmo, tint: .purple, face: 36)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 10)
+        .opacity(weaponsLocked ? 0.45 : 1)
+        .allowsHitTesting(false)
     }
 
     // MARK: Shared
@@ -796,6 +854,11 @@ private struct ControlZone: View {
     let active: Bool
     let chrome: CGSize
     var bottomPadding: CGFloat = 14
+    var hideChrome = false
+    var flickBindings: ExperimentalZoneBindings?
+    var flickTuning = ExperimentalControlTuning.defaults
+    var onFlickPulse: ((ExperimentalFlickPulse) -> Void)?
+    var onFlickSample: ((ExperimentalFlickPadSample) -> Void)?
     let pressChanged: ((Bool) -> Void)?
 
     private var iconSize: CGFloat {
@@ -820,6 +883,7 @@ private struct ControlZone: View {
                         endRadiusFraction: 0.72
                     )
                 )
+                .opacity(hideChrome ? 0 : 1)
             // A round controller button: a lit face, a glowing rim, and a
             // press that sinks it and flares the glow (Ian, 2026-11-05).
             let face = min(chrome.width, chrome.height) * 0.86
@@ -849,12 +913,18 @@ private struct ControlZone: View {
             .shadow(color: tint.opacity(active ? 0.9 : 0.45), radius: active ? 16 : 8)
             .scaleEffect(active ? 0.93 : 1)
             .animation(.easeOut(duration: 0.08), value: active)
+            .opacity(hideChrome ? 0 : 1)
                 .frame(width: chrome.width, height: chrome.height)
                 .padding(.bottom, bottomPadding)
             if let pressChanged {
-                // Fills the zone, so this is what actually receives the touch.
-                PressCapture(pressChanged: pressChanged)
-                    .accessibilityHidden(true)
+                PressCapture(
+                    pressChanged: pressChanged,
+                    flickBindings: flickBindings,
+                    flickTuning: flickTuning,
+                    onFlickPulse: onFlickPulse,
+                    onFlickSample: onFlickSample
+                )
+                .accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -864,137 +934,6 @@ private struct ControlZone: View {
         .accessibilityValue(active ? "Pressed" : "Released")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(identifier)
-    }
-}
-
-private struct SteeringCapture: UIViewRepresentable {
-    let onTorque: (Double) -> Void
-    let onActive: (Bool, Bool) -> Void
-
-    func makeUIView(context: Context) -> SteeringCaptureView {
-        let view = SteeringCaptureView()
-        view.isMultipleTouchEnabled = true
-        view.isAccessibilityElement = false
-        view.onTorqueChanged = onTorque
-        view.onActiveChanged = onActive
-        return view
-    }
-
-    func updateUIView(_ view: SteeringCaptureView, context: Context) {
-        view.onTorqueChanged = onTorque
-        view.onActiveChanged = onActive
-    }
-}
-
-private final class SteeringCaptureView: UIView {
-    var onTorqueChanged: ((Double) -> Void)?
-    var onActiveChanged: ((Bool, Bool) -> Void)?
-
-    private var activeTouchID: ObjectIdentifier?
-    private var lastTorque = 0.0
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesBegan(touches, with: event)
-        guard activeTouchID == nil, let touch = touches.first else { return }
-        activeTouchID = ObjectIdentifier(touch)
-        lastTorque = 0
-        updateTorque(for: touch)
-    }
-
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesMoved(touches, with: event)
-        guard let activeID = activeTouchID,
-              let touch = touches.first(where: { ObjectIdentifier($0) == activeID }) else { return }
-        updateTorque(for: touch)
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        guard let activeID = activeTouchID,
-              touches.contains(where: { ObjectIdentifier($0) == activeID }) else { return }
-        releaseTouch()
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesCancelled(touches, with: event)
-        guard let activeID = activeTouchID,
-              touches.contains(where: { ObjectIdentifier($0) == activeID }) else { return }
-        releaseTouch()
-    }
-
-    /// Two buttons under one thumb: whichever half it is over is a full
-    /// turn that way, and sliding over the seam flips it. A tick on every
-    /// press and every flip.
-    private func updateTorque(for touch: UITouch) {
-        let torque = SteeringSplit.torque(x: Double(touch.location(in: self).x), width: Double(bounds.width))
-        guard torque != lastTorque else { return }
-        lastTorque = torque
-        FeedbackCenter.shared.controlPressed()
-        onTorqueChanged?(torque)
-        onActiveChanged?(torque > 0, torque < 0)
-    }
-
-    private func releaseTouch() {
-        let wasSteering = activeTouchID != nil && lastTorque != 0
-        activeTouchID = nil
-        lastTorque = 0
-        if wasSteering { FeedbackCenter.shared.controlReleased() }
-        onTorqueChanged?(0.0)
-        onActiveChanged?(false, false)
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window == nil else { return }
-        releaseTouch()
-    }
-}
-
-private struct PressCapture: UIViewRepresentable {
-    let pressChanged: (Bool) -> Void
-
-    func makeUIView(context: Context) -> PressCaptureView {
-        let view = PressCaptureView()
-        view.isMultipleTouchEnabled = true
-        view.isAccessibilityElement = false
-        view.pressChanged = pressChanged
-        return view
-    }
-
-    func updateUIView(_ view: PressCaptureView, context: Context) {
-        view.pressChanged = pressChanged
-    }
-}
-
-private final class PressCaptureView: UIView {
-    var pressChanged: ((Bool) -> Void)?
-    private var pressTracker = ControlPressTracker<ObjectIdentifier>()
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesBegan(touches, with: event)
-        updateTrackedTouches(touches) { pressTracker.began($0) }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        updateTrackedTouches(touches) { pressTracker.ended($0) }
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesCancelled(touches, with: event)
-        updateTrackedTouches(touches) { pressTracker.cancelled($0) }
-    }
-
-    private func updateTrackedTouches(_ touches: Set<UITouch>, _ update: (ObjectIdentifier) -> Void) {
-        touches.forEach { update(ObjectIdentifier($0)) }
-        pressChanged?(pressTracker.isPressed)
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window == nil else { return }
-        pressTracker.cancelAll()
-        pressChanged?(false)
     }
 }
 

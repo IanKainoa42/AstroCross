@@ -152,7 +152,7 @@ final class Race3DEffects {
         let s = Race3DStage.scale
         guard let surface else { return SIMD3(Float(p.x * s), Float(p.y * s), 0) }
         let near = cars.min { simd_distance_squared($0.position, p) < simd_distance_squared($1.position, p) }
-        let spot = surface.track.placement(of: p, near: near?.sampleIndex)
+        let spot = surface.track.placement(of: p, near: near?.sampleIndex, forkBranch: near?.forkBranch ?? 0)
         let i = spot.sampleIndex
         var z = surface.ride(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + lift * radius
         if let near, let air = near.bermAirborne?.height, simd_distance(near.position, p) < radius * 2 { z += air }
@@ -162,7 +162,7 @@ final class Race3DEffects {
     private func upward(at p: SIMD2<Double>) -> SIMD3<Float> {
         guard let surface else { return SIMD3(0, 0, 1) }
         let near = cars.min { simd_distance_squared($0.position, p) < simd_distance_squared($1.position, p) }
-        let spot = surface.track.placement(of: p, near: near?.sampleIndex)
+        let spot = surface.track.placement(of: p, near: near?.sampleIndex, forkBranch: near?.forkBranch ?? 0)
         return SIMD3<Float>(surface.normal(spot.sampleIndex, spot.offset))
     }
 
@@ -418,7 +418,7 @@ final class Race3DEffects {
             func drape(_ ring: Double, _ k: Int) -> (at: SIMD3<Float>, ink: SIMD4<Float>) {
                 let turn = 2 * Double.pi * Double(k % spokes) / Double(spokes)
                 let p = car.position + SIMD2(cos(turn), sin(turn)) * (ring * look.pool * radius)
-                let spot = surface.track.placement(of: p, near: home)
+                let spot = surface.track.placement(of: p, near: home, forkBranch: car.forkBranch)
                 let i = spot.sampleIndex, inside = spot.offset <= surface.left[i] && spot.offset >= -surface.right[i]
                 let z = surface.height(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + 0.12 * radius
                 return (SIMD3(Float(p.x * s), Float(p.y * s), Float(z * s)), clear(tint, inside ? neon(ring) : 0))
