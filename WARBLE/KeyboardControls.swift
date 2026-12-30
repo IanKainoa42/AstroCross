@@ -13,17 +13,25 @@ struct KeyboardControls: UIViewRepresentable {
     /// Match commands (pause, confirm). Nil while a sheet is up, so the keys
     /// fall through to the system and Escape still dismisses what is on screen.
     var onCommand: ((FlightControlCommand) -> Void)?
+    /// A gear key went down: +1 or -1. Nil where gears are not flown.
+    var onGearStep: ((Int) -> Void)?
+    @AppStorage(KeyboardControlMapping.gearUpKey) private var gearUp = KeyboardControlMapping.stockGearUp
+    @AppStorage(KeyboardControlMapping.gearDownKey) private var gearDown = KeyboardControlMapping.stockGearDown
 
     func makeUIView(context: Context) -> KeyboardCaptureView {
         let view = KeyboardCaptureView()
         view.inputChanged = apply
         view.commandFired = onCommand
+        view.gearStepped = onGearStep
+        view.gearKeys = (gearUp, gearDown)
         return view
     }
 
     func updateUIView(_ view: KeyboardCaptureView, context: Context) {
         view.inputChanged = apply
         view.commandFired = onCommand
+        view.gearStepped = onGearStep
+        view.gearKeys = (gearUp, gearDown)
     }
 
     private func apply(_ held: Set<FlightControlAction>) {
@@ -40,6 +48,8 @@ struct KeyboardControls: UIViewRepresentable {
 final class KeyboardCaptureView: UIView {
     var inputChanged: ((Set<FlightControlAction>) -> Void)?
     var commandFired: ((FlightControlCommand) -> Void)?
+    var gearStepped: ((Int) -> Void)?
+    var gearKeys: (up: Int, down: Int) = (0, 0)
     private var held: Set<FlightControlAction> = []
 
     override var canBecomeFirstResponder: Bool { true }
@@ -98,6 +108,13 @@ final class KeyboardCaptureView: UIView {
                 held.remove(action)
             }
             inputChanged?(held)
+            return true
+        }
+
+        // A gear shift fires once, on the way down.
+        if let gearStepped,
+           let step = KeyboardControlMapping.gearStep(forKeyCode: code, up: gearKeys.up, down: gearKeys.down) {
+            if pressed { gearStepped(step) }
             return true
         }
 

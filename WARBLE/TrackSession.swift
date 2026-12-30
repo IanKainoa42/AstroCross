@@ -1294,7 +1294,7 @@ final class TrackSession {
     func shiftGear(by delta: Int) {
         guard experimentalTouchActive else { return }
         guard delta != 0 else { return }
-        playerGear = min(Gearbox.high, max(0, playerGear + delta))
+        playerGear = Gearbox.shifted(playerGear, by: delta)
     }
 
     func pulseExperimentalFire() { experimentalFirePulse = true }

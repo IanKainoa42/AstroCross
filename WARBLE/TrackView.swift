@@ -155,7 +155,8 @@ struct TrackView: View {
                     thrust: $session.thrust,
                     fire: $session.fire,
                     rope: $session.rope,
-                    onCommand: nil
+                    onCommand: nil,
+                    onGearStep: { session.shiftGear(by: $0) }
                 )
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)

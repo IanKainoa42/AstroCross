@@ -111,6 +111,12 @@ public enum Gearbox {
     /// Where a fresh shifter starts. Same thrust and cruise as direct drive.
     public static let direct = 3
 
+    /// The gear a shift lands in. An unshifted ship (0) drives like
+    /// `direct`, so its first shift counts from there.
+    public static func shifted(_ gear: Int, by delta: Int) -> Int {
+        min(high, max(low, (gear == 0 ? direct : gear) + delta))
+    }
+
     /// Thrust scale, then the cruise the burn holds, relative to the
     /// configuration. Direct drive and third are both 1, 1.
     public static func scales(for gear: Int) -> (thrust: Double, cruise: Double) {
