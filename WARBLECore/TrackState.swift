@@ -970,3 +970,10 @@ public struct TrackConfiguration: Equatable, Sendable {
         return hurt * damageWobble * sin(2 * .pi * damageWobbleHz * lapClock)
     }
 }
+
+/// A ship over an open edge shrinks as it falls (drawing and 3D scale).
+public enum VoidFall: Equatable, Sendable {
+    public static func scale(voidSeconds: Double) -> Double {
+        max(0.06, 1 - voidSeconds / 4.5)
+    }
+}

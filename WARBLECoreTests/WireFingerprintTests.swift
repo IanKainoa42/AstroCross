@@ -204,6 +204,8 @@ import simd
         150: professionalTrackLayoutsFingerprint,
         // 151: the physics oval's straights and corner radii match its blurb so glide bots finish within pace budget.
         151: ovalGlidePaceFingerprint,
+        // 152: bully+grapple bumping; void fall keeps spin; guest link stops on match failure.
+        152: combinedBumpingFingerprint,
     ]
 
     #if DEBUG
@@ -335,6 +337,11 @@ import simd
     private static let ovalGlidePaceFingerprint = "c2fbcbc21aecc336"
     #else
     private static let ovalGlidePaceFingerprint = "41c8f4ee7e35607a"
+    #endif
+    #if DEBUG
+    private static let combinedBumpingFingerprint = "fe1c9383a31393d5"
+    #else
+    private static let combinedBumpingFingerprint = "da7010f03dcbc27a"
     #endif
     #if DEBUG
     private static let capsuleHullFingerprint = "eb4094626ee10de1"

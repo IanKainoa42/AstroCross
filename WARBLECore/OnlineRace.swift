@@ -464,6 +464,17 @@ public struct OnlineMatchLifecycle: Equatable, Sendable {
     public mutating func reset() { phase = .idle }
 }
 
+/// Whether a guest's race view should keep simulating and drawing each frame.
+public enum GuestRaceLink: Equatable, Sendable {
+    public static func shouldAdvanceRaceFrames(lifecycle: OnlineMatchLifecycle) -> Bool {
+        lifecycle.acceptsGameplayData
+    }
+
+    public static func linkEnded(statusFailed: Bool, lifecycle: OnlineMatchLifecycle) -> Bool {
+        statusFailed || lifecycle.phase == .terminal
+    }
+}
+
 /// GameKit does not always say a pilot has gone: a backgrounded app or a
 /// Wi-Fi handoff just stops the packets. Silence is the signal.
 public struct PeerLivenessMonitor: Equatable, Sendable {

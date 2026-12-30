@@ -42,16 +42,6 @@ struct RaceTuningView: View {
                      detail: "How hard a berm's face bites, so you can bank off it. 0 is as loose as the floor. Online flies 2.")
             .accessibilityIdentifier("berm-face-grip-slider")
         VStack(alignment: .leading, spacing: 6) {
-            Text("Bumping").font(.text(15, .semibold))
-            Picker("Bumping", selection: $tuning.bumpStyle) {
-                ForEach(BumpStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityIdentifier("bump-style-picker")
-            Text(tuning.bumpStyle.detail + " Solo only; takes effect on the next grid.")
-                .font(.text(12)).foregroundStyle(.secondary)
-        }
-        VStack(alignment: .leading, spacing: 6) {
             Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
                 .accessibilityIdentifier("edge-bumpers-toggle")
             Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Berms, teeth and jumps keep their walls. Online it is the host's choice; takes effect on the next grid.")

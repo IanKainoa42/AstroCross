@@ -299,8 +299,10 @@ struct TrackView: View {
                         exit: online != nil ? { showLeaveConfirmation = true } : leave
                     )
                 }
-                if let failure = linkFailure, session.phase != .finished {
+                if let failure = linkFailure {
                     LinkLostOverlay(message: failure, leave: leave)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color.black.opacity(0.35).ignoresSafeArea())
                 }
                 // Online the race never stops (Ian 2026-12-27: "you can't change any
                 // settings when you're online"): a small card over it, clear of the pads.
@@ -373,6 +375,10 @@ struct TrackView: View {
                 if warmup != nil {
                     Text("Waiting in the garage keeps every invite out. Withdrawing ends them.")
                 }
+            }
+            .onChange(of: online?.status) { _, status in
+                guard let online, !online.isAuthoritative, case .failed = status else { return }
+                session.stop()
             }
             .onChange(of: warmup?.status) { _, status in
                 // Picker cancelled, invite declined, search failed: nothing is

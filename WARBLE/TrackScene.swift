@@ -1027,7 +1027,10 @@ final class TrackScene: SKScene {
             // A wreck stays where it blew up, a dark shell for the field to
             // steer round.
             // One over the edge shrinks away into the void instead.
-            let hullAlpha = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 4)) : car.wrecked ? CGFloat(0.3) : 1
+            let voidScale = car.adrift != nil ? CGFloat(VoidFall.scale(voidSeconds: car.voidSeconds)) : 1
+            let hullAlpha = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 4)) * voidScale : car.wrecked ? CGFloat(0.3) : 1
+            ship.body.setScale(voidScale)
+            ship.bodySide.setScale(voidScale)
             ship.glow.alpha = car.wrecked ? 0 : 1
             ship.ring?.alpha = car.wrecked ? 0 : 1
             if car.thrusting {
