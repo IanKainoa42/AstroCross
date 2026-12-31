@@ -12,6 +12,8 @@ The redesign target is a planted, abstract snowmobile-bike / dune-buggy silhouet
 
 The in-app editor lives in `Hull Shape Lab`. It is intentionally non-destructive: it edits a parametric silhouette recipe, previews four directions, persists the current recipe locally, and copies a paste-ready `silhouette` array. It does not change `WARBLECore/Ships.json` until a direction is chosen.
 
+For an iPad-friendly version, open [`hull-shape-lab.html`](hull-shape-lab.html) directly in Safari. It is a single file with no build step: drag the white points, adjust sliders, then use **Copy outline JSON**, **Download SVG**, or **Download JSON**. Safari keeps the latest recipe locally on that device.
+
 To open it during development, launch AstroCross with `-hullShapeLab`. In a TestFlight/sandbox build, use the `Hull Shape Lab` button in the garage tools.
 
 The four starting directions are:
