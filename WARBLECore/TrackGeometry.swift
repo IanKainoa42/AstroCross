@@ -15,6 +15,8 @@ public struct ResolvedFork: Equatable, Sendable {
     public let segmentLength: [Double]
     public let totalLength: Double
     public let halfWidth: Double
+    /// Which side of the main road it leaves by: 1 left, -1 right.
+    public var side: Double = 1
 }
 
 public struct TrackGeometry: Equatable, Sendable {
@@ -1002,7 +1004,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.spineGrind = spineGrind
         self.spineReach = spineReach
         self.spineOffset = spineOffset
-        self.forks = Self.resolveForks(blueprint.forks, main: samples, segments: segments, running: running, laidArc: laidArc, laidLength: laid.length, pieceStarts: laid.bounds)
+        self.forks = Self.resolveForks(blueprint.forks, main: samples, segments: segments, running: running, laidArc: laidArc, laidLength: laid.length, pieceStarts: laid.bounds,
+                                        roadHalfWidth: blueprint.pieces.first?.halfWidth ?? 0.5)
         pads = Self.layPads(
             blueprint.pads,
             arc: laidArc,

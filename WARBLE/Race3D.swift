@@ -251,7 +251,8 @@ final class Race3DStage {
             let sxAir = max(0, (car.jumpAir?.height ?? 0) - moundH)
             let air = (car.bermAirborne?.height ?? 0) + sxAir
             let routeOffset = min(surface.left[i], max(-surface.right[i], simd_dot(car.position - route.point, route.normal)))
-            let here = routeOffset, there = Self.offset(of: car, at: next, on: surface)
+            // On a side road it is the offset from that road's own middle at both samples.
+            let here = routeOffset, there = car.forkBranch > 0 ? min(surface.left[next], max(-surface.right[next], routeOffset)) : Self.offset(of: car, at: next, on: surface)
             let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
             let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
             // Off the lip the hull runs on along the face, up and back down.

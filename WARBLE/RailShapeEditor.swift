@@ -47,7 +47,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
-        case .forks: "Tap where the bypass starts, then where it rejoins the main track · hold: remove"
+        case .forks: "Drag from the road, out and back onto it · drag a point to reshape · hold: remove"
         }
     }
 }
@@ -163,10 +163,9 @@ struct RailShapeEditor: View {
     /// The sky's stars, glow and tint panel is up.
     @State var tuningSky = false
     @State var notice: String?
-    /// First tap on the road while the Fork tool is active.
-    @State var forkSplitSpot: TrackBlueprint.Spot?
-    /// Second tap ends the fork span.
-    @State var forkJoinSpot: TrackBlueprint.Spot?
+    /// The side road being drawn, in track space.
+    @State var forkStroke: [SIMD2<Double>] = []
+    @State var forkPanelShown = true
     /// A slider panel folded down to its title, to see the map under it.
     @State var panelFolded = false
     /// The map's size, so a panel never covers all of it.
@@ -201,6 +200,8 @@ struct RailShapeEditor: View {
         case rideCut
         case rideAnchor(Int)
         case rideArm(Int, forward: Bool)
+        case forkStroke
+        case forkAnchor(Int)
     }
 
     struct StrokePoint: Equatable {
@@ -426,7 +427,7 @@ struct RailShapeEditor: View {
                 skyPanel.padding(10)
             }
         case .forks:
-            forkPanel.padding(10)
+            if forkPanelShown, let fork = blueprint.forks.first { forkPanel(fork).padding(10) }
         }
     }
 
@@ -441,98 +442,8 @@ struct RailShapeEditor: View {
         case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
         case .berms: selectedBerm.map(blueprint.berms.indices.contains) ?? false
         case .inside: selectedInside.map((blueprint.insideBerms ?? []).indices.contains) ?? false
-        case .forks: true
+        case .forks: forkPanelShown && !blueprint.forks.isEmpty
         }
-    }
-
-    private var forkPanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Bypass")
-                .font(.text(13, .bold))
-            Text("Same distance on the main loop and the bypass — tap both ends on the map. Orange dashed line is the detour.")
-                .font(.text(11))
-                .foregroundStyle(.secondary)
-            if let lengths = forkLengthSummary() {
-                Text("Main \(lengths.main, format: .number.precision(.fractionLength(2))) · Bypass \(lengths.bypass, format: .number.precision(.fractionLength(2)))")
-                    .font(.figure(11))
-                if abs(lengths.main - lengths.bypass) > 0.08 {
-                    Text("Lengths differ — match if you want the same lap distance.")
-                        .font(.text(10))
-                        .foregroundStyle(.orange)
-                }
-            }
-            if blueprint.forks.indices.contains(0) {
-                let sep = Binding(
-                    get: { blueprint.forks[0].separation },
-                    set: { blueprint.forks[0].separation = min(1.2, max(0, $0)) }
-                )
-                LabeledContent("Separate") {
-                    Slider(value: sep, in: 0 ... 0.85)
-                }
-                .font(.text(11))
-            }
-            Button("Match main length (straight)") { syncForkBypass(defaultStraight: true) }
-                .buttonStyle(.borderedProminent)
-            DisclosureGroup("Shape bypass") {
-                HStack {
-                    Button("Straight bit") { appendForkPiece(.straight(0.45, blueprint.pieces.first?.halfWidth ?? 0.5)) }
-                    Button("Arc") {
-                        appendForkPiece(.init(shape: .arc(radius: 2.5, degrees: 45), halfWidth: blueprint.pieces.first?.halfWidth ?? 0.5))
-                    }
-                }
-                .buttonStyle(.bordered)
-            }
-            .font(.text(11))
-            if !blueprint.forks.isEmpty {
-                Button("Remove bypass", role: .destructive) {
-                    blueprint.forks = []
-                    forkSplitSpot = nil
-                    forkJoinSpot = nil
-                }
-            }
-        }
-        .frame(maxWidth: 260, alignment: .leading)
-    }
-
-    func forkLengthSummary() -> (main: Double, bypass: Double)? {
-        let split = forkSplitSpot ?? blueprint.forks.first?.split
-        let join = forkJoinSpot ?? blueprint.forks.first?.join
-        guard let split, let join,
-              let main = TrackBlueprint.TrackFork.mainSpanLength(split: split, join: join, arcLength: { track.arcLength(of: $0) }, totalLength: track.totalLength)
-        else { return nil }
-        let pieces = blueprint.forks.first?.alternate ?? []
-        let bypass = TrackBlueprint.TrackFork.alternateLaidLength(pieces)
-        return (main, bypass)
-    }
-
-    /// Writes split/join spots and the bypass pieces (straight = main span by default).
-    func syncForkBypass(defaultStraight: Bool) {
-        guard let split = forkSplitSpot, let join = forkJoinSpot else {
-            notice = "Tap both ends on the road first"
-            return
-        }
-        guard let span = TrackBlueprint.TrackFork.mainSpanLength(split: split, join: join, arcLength: { track.arcLength(of: $0) }, totalLength: track.totalLength), span > 0.05 else {
-            notice = "Split and join need more distance apart"
-            return
-        }
-        let halfWidth = blueprint.pieces.first?.halfWidth ?? 0.5
-        var fork = blueprint.forks.first ?? TrackBlueprint.TrackFork(split: split, join: join, alternate: [])
-        fork.split = split
-        fork.join = join
-        if defaultStraight || fork.alternate.isEmpty {
-            fork.alternate = TrackBlueprint.TrackFork.matchedStraightBypass(span: span, halfWidth: halfWidth)
-        }
-        blueprint.forks = [fork]
-        notice = String(format: "Bypass %.2f along the main loop", span)
-    }
-
-    private func appendForkPiece(_ piece: TrackBlueprint.Piece) {
-        guard forkSplitSpot != nil, forkJoinSpot != nil else {
-            notice = "Tap both ends on the map first"
-            return
-        }
-        syncForkBypass(defaultStraight: false)
-        blueprint.forks[0].alternate.append(piece)
     }
 
     private func cancelThrowAimDrag() {
@@ -557,10 +468,7 @@ struct RailShapeEditor: View {
         // Old freehand inside lines turn into anchors when the Inside tool opens.
         if editsAnchoredLine { makeRideLineEditable() }
         notice = nil
-        if new == .forks, let fork = blueprint.forks.first {
-            forkSplitSpot = fork.split
-            forkJoinSpot = fork.join
-        }
+        if new == .forks { forkPanelShown = true }
     }
 
     private func clearSelection() {
@@ -580,8 +488,7 @@ struct RailShapeEditor: View {
         selectedPad = nil
         selectedInside = nil
         selectedLandmark = nil
-        forkSplitSpot = nil
-        forkJoinSpot = nil
+        forkStroke = []
         tuningSky = false
         stroke = []
     }

@@ -1612,15 +1612,30 @@ extension TrackEngine {
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {
         guard let fork = track.forks.first else { return }
-        let arc = car.lapProgress * track.totalLength
-        let wrapped = arc.truncatingRemainder(dividingBy: track.totalLength)
-        let here = wrapped < 0 ? wrapped + track.totalLength : wrapped
-        let atSplit = abs(here - fork.splitArc) < 0.25
-        if atSplit {
-            car.forkBranch = car.railOffset >= 0 ? 1 : 0
+        // Read where it is along the main road itself: its own lap figure
+        // stops at the join while it is still counted on the side road.
+        let main = track.placement(of: car.position, near: car.sampleIndex)
+        let here = main.progress * track.totalLength
+        var span = fork.joinArc - fork.splitArc
+        if span < 0 { span += track.totalLength }
+        var into = here - fork.splitArc
+        if into < 0 { into += track.totalLength }
+        // Off the span there is one road.
+        guard into <= span else {
+            car.forkBranch = 0
+            return
         }
-        let pastJoin = abs(here - fork.joinArc) < 0.2
-        if pastJoin { car.forkBranch = 0 }
+        // Where the two roads lie over each other a ship is on whichever it
+        // has more room on, so neither road's edge stands across the other's
+        // mouth. The side road wears the main road's widths, sample for sample.
+        let side = track.placement(of: car.position, near: main.sampleIndex, forkBranch: 1)
+        let mainRoom = track.halfWidth(main.offset >= 0 ? .left : .right, at: main) - abs(main.offset)
+        let sideRoom = track.halfWidth(side.offset >= 0 ? .left : .right, at: side) - simd_distance(side.closest, car.position)
+        if car.forkBranch == 0 {
+            if sideRoom > mainRoom + 0.02, sideRoom > 0 { car.forkBranch = 1 }
+        } else if mainRoom > sideRoom + 0.02, mainRoom > 0 {
+            car.forkBranch = 0
+        }
     }
 
     /// A spine: slopes that push a ship off, up to a thin bar it slides on like

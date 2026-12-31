@@ -144,6 +144,7 @@ final class Race3DCourse: @unchecked Sendable {
         masks = TrackScene.kickers(on: track)
         layRoad(sprint: configuration.sprintStraights && configuration.sprintSpeed > configuration.baseSpeed)
         layRails()
+        layForks()
         layMist()
         layPools()
         layPaint()
@@ -746,6 +747,12 @@ final class Race3DCourse: @unchecked Sendable {
                         a = b
                         continue
                     }
+                    // A side road opens here: no rail across its mouth.
+                    if forkMouth(side, k) {
+                        mesh.quad(a[0], b[0], b[3], a[3], slate)
+                        a = b
+                        continue
+                    }
                     // Edge bumpers off: a bare edge has no rail, only a red
                     // line where the road ends.
                     if configuration.openEdges, TrackEngine.edgeIsOpen(side, at: k, track: track) {
@@ -780,6 +787,79 @@ final class Race3DCourse: @unchecked Sendable {
                 }
             }
             hang(mesh, .lit, on: index)
+        }
+    }
+
+    // MARK: Side roads
+
+    /// True where this edge of the main road lies inside a side road.
+    private func forkMouth(_ side: RailSide, _ i: Int) -> Bool {
+        guard let fork = track.forks.first else { return false }
+        var span = fork.joinArc - fork.splitArc
+        if span < 0 { span += track.totalLength }
+        var into = track.samples[i].arcLength - fork.splitArc
+        if into < 0 { into += track.totalLength }
+        guard into <= span else { return false }
+        let edge = track.samples[i].point + track.samples[i].normal * (side == .left ? surface.left[i] : -surface.right[i])
+        let on = track.placement(of: edge, near: i, forkBranch: 1)
+        let room = on.offset >= 0 ? surface.left[on.sampleIndex] : surface.right[on.sampleIndex]
+        return simd_distance(on.closest, edge) < room - radius * 0.2
+    }
+
+    /// A fork's side road: real road with its own rails, wearing the main
+    /// road's own cross-section sample for sample (which is how it is flown).
+    /// Until this it was not drawn at all, and ships left the road for it
+    /// (Ian 2026-12-30: "I never saw a side road").
+    private func layForks() {
+        let slab = Float(radius * 1.1 * scale), thick = 0.24 * radius, strips = 8
+        let slate = SIMD3<Float>(0.03, 0.032, 0.048)
+        for fork in track.forks where fork.samples.count >= 2 {
+            var span = fork.joinArc - fork.splitArc
+            if span < 0 { span += track.totalLength }
+            func main(_ k: Int) -> Int {
+                min(track.samples.count - 1, track.sampleIndex(atArcLength: fork.splitArc + fork.samples[k].arcLength / fork.totalLength * span))
+            }
+            func at(_ k: Int, _ offset: Double, lift: Double = 0) -> SIMD3<Float> {
+                let sample = fork.samples[k], m = main(k)
+                let p = sample.point + sample.normal * offset
+                let reach = min(surface.left[m], max(-surface.right[m], offset))
+                return SIMD3(Float(p.x * scale), Float(p.y * scale), Float((surface.road(m, reach) + lift * radius) * scale))
+            }
+            /// True where this edge of the side road lies on the main road.
+            func onMain(_ k: Int, _ side: RailSide) -> Bool {
+                let sample = fork.samples[k], m = main(k)
+                let edge = sample.point + sample.normal * (side == .left ? surface.left[m] : -surface.right[m])
+                let on = track.placement(of: edge, near: m)
+                return on.offset < surface.left[on.sampleIndex] - radius * 0.2 && -on.offset < surface.right[on.sampleIndex] - radius * 0.2
+            }
+            var mesh = Race3DMesh()
+            for k in 0 ..< fork.samples.count - 1 {
+                let m = main(k), n = main(k + 1)
+                for j in 0 ..< strips {
+                    func across(_ i: Int, _ j: Int) -> Double { -surface.right[i] + (surface.left[i] + surface.right[i]) * Double(j) / Double(strips) }
+                    mesh.quad(at(k, across(m, j)), at(k + 1, across(n, j)), at(k + 1, across(n, j + 1)), at(k, across(m, j + 1)), inks.road)
+                }
+                for side in RailSide.allCases {
+                    guard !onMain(k, side) || !onMain(k + 1, side) else { continue }
+                    func section(_ k: Int, _ i: Int) -> [SIMD3<Float>] {
+                        let half = side == .left ? surface.left[i] : -surface.right[i]
+                        let base = at(k, half), far = at(k, half + side.sign * thick)
+                        let outer = SIMD3(far.x, far.y, base.z)
+                        let up = SIMD3<Float>(0, 0, Float(0.3 * radius * scale))
+                        return [base, base + up, outer + up, outer, outer - SIMD3(0, 0, slab)]
+                    }
+                    let a = section(k, m), b = section(k + 1, n)
+                    if configuration.openEdges, TrackEngine.edgeIsOpen(side, at: m, track: track) {
+                        mesh.quad(a[0], b[0], b[3], a[3], SIMD3<Float>(0.9, 0.08, 0.06))
+                    } else {
+                        mesh.quad(a[0], b[0], b[1], a[1], inks.rails * 0.85)
+                        mesh.quad(a[1], b[1], b[2], a[2], inks.rails * 1.3)
+                        mesh.quad(a[2], b[2], b[3], a[3], inks.rails * 0.85)
+                    }
+                    mesh.quad(a[3], b[3], b[4], a[4], slate)
+                }
+            }
+            hang(mesh, .lit, on: self.span(of: main(0)), shadow: true)
         }
     }
 

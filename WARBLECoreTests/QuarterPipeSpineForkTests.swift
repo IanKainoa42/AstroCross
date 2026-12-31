@@ -173,6 +173,72 @@ import simd
         }
     }
 
+    /// Ian 2026-12-30: "I never saw a side road ... build it that way": the
+    /// side road is drawn, and is one smooth curve off the main road and back.
+    static func drawnOval() -> (TrackBlueprint, TrackGeometry) {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        let plain = TrackGeometry(blueprint: blueprint)
+        // A short cut inside the first corner.
+        let split = TrackBlueprint.Spot(piece: 0, along: 0.5), join = TrackBlueprint.Spot(piece: 2, along: 0.5)
+        let a = plain.samples[plain.sampleIndex(atArcLength: plain.arcLength(of: split)!)].point
+        let b = plain.samples[plain.sampleIndex(atArcLength: plain.arcLength(of: join)!)].point
+        let path = [(a + b) / 2]
+        blueprint.forks = [TrackBlueprint.TrackFork(split: split, join: join, alternate: [], path: path)]
+        return (blueprint, TrackGeometry(blueprint: blueprint))
+    }
+
+    @Test func aDrawnForkIsOneSmoothRoad() throws {
+        let (blueprint, track) = Self.drawnOval()
+        let fork = try #require(track.forks.first)
+        #expect(fork.side == 1)
+        let sharpest = zip(fork.samples, fork.samples.dropFirst()).map { a, b in
+            abs(atan2(a.tangent.x * b.tangent.y - a.tangent.y * b.tangent.x, simd_dot(a.tangent, b.tangent)))
+        }.max() ?? 0
+        #expect(sharpest < 0.3)
+        let split = track.samples[track.sampleIndex(atArcLength: fork.splitArc)], join = track.samples[track.sampleIndex(atArcLength: fork.joinArc)]
+        #expect(simd_dot(fork.samples[1].tangent, split.tangent) > 0.95)
+        #expect(simd_dot(fork.samples[fork.samples.count - 2].tangent, join.tangent) > 0.95)
+        // It stands clear of the main road in the middle.
+        let middle = fork.samples[fork.samples.count / 2].point
+        #expect(abs(track.placement(of: middle, near: nil).offset) > 0.8)
+        // And it survives a save.
+        let saved = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        #expect(saved.forks == blueprint.forks)
+        #expect(OnlineCourse(blueprint) != nil || TrackCatalog.isBuiltIn(id: blueprint.id))
+    }
+
+    @Test func aFieldRacesBothRoadsOfADrawnFork() throws {
+        let (_, track) = Self.drawnOval()
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 5
+        var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
+        engine.state.phase = .racing
+        var last = engine.state.cars.map(\.lapProgress), holds = 0, back = 0, side = 0, mainRoad = 0
+        let fork = track.forks[0]
+        for tick in 0 ..< 120 * 60 {
+            let before = engine.state.cars.map(\.lapProgress)
+            engine.step(input: TrackEngine.paceCommand(track: track, car: engine.state.cars[0], configuration: tuning.configuration, pace: 1.0, tick: engine.state.tick))
+            for (i, car) in engine.state.cars.enumerated() {
+                // Changing roads where they overlap re-reads the lap by a hair; never by a stretch.
+                if (car.lapProgress - before[i]) * track.totalLength < -0.5 { back += 1 }
+                let arc = (car.lapProgress - car.lapProgress.rounded(.down)) * track.totalLength
+                if arc > fork.splitArc + 0.5, arc < fork.joinArc - 0.5 {
+                    if car.forkBranch == 1 { side += 1 } else { mainRoad += 1 }
+                }
+            }
+            if tick % 180 == 179 {
+                for (i, car) in engine.state.cars.enumerated() {
+                    if !car.wrecked, abs(car.lapProgress - last[i]) * track.totalLength < 0.15 { holds += 1 }
+                    last[i] = car.lapProgress
+                }
+            }
+        }
+        #expect(holds == 0)
+        #expect(back == 0)
+        #expect(side > 0)
+        #expect(mainRoad > 0)
+    }
+
     @Test func forkDecodesAndSolves() throws {
         var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
         blueprint.forks = [

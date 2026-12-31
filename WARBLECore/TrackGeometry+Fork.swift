@@ -9,21 +9,31 @@ extension TrackGeometry {
         running: Double,
         laidArc: (TrackBlueprint.Spot) -> Double?,
         laidLength: Double,
-        pieceStarts: [(Double, Double)]
+        pieceStarts: [(Double, Double)],
+        roadHalfWidth: Double = 0.5
     ) -> [ResolvedFork] {
         guard !forks.isEmpty, !samples.isEmpty else { return [] }
         var resolved: [ResolvedFork] = []
         for fork in forks.prefix(maximumSupportedForks) {
-            guard let splitLaid = laidArc(fork.split), let joinLaid = laidArc(fork.join), !fork.alternate.isEmpty else { continue }
+            guard let splitLaid = laidArc(fork.split), let joinLaid = laidArc(fork.join) else { continue }
+            let drawn = (fork.path ?? []).prefix(TrackBlueprint.TrackFork.pathLimit).filter { $0.x.isFinite && $0.y.isFinite }
+            guard !drawn.isEmpty || !fork.alternate.isEmpty else { continue }
             let splitArc = splitLaid / laidLength * running
             let joinArc = joinLaid / laidLength * running
             let splitIndex = samples.firstIndex { $0.arcLength >= splitArc } ?? 0
             let joinIndex = samples.firstIndex { $0.arcLength >= joinArc } ?? 0
             let start = samples[splitIndex]
-            let heading = atan2(start.tangent.y, start.tangent.x)
-            var open = layOpen(fork.alternate, from: start.point, heading: heading)
-            guard open.count >= 2 else { continue }
             let joinPoint = samples[joinIndex].point
+            var open: [SIMD2<Double>]
+            if !drawn.isEmpty {
+                // A drawn side road: one smooth curve from the split through
+                // the drawn points to the join, leaving and rejoining along
+                // the main road so neither end has a corner.
+                open = drawnFork(from: start, through: Array(drawn), to: samples[joinIndex])
+            } else {
+            let heading = atan2(start.tangent.y, start.tangent.x)
+            open = layOpen(fork.alternate, from: start.point, heading: heading)
+            guard open.count >= 2 else { continue }
             // The laid side road rarely ends on the join. It is turned and
             // scaled about the split so its end lands there, which keeps its
             // shape. Tacking the join on as one more point (as this did) left
@@ -55,6 +65,8 @@ extension TrackGeometry {
                 }
                 open[open.count - 1] = joinPoint
             }
+            }
+            guard open.count >= 2 else { continue }
             var branch: [Sample] = []
             var branchSegments: [Double] = []
             var arc = 0.0
@@ -72,11 +84,47 @@ extension TrackGeometry {
                 }
             }
             guard arc > 0.05 else { continue }
+            // The side it leaves by: where it stands a third of the way along.
+            let probe = branch[branch.count / 3].point - start.point
+            let lean = simd_dot(probe, start.normal)
             resolved.append(ResolvedFork(splitArc: splitArc, joinArc: joinArc, samples: branch,
                                          segmentLength: branchSegments, totalLength: arc,
-                                         halfWidth: fork.alternate.first?.halfWidth ?? 0.5))
+                                         halfWidth: fork.alternate.first?.halfWidth ?? roadHalfWidth,
+                                         side: lean < 0 ? -1 : 1))
         }
         return resolved
+    }
+
+    /// One smooth curve from `start` through the drawn points to `end`: a
+    /// cubic through every point, its pull at each no longer than the
+    /// shorter gap beside it (so unevenly spaced points do not wobble), and
+    /// both ends running along the main road's own direction.
+    static func drawnFork(from start: Sample, through drawn: [SIMD2<Double>], to end: Sample) -> [SIMD2<Double>] {
+        let control = [start.point] + drawn + [end.point]
+        let last = control.count - 1
+        let pulls: [SIMD2<Double>] = control.indices.map { k in
+            if k == 0 { return start.tangent * simd_distance(control[1], control[0]) }
+            if k == last { return end.tangent * simd_distance(control[last], control[last - 1]) }
+            let through = control[k + 1] - control[k - 1], length = simd_length(through)
+            guard length > 1e-9 else { return .zero }
+            return through / length * min(simd_distance(control[k], control[k - 1]), simd_distance(control[k + 1], control[k]))
+        }
+        var points = [start.point]
+        for k in 0 ..< last {
+            let a = control[k], b = control[k + 1]
+            let cuts = min(200, max(2, Int((simd_distance(a, b) / (controlSpacing / 2)).rounded(.up))))
+            for cut in 1 ... cuts {
+                let t = Double(cut) / Double(cuts), t2 = t * t, t3 = t2 * t
+                let p0 = a * (2 * t3 - 3 * t2 + 1)
+                let p1 = pulls[k] * (t3 - 2 * t2 + t)
+                let p2 = b * (3 * t2 - 2 * t3)
+                let p3 = pulls[k + 1] * (t3 - t2)
+                points.append(p0 + p1 + p2 + p3)
+            }
+            guard points.count < forkAlternatePointLimit else { break }
+        }
+        points[points.count - 1] = end.point
+        return points
     }
 
     /// Turtle-walk pieces from a start pose without closing the loop.
