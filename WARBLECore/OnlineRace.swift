@@ -223,7 +223,9 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
               bp.supercrossRhythms.count <= 24,
               bp.supercrossRhythms.allSatisfy({ !$0.mounds.isEmpty && $0.mounds.count <= TrackBlueprint.SupercrossRhythm.maximumMounds }),
               bp.forks.count <= TrackGeometry.maximumSupportedForks,
-              bp.forks.allSatisfy({ $0.alternate.count <= 128 && TrackGeometry.reasonablePieceRun($0.alternate) }),
+              bp.forks.allSatisfy({ $0.alternate.count <= 128 && TrackGeometry.reasonablePieceRun($0.alternate)
+                  && ($0.path?.count ?? 0) <= TrackBlueprint.TrackFork.pathLimit
+                  && ($0.path ?? []).allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x) < 1000 && abs($0.y) < 1000 } }),
               TrackGeometry.reasonablePieceRun(bp.pieces), TrackGeometry.canSolve(blueprint: bp) else { return nil }
         self.bytes = bytes
         blueprint = bp

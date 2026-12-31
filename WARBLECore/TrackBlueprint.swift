@@ -592,23 +592,32 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         public var alternate: [Piece]
         /// Lateral offset of the bypass beside the main road at the split.
         public var separation: Double
+        /// The side road as it was drawn: points in track space between the
+        /// split and the join. Set, it is the whole shape and `alternate` and
+        /// `separation` are not read (Ian 2026-12-30: draw it like a ride line).
+        public var path: [SIMD2<Double>]?
 
-        public init(split: Spot, join: Spot, alternate: [Piece], separation: Double = 0.32) {
+        public init(split: Spot, join: Spot, alternate: [Piece], separation: Double = 0.32, path: [SIMD2<Double>]? = nil) {
             self.split = split
             self.join = join
             self.alternate = alternate
             self.separation = separation
+            self.path = path
         }
 
-        enum CodingKeys: String, CodingKey { case split, join, alternate, separation }
+        enum CodingKeys: String, CodingKey { case split, join, alternate, separation, path }
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             split = try container.decode(Spot.self, forKey: .split)
             join = try container.decode(Spot.self, forKey: .join)
-            alternate = try container.decode([Piece].self, forKey: .alternate)
+            alternate = try container.decodeIfPresent([Piece].self, forKey: .alternate) ?? []
             separation = try container.decodeIfPresent(Double.self, forKey: .separation) ?? 0.32
+            path = try container.decodeIfPresent([SIMD2<Double>].self, forKey: .path)
         }
+
+        /// The most points a drawn side road keeps.
+        public static let pathLimit = 24
     }
 
     /// A patch of gravity: a rounded pad set on the road that pulls a ship
