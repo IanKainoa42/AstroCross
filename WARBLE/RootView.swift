@@ -28,6 +28,8 @@ struct RootView: View {
     @State private var showStyleSampler = ProcessInfo.processInfo.arguments.contains("-styleSampler")
     /// `-hullWorkbench` on launch opens the Hull Workbench.
     @State private var showHullWorkbench = ProcessInfo.processInfo.arguments.contains("-hullWorkbench")
+    /// `-hullShapeLab` on launch opens the silhouette design tool.
+    @State private var showHullShapeLab = ProcessInfo.processInfo.arguments.contains("-hullShapeLab")
     @State private var showsWorkbench = AppUpdateChecker.isTestFlightOrSandbox
     /// The solo race on screen came from the builder's Test Drive.
     @State private var testDriving = false
@@ -547,6 +549,16 @@ struct RootView: View {
                     // Ian's design tool: never in the App Store build.
                     if showsWorkbench {
                         Button {
+                            showHullShapeLab = true
+                        } label: {
+                            Label("Hull Shape Lab", systemImage: "scribble.variable")
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.cyan)
+                        .accessibilityIdentifier("open-hull-shape-lab")
+                        Button {
                             showHullWorkbench = true
                         } label: {
                             Label("Hull Workbench", systemImage: "wrench.and.screwdriver.fill")
@@ -672,6 +684,9 @@ struct RootView: View {
         }
         .fullScreenCover(isPresented: $showHullWorkbench) {
             HullWorkbenchView { showHullWorkbench = false }
+        }
+        .fullScreenCover(isPresented: $showHullShapeLab) {
+            HullShapeLabView { showHullShapeLab = false }
         }
     }
 }
