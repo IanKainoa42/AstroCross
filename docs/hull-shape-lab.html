@@ -34,9 +34,12 @@
     .save-state { color: var(--green); font-size: 12px; white-space: nowrap; }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .72fr); gap: 16px; max-width: 1380px; margin: 0 auto; }
     .stage, .inspector { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
-    .stage { min-height: min(72svh, 760px); position: relative; background: radial-gradient(circle at 50% 42%, rgba(56,216,255,.08), transparent 36%), #070910; }
-    canvas { display: block; width: 100%; height: 100%; min-height: min(72svh, 760px); touch-action: none; cursor: grab; }
+    .stage { display: grid; grid-template-rows: minmax(0, 1.15fr) minmax(0, .85fr); min-height: min(80svh, 820px); position: relative; background: radial-gradient(circle at 50% 42%, rgba(56,216,255,.08), transparent 36%), #070910; }
+    .view-panel { position: relative; min-height: 0; overflow: hidden; }
+    .view-panel + .view-panel { border-top: 1px solid var(--line); }
+    canvas { display: block; width: 100%; height: 100%; min-height: 0; touch-action: none; cursor: grab; }
     canvas:active { cursor: grabbing; }
+    .panel-tag { position: absolute; top: 14px; right: 16px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .18em; pointer-events: none; }
     .stage-copy { position: absolute; top: 18px; left: 20px; pointer-events: none; }
     .stage-copy strong { display: block; margin-top: 5px; font-size: 22px; letter-spacing: .02em; }
     .stage-copy span { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
@@ -62,12 +65,14 @@
     @media (max-width: 860px) {
       .topbar { align-items: start; }
       .workspace { grid-template-columns: 1fr; }
-      .stage, canvas { min-height: 57svh; }
+      .stage { min-height: 80svh; }
+      .stage canvas { min-height: 0; }
       .inspector { max-height: none; }
     }
     @media (max-width: 520px) {
       .app { padding-left: 10px; padding-right: 10px; }
-      .stage, canvas { min-height: 55svh; }
+      .stage { min-height: 78svh; }
+      .stage canvas { min-height: 0; }
       .tip { left: 12px; right: 12px; max-width: none; }
     }
   </style>
@@ -84,13 +89,20 @@
 
     <div class="workspace">
       <section class="stage">
-        <canvas id="shapeCanvas" aria-label="Draggable hull silhouette editor"></canvas>
+        <div class="view-panel">
+          <canvas id="shapeCanvas" aria-label="Draggable hull silhouette editor"></canvas>
+          <div class="panel-tag">TOP · SILHOUETTE</div>
+        </div>
+        <div class="view-panel">
+          <canvas id="preview3D" aria-label="Interactive 3D hull preview"></canvas>
+          <div class="panel-tag">3D PORT · DRAG TO ORBIT</div>
+        </div>
         <div class="stage-copy">
           <div class="eyebrow">Current direction</div>
           <strong id="directionName">Trail Bike</strong>
           <span id="shapeReadout">17u rear haunch · 27u nose</span>
         </div>
-        <div class="tip">Drag the white control points to shape the nose, shoulders, runners, rear haunch, and tail. Use two fingers to scroll the page outside the canvas.</div>
+        <div class="tip">Drag the white control points to shape the silhouette. Drag the 3D port to orbit the hull. Use two fingers to scroll the page outside the canvases.</div>
       </section>
 
       <aside class="inspector">
@@ -138,6 +150,13 @@
     let cssHeight = 0;
     const canvas = document.getElementById('shapeCanvas');
     const ctx = canvas.getContext('2d');
+    const previewCanvas = document.getElementById('preview3D');
+    const previewCtx = previewCanvas.getContext('2d');
+    let previewWidth = 0;
+    let previewHeight = 0;
+    let previewYaw = -0.62;
+    let previewPitch = 0.64;
+    let orbitPointer = null;
 
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
     function loadRecipe() {
@@ -220,6 +239,7 @@
         ctx.fillStyle = handle.name === activeHandle ? '#fff' : tint; ctx.fill();
         ctx.strokeStyle = '#071019'; ctx.lineWidth = 2; ctx.stroke();
       });
+      draw3D();
     }
     function currentTint() { return recipeTint(); }
     function recipeTint() { return presets[activePreset]?.tint || '#38d8ff'; }
@@ -227,6 +247,84 @@
       const value = hex.replace('#', '');
       const number = parseInt(value, 16);
       return `rgba(${(number >> 16) & 255},${(number >> 8) & 255},${number & 255},${alpha})`;
+    }
+    function project3D([x, y, z]) {
+      const cosY = Math.cos(previewYaw), sinY = Math.sin(previewYaw);
+      const cosP = Math.cos(previewPitch), sinP = Math.sin(previewPitch);
+      const rotatedX = x * cosY - y * sinY;
+      const rotatedY = x * sinY + y * cosY;
+      const depthY = rotatedY * cosP - z * sinP;
+      const heightZ = rotatedY * sinP + z * cosP;
+      const scale = Math.min(previewWidth / 52, previewHeight / 46) * 1.06;
+      const perspective = 1 / (1 + (depthY + 25) * .003);
+      return [previewWidth / 2 + rotatedX * scale * perspective, previewHeight * .57 - heightZ * scale * perspective, depthY];
+    }
+    function path3D(points, close = true) {
+      const projected = points.map(project3D);
+      const path = new Path2D();
+      projected.forEach(([x, y], i) => i ? path.lineTo(x, y) : path.moveTo(x, y));
+      if (close) path.closePath();
+      return { path, projected };
+    }
+    function fill3D(points, fill, stroke = null, width = 1) {
+      const shape = path3D(points);
+      previewCtx.fillStyle = fill; previewCtx.fill(shape.path);
+      if (stroke) { previewCtx.strokeStyle = stroke; previewCtx.lineWidth = width; previewCtx.stroke(shape.path); }
+      return shape;
+    }
+    function line3D(points, color, width = 1) {
+      const shape = path3D(points, false);
+      previewCtx.strokeStyle = color; previewCtx.lineWidth = width; previewCtx.lineCap = 'round'; previewCtx.stroke(shape.path);
+    }
+    function draw3DOrb(point, radius, fill) {
+      const [x, y] = project3D(point);
+      previewCtx.beginPath(); previewCtx.arc(x, y, radius * Math.min(previewWidth / 52, previewHeight / 46), 0, Math.PI * 2);
+      previewCtx.fillStyle = fill; previewCtx.fill();
+      previewCtx.strokeStyle = 'rgba(255,255,255,.45)'; previewCtx.lineWidth = 1; previewCtx.stroke();
+    }
+    function draw3D() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = previewCanvas.getBoundingClientRect();
+      previewWidth = rect.width; previewHeight = rect.height;
+      if (previewCanvas.width !== Math.round(previewWidth * dpr) || previewCanvas.height !== Math.round(previewHeight * dpr)) {
+        previewCanvas.width = Math.round(previewWidth * dpr); previewCanvas.height = Math.round(previewHeight * dpr);
+      }
+      previewCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      previewCtx.clearRect(0, 0, previewWidth, previewHeight);
+      const background = previewCtx.createLinearGradient(0, 0, 0, previewHeight);
+      background.addColorStop(0, '#101b2a'); background.addColorStop(1, '#080b12');
+      previewCtx.fillStyle = background; previewCtx.fillRect(0, 0, previewWidth, previewHeight);
+
+      // A quiet floor grid makes the extrusion readable without pretending
+      // this is the final SceneKit lighting pass.
+      for (let y = -28; y <= 24; y += 4) line3D([[-25, y, 0], [25, y, 0]], 'rgba(255,255,255,.07)', .7);
+      for (let x = -24; x <= 24; x += 4) line3D([[x, -28, 0], [x, 24, 0]], 'rgba(255,255,255,.05)', .7);
+
+      const tint = currentTint();
+      const hull = outline();
+      const lower = hull.map(([x, y]) => [x, y, 1.1]);
+      const upper = hull.map(([x, y]) => [x, y, 5.3]);
+      const edges = hull.map((point, i) => ({ a: point, b: hull[(i + 1) % hull.length] }))
+        .map(edge => ({ ...edge, depth: (project3D([edge.a[0], edge.a[1], 3])[2] + project3D([edge.b[0], edge.b[1], 3])[2]) / 2 }))
+        .sort((a, b) => a.depth - b.depth);
+      edges.forEach(edge => fill3D([[edge.a[0], edge.a[1], 1.1], [edge.b[0], edge.b[1], 1.1], [edge.b[0], edge.b[1], 5.3], [edge.a[0], edge.a[1], 5.3]], 'rgba(5,10,16,.92)', 'rgba(255,255,255,.13)', .7));
+      fill3D(lower, 'rgba(5,10,16,.7)');
+      fill3D(upper, rgba(tint, .42), tint, 1.8);
+
+      // The 3D port's visual vocabulary: a low deck, small canopy, runner
+      // rails, rear engine pods, and four underbody hover pads.
+      const deck = hull.map(([x, y]) => [x * .82, y * .84, 7.2]);
+      fill3D(deck, 'rgba(12,24,36,.96)', 'rgba(255,255,255,.35)', 1);
+      const canopy = [[-3.2, 15, 7.45], [3.2, 15, 7.45], [2.8, 5.5, 7.45], [-2.8, 5.5, 7.45]];
+      fill3D(canopy, 'rgba(12,39,55,.94)', 'rgba(255,255,255,.62)', 1.2);
+      const railColor = rgba(tint, .8);
+      [-1, 1].forEach(side => {
+        line3D([[side * recipe.runnerWidth * 1.12, recipe.runnerY - 2.5, .55], [side * recipe.rearWidth * .95, recipe.tailY - 1, .55]], 'rgba(0,0,0,.8)', 4);
+        line3D([[side * recipe.runnerWidth * 1.12, recipe.runnerY - 2.5, .62], [side * recipe.rearWidth * .95, recipe.tailY - 1, .62]], railColor, 1.5);
+      });
+      [-1, 1].forEach(side => draw3DOrb([side * recipe.rearWidth * .57, recipe.tailY + 1, 4.1], 2.15, 'rgba(4,8,13,.98)'));
+      [[-recipe.runnerWidth * .72, recipe.runnerY + 1, .2], [recipe.runnerWidth * .72, recipe.runnerY + 1, .2], [-recipe.rearWidth * .68, recipe.tailY - 1, .2], [recipe.rearWidth * .68, recipe.tailY - 1, .2]].forEach(point => draw3DOrb(point, 1.1, rgba(tint, .8)));
+      line3D([[0, recipe.noseLength - 4, 5.5], [0, recipe.tailY + 4, 5.5]], 'rgba(255,255,255,.55)', .8);
     }
     function handles() {
       return [
@@ -297,7 +395,16 @@
     canvas.addEventListener('pointermove', event => { if (activeHandle) updateFromPointer(event); });
     canvas.addEventListener('pointerup', () => { activeHandle = null; render(); });
     canvas.addEventListener('pointercancel', () => { activeHandle = null; render(); });
-    window.addEventListener('resize', draw);
+    previewCanvas.addEventListener('pointerdown', event => { orbitPointer = { x: event.clientX, y: event.clientY }; previewCanvas.setPointerCapture(event.pointerId); });
+    previewCanvas.addEventListener('pointermove', event => {
+      if (!orbitPointer) return;
+      previewYaw += (event.clientX - orbitPointer.x) * .012;
+      previewPitch = Math.max(.28, Math.min(1.15, previewPitch + (event.clientY - orbitPointer.y) * .009));
+      orbitPointer = { x: event.clientX, y: event.clientY }; draw3D();
+    });
+    previewCanvas.addEventListener('pointerup', () => { orbitPointer = null; });
+    previewCanvas.addEventListener('pointercancel', () => { orbitPointer = null; });
+    window.addEventListener('resize', () => { draw(); draw3D(); });
     buildPresets(); buildControls(); render();
   </script>
 </body>
