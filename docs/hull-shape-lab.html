@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>AstroCross · Hull Shape Lab</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #070910;
+      --panel: #10131b;
+      --panel-2: #171b25;
+      --line: rgba(255,255,255,.12);
+      --muted: rgba(255,255,255,.58);
+      --cyan: #38d8ff;
+      --cyan-soft: rgba(56,216,255,.16);
+      --orange: #ff9d3c;
+      --green: #74e7a1;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); }
+    body {
+      font: 15px -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+      color: #fff;
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    .app { min-height: 100svh; padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    .topbar { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin: 0 auto 16px; max-width: 1380px; }
+    .eyebrow, .section-title { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .22em; text-transform: uppercase; }
+    h1 { margin: 4px 0 0; font-size: clamp(27px, 5vw, 48px); letter-spacing: -.04em; line-height: .95; }
+    .save-state { color: var(--green); font-size: 12px; white-space: nowrap; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, .72fr); gap: 16px; max-width: 1380px; margin: 0 auto; }
+    .stage, .inspector { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+    .stage { min-height: min(72svh, 760px); position: relative; background: radial-gradient(circle at 50% 42%, rgba(56,216,255,.08), transparent 36%), #070910; }
+    canvas { display: block; width: 100%; height: 100%; min-height: min(72svh, 760px); touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .stage-copy { position: absolute; top: 18px; left: 20px; pointer-events: none; }
+    .stage-copy strong { display: block; margin-top: 5px; font-size: 22px; letter-spacing: .02em; }
+    .stage-copy span { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+    .tip { position: absolute; right: 18px; bottom: 16px; max-width: 280px; padding: 10px 12px; color: var(--muted); background: rgba(0,0,0,.46); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; line-height: 1.35; pointer-events: none; }
+    .inspector { padding: 18px; overflow: auto; max-height: min(72svh, 760px); }
+    .intro { color: var(--muted); line-height: 1.45; margin: 8px 0 18px; }
+    .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 22px; }
+    .preset { min-height: 76px; padding: 12px; text-align: left; background: var(--panel-2); border: 1px solid transparent; border-radius: 12px; cursor: pointer; }
+    .preset:hover, .preset:focus-visible { border-color: var(--cyan); }
+    .preset.active { background: var(--cyan-soft); border-color: var(--cyan); }
+    .preset b { display: block; font-size: 13px; letter-spacing: .05em; }
+    .preset small { display: block; margin-top: 7px; color: var(--muted); line-height: 1.25; }
+    .controls { display: grid; gap: 13px; margin-top: 10px; }
+    .control-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+    .control-value { color: var(--cyan); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+    input[type=range] { width: 100%; accent-color: var(--cyan); }
+    .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 22px; }
+    .button { min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); font-weight: 750; cursor: pointer; }
+    .button.primary { color: #041018; background: var(--cyan); border-color: var(--cyan); }
+    .button:active { transform: translateY(1px); }
+    .status { min-height: 20px; margin-top: 13px; color: var(--green); font-size: 12px; line-height: 1.35; }
+    .footer-note { max-width: 1380px; margin: 12px auto 0; color: rgba(255,255,255,.4); font-size: 11px; }
+    @media (max-width: 860px) {
+      .topbar { align-items: start; }
+      .workspace { grid-template-columns: 1fr; }
+      .stage, canvas { min-height: 57svh; }
+      .inspector { max-height: none; }
+    }
+    @media (max-width: 520px) {
+      .app { padding-left: 10px; padding-right: 10px; }
+      .stage, canvas { min-height: 55svh; }
+      .tip { left: 12px; right: 12px; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">AstroCross · design tool</div>
+        <h1>Hull Shape Lab</h1>
+      </div>
+      <div class="save-state" id="saveState">Saved on this iPad</div>
+    </header>
+
+    <div class="workspace">
+      <section class="stage">
+        <canvas id="shapeCanvas" aria-label="Draggable hull silhouette editor"></canvas>
+        <div class="stage-copy">
+          <div class="eyebrow">Current direction</div>
+          <strong id="directionName">Trail Bike</strong>
+          <span id="shapeReadout">17u rear haunch · 27u nose</span>
+        </div>
+        <div class="tip">Drag the white control points to shape the nose, shoulders, runners, rear haunch, and tail. Use two fingers to scroll the page outside the canvas.</div>
+      </section>
+
+      <aside class="inspector">
+        <div class="section-title">Look sheet</div>
+        <p class="intro">Start with a planted rear and a readable steering nose. Keep open mechanical gaps so the hull feels like a bike or dune buggy, not a fighter jet or pebble.</p>
+        <div class="presets" id="presets"></div>
+
+        <div class="section-title">Shape controls</div>
+        <div class="controls" id="controls"></div>
+
+        <div class="actions">
+          <button class="button primary" id="copyJson">Copy outline JSON</button>
+          <button class="button" id="downloadSvg">Download SVG</button>
+          <button class="button" id="downloadJson">Download JSON</button>
+          <button class="button" id="resetShape">Reset preset</button>
+        </div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </aside>
+    </div>
+    <div class="footer-note">This file is standalone. Save it to Files, open it in Safari, and the current shape will persist in local storage. It does not change AstroCross until you paste the exported silhouette into <code>WARBLECore/Ships.json</code>.</div>
+  </main>
+
+  <script>
+    const STORAGE_KEY = 'astrocross-hull-shape-lab-v1';
+    const presets = {
+      trailBike: { name: 'Trail Bike', cue: 'Narrow fork · planted hips', tint: '#38d8ff', noseLength: 27, shoulderWidth: 7, midWidth: 10, runnerWidth: 14.5, rearWidth: 17, rearCutWidth: 12, tailY: -19, runnerY: 1, shoulderY: 20, midY: 11, rearY: -9 },
+      duneBuggy: { name: 'Dune Buggy', cue: 'Broad cage · most utility', tint: '#ff9d3c', noseLength: 25, shoulderWidth: 8, midWidth: 12, runnerWidth: 16, rearWidth: 19, rearCutWidth: 14, tailY: -18, runnerY: -1, shoulderY: 19, midY: 9, rearY: -10 },
+      snowRunner: { name: 'Snow Runner', cue: 'Long nose · runner-led', tint: '#5a9dff', noseLength: 30, shoulderWidth: 5.5, midWidth: 8, runnerWidth: 15, rearWidth: 16, rearCutWidth: 10, tailY: -20, runnerY: 0, shoulderY: 21, midY: 11, rearY: -11 },
+      scrambler: { name: 'Scrambler', cue: 'Short · chunky · playful', tint: '#ffd447', noseLength: 24, shoulderWidth: 8, midWidth: 11, runnerWidth: 16.5, rearWidth: 18, rearCutWidth: 13, tailY: -17, runnerY: -3, shoulderY: 18, midY: 8, rearY: -9 }
+    };
+    const controlDefs = [
+      ['noseLength', 'NOSE LENGTH', 24, 36],
+      ['shoulderWidth', 'SHOULDER WIDTH', 3, 9],
+      ['midWidth', 'MID-BODY WIDTH', 5, 14],
+      ['runnerWidth', 'RUNNER SPLAY', 10, 19],
+      ['rearWidth', 'REAR HAUNCH', 13, 21],
+      ['rearCutWidth', 'TAIL CUT-IN', 7, 16],
+      ['tailY', 'REAR DROP', -22, -14],
+      ['runnerY', 'SIDE RUNNER HEIGHT', -5, 6]
+    ];
+    let activePreset = 'trailBike';
+    let recipe = loadRecipe() || clone(presets.trailBike);
+    let activeHandle = null;
+    let cssWidth = 0;
+    let cssHeight = 0;
+    const canvas = document.getElementById('shapeCanvas');
+    const ctx = canvas.getContext('2d');
+
+    function clone(value) { return JSON.parse(JSON.stringify(value)); }
+    function loadRecipe() {
+      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (_) { return null; }
+    }
+    function saveRecipe() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(recipe)); } catch (_) { /* file:// storage can be restricted */ }
+      document.getElementById('saveState').textContent = 'Saved on this iPad';
+    }
+    function setStatus(text) { document.getElementById('status').textContent = text; }
+    function format(value) { return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(/\.0$/, ''); }
+    function outline() {
+      const r = [
+        [0, recipe.noseLength],
+        [recipe.shoulderWidth, recipe.shoulderY],
+        [recipe.midWidth, recipe.midY],
+        [recipe.runnerWidth, recipe.runnerY],
+        [recipe.rearWidth, recipe.rearY],
+        [recipe.rearWidth * .96, recipe.tailY + 1],
+        [recipe.rearCutWidth, recipe.tailY],
+        [6.2, recipe.tailY + 2],
+        [0, recipe.tailY + 2]
+      ];
+      return r.concat(r.slice(1, -1).reverse().map(([x, y]) => [-x, y]));
+    }
+    function details() {
+      return [
+        [[0, recipe.noseLength - 5], [0, recipe.tailY + 5]],
+        [[-recipe.shoulderWidth, recipe.shoulderY - 2], [-recipe.runnerWidth * .92, recipe.runnerY + 1], [-recipe.rearWidth * .82, recipe.rearY - 3]],
+        [[recipe.shoulderWidth, recipe.shoulderY - 2], [recipe.runnerWidth * .92, recipe.runnerY + 1], [recipe.rearWidth * .82, recipe.rearY - 3]]
+      ];
+    }
+    function bounds() { return { minX: -22, maxX: 22, minY: -21, maxY: 33 }; }
+    function mapPoint([x, y]) {
+      const b = bounds();
+      const scale = Math.min(cssWidth / (b.maxX - b.minX), cssHeight / (b.maxY - b.minY)) * .72;
+      return [cssWidth / 2 + x * scale, cssHeight / 2 - y * scale];
+    }
+    function modelPoint([x, y]) {
+      const b = bounds();
+      const scale = Math.min(cssWidth / (b.maxX - b.minX), cssHeight / (b.maxY - b.minY)) * .72;
+      return [(x - cssWidth / 2) / scale, (cssHeight / 2 - y) / scale];
+    }
+    function drawGrid() {
+      const gap = Math.max(28, Math.round(cssWidth / 28));
+      ctx.strokeStyle = 'rgba(255,255,255,.08)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= cssWidth; x += gap) { ctx.moveTo(x, 0); ctx.lineTo(x, cssHeight); }
+      for (let y = 0; y <= cssHeight; y += gap) { ctx.moveTo(0, y); ctx.lineTo(cssWidth, y); }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(56,216,255,.16)';
+      ctx.setLineDash([4, 7]);
+      ctx.beginPath(); ctx.moveTo(cssWidth / 2, 0); ctx.lineTo(cssWidth / 2, cssHeight); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    function drawPath(points, close, stroke, width, fill) {
+      ctx.beginPath();
+      points.forEach((point, i) => { const [x, y] = mapPoint(point); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+      if (close) ctx.closePath();
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke();
+    }
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      cssWidth = rect.width; cssHeight = rect.height;
+      if (canvas.width !== Math.round(cssWidth * dpr) || canvas.height !== Math.round(cssHeight * dpr)) {
+        canvas.width = Math.round(cssWidth * dpr); canvas.height = Math.round(cssHeight * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssWidth, cssHeight);
+      drawGrid();
+      const tint = currentTint();
+      drawPath(outline(), true, tint, 3, rgba(tint, .22));
+      details().forEach(line => drawPath(line, false, 'rgba(255,255,255,.76)', 1.5));
+      handles().forEach(handle => {
+        const [x, y] = mapPoint(handle.point);
+        ctx.beginPath(); ctx.arc(x, y, handle.name === activeHandle ? 9 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = handle.name === activeHandle ? '#fff' : tint; ctx.fill();
+        ctx.strokeStyle = '#071019'; ctx.lineWidth = 2; ctx.stroke();
+      });
+    }
+    function currentTint() { return recipeTint(); }
+    function recipeTint() { return presets[activePreset]?.tint || '#38d8ff'; }
+    function rgba(hex, alpha) {
+      const value = hex.replace('#', '');
+      const number = parseInt(value, 16);
+      return `rgba(${(number >> 16) & 255},${(number >> 8) & 255},${number & 255},${alpha})`;
+    }
+    function handles() {
+      return [
+        { name: 'nose', point: [0, recipe.noseLength] },
+        { name: 'shoulder', point: [recipe.shoulderWidth, recipe.shoulderY] },
+        { name: 'mid', point: [recipe.midWidth, recipe.midY] },
+        { name: 'runner', point: [recipe.runnerWidth, recipe.runnerY] },
+        { name: 'rear', point: [recipe.rearWidth, recipe.rearY] },
+        { name: 'tail', point: [recipe.rearCutWidth, recipe.tailY] }
+      ];
+    }
+    function nearestHandle(x, y) {
+      let best = null, distance = 28;
+      handles().forEach(handle => {
+        const p = mapPoint(handle.point); const d = Math.hypot(p[0] - x, p[1] - y);
+        if (d < distance) { best = handle.name; distance = d; }
+      });
+      return best;
+    }
+    function updateFromPointer(event) {
+      const rect = canvas.getBoundingClientRect();
+      const [x, y] = modelPoint([event.clientX - rect.left, event.clientY - rect.top]);
+      const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+      if (activeHandle === 'nose') recipe.noseLength = clamp(y, 24, 36);
+      if (activeHandle === 'shoulder') { recipe.shoulderWidth = clamp(Math.abs(x), 3, 9); recipe.shoulderY = clamp(y, 14, 24); }
+      if (activeHandle === 'mid') { recipe.midWidth = clamp(Math.abs(x), 5, 14); recipe.midY = clamp(y, 4, 16); }
+      if (activeHandle === 'runner') { recipe.runnerWidth = clamp(Math.abs(x), 10, 19); recipe.runnerY = clamp(y, -5, 6); }
+      if (activeHandle === 'rear') { recipe.rearWidth = clamp(Math.abs(x), 13, 21); recipe.rearY = clamp(y, -15, -5); }
+      if (activeHandle === 'tail') { recipe.rearCutWidth = clamp(Math.abs(x), 7, 16); recipe.tailY = clamp(y, -22, -14); }
+      markCustom(); render();
+    }
+    function markCustom() { if (!sameRecipe(recipe, presets[activePreset])) document.getElementById('directionName').textContent = 'Custom mix'; }
+    function sameRecipe(a, b) { return controlDefs.every(([key]) => Number(a[key]) === Number(b[key])) && ['shoulderY', 'midY', 'rearY'].every(key => Number(a[key]) === Number(b[key])); }
+    function render() { saveRecipe(); updateLabels(); draw(); updateControls(); updatePresets(); }
+    function updateLabels() {
+      if (sameRecipe(recipe, presets[activePreset])) document.getElementById('directionName').textContent = presets[activePreset].name;
+      document.getElementById('shapeReadout').textContent = `${format(recipe.rearWidth)}u rear haunch · ${format(recipe.noseLength)}u nose`;
+    }
+    function updatePresets() {
+      document.querySelectorAll('.preset').forEach(button => button.classList.toggle('active', button.dataset.key === activePreset && sameRecipe(recipe, presets[activePreset])));
+    }
+    function usePreset(key) { activePreset = key; recipe = clone(presets[key]); setStatus(`${presets[key].name} loaded. Drag a point or move a slider.`); render(); }
+    function buildPresets() {
+      const root = document.getElementById('presets');
+      Object.entries(presets).forEach(([key, preset]) => {
+        const button = document.createElement('button'); button.className = 'preset'; button.dataset.key = key;
+        button.innerHTML = `<b>${preset.name}</b><small>${preset.cue}</small>`;
+        button.addEventListener('click', () => usePreset(key)); root.appendChild(button);
+      });
+    }
+    function buildControls() {
+      const root = document.getElementById('controls');
+      controlDefs.forEach(([key, label, min, max]) => {
+        const wrapper = document.createElement('label'); wrapper.innerHTML = `<div class="control-head"><span>${label}</span><span class="control-value" data-value="${key}"></span></div><input type="range" min="${min}" max="${max}" step=".5" data-key="${key}">`;
+        const input = wrapper.querySelector('input'); input.addEventListener('input', () => { recipe[key] = Number(input.value); markCustom(); render(); }); root.appendChild(wrapper);
+      });
+      updateControls();
+    }
+    function updateControls() { document.querySelectorAll('#controls input').forEach(input => { const key = input.dataset.key; input.value = recipe[key]; document.querySelector(`[data-value="${key}"]`).textContent = `${format(recipe[key])}u`; }); }
+    function outlineJSON() { return JSON.stringify({ silhouette: outline().map(([x, y]) => [Number(x.toFixed(1)), Number(y.toFixed(1))]) }, null, 2); }
+    function download(name, content, type) { const url = URL.createObjectURL(new Blob([content], { type })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 500); }
+    function svg() { const points = outline().map(mapPoint).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '); return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(cssWidth)} ${Math.round(cssHeight)}"><rect width="100%" height="100%" fill="#070910"/><polygon points="${points}" fill="${currentTint()}" fill-opacity=".22" stroke="${currentTint()}" stroke-width="3"/><line x1="${cssWidth / 2}" y1="0" x2="${cssWidth / 2}" y2="${cssHeight}" stroke="#fff" stroke-opacity=".35"/></svg>`; }
+    document.getElementById('copyJson').addEventListener('click', async () => { const text = outlineJSON(); try { await navigator.clipboard.writeText(text); setStatus('Outline JSON copied. Paste it into the silhouette section of Ships.json.'); } catch (_) { window.prompt('Copy this outline JSON:', text); } });
+    document.getElementById('downloadJson').addEventListener('click', () => { download('astrocross-hull-silhouette.json', outlineJSON(), 'application/json'); setStatus('JSON downloaded.'); });
+    document.getElementById('downloadSvg').addEventListener('click', () => { download('astrocross-hull-silhouette.svg', svg(), 'image/svg+xml'); setStatus('SVG downloaded.'); });
+    document.getElementById('resetShape').addEventListener('click', () => usePreset(activePreset));
+    canvas.addEventListener('pointerdown', event => { const rect = canvas.getBoundingClientRect(); activeHandle = nearestHandle(event.clientX - rect.left, event.clientY - rect.top); if (activeHandle) { canvas.setPointerCapture(event.pointerId); updateFromPointer(event); } });
+    canvas.addEventListener('pointermove', event => { if (activeHandle) updateFromPointer(event); });
+    canvas.addEventListener('pointerup', () => { activeHandle = null; render(); });
+    canvas.addEventListener('pointercancel', () => { activeHandle = null; render(); });
+    window.addEventListener('resize', draw);
+    buildPresets(); buildControls(); render();
+  </script>
+</body>
+</html>
