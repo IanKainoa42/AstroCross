@@ -95,7 +95,7 @@
         </div>
         <div class="view-panel">
           <canvas id="preview3D" aria-label="Interactive 3D hull preview"></canvas>
-          <div class="panel-tag">3D PORT · DRAG TO ORBIT</div>
+          <div class="panel-tag">3D PROFILE · WALLS + LOWER TUCK · DRAG TO ORBIT</div>
         </div>
         <div class="stage-copy">
           <div class="eyebrow">Current direction</div>
@@ -130,12 +130,13 @@
   </main>
 
   <script>
-    const STORAGE_KEY = 'astrocross-hull-shape-lab-v1';
+    const STORAGE_KEY = 'astrocross-hull-shape-lab-v2';
+    const LEGACY_STORAGE_KEY = 'astrocross-hull-shape-lab-v1';
     const presets = {
-      trailBike: { name: 'Trail Bike', cue: 'Narrow fork · planted hips', tint: '#38d8ff', noseLength: 27, shoulderWidth: 7, midWidth: 10, runnerWidth: 14.5, rearWidth: 17, rearCutWidth: 12, tailY: -19, runnerY: 1, shoulderY: 20, midY: 11, rearY: -9, bodyHeight: 4.2, deckRise: 1.8, canopyRise: 2.4, canopyWidth: 3.2, canopyLength: 8.5, runnerClearance: 1, podRadius: 2.2, padSize: 1.1 },
-      duneBuggy: { name: 'Dune Buggy', cue: 'Broad cage · most utility', tint: '#ff9d3c', noseLength: 25, shoulderWidth: 8, midWidth: 12, runnerWidth: 16, rearWidth: 19, rearCutWidth: 14, tailY: -18, runnerY: -1, shoulderY: 19, midY: 9, rearY: -10, bodyHeight: 5.4, deckRise: 1.5, canopyRise: 2.8, canopyWidth: 4.2, canopyLength: 9.2, runnerClearance: .8, podRadius: 2.8, padSize: 1.3 },
-      snowRunner: { name: 'Snow Runner', cue: 'Long nose · runner-led', tint: '#5a9dff', noseLength: 30, shoulderWidth: 5.5, midWidth: 8, runnerWidth: 15, rearWidth: 16, rearCutWidth: 10, tailY: -20, runnerY: 0, shoulderY: 21, midY: 11, rearY: -11, bodyHeight: 3.8, deckRise: 1.8, canopyRise: 2.1, canopyWidth: 2.8, canopyLength: 8.5, runnerClearance: 1.2, podRadius: 2, padSize: 1 },
-      scrambler: { name: 'Scrambler', cue: 'Short · chunky · playful', tint: '#ffd447', noseLength: 24, shoulderWidth: 8, midWidth: 11, runnerWidth: 16.5, rearWidth: 18, rearCutWidth: 13, tailY: -17, runnerY: -3, shoulderY: 18, midY: 8, rearY: -9, bodyHeight: 5.2, deckRise: 1.4, canopyRise: 2.8, canopyWidth: 3.8, canopyLength: 7.2, runnerClearance: .9, podRadius: 2.4, padSize: 1.2 }
+      trailBike: { name: 'Trail Bike', cue: 'Narrow fork · planted hips', tint: '#38d8ff', noseLength: 27, shoulderWidth: 7, midWidth: 10, runnerWidth: 14.5, rearWidth: 17, rearCutWidth: 12, tailY: -19, runnerY: 1, shoulderY: 20, midY: 11, rearY: -9, bodyHeight: 8.5, deckRise: 1.8, canopyRise: 2.4, canopyWidth: 3.2, canopyLength: 8.5, runnerClearance: 1, lowerInset: 3.2, podRadius: 2.2, padSize: 1.1 },
+      duneBuggy: { name: 'Dune Buggy', cue: 'Broad cage · most utility', tint: '#ff9d3c', noseLength: 25, shoulderWidth: 8, midWidth: 12, runnerWidth: 16, rearWidth: 19, rearCutWidth: 14, tailY: -18, runnerY: -1, shoulderY: 19, midY: 9, rearY: -10, bodyHeight: 9, deckRise: 1.5, canopyRise: 2.8, canopyWidth: 4.2, canopyLength: 9.2, runnerClearance: .8, lowerInset: 2.2, podRadius: 2.8, padSize: 1.3 },
+      snowRunner: { name: 'Snow Runner', cue: 'Long nose · runner-led', tint: '#5a9dff', noseLength: 30, shoulderWidth: 5.5, midWidth: 8, runnerWidth: 15, rearWidth: 16, rearCutWidth: 10, tailY: -20, runnerY: 0, shoulderY: 21, midY: 11, rearY: -11, bodyHeight: 8, deckRise: 1.8, canopyRise: 2.1, canopyWidth: 2.8, canopyLength: 8.5, runnerClearance: 1.2, lowerInset: 4.5, podRadius: 2, padSize: 1 },
+      scrambler: { name: 'Scrambler', cue: 'Short · chunky · playful', tint: '#ffd447', noseLength: 24, shoulderWidth: 8, midWidth: 11, runnerWidth: 16.5, rearWidth: 18, rearCutWidth: 13, tailY: -17, runnerY: -3, shoulderY: 18, midY: 8, rearY: -9, bodyHeight: 8.2, deckRise: 1.4, canopyRise: 2.8, canopyWidth: 3.8, canopyLength: 7.2, runnerClearance: .9, lowerInset: 2.8, podRadius: 2.4, padSize: 1.2 }
     };
     const controlDefs = [
       ['noseLength', 'NOSE LENGTH', 24, 36],
@@ -148,12 +149,13 @@
       ['runnerY', 'SIDE RUNNER HEIGHT', -5, 6]
     ];
     const volumeDefs = [
-      ['bodyHeight', 'BODY THICKNESS', 2, 8],
+      ['bodyHeight', 'BODY HEIGHT / WALLS', 3, 16],
       ['deckRise', 'DECK RISE', .5, 5],
       ['canopyRise', 'CANOPY RISE', .5, 5],
       ['canopyWidth', 'CANOPY WIDTH', 2, 7],
       ['canopyLength', 'CANOPY LENGTH', 5, 13],
       ['runnerClearance', 'RUNNER CLEARANCE', .2, 3.5],
+      ['lowerInset', 'LOWER BODY INSET', 0, 8],
       ['podRadius', 'ENGINE POD SIZE', 1, 4],
       ['padSize', 'HOVER PAD SIZE', .5, 2]
     ];
@@ -175,7 +177,17 @@
 
     function clone(value) { return JSON.parse(JSON.stringify(value)); }
     function loadRecipe() {
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch (_) { return null; }
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved) return saved;
+        const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY));
+        if (!legacy) return null;
+        const migrated = clone(presets.trailBike);
+        [...controlDefs, ['shoulderY'], ['midY'], ['rearY']].forEach(([key]) => {
+          if (Number.isFinite(Number(legacy[key]))) migrated[key] = Number(legacy[key]);
+        });
+        return migrated;
+      } catch (_) { return null; }
     }
     function saveRecipe() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(recipe)); } catch (_) { /* file:// storage can be restricted */ }
@@ -269,7 +281,7 @@
       const rotatedX = x * cosY - y * sinY;
       const rotatedY = x * sinY + y * cosY;
       const depthY = rotatedY * cosP - z * sinP;
-      const heightZ = rotatedY * sinP + z * cosP;
+      const heightZ = rotatedY * sinP + z * cosP * 1.45;
       const scale = Math.min(previewWidth / 52, previewHeight / 46) * 1.06;
       const perspective = 1 / (1 + (depthY + 25) * .003);
       return [previewWidth / 2 + rotatedX * scale * perspective, previewHeight * .57 - heightZ * scale * perspective, depthY];
@@ -321,14 +333,23 @@
       const bodyTop = bodyBottom + recipe.bodyHeight;
       const deckZ = bodyTop + recipe.deckRise;
       const canopyZ = deckZ + recipe.canopyRise;
-      const lower = hull.map(([x, y]) => [x, y, bodyBottom]);
+      const lower = hull.map(([x, y]) => {
+        const tuckedX = Math.sign(x) * Math.max(0, Math.abs(x) - recipe.lowerInset);
+        const tuckedY = y > 0 ? y - recipe.lowerInset * .28 : y + recipe.lowerInset * .18;
+        return [tuckedX, tuckedY, bodyBottom];
+      });
       const upper = hull.map(([x, y]) => [x, y, bodyTop]);
       const edges = hull.map((point, i) => ({ a: point, b: hull[(i + 1) % hull.length] }))
         .map(edge => ({ ...edge, depth: (project3D([edge.a[0], edge.a[1], (bodyBottom + bodyTop) / 2])[2] + project3D([edge.b[0], edge.b[1], (bodyBottom + bodyTop) / 2])[2]) / 2 }))
         .sort((a, b) => a.depth - b.depth);
-      edges.forEach(edge => fill3D([[edge.a[0], edge.a[1], bodyBottom], [edge.b[0], edge.b[1], bodyBottom], [edge.b[0], edge.b[1], bodyTop], [edge.a[0], edge.a[1], bodyTop]], 'rgba(5,10,16,.92)', 'rgba(255,255,255,.13)', .7));
-      fill3D(lower, 'rgba(5,10,16,.7)');
+      fill3D(lower, 'rgba(5,10,16,.86)', 'rgba(255,255,255,.24)', 1);
+      edges.forEach(edge => {
+        const index = hull.indexOf(edge.a);
+        const nextIndex = (index + 1) % hull.length;
+        fill3D([lower[index], lower[nextIndex], upper[nextIndex], upper[index]], 'rgba(19,57,77,.82)', 'rgba(255,255,255,.3)', 1);
+      });
       fill3D(upper, rgba(tint, .42), tint, 1.8);
+      [0, 2, 4, 6, 8].forEach(index => line3D([lower[index], upper[index]], 'rgba(255,255,255,.38)', .8));
 
       // The 3D port's visual vocabulary: a low deck, small canopy, runner
       // rails, rear engine pods, and four underbody hover pads.
