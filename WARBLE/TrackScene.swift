@@ -49,6 +49,8 @@ final class TrackScene: SKScene {
     var snapshot: TrackState? { didSet { render(); showStage3D() } }
     /// The real 3D view of this race, while it is on screen (`Race3D.swift`).
     var stage3D: Race3DStage?
+    /// The pilot's last shift, until the 3D view has drawn it.
+    var shiftCue: (gear: Int, grade: ShiftGrade)?
     /// Times the render's parts for the link log; set by the session.
     var phases: FramePhaseClock?
 

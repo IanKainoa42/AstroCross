@@ -165,6 +165,9 @@ struct Race3DHull {
         return node
     }
 
+    /// Where the fitted engines' flames come out.
+    var jets: [(at: SIMD3<Float>, width: Float, length: Float)] { piece(.jets, Inks(.white)).jets }
+
     /// A jet out of every nozzle the fitted engines have, in the hull's own
     /// flame colours round a hot core. Each child stands at its nozzle, so
     /// stretching one along y leaves the nozzle where it is.
@@ -186,7 +189,7 @@ struct Race3DHull {
             part.renderingOrder = glows ? 75 : 74
             return part
         }
-        for jet in piece(.jets, Inks(.white)).jets {
+        for jet in jets {
             let nozzle = SCNNode(), length = jet.length * 1.7 * Float(look.flameLength)
             nozzle.simdPosition = jet.at
             nozzle.addChildNode(cone(jet.width, length, look.flame, glows: true))
