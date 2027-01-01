@@ -12,8 +12,9 @@ extension RailShapeEditor {
 
     var forkWidth: Double { blueprint.pieces.first?.halfWidth ?? 0.45 }
 
-    /// A tap on the road: the first places the split; after that it moves
-    /// the rejoin (or the split, as the panel's switch says).
+    /// A tap on the road: the first puts the Y piece there; after that it
+    /// puts the wedge that brings the two arms back together (or moves the
+    /// Y, as the panel's switch says). Both sit between two pieces.
     func placeFork(at point: CGPoint, _ view: MapView) {
         forkPanelShown = true
         guard let placement = roadPlacement(point, view) else {
@@ -21,29 +22,61 @@ extension RailShapeEditor {
             return
         }
         let spot = track.spot(atArcLength: placement.progress * track.totalLength)
-        guard let fork = blueprint.forks.first, fork.laid == true else {
-            forkJoinFollows = true
-            forkTapMovesJoin = true
-            setFork(split: spot, join: nil, pieces: [.straight(1.0, forkWidth)])
-            notice = blueprint.forks.isEmpty ? "No room for a second road there" : "Split placed · add pieces, then tap the road where it rejoins"
-            FeedbackCenter.shared.controlPressed()
-            return
+        let gap = blueprint.plainGap(spot.piece + (spot.along >= 0.5 ? 1 : 0))
+        let now = blueprint.yFork
+        var plain = blueprint.withoutFork()
+        var split = now.split.map { blueprint.plainGap($0) }
+        var merge = now.merge.map { blueprint.plainGap($0) }
+        let first = split == nil
+        // A first tap on a long plain straight puts the Y right there and the
+        // wedge at the straight's end, out of the straight's own length, so
+        // the rest of the lap does not move.
+        let tapped = blueprint.plainGap(spot.piece)
+        let room = 2 * TrackBlueprint.yRun
+        if first, blueprint.yFork.split == nil, blueprint.forks.isEmpty, plain.pieces.indices.contains(tapped),
+           case let .straight(length) = plain.pieces[tapped].shape, length >= room + 0.9 {
+            let head = min(max(0.3, spot.along * length), length - room - 0.5)
+            if plain.cutStraight(at: tapped, head: head, tail: length - room - head) {
+                split = tapped + 1
+                merge = tapped + 2
+            }
         }
-        if forkTapMovesJoin {
-            guard let from = track.arcLength(of: fork.split) else { return }
-            var ahead = placement.progress * track.totalLength - from
-            if ahead < 0 { ahead += track.totalLength }
-            guard ahead >= 0.8, ahead <= track.totalLength * 0.9 else {
-                notice = "It rejoins further along the lap than it splits"
+        if split != nil, first {
+        } else if first || !forkTapMovesJoin {
+            split = max(1, gap)
+            if merge == nil || merge! <= split! { merge = split! + 1 }
+        } else {
+            guard gap > split! else {
+                notice = "The wedge goes further along the lap than the Y"
                 return
             }
-            forkJoinFollows = false
-            setFork(split: fork.split, join: spot, pieces: fork.alternate)
-            notice = "Rejoin placed"
-        } else {
-            setFork(split: spot, join: forkJoinFollows ? nil : fork.join, pieces: fork.alternate)
-            notice = "Split moved"
+            merge = gap
         }
+        guard let laid = plain.layingY(split: split!, merge: merge), let join = laid.join,
+              TrackGeometry.validate(blueprint: laid.blueprint) == nil else {
+            notice = "No room there · the lap can't close round it"
+            return
+        }
+        let road = TrackGeometry(blueprint: laid.blueprint)
+        func length(_ piece: Int) -> Double {
+            guard let from = road.arcLength(of: .init(piece: piece, along: 0)), let to = road.arcLength(of: .init(piece: piece, along: 1)) else { return 0 }
+            return to >= from ? to - from : to - from + road.totalLength
+        }
+        guard let arm = laid.blueprint.yRightArm(split: laid.split.piece, merge: join.piece - 1, length: length) else {
+            notice = "The right arm can't run beside a hairpin or a turn that tight · put the wedge before it"
+            return
+        }
+        var next = laid.blueprint
+        next.forks = [TrackBlueprint.TrackFork(split: laid.split, join: join, alternate: arm, laid: true)]
+        guard TrackGeometry(blueprint: next).forks.first != nil else {
+            notice = "That doesn't fit · try between two other pieces"
+            return
+        }
+        blueprint = next
+        forkJoinFollows = false
+        if first { forkTapMovesJoin = true }
+        notice = first ? "Y piece and wedge placed · tap further along the road to move the wedge"
+            : forkTapMovesJoin ? "Wedge moved" : "Y piece moved"
         FeedbackCenter.shared.controlPressed()
     }
 
@@ -73,7 +106,7 @@ extension RailShapeEditor {
         let laid = track.forks.first
         let main = TrackBlueprint.TrackFork.mainSpanLength(split: fork.split, join: fork.join, arcLength: { track.arcLength(of: $0) }, totalLength: track.totalLength)
         let width = forkWidth
-        return panel("Second road", close: { forkPanelShown = false }, accent: Self.forkOrange) {
+        return panel("Fork", close: { forkPanelShown = false }, accent: Self.forkOrange) {
             if fork.laid == true {
                 HStack(spacing: 6) {
                     forkAdd("Straight", "arrow.up") { $0.append(.straight(1.0, width)) }
@@ -84,13 +117,13 @@ extension RailShapeEditor {
                     Text("A tap moves")
                         .font(.text(10))
                         .foregroundStyle(.white.opacity(0.7))
-                    forkPick("the split", on: !forkTapMovesJoin) { forkTapMovesJoin = false }
-                    forkPick("the rejoin", on: forkTapMovesJoin) { forkTapMovesJoin = true }
+                    forkPick("the Y", on: !forkTapMovesJoin) { forkTapMovesJoin = false }
+                    forkPick("the wedge", on: forkTapMovesJoin) { forkTapMovesJoin = true }
                 }
                 ForEach(Array(fork.alternate.enumerated()), id: \.offset) { index, piece in
                     forkRow(index, piece, only: fork.alternate.count == 1)
                 }
-                Text("The white dashes are the run from its last piece back to the rejoin. Tap the main road to put the rejoin where you want it.")
+                Text("These pieces are the right arm; it starts as a copy of the left arm beside it. The left arm is the main track. Change a piece here and white dashes show the run from the right arm\u{2019}s end into the wedge.")
                     .font(.text(10))
                     .foregroundStyle(.white.opacity(0.7))
                     .fixedSize(horizontal: false, vertical: true)
@@ -101,20 +134,20 @@ extension RailShapeEditor {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text("This one was drawn. Tap the road to build a new one from pieces.")
+                Text("This one was drawn. Tap the road to put a Y piece there.")
                     .font(.text(10))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let laid, let main {
-                Text(String(format: "Main road %.1f · second road %.1f", main, laid.totalLength))
+                Text(String(format: "Left arm %.1f · right arm %.1f", main, laid.totalLength))
                     .font(.figure(11))
             }
             Button(role: .destructive) {
-                blueprint.forks = []
-                notice = "Second road removed"
+                blueprint = blueprint.withoutFork()
+                notice = "Fork removed"
             } label: {
-                Label("Remove second road", systemImage: "trash")
+                Label("Remove fork", systemImage: "trash")
                     .font(.text(11, .semibold))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())

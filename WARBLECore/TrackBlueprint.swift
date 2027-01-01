@@ -1066,6 +1066,31 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         )
     }
 
+    /// Cuts a plain straight in two, keeping `head` of its length in the
+    /// first part and `tail` in the second; what lies between is given up
+    /// (a Y piece and its wedge go there). Marks on it keep their place on
+    /// whichever part they were over. False, and nothing changed, for any
+    /// other piece.
+    public mutating func cutStraight(at index: Int, head: Double, tail: Double) -> Bool {
+        guard pieces.indices.contains(index), case let .straight(length) = pieces[index].shape,
+              pieces[index].endHalfWidth == nil, pieces[index].warble == nil,
+              head > 0.05, tail > 0.05, head + tail <= length else { return false }
+        let first = head / length, second = 1 - tail / length
+        var rest = pieces[index]
+        rest.id = UUID()
+        rest.shape = .straight(tail)
+        pieces[index].shape = .straight(head)
+        pieces.insert(rest, at: index + 1)
+        func move(_ spot: Spot) -> Spot {
+            if spot.piece > index { return Spot(piece: spot.piece + 1, along: spot.along) }
+            guard spot.piece == index else { return spot }
+            if spot.along <= first { return Spot(piece: index, along: spot.along / first) }
+            return Spot(piece: index + 1, along: max(0, (spot.along - second) / (1 - second)))
+        }
+        remapMarks(spot: { move($0) }, stretch: { [$0.spanning(move($0.from), move($0.to))] })
+        return true
+    }
+
     /// Moves a piece, the way `remove(at:)` then `insert(_:at:)` would, and
     /// its marks with it. A painted stretch is cut at piece ends first, so
     /// each piece takes its own share of the berm: moving only the ends
