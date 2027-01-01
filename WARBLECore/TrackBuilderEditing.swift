@@ -184,6 +184,7 @@ public extension TrackBlueprint {
         copy.berms = berms.map(flip)
         // Inside berms run down the middle; their side is unused.
         copy.slopes = slopes.map(flip)
+        copy.guardRails = guardRails.map(flip)
         copy.rhythms = rhythms.map(\.mirrored)
         copy.insideLines = insideLines.map { line in
             InsideLine(points: line.points.map { .init(at: $0.at, across: -$0.across) }, curve: line.curve,

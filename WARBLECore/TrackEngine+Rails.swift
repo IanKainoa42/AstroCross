@@ -44,11 +44,13 @@ extension TrackEngine {
     /// cutouts too) and a bunker's teeth. Hairpin walls and bridge decks are
     /// bare like any other (Ian 2026-12-30: "I don't like how some parts have
     /// rails that keep you up and some don't, besides the berms ... and the
-    /// jumps"), and so is a berm's last sliver, too thin to see.
+    /// jumps"), and so is a berm's last sliver, too thin to see. A guard rail
+    /// laid in the builder holds too.
     public static func edgeIsOpen(_ side: RailSide, at index: Int, jump: TrackGeometry.JumpZone? = nil, track: TrackGeometry) -> Bool {
         track.berm(side, at: index) < 0.1
             && (jump ?? track.jumpZone(side, at: index)) == .clear
             && (side == .left ? track.toothLeft : track.toothRight)[index] == 0
+            && !(side == .left ? track.guardLeft : track.guardRight)[index]
     }
 
     /// The ship as a wreck leaves it: stopped dead, nothing lit.
@@ -294,6 +296,16 @@ extension TrackEngine {
             bermCap = max(bermCap, car.speed)
         }
         var placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
+        // In the air a ship may swing out past a bare edge and steer back
+        // (Ian 2027-01-01): it is only out if it comes down out there. Nothing
+        // pulls one back from outside by a berm or a rail it flew round.
+        let edgesOff = edges && configuration.openEdges && phase == .racing && car.lapProgress >= 0
+        let overVoid = edgesOff && car.jumpAir != nil && {
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            let edge = track.halfWidth(side, at: placement, deformation: deformation)
+            let out = edge + Self.hullReach(car, toward: placement.normal, configuration: configuration)
+            return abs(placement.offset) > (Self.edgeIsOpen(side, at: placement.sampleIndex, track: track) ? edge : out)
+        }()
         stepSupercross(
             &car,
             previous: ship,
@@ -302,6 +314,7 @@ extension TrackEngine {
             track: track,
             configuration: configuration,
             phase: phase,
+            overVoid: overVoid,
             events: &events
         )
         bermCap = max(bermCap, car.speed)
@@ -341,12 +354,11 @@ extension TrackEngine {
         // Edge bumpers off (Ian 2026-12-28): a bare edge -- no berm, teeth,
         // jump or hairpin wall -- holds nothing back. A ship slides over it
         // and is out once its whole hull is past.
-        let openEdge = edges && configuration.openEdges && phase == .racing && car.lapProgress >= 0
-            && Self.edgeIsOpen(side, at: placement.sampleIndex, jump: jump, track: track)
+        let openEdge = edgesOff && Self.edgeIsOpen(side, at: placement.sampleIndex, jump: jump, track: track)
         // The last hull's width before an open edge is a raised rough strip
         // (Ian 2026-12-28: "some resistance instead of just slipping off"):
         // it soaks speed toward the edge like a climb and drags a little.
-        if openEdge, configuration.edgeRim > 0 {
+        if openEdge, !sxFlying, configuration.edgeRim > 0 {
             let strip = configuration.shipRadius * 2
             let share = min(1, max(0, (abs(placement.offset) - (width - strip)) / strip)) * configuration.edgeRim
             if share > 0 {
@@ -357,9 +369,9 @@ extension TrackEngine {
                 car.velocity *= 1 - min(1, Self.rimDrag * dt * share)
             }
         }
-        if openEdge, abs(placement.offset) > limit {
+        if overVoid || openEdge, abs(placement.offset) > limit {
             car.railContact = false
-            if abs(placement.offset) > width + hullReach { fell = true }
+            if !sxFlying, abs(placement.offset) > width + hullReach { fell = true }
         } else if abs(placement.offset) > limit {
             let b = track.berm(side, at: placement.sampleIndex)
             let outward = track.railOutward(side, at: placement, deformation: deformation)
@@ -675,6 +687,8 @@ extension TrackEngine {
 
     /// How far a burning ship must get, in radii, to count as moving.
     static let stuckReach = 1.0
+    /// Faster than this and still going nowhere is jammed, gas or no gas.
+    static let jammedSpeed = 0.5
 
     /// Nothing holds a ship for good (Ian 2026-12-29: "make sure a ship
     /// can't get stuck anywhere"). One that has burned for `unstickSeconds`
@@ -689,7 +703,8 @@ extension TrackEngine {
             car.stuckSeconds = 0
             return
         }
-        guard car.thrusting else { return }
+        // A braking bot wedged in an old fork's closing bend (b243).
+        guard car.thrusting || car.speed > jammedSpeed else { return }
         car.stuckSeconds += configuration.stepDuration
         guard car.stuckSeconds >= configuration.unstickSeconds else { return }
         let i = car.sampleIndex, sample = track.samples[i]

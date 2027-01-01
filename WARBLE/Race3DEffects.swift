@@ -358,7 +358,8 @@ final class Race3DEffects {
 
     /// `right` and `up` are the camera's, so flat things can face it.
     func show(_ state: TrackState, on surface: Race3DSurface, radius: Double, dt: Double, plumes: [TrackScene.EngineSmokePuff], points: Double,
-              tints: [SIMD3<Float>], ships: [SIMD3<Float>], right: SIMD3<Float>, up: SIMD3<Float>, mark: (at: SIMD2<Double>, big: Bool)?) {
+              tints: [SIMD3<Float>], ships: [SIMD3<Float>], right: SIMD3<Float>, up: SIMD3<Float>, mark: (at: SIMD2<Double>, big: Bool)?,
+              landing: (at: SIMD3<Float>, up: SIMD3<Float>, out: Bool, seconds: Double)? = nil) {
         // A blast plays slowed for a moment; the race itself does not.
         var dt = dt
         if blastSlow > 0 { blastSlow -= dt; dt *= 1 - Self.blast.slow }
@@ -586,6 +587,16 @@ final class Race3DEffects {
                 let from = ships[k] + nose * r * 0.9 + side * r * 0.35 * sign + SIMD3(0, 0, r * 0.4)
                 ribbon(from, from + (nose + side * 0.25 * sign) * r * 0.9, r * 0.25, clear(ink, 0.9), clear(ink, 0))
             }
+        }
+        // Where the pilot's jump comes down: a ring on the road, and a second
+        // one closing onto it as the ground comes up.
+        if let landing {
+            let side = simd_normalize(simd_cross(SIMD3(0, 1, 0.01), landing.up)), ahead = simd_cross(landing.up, side)
+            let ink = landing.out ? SIMD3<Float>(1, 0.1, 0.06) : SIMD3<Float>(0.45, 1, 0.75)
+            let wide = r * 1.5, close = wide + r * 3 * Float(min(1, landing.seconds))
+            hoop(landing.at, side, ahead, 0, wide, 1, clear(ink, 0.22), clear(ink, 0.22))
+            hoop(landing.at, side, ahead, wide * 0.84, wide, 1, clear(ink, 0.9), clear(ink, 0.9))
+            hoop(landing.at, side, ahead, close, close + r * 0.12, 1, clear(ink, 0.55), clear(ink, 0.55))
         }
         if let mark {
             let half = r * (mark.big ? 1.6 : 0.8), ink = clear(Race3DMesh.rgb(mark.big ? TrackScene.ropeColor : .white), 0.75)

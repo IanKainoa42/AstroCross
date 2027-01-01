@@ -488,6 +488,8 @@ struct RootView: View {
                         in: 0 ... TrackEngine.maximumRivals
                     )
                     .accessibilityIdentifier("home-rivals")
+                    Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
+                        .accessibilityIdentifier("home-edge-bumpers")
                     Toggle("Haptics", isOn: $haptics)
                     Toggle("Large controls", isOn: $largeControls)
                     Toggle("Left-handed", isOn: $leftHanded)

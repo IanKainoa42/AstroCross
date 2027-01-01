@@ -83,6 +83,8 @@ import Testing
         113: "34e7bf5df45a31cd",
         // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
         114: "34e7bf5df45a31cd",
+        // 115: guard rails on a course (`guardRails`); older boards would drop them.
+        115: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -136,6 +138,8 @@ import Testing
         113: "aff931b06674e1e5",
         // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
         114: "aff931b06674e1e5",
+        // 115: guard rails on a course (`guardRails`); older boards would drop them.
+        115: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -200,6 +204,8 @@ import Testing
         113: "c394f4297567159e",
         // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
         114: "c394f4297567159e",
+        // 115: guard rails on a course (`guardRails`); older boards would drop them.
+        115: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

@@ -112,6 +112,8 @@ import simd
         var tuning = TrackTuningSnapshot.defaults
         tuning.trackID = "omega"
         tuning.rivalCount = TrackEngine.maximumRivals
+        // The contrived field sits a few bytes off the ceiling either way.
+        tuning.carveEdgeBuild = 0.15
         let engine = raced(tuning, pilots: OnlineSeating.maximumPilots, seconds: 20)
         var state = engine.state
         state.finishOrder = Array(state.cars.indices)

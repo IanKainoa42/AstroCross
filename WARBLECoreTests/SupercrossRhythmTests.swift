@@ -40,8 +40,8 @@ import simd
         }
     }
 
-    @Test("A fast ship launches off a Supercross lip and flies the same arc on or off the gas")
-    func gasFloatsAndOffGasScrubs() {
+    @Test("The gas moves where a jump lands, never how high it goes")
+    func gasMovesTheLandingNotTheArc() {
         let track = Self.testTrack(with: .preset(.triple, at: .init(piece: 0, along: 0.25)))
         var tuning = TrackTuningSnapshot.defaults
         tuning.glideMode = .surge
@@ -87,8 +87,7 @@ import simd
         #expect(floated.launched)
         #expect(scrubbed.launched)
         #expect(floated.peak > config.shipRadius * 3.0, "ship should clear substantial vertical height off a triple lip")
-        // A projectile, not a missile: the gas changes nothing in the air.
-        #expect(abs(floated.landingArc - scrubbed.landingArc) < 1e-9)
+        #expect(floated.landingArc > scrubbed.landingArc + 0.1, "gas carries further, lifting drops shorter")
         #expect(abs(floated.peak - scrubbed.peak) < 1e-9)
         #expect(floated.callout == .triple || floated.callout == .double || floated.callout == .quad)
     }

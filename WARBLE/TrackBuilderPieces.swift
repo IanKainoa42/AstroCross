@@ -380,6 +380,20 @@ extension TrackBuilderView {
             }
             .font(.text(11))
 
+            // A guard rail down the whole piece; part of one is laid on the map.
+            HStack(spacing: 8) {
+                Text("Guard:")
+                    .font(.text(12))
+                    .frame(width: 70, alignment: .leading)
+                ForEach([RailSide.left, .right], id: \.self) { side in
+                    let on = guardRail(piece, side) != nil
+                    Button(side == .left ? "Left Guard Rail" : "Right Guard Rail") { toggleGuard(piece, side) }
+                        .buttonStyle(.bordered)
+                        .tint(on ? .orange : .white.opacity(0.3))
+                }
+            }
+            .font(.text(11))
+
             if case let .teeth(side, spacing, depth) = piece.warble {
                 bunkerControls(piece: piece, side: side, spacing: spacing, depth: depth)
             }

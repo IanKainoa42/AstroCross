@@ -116,6 +116,8 @@ import simd
         #expect(fork.problem == nil)
         var tuning = TrackTuningSnapshot.defaults
         tuning.rivalCount = 5
+        // The field these bounds were set on (stock is 0.3 since b243).
+        tuning.carveEdgeBuild = 0.15
         var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
         engine.state.phase = .racing
         var last = engine.state.cars.map(\.lapProgress), holds = 0, jumps = 0, hops = 0, second = 0, first = 0

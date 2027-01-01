@@ -445,21 +445,14 @@ final class Race3DCourse: @unchecked Sendable {
                 c = mixed(c, inks.berm, 0.6 * min(1, f.berm * 1.2))
                 c = mixed(c, inks.hill, 0.75 * f.hill)
                 c = mixed(c, inks.bank, 0.7 * f.bank)
-                // Supercross mounds: warm amber takeoff face, bright lip/crest
-                // line, and cool mint landing downside so rhythms read at a glance.
+                // Supercross mounds: amber up the front, pale over the top, mint
+                // down the back, with no line between them.
                 let m = surface.moundFeature(i)
-                if m.takeoff > 0 || m.landing > 0 || m.crest > 0 || m.plateau > 0 {
-                    let sxTakeoff = SIMD3<Float>(0.95, 0.42, 0.08)
-                    let sxLanding = SIMD3<Float>(0.08, 0.78, 0.56)
-                    let sxDeck = SIMD3<Float>(0.22, 0.36, 0.48)
-                    let sxCrest = SIMD3<Float>(1.0, 0.96, 0.85)
-                    c = mixed(c, sxTakeoff, 0.55 * m.takeoff)
-                    c = mixed(c, sxLanding, 0.50 * m.landing)
-                    c = mixed(c, sxDeck, 0.35 * m.plateau)
-                    c = mixed(c, sxCrest, 0.85 * m.crest)
-                }
+                c = mixed(c, SIMD3(0.95, 0.42, 0.08), 0.5 * m.takeoff)
+                c = mixed(c, SIMD3(0.08, 0.78, 0.56), 0.5 * m.landing)
+                c = mixed(c, SIMD3(0.75, 0.72, 0.62), 0.45 * m.top)
                 // Panels up a banked face, so its climb can be read.
-                c *= Self.panel(i, min(1, 2 * max(f.berm, f.hill, f.bank, m.takeoff * 0.6, m.landing * 0.6)))
+                c *= Self.panel(i, min(1, 2 * max(f.berm, f.hill, f.bank)))
                 c = simd_mix(c, green, SIMD3(repeating: wash))
                 // The road is dark tarmac; lift it so a lit face is not black.
                 // Panel seams across and along the road: under a tilted camera
@@ -742,7 +735,7 @@ final class Race3DCourse: @unchecked Sendable {
         for side in RailSide.allCases {
             let s = side.rawValue
             var tall = (0 ..< count).map { i in
-                masks.teeth[s][i] ? 0.95 : masks.jumps[s][i] ? 0.75 : 0.3
+                masks.teeth[s][i] ? 0.95 : masks.jumps[s][i] ? 0.75 : (side == .left ? track.guardLeft : track.guardRight)[i] ? 0.55 : 0.3
             }
             // Ease the step up over a few samples.
             for _ in 0 ..< 2 {

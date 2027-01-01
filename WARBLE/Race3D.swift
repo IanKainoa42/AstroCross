@@ -412,7 +412,8 @@ final class Race3DStage {
         // Effects hang on the race's shared clock, like the 2D scene's.
         let clock = state.timeScale.isFinite && state.timeScale > 0 ? state.timeScale : 1
         effects.show(state, on: surface, radius: configuration.shipRadius, dt: dt * clock, plumes: view.engineSmokePuffs, points: Double(view.pointsPerUnit),
-                     tints: ships.map { Race3DMesh.rgb($0.colour) }, ships: places, right: right, up: up, mark: view.aimCatch)
+                     tints: ships.map { Race3DMesh.rgb($0.colour) }, ships: places, right: right, up: up, mark: view.aimCatch,
+                     landing: view.spectating ? nil : landingMark(state, on: surface, configuration: configuration))
         // Words by the ships, always upright and always the same size.
         let unit = Float(worldPerPoint.x * s)
         for (index, ship) in ships.enumerated() {
@@ -445,6 +446,17 @@ final class Race3DStage {
 
     /// The camera rides behind and above the pilot's ship; once they are only
     /// watching, wherever the spectator's view has been dragged or pinched to.
+    /// The pilot's own landing (`TrackEngine.jumpLanding`), on the road's surface.
+    private func landingMark(_ state: TrackState, on surface: Race3DSurface, configuration: TrackConfiguration) -> (at: SIMD3<Float>, up: SIMD3<Float>, out: Bool, seconds: Double)? {
+        guard state.phase == .racing, let raced = state.cars.first, raced.finishSeconds == nil else { return nil }
+        let (road, car) = surface.under(raced)
+        guard let mark = TrackEngine.jumpLanding(car, track: road.track, configuration: configuration) else { return nil }
+        let i = mark.sampleIndex, across = min(road.left[i], max(-road.right[i], mark.offset))
+        let z = road.ride(i, across) + 0.25 * configuration.shipRadius
+        return (SIMD3(Float(mark.position.x * Self.scale), Float(mark.position.y * Self.scale), Float(z * Self.scale)),
+                SIMD3<Float>(road.normal(i, across)), mark.out, mark.seconds)
+    }
+
     private func moveCamera(_ state: TrackState, from view: TrackScene, over course: Race3DCourse, dt: Double) {
         guard let pilot = state.cars.first else { return }
         let s = Self.scale, radius = view.configuration.shipRadius

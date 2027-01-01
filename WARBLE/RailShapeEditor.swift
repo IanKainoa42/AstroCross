@@ -7,6 +7,7 @@ import simd
 enum ShapeTool: String, CaseIterable, Identifiable {
     case rails = "Rails"
     case berms = "Berms"
+    case guards = "Guards"
     case inside = "Inside"
     case supercross = "Rhythm"
     case jumps = "Jumps"
@@ -22,6 +23,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         switch self {
         case .rails: "slider.horizontal.below.rectangle"
         case .berms: "road.lanes.curved.right"
+        case .guards: "shield.fill"
         case .inside: "scribble"
         case .supercross: "mountain.2.fill"
         case .jumps: "figure.jumprope"
@@ -37,6 +39,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         switch self {
         case .rails: "Tap a rail: handle · drag it along or in/out · tap it: push & reach · hold: remove"
         case .berms: "Tap twice to add · Tap to tune · Drag ends · Long press to remove"
+        case .guards: "Tap an edge twice: guard rail from one tap to the other · drag its ends · hold: remove"
         case .inside: "Draw on the road: inside line · two taps down the middle: straight one · hold: remove"
         case .supercross: "Tap road: drop rhythm · drag: slide · tap hump: tune single or all · hold: remove"
         case .jumps: "Move pins or aim throws: pick the mode top-left"
@@ -185,6 +188,7 @@ struct RailShapeEditor: View {
     enum Drag: Equatable {
         case handle(Int)
         case bermEnd(Int, from: Bool)
+        case guardEnd(Int, from: Bool)
         case pin(rhythm: Int, pocket: Int)
         case throwAim(rhythm: Int, link: Int)
         case island(Int)
@@ -391,6 +395,8 @@ struct RailShapeEditor: View {
     @ViewBuilder
     private func toolPanel(_ view: MapView?) -> some View {
         switch tool {
+        case .guards:
+            EmptyView()
         case .rails:
             if let index = selected, blueprint.handles.indices.contains(index) { handlePanel(index).padding(10) }
         case .inside:
@@ -425,6 +431,7 @@ struct RailShapeEditor: View {
 
     private var panelOpen: Bool {
         switch tool {
+        case .guards: false
         case .rails: selected.map(blueprint.handles.indices.contains) ?? false
         case .supercross: selectedSupercross.map(blueprint.supercrossRhythms.indices.contains) ?? false
         case .jumps: focusedRhythm.map(blueprint.rhythms.indices.contains) ?? false

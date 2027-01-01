@@ -225,6 +225,8 @@ import simd
         160: projectileJumpsFingerprint,
         // 161: a perfectly timed upshift burns harder for half a second (gears only).
         161: perfectShiftFingerprint,
+        // 162: steering and gas work in the air, a jump over a bare edge is only out where it lands, rounder mounds, carve buildup 0.3.
+        162: airSteerFingerprint,
     ]
 
     #if DEBUG
@@ -386,6 +388,11 @@ import simd
     private static let perfectShiftFingerprint = "6145754a1b6ee2bb"
     #else
     private static let perfectShiftFingerprint = "6a063eca9a9f7a8c"
+    #endif
+    #if DEBUG
+    private static let airSteerFingerprint = "521197bf0d8142f4"
+    #else
+    private static let airSteerFingerprint = "beb5a724441674eb"
     #endif
     #if DEBUG
     private static let projectileJumpsFingerprint = "80915ec57cbe86b4"

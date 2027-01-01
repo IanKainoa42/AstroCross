@@ -144,6 +144,9 @@ public struct TrackGeometry: Equatable, Sendable {
     /// A berm across the road is laid as if they were not there (Ian
     /// 2026-12-27: teeth notched the berm facing them).
     public let toothLeft: [Double]
+    /// Where a guard rail stands on each edge (`TrackBlueprint.guardRails`).
+    public let guardLeft: [Bool]
+    public let guardRight: [Bool]
     public let toothRight: [Double]
     /// Builder-set flat top deck (the Hold slider's share, 0...1.5) on
     /// painted berms, per sample; 0 or below where there is no deck.
@@ -1013,6 +1016,15 @@ public struct TrackGeometry: Equatable, Sendable {
         self.bermFormLeft = bermFormLeft
         self.bermFormRight = bermFormRight
         self.toothLeft = toothLeft
+        let guardRuns = Self.bermRuns(blueprint.guardRails, arc: laidArc, length: laid.length)
+        let guards = [RailSide.left, .right].map { side in
+            samples.map { sample in
+                let s = sample.arcLength / running * laid.length
+                return guardRuns.contains { $0.side == side && ($0.ring || (s >= $0.start && s <= $0.end) || s + laid.length <= $0.end) }
+            }
+        }
+        guardLeft = guards[0]
+        guardRight = guards[1]
         self.toothRight = toothRight
         self.bermDeckLeft = bermDeckLeft
         self.bermDeckRight = bermDeckRight

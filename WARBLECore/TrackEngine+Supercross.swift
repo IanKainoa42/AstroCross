@@ -4,8 +4,9 @@ import simd
 extension TrackEngine {
     /// Gravity on a Supercross jump. One figure for the whole flight (Ian
     /// 2026-12-30: "It should fly more like a projectile and less like a
-    /// missile"): the gas does not stretch the arc and lifting does not cut
-    /// it. Sized so a 45 degree lip met at two thirds of race top speed
+    /// missile"): steering and gas move where a ship comes down
+    /// (`airSteered`), never how long it is up. Sized so a 45 degree lip met at
+    /// two thirds of race top speed
     /// throws a ship about as high as a berm's quarter pipe does. "Jump
     /// float" stretches it as it does a berm jump.
     public static func supercrossGravity(_ configuration: TrackConfiguration, thrusting: Bool = false) -> Double {
@@ -36,6 +37,7 @@ extension TrackEngine {
         track: TrackGeometry,
         configuration: TrackConfiguration,
         phase: RacePhase,
+        overVoid: Bool = false,
         events: inout [TrackEvent]
     ) {
         let dt = configuration.stepDuration
@@ -60,13 +62,20 @@ extension TrackEngine {
         let groundH = ground.height * r
         let groundSlope = ground.slope * r
 
-        // Airborne: ballistic arc with gas-float / off-gas-scrub.
+        // Airborne: one ballistic arc, whatever the pads do.
         if var air = car.jumpAir {
             let g = supercrossGravity(configuration, thrusting: car.thrusting)
             air.height += (air.verticalSpeed - 0.5 * g * dt) * dt
             air.verticalSpeed -= g * dt
             air.peak = max(air.peak, air.height)
 
+            if overVoid {
+                // Out past a bare edge there is no road to come down on, and
+                // no mound either: level with the road, it is over the side.
+                car.jumpAir = air.height <= 0 && air.verticalSpeed <= 0 ? nil : air
+                car.railContact = false
+                return
+            }
             if air.height <= groundH && air.verticalSpeed <= 0 {
                 car.jumpAir = nil
                 resolveSupercrossLanding(
@@ -145,6 +154,65 @@ extension TrackEngine {
                 car.velocity += placement.tangent * pull
             }
         }
+    }
+
+    /// Where a ship's jump comes down if its pads stay as they are: the jump
+    /// it is on, or the one it is about to take. Nil with neither.
+    public struct JumpLanding: Equatable, Sendable {
+        public var position: SIMD2<Double>
+        public var sampleIndex: Int
+        public var offset: Double
+        /// Off the road: with the bumpers off there, the ship goes over.
+        public var out: Bool
+        /// Game seconds until it touches down.
+        public var seconds: Double
+    }
+
+    /// How far ahead of a lip its landing is worked out, and the longest look.
+    static let landingLead = 1.6, landingTicks = 420
+
+    /// Flown with the race's own `fly` and `stepSupercross`, so the mark and
+    /// the landing cannot disagree.
+    public static func jumpLanding(_ ship: CarState, track: TrackGeometry, configuration: TrackConfiguration) -> JumpLanding? {
+        guard track.hasSupercrossMounds, !ship.wrecked, ship.bermAirborne == nil else { return nil }
+        if ship.jumpAir == nil {
+            let here = track.placement(of: ship.position, near: ship.sampleIndex).progress * track.totalLength
+            guard track.moundCrests.contains(where: { crest in
+                var ahead = crest.arcLength - here
+                if ahead < 0 { ahead += track.totalLength }
+                return ahead < landingLead
+            }) else { return nil }
+        }
+        var car = ship, none: [TrackEvent] = [], flew = ship.jumpAir != nil
+        car.spin = 0
+        for tick in 1 ... landingTicks {
+            car = fly(car, control: PlayerInput(tick: 0, torque: 0, thrust: ship.thrusting, gear: ship.gear), configuration: configuration)
+            let placement = track.placement(of: car.position, near: car.sampleIndex)
+            car.sampleIndex = placement.sampleIndex
+            let side: RailSide = placement.offset >= 0 ? .left : .right
+            let width = side == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex]
+            var past = abs(placement.offset) > width
+            let reach = hullReach(car, toward: placement.normal, configuration: configuration)
+            if past, !(configuration.openEdges && edgeIsOpen(side, at: placement.sampleIndex, track: track)),
+               !configuration.openEdges || car.jumpAir == nil || abs(placement.offset) <= width + reach {
+                // Something stands on this edge: it slides along it. (Flown
+                // round, from outside, it pulls nobody back: `settleOn`.)
+                let outward = placement.normal * side.sign
+                car.position = placement.closest + outward * (width - configuration.shipRadius)
+                car.velocity -= outward * max(0, simd_dot(car.velocity, outward))
+                past = false
+            }
+            if past, car.jumpAir == nil { return nil }
+            stepSupercross(&car, previous: car, index: 0, placement: placement, track: track, configuration: configuration, phase: .racing,
+                           overVoid: past, events: &none)
+            if car.jumpAir != nil {
+                flew = true
+            } else if flew {
+                return JumpLanding(position: car.position, sampleIndex: placement.sampleIndex, offset: placement.offset,
+                                   out: past, seconds: Double(tick) * configuration.stepDuration)
+            }
+        }
+        return nil
     }
 
     /// Scores a Supercross touchdown: clean downsides pump forward speed,

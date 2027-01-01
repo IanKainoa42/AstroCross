@@ -19,7 +19,7 @@ struct RaceTuningView: View {
     @ViewBuilder private var jumpFeel: some View {
         TuningSlider(title: "Jump float", value: $tuning.jumpFloat, range: TrackTuningSnapshot.jumpFloatRange, step: 0.1,
                      readout: { $0.formatted(.number.precision(.fractionLength(1))) + "×" },
-                     detail: "How long a jump off a berm's lip hangs. 1× is the old quick hop. Online flies 2×.")
+                     detail: "How long every jump hangs. 1× is the old quick hop.")
             .accessibilityIdentifier("jump-float-slider")
         TuningSlider(title: "Thrust pressure", value: $tuning.thrustPressure, range: TrackTuningSnapshot.thrustPressureRange, step: 0.02,
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
@@ -45,10 +45,13 @@ struct RaceTuningView: View {
                      readout: { $0.formatted(.percent.precision(.fractionLength(0))) },
                      detail: "How much a bare edge slows you before you slide off it. 0% is no help at all; 100% is how it was before build 229. Only matters with edge bumpers off. Online it is the host's.")
             .accessibilityIdentifier("edge-friction-slider")
+    }
+
+    private var edgeBumpers: some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Edge bumpers", isOn: $tuning.edgeBumpers)
                 .accessibilityIdentifier("edge-bumpers-toggle")
-            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Only berms, jumps and bunker teeth hold you in. Online it is the host's choice; takes effect on the next grid.")
+            Text("Off, a bare edge holds nothing back: go over it and you are out, placed by how far you got. Put a ship out within 3 seconds of bumping, shooting or lassoing it and you score a point. Only berms, jumps, bunker teeth and guard rails hold you in. Online it is the host's choice; takes effect on the next grid.")
                 .font(.text(12)).foregroundStyle(.secondary)
         }
     }
@@ -77,6 +80,7 @@ struct RaceTuningView: View {
                 if restart != nil {
                     GroupBox("Quick settings") {
                         VStack(spacing: 14) {
+                            edgeBumpers
                             if view3D { Race3DCameraSliders(details: false) }
                             jumpFeel
                         }
@@ -161,6 +165,7 @@ struct RaceTuningView: View {
                             in: 0 ... TrackEngine.maximumRivals
                         )
                         .accessibilityIdentifier("rivals-stepper")
+                        if restart == nil { edgeBumpers }
                         TuningSlider(title: "Rival pace", value: $tuning.rivalPace, range: 0.6 ... 3.0, step: 0.01, detail: "How fast the bots fly. Higher is a tougher field.")
                         Text("Online frame rate isn't a setting: every board in a race draws at 120, or at 60 if any board can't do 120. Online, everyone flies the host's track, laps, speed and jump guidance, the host's berm curve, speed and squish, and the standard feel for everything else here.")
                             .font(.text(13))
