@@ -84,7 +84,7 @@ extension TrackEngine {
                 // One on a bridge and one underneath pass straight through,
                 // and so does anything through a wreck.
                 guard distance < reach, !state.cars[a].wrecked, !state.cars[b].wrecked,
-                      track.sameLevel(state.cars[a].sampleIndex, state.cars[b].sampleIndex) else {
+                      track.sameFloor(state.cars[a].sampleIndex, branch: state.cars[a].forkBranch, state.cars[b].sampleIndex, branch: state.cars[b].forkBranch) else {
                     state.touchingPairs &= ~bit
                     continue
                 }
@@ -241,7 +241,7 @@ extension TrackEngine {
             let (delta, reach, armA, armB) = hullGap(car, field[other], configuration: configuration)
             let distance = simd_length(delta)
             guard distance < reach, !field[other].wrecked,
-                  track.sameLevel(car.sampleIndex, field[other].sampleIndex) else { continue }
+                  track.sameFloor(car.sampleIndex, branch: car.forkBranch, field[other].sampleIndex, branch: field[other].forkBranch) else { continue }
             let normal = distance > 1e-9 ? delta / distance : SIMD2(cos(car.heading), sin(car.heading))
             let overlap = reach - distance
             car.position -= normal * (overlap / 2)

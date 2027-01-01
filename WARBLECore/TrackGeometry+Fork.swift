@@ -25,11 +25,20 @@ extension TrackGeometry {
             let start = samples[splitIndex]
             let joinPoint = samples[joinIndex].point
             var open: [SIMD2<Double>]
+            var builtPoints = 0
             if !drawn.isEmpty {
                 // A drawn side road: one smooth curve from the split through
                 // the drawn points to the join, leaving and rejoining along
                 // the main road so neither end has a corner.
                 open = drawnFork(from: start, through: Array(drawn), to: samples[joinIndex])
+            } else if fork.laid == true {
+                // Built from pieces: laid exactly as built, then one closing
+                // curve from where it ends onto the join, along the main road.
+                let heading = atan2(start.tangent.y, start.tangent.x)
+                open = layOpen(fork.alternate, from: start.point, heading: heading)
+                guard open.count >= 2 else { continue }
+                builtPoints = open.count
+                open += closing(from: open, to: samples[joinIndex])
             } else {
             let heading = atan2(start.tangent.y, start.tangent.x)
             open = layOpen(fork.alternate, from: start.point, heading: heading)
@@ -87,12 +96,128 @@ extension TrackGeometry {
             // The side it leaves by: where it stands a third of the way along.
             let probe = branch[branch.count / 3].point - start.point
             let lean = simd_dot(probe, start.normal)
-            resolved.append(ResolvedFork(splitArc: splitArc, joinArc: joinArc, samples: branch,
-                                         segmentLength: branchSegments, totalLength: arc,
-                                         halfWidth: fork.alternate.first?.halfWidth ?? roadHalfWidth,
-                                         side: lean < 0 ? -1 : 1))
+            var road = ResolvedFork(splitArc: splitArc, joinArc: joinArc, samples: branch,
+                                    segmentLength: branchSegments, totalLength: arc,
+                                    halfWidth: fork.alternate.first?.halfWidth ?? roadHalfWidth,
+                                    side: lean < 0 ? -1 : 1)
+            if builtPoints > 0 { road.built = branch[min(branch.count - 1, builtPoints - 1)].arcLength }
+            part(&road, from: samples, total: running, roadHalfWidth: roadHalfWidth)
+            resolved.append(road)
         }
         return resolved
+    }
+
+    /// The curve that carries a piece-built side road from where its pieces
+    /// end onto the join, arriving along the main road. Nothing when it
+    /// already ends there.
+    static func closing(from open: [SIMD2<Double>], to end: Sample) -> [SIMD2<Double>] {
+        guard open.count >= 2, let a = open.last else { return [] }
+        let b = end.point, reach = simd_distance(a, b)
+        guard reach > 0.02 else { return [] }
+        var leaving = a - open[open.count - 2]
+        let length = simd_length(leaving)
+        leaving = length > 1e-9 ? leaving / length : end.tangent
+        let cuts = min(400, max(2, Int((reach / (controlSpacing / 2)).rounded(.up))))
+        return (1 ... cuts).map { cut in
+            let t = Double(cut) / Double(cuts), t2 = t * t, t3 = t2 * t
+            let p0 = a * (2 * t3 - 3 * t2 + 1)
+            let p1 = leaving * reach * (t3 - 2 * t2 + t)
+            let p2 = b * (3 * t2 - 2 * t3)
+            let p3 = end.tangent * reach * (t3 - t2)
+            return cut == cuts ? b : p0 + p1 + p2 + p3
+        }
+    }
+
+    /// How far the two roads must stand apart, middle to middle, to be two
+    /// floors: in road half widths.
+    static let forkApart = 2.1
+    /// The run a side road takes to climb over a road it crosses.
+    static let forkRamp = 1.2
+
+    /// Where a side road is a road of its own, and where it must bridge: it
+    /// leaves the main road's floor once the two stand a full road apart,
+    /// and any road it meets after that it crosses on a bridge, since a ship
+    /// on one cannot be on the other (Ian 2026-12-31: "when they go over
+    /// each other, how are they supposed to bridge?").
+    static func part(_ fork: inout ResolvedFork, from main: [Sample], total: Double, roadHalfWidth: Double) {
+        let count = fork.samples.count
+        let apart = roadHalfWidth * forkApart
+        // The nearest main-road sample to each of its own.
+        var gap = [Double](repeating: .greatestFiniteMagnitude, count: count)
+        var nearest = [Int](repeating: -1, count: count)
+        for k in 0 ..< count {
+            let p = fork.samples[k].point
+            var j = 0
+            while j < main.count {
+                let d = simd_distance_squared(p, main[j].point)
+                if d < gap[k] { gap[k] = d; nearest[k] = j }
+                j += 2
+            }
+            gap[k] = gap[k].squareRoot()
+        }
+        guard let first = gap.firstIndex(where: { $0 > apart }), let last = gap.lastIndex(where: { $0 > apart }), last > first else {
+            // It never gets clear: one floor all the way.
+            fork.mouthIn = fork.totalLength
+            fork.mouthOut = fork.totalLength
+            fork.lift = [Double](repeating: 0, count: count)
+            fork.over = [Int](repeating: -1, count: count)
+            return
+        }
+        fork.mouthIn = fork.samples[first].arcLength
+        fork.mouthOut = fork.samples[last].arcLength
+        var lift = [Double](repeating: 0, count: count), over = [Int](repeating: -1, count: count)
+        let crossing = (first ... last).filter { gap[$0] <= apart }
+        for k in first ... last {
+            let here = fork.samples[k].arcLength
+            var best = 0.0
+            for c in crossing {
+                let along = abs(fork.samples[c].arcLength - here)
+                guard along < forkRamp else { continue }
+                let t = 1 - along / forkRamp, rise = t * t * (3 - 2 * t)
+                if rise > best { best = rise; over[k] = nearest[c] }
+            }
+            // Level across the road itself, and down to the floor by the mouths.
+            if gap[k] <= apart { best = 1 }
+            let room = min(here - fork.mouthIn, fork.mouthOut - here) / (forkRamp * 0.5)
+            let ease = min(1, max(0, room))
+            lift[k] = best * ease * ease * (3 - 2 * ease)
+        }
+        fork.lift = lift
+        fork.over = over
+
+        // Its place on the lap. By the mouths, the main road's own figure at
+        // the nearest point of its stretch; between them, evenly.
+        var span = fork.joinArc - fork.splitArc
+        if span < 0 { span += total }
+        func along(_ j: Int) -> Double {
+            var d = main[j].arcLength - fork.splitArc
+            if d < -1e-9 { d += total }
+            return d
+        }
+        func beside(_ k: Int, from low: Double, to high: Double) -> Double {
+            let p = fork.samples[k].point
+            var best = low, bestGap = Double.greatestFiniteMagnitude
+            for j in main.indices {
+                let d = along(j)
+                guard d >= low, d <= high else { continue }
+                let g = simd_distance_squared(p, main[j].point)
+                if g < bestGap { bestGap = g; best = d }
+            }
+            return best
+        }
+        let inReach = min(span * 0.45, fork.mouthIn * 1.5 + 0.5)
+        let outReach = min(span * 0.45, (fork.totalLength - fork.mouthOut) * 1.5 + 0.5)
+        var into = [Double](repeating: 0, count: count)
+        for k in 0 ... first { into[k] = beside(k, from: 0, to: inReach) }
+        for k in last ..< count { into[k] = beside(k, from: span - outReach, to: span) }
+        let a = into[first], b = max(into[last], a + 1e-6)
+        let run = max(1e-9, fork.mouthOut - fork.mouthIn)
+        for k in first ... last { into[k] = a + (b - a) * (fork.samples[k].arcLength - fork.mouthIn) / run }
+        into[0] = 0
+        into[count - 1] = span
+        // Always onward.
+        for k in 1 ..< count { into[k] = min(span, max(into[k], into[k - 1] + 1e-7)) }
+        fork.into = into
     }
 
     /// One smooth curve from `start` through the drawn points to `end`: a
@@ -128,7 +253,7 @@ extension TrackGeometry {
     }
 
     /// Turtle-walk pieces from a start pose without closing the loop.
-    private static func layOpen(_ pieces: [TrackBlueprint.Piece], from origin: SIMD2<Double>, heading startHeading: Double) -> [SIMD2<Double>] {
+    static func layOpen(_ pieces: [TrackBlueprint.Piece], from origin: SIMD2<Double>, heading startHeading: Double) -> [SIMD2<Double>] {
         guard reasonablePieceRun(pieces) else { return [origin] }
         var points: [SIMD2<Double>] = [origin]
         var position = origin
@@ -183,7 +308,7 @@ extension TrackGeometry {
         if let hint, span > 1e-9, samples.indices.contains(hint) {
             var into = samples[hint].arcLength - fork.splitArc
             if into < -totalLength / 2 { into += totalLength }
-            around = min(1, max(0, into / span)) * fork.totalLength
+            around = fork.arc(atInto: min(span, max(0, into)), span: span)
         }
         var local = forkNearest(to: position, in: fork, around: around)
         // A stale hint: nowhere near that stretch, or off the end of it, so
@@ -193,7 +318,7 @@ extension TrackGeometry {
             local = forkNearest(to: position, in: fork)
         }
         let branchArc = local.progress * fork.totalLength
-        let unifiedArc = fork.splitArc + (branchArc / fork.totalLength) * span
+        let unifiedArc = fork.splitArc + fork.into(at: branchArc, span: span)
         let unified = unifiedArc / totalLength
         // Feature arrays (`leftWidth`, `bermBank`, …) follow the main loop index;
         // never return the alternate polyline's local index.
@@ -223,7 +348,7 @@ extension TrackGeometry {
         if span > 0, arcOnFork(here, fork: fork) {
             var delta = here - fork.splitArc
             if delta < 0 { delta += totalLength }
-            distanceIntoFork = min(fork.totalLength, max(0, delta / span * fork.totalLength))
+            distanceIntoFork = min(fork.totalLength, max(0, fork.arc(atInto: delta, span: span)))
         } else {
             return samples[sampleIndex(atArcLength: here)]
         }
@@ -238,6 +363,74 @@ extension TrackGeometry {
         tangent = tangentLength > 1e-9 ? tangent / tangentLength : a.tangent
         return Sample(point: simd_mix(a.point, b.point, SIMD2(repeating: t)), tangent: tangent,
                       normal: SIMD2(-tangent.y, tangent.x), arcLength: here)
+    }
+
+    /// Where a piece-built side road should rejoin: the spot on the main
+    /// road, ahead of the split, nearest to where its pieces end.
+    public func forkJoin(for pieces: [TrackBlueprint.Piece], from split: TrackBlueprint.Spot) -> (spot: TrackBlueprint.Spot, gap: Double)? {
+        guard let laidSplit = arcLength(of: split) else { return nil }
+        let start = samples[sampleIndex(atArcLength: laidSplit)]
+        let open = Self.layOpen(pieces, from: start.point, heading: atan2(start.tangent.y, start.tangent.x))
+        guard open.count >= 2, let end = open.last else { return nil }
+        // How far off the main road it ends, then a spot far enough on past
+        // that for the run back to be a gentle merge and not a hook.
+        func nearest(to target: SIMD2<Double>) -> (arc: Double, gap: Double)? {
+            var best: (arc: Double, gap: Double)?
+            for sample in samples {
+                var ahead = sample.arcLength - start.arcLength
+                if ahead < 0 { ahead += totalLength }
+                guard ahead >= 0.8, ahead <= totalLength * 0.9 else { continue }
+                let gap = simd_distance(sample.point, target)
+                if best == nil || gap < best!.gap { best = (sample.arcLength, gap) }
+            }
+            return best
+        }
+        guard let off = nearest(to: end) else { return nil }
+        var heading = end - open[open.count - 2]
+        let length = simd_length(heading)
+        heading = length > 1e-9 ? heading / length : start.tangent
+        let onward = nearest(to: end + heading * max(0.6, off.gap * 2.5)) ?? off
+        let best: (arc: Double, gap: Double)? = (onward.arc, off.gap)
+        guard let best else { return nil }
+        return (spot(atArcLength: best.arc), best.gap)
+    }
+
+    /// The side road's own arc for a spot on the unified lap, or nil off it.
+    public func forkArc(atSample index: Int) -> Double? {
+        guard samples.indices.contains(index) else { return nil }
+        return forkArc(atLapArc: samples[index].arcLength)
+    }
+
+    public func forkArc(atLapArc arc: Double) -> Double? {
+        guard let fork = forks.first else { return nil }
+        let span = forkSpan(fork)
+        var into = arc.truncatingRemainder(dividingBy: totalLength) - fork.splitArc
+        if into < 0 { into += totalLength }
+        guard span > 1e-9, into <= span else { return nil }
+        return fork.arc(atInto: into, span: span)
+    }
+
+    /// How far the side road has climbed (0...1) at its own arc, and the
+    /// main-road sample it is bridging there (-1 for none).
+    public func forkLift(at arc: Double) -> (lift: Double, over: Int) {
+        guard let fork = forks.first, fork.lift.count == fork.samples.count, fork.samples.count > 1 else { return (0, -1) }
+        let k = min(fork.samples.count - 2, fork.samples.lastIndex { $0.arcLength <= arc } ?? 0)
+        let edge = fork.segmentLength[k]
+        let t = edge > 1e-9 ? min(1, max(0, (arc - fork.samples[k].arcLength) / edge)) : 0
+        let over = fork.over[k] >= 0 ? fork.over[k] : fork.over[k + 1]
+        return (fork.lift[k] * (1 - t) + fork.lift[k + 1] * t, over)
+    }
+
+    /// Two ships can touch: the same level, and not one on the side road
+    /// while it is a road of its own and the other off it.
+    public func sameFloor(_ a: Int, branch branchA: Int, _ b: Int, branch branchB: Int) -> Bool {
+        guard sameLevel(a, b) else { return false }
+        guard let fork = forks.first else { return true }
+        func own(_ index: Int, _ branch: Int) -> Bool {
+            guard branch > 0, let arc = forkArc(atSample: index) else { return false }
+            return fork.apart(at: arc)
+        }
+        return own(a, branchA) == own(b, branchB)
     }
 
     private func forkSpan(_ fork: ResolvedFork) -> Double {

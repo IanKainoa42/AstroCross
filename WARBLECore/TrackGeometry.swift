@@ -17,6 +17,44 @@ public struct ResolvedFork: Equatable, Sendable {
     public let halfWidth: Double
     /// Which side of the main road it leaves by: 1 left, -1 right.
     public var side: Double = 1
+    /// How far along it the two roads stop being one floor, and where they
+    /// become one again. Between the two it is a road of its own.
+    public var mouthIn = 0.0
+    public var mouthOut = 0.0
+    /// Its own arc where the built pieces end and the run back to the
+    /// rejoin begins; 0 when it was not built from pieces.
+    public var built = 0.0
+    /// Per sample, 0...1: how far it has climbed to bridge a road it crosses.
+    public var lift: [Double] = []
+    /// Per sample: the main-road sample it bridges over, or -1.
+    public var over: [Int] = []
+
+    /// Per sample: how far along the main road's own stretch (from the split)
+    /// this point of the side road counts as. Beside the main road, by the
+    /// mouths, it is the main road's own figure, so a ship changing roads
+    /// there keeps its place on the lap; between them it runs evenly.
+    public var into: [Double] = []
+
+    /// The main-stretch distance for the side road's own arc.
+    public func into(at arc: Double, span: Double) -> Double {
+        guard into.count == samples.count, samples.count > 1, totalLength > 1e-9 else { return arc / max(totalLength, 1e-9) * span }
+        let k = min(samples.count - 2, samples.lastIndex { $0.arcLength <= arc } ?? 0)
+        let edge = segmentLength[k]
+        let t = edge > 1e-9 ? min(1, max(0, (arc - samples[k].arcLength) / edge)) : 0
+        return into[k] + (into[k + 1] - into[k]) * t
+    }
+
+    /// The side road's own arc for a distance along the main stretch.
+    public func arc(atInto distance: Double, span: Double) -> Double {
+        guard into.count == samples.count, samples.count > 1, span > 1e-9 else { return distance / max(span, 1e-9) * totalLength }
+        let k = min(samples.count - 2, into.lastIndex { $0 <= distance } ?? 0)
+        let gap = into[k + 1] - into[k]
+        let t = gap > 1e-9 ? min(1, max(0, (distance - into[k]) / gap)) : 0
+        return samples[k].arcLength + segmentLength[k] * t
+    }
+
+    /// True where it is a road of its own, clear of the main road's floor.
+    public func apart(at arc: Double) -> Bool { arc > mouthIn && arc < mouthOut }
 }
 
 public struct TrackGeometry: Equatable, Sendable {

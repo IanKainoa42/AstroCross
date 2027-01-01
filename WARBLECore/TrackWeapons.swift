@@ -360,7 +360,7 @@ extension TrackEngine {
         let spread = tan(configuration.beamHalfAngle)
         var caughtCar: (index: Int, along: Double)?
         for other in cars.indices where other != index && !cars[other].wrecked {
-            guard track.sameLevel(car.sampleIndex, cars[other].sampleIndex) else { continue }
+            guard track.sameFloor(car.sampleIndex, branch: car.forkBranch, cars[other].sampleIndex, branch: cars[other].forkBranch) else { continue }
             let gap = cars[other].position - origin
             let along = simd_dot(gap, nose)
             guard along > 0, along <= maxReach, along < (caughtCar?.along ?? .infinity) else { continue }
@@ -493,7 +493,7 @@ extension TrackEngine {
                 && length < configuration.ropeRange * 1.3
                 && target.finishSeconds == nil
                 && !target.wrecked
-                && track.sameLevel(owner.sampleIndex, target.sampleIndex)
+                && track.sameFloor(owner.sampleIndex, branch: owner.forkBranch, target.sampleIndex, branch: target.forkBranch)
                 && clearRun(from: owner.position, along: gap / length, limit: length, near: owner.sampleIndex,
                             forkBranch: owner.forkBranch,
                             track: track, deformation: deformation, stride: configuration.shipRadius) >= length - 0.01
@@ -558,7 +558,7 @@ extension TrackEngine {
                     let along = max(0, min(1, simd_dot(seen - from, flight) / max(1e-12, simd_length_squared(flight))))
                     gap = from + flight * along - seen
                 }
-                guard simd_length(gap) < reach, track.sameLevel(car.sampleIndex, bolt.sampleIndex) else { continue }
+                guard simd_length(gap) < reach, track.sameFloor(car.sampleIndex, branch: car.forkBranch, bolt.sampleIndex, branch: bolt.forkBranch) else { continue }
                 let relative = bolt.velocity - car.velocity
                 // A shot from behind used to shove the victim forward along
                 // its own path, so a rear hit cost it nothing. The shove now

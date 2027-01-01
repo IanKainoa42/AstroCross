@@ -253,7 +253,11 @@ final class Race3DStage {
             let routeOffset = min(surface.left[i], max(-surface.right[i], simd_dot(car.position - route.point, route.normal)))
             // On a side road it is the offset from that road's own middle at both samples.
             let here = routeOffset, there = car.forkBranch > 0 ? min(surface.left[next], max(-surface.right[next], routeOffset)) : Self.offset(of: car, at: next, on: surface)
-            let ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
+            var ground = surface.ride(i, here) * (1 - share) + surface.ride(next, there) * share
+            // A side road climbs over the roads it crosses.
+            if car.forkBranch > 0, let arc = track.forkArc(atLapArc: routePlacement.progress * track.totalLength) {
+                ground += surface.forkRise(at: arc, base: surface.road(i, 0))
+            }
             let lean = surface.normal(i, here) * (1 - share) + surface.normal(next, there) * share
             // Off the lip the hull runs on along the face, up and back down.
             // On a Supercross jump it pitches nose-up on launch and dives
@@ -586,7 +590,11 @@ final class Race3DStage {
             let i = min(max(0, placement.sampleIndex), count - 1)
             let sample = surface.track.routeSample(atArcLength: placement.progress * surface.track.totalLength, forkBranch: forkBranch)
             let offset = min(surface.left[i], max(-surface.right[i], simd_dot(p - sample.point, sample.normal)))
-            return SIMD3(Float(p.x * s), Float(p.y * s), Float((surface.ride(i, offset) + radius * 0.7) * s))
+            var ground = surface.ride(i, offset)
+            if forkBranch > 0, let arc = surface.track.forkArc(atLapArc: placement.progress * surface.track.totalLength) {
+                ground += surface.forkRise(at: arc, base: surface.road(i, 0))
+            }
+            return SIMD3(Float(p.x * s), Float(p.y * s), Float((ground + radius * 0.7) * s))
         }
         for (k, bolt) in state.bolts.enumerated() {
             let speed = simd_length(bolt.velocity)

@@ -343,4 +343,68 @@ import simd
         let decoded = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
         #expect(decoded.berms[0].feltSquish == 0.35)
     }
+
+    /// A side road built from pieces, which crosses the main road on its way.
+    static func builtOval() -> (TrackBlueprint, TrackGeometry) {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        let plain = TrackGeometry(blueprint: blueprint)
+        let pieces: [TrackBlueprint.Piece] = [.right(1.0, 70, 0.45), .straight(1.0, 0.45), .left(1.0, 160, 0.45), .straight(3.5, 0.45), .right(1.0, 80, 0.45)]
+        let split = TrackBlueprint.Spot(piece: 0, along: 0.2)
+        let join = plain.forkJoin(for: pieces, from: split)!.spot
+        blueprint.forks = [TrackBlueprint.TrackFork(split: split, join: join, alternate: pieces, laid: true)]
+        return (blueprint, TrackGeometry(blueprint: blueprint))
+    }
+
+    @Test func aBuiltForkIsLaidAsBuiltAndBridgesWhatItCrosses() throws {
+        let (blueprint, track) = Self.builtOval()
+        let fork = try #require(track.forks.first)
+        // Its first piece is the piece as built: a right turn of radius 1.
+        let start = track.samples[track.sampleIndex(atArcLength: fork.splitArc)]
+        let centre = start.point - start.normal * 1.0
+        for sample in fork.samples where sample.arcLength < 1.0 {
+            #expect(abs(simd_distance(sample.point, centre) - 1.0) < 0.03)
+        }
+        // It ends on the join, along the main road.
+        let join = track.samples[track.sampleIndex(atArcLength: track.arcLength(of: blueprint.forks[0].join)!)]
+        #expect(simd_distance(fork.samples.last!.point, join.point) < 0.05)
+        // A road of its own in the middle, lifted where it crosses the main road.
+        #expect(fork.mouthIn > 0.5 && fork.mouthOut < fork.totalLength - 0.5)
+        #expect((fork.lift.max() ?? 0) == 1)
+        #expect(fork.lift.first == 0 && fork.lift.last == 0)
+        // Saved and read back, it is the same road.
+        let again = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        #expect(TrackGeometry(blueprint: again).forks == track.forks)
+    }
+
+    @Test func aFieldRacesABuiltForkAndItsBridge() throws {
+        let (_, track) = Self.builtOval()
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 5
+        var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
+        engine.state.phase = .racing
+        let fork = track.forks[0]
+        var last = engine.state.cars.map(\.lapProgress), holds = 0, back = 0, side = 0, mainRoad = 0, dropped = 0
+        for tick in 0 ..< 120 * 60 {
+            let before = engine.state.cars
+            engine.step(input: TrackEngine.paceCommand(track: track, car: engine.state.cars[0], configuration: tuning.configuration, pace: 1.0, tick: engine.state.tick))
+            for (i, car) in engine.state.cars.enumerated() {
+                if (car.lapProgress - before[i].lapProgress) * track.totalLength < -0.5 { back += 1 }
+                if car.forkBranch == 1 { side += 1 } else { mainRoad += 1 }
+                // Over the bridge a ship never drops onto the road beneath it.
+                if before[i].forkBranch == 1, car.forkBranch == 0, !car.wrecked,
+                   let arc = track.forkArc(atSample: before[i].sampleIndex), arc > fork.mouthIn + 0.3, arc < fork.mouthOut - 0.3 { dropped += 1 }
+            }
+            if tick % 180 == 179 {
+                for (i, car) in engine.state.cars.enumerated() {
+                    if !car.wrecked, abs(car.lapProgress - last[i]) * track.totalLength < 0.15 { holds += 1 }
+                    last[i] = car.lapProgress
+                }
+            }
+        }
+        #expect(holds == 0)
+        #expect(back == 0)
+        #expect(dropped == 0)
+        #expect(side > 0)
+        #expect(mainRoad > 0)
+    }
 }

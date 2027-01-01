@@ -284,10 +284,7 @@ extension RailShapeEditor {
             bermStart = nil
             selectedSlope = blueprint.slopes.count - 1
         case .forks:
-            forkPanelShown = true
-            notice = blueprint.forks.isEmpty
-                ? "Drag from the road, out and back onto it, to draw a side road"
-                : "Drag a point to reshape it · draw again to replace it"
+            placeFork(at: point, view)
         }
     }
 
@@ -410,8 +407,7 @@ extension RailShapeEditor {
                 FeedbackCenter.shared.controlPressed()
             }
         case .forks:
-            blueprint.forks = []
-            notice = "Side road removed"
+            notice = "Remove the second road from its panel"
         }
     }
 
@@ -693,10 +689,6 @@ extension RailShapeEditor {
                 }
                 return
             }
-            if drag == .forkStroke {
-                extendForkStroke(to: dragGrab + view.world(move))
-                return
-            }
             if case .forkAnchor(let index) = drag {
                 moveForkAnchor(index, to: dragGrab + view.world(move))
                 return
@@ -752,7 +744,7 @@ extension RailShapeEditor {
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)
                 blueprint.pads[index].at = spot
                 blueprint.pads[index].across = (across * 50).rounded() / 50
-            case .landmark, .forkStroke, .forkAnchor:
+            case .landmark, .forkAnchor:
                 return
             case .rideAnchor(let index):
                 // An inside line stays on the road; a ride line may go past a rail.
@@ -776,7 +768,6 @@ extension RailShapeEditor {
             if drag == .stroke { finishStroke() }
             if drag == .rideStroke { finishRideStroke() }
             if drag == .rideCut { finishRideCut() }
-            if drag == .forkStroke { finishForkStroke() }
             drag = nil
             dragStart = nil
             dragFit = nil

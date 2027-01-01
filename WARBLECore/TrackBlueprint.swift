@@ -596,16 +596,22 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// split and the join. Set, it is the whole shape and `alternate` and
         /// `separation` are not read (Ian 2026-12-30: draw it like a ride line).
         public var path: [SIMD2<Double>]?
+        /// Built from pieces like the main track (Ian 2026-12-31: "I want to
+        /// build it like I've been building the other pieces of track"):
+        /// `alternate` is laid exactly as built from the split, and a closing
+        /// curve carries its end onto the join. `separation` is not read.
+        public var laid: Bool?
 
-        public init(split: Spot, join: Spot, alternate: [Piece], separation: Double = 0.32, path: [SIMD2<Double>]? = nil) {
+        public init(split: Spot, join: Spot, alternate: [Piece], separation: Double = 0.32, path: [SIMD2<Double>]? = nil, laid: Bool? = nil) {
             self.split = split
             self.join = join
             self.alternate = alternate
             self.separation = separation
             self.path = path
+            self.laid = laid
         }
 
-        enum CodingKeys: String, CodingKey { case split, join, alternate, separation, path }
+        enum CodingKeys: String, CodingKey { case split, join, alternate, separation, path, laid }
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -614,6 +620,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             alternate = try container.decodeIfPresent([Piece].self, forKey: .alternate) ?? []
             separation = try container.decodeIfPresent(Double.self, forKey: .separation) ?? 0.32
             path = try container.decodeIfPresent([SIMD2<Double>].self, forKey: .path)
+            laid = try container.decodeIfPresent(Bool.self, forKey: .laid)
         }
 
         /// The most points a drawn side road keeps.

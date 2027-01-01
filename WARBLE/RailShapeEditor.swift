@@ -47,7 +47,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
-        case .forks: "Drag from the road, out and back onto it · drag a point to reshape · hold: remove"
+        case .forks: "Tap the road where it splits · add straights and turns in the panel · tap the road again where it rejoins"
         }
     }
 }
@@ -164,8 +164,11 @@ struct RailShapeEditor: View {
     @State var tuningSky = false
     @State var notice: String?
     /// The side road being drawn, in track space.
-    @State var forkStroke: [SIMD2<Double>] = []
     @State var forkPanelShown = true
+    /// Whether a tap on the road moves a second road's rejoin (or its split).
+    @State var forkTapMovesJoin = true
+    /// Until a rejoin is tapped, it follows the end of the pieces.
+    @State var forkJoinFollows = false
     /// A slider panel folded down to its title, to see the map under it.
     @State var panelFolded = false
     /// The map's size, so a panel never covers all of it.
@@ -200,7 +203,6 @@ struct RailShapeEditor: View {
         case rideCut
         case rideAnchor(Int)
         case rideArm(Int, forward: Bool)
-        case forkStroke
         case forkAnchor(Int)
     }
 
@@ -488,7 +490,6 @@ struct RailShapeEditor: View {
         selectedPad = nil
         selectedInside = nil
         selectedLandmark = nil
-        forkStroke = []
         tuningSky = false
         stroke = []
     }

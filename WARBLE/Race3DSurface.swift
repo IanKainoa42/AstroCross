@@ -488,3 +488,17 @@ struct Race3DSurface: Sendable {
         return (slope, berm, rise(track.hairpinHill, i, offset), rise(track.bankTurn, i, offset))
     }
 }
+
+
+extension Race3DSurface {
+    /// How much higher than the main road it is mapped to a side road stands
+    /// at its own arc `arc`: it climbs to clear any road it crosses.
+    func forkRise(at arc: Double, base: Double) -> Double {
+        let (lift, over) = track.forkLift(at: arc)
+        guard lift > 0, over >= 0, over < track.samples.count else { return 0 }
+        let under = road(over, 0), need = Self.clearance * unit
+        // Already a level apart: nothing to climb.
+        guard abs(base - under) < need else { return 0 }
+        return (under + need - base) * lift
+    }
+}

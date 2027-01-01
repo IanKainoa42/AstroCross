@@ -75,6 +75,8 @@ import Testing
         109: "34e7bf5df45a31cd",
         // 110: a fork may carry a drawn path; older boards would drop it.
         110: "34e7bf5df45a31cd",
+        // 111: a fork may be built from pieces (`laid`); older boards would bend it.
+        111: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -120,6 +122,8 @@ import Testing
         109: "aff931b06674e1e5",
         // 110: a fork may carry a drawn path; older boards would drop it.
         110: "aff931b06674e1e5",
+        // 111: a fork may be built from pieces (`laid`); older boards would bend it.
+        111: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -176,6 +180,8 @@ import Testing
         109: "c394f4297567159e",
         // 110: a fork may carry a drawn path; older boards would drop it.
         110: "c394f4297567159e",
+        // 111: a fork may be built from pieces (`laid`); older boards would bend it.
+        111: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \
