@@ -193,4 +193,29 @@ import simd
         #expect(edited.slopes == blueprint.slopes)
         #expect(edited.second!.pieces.count == blueprint.second!.pieces.count + 1)
     }
+
+    /// A track saved with build 239's fork: pairs of turns in the main road.
+    /// It opens, and its pairs go with it when a Fork Y takes its place.
+    @Test func aForkFromBuild239ComesOutWhole() throws {
+        let plain = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        var old: TrackBlueprint?
+        for split in 1 ..< plain.pieces.count where old == nil {
+            var track = plain
+            for (k, piece) in TrackBlueprint.yArm(left: false, halfWidth: 0.5).enumerated() { track.insertPiece(piece, at: split + 1 + k) }
+            for (k, piece) in TrackBlueprint.yArm(left: true, halfWidth: 0.5).enumerated() { track.insertPiece(piece, at: split + k) }
+            guard TrackGeometry.validate(blueprint: track) == nil else { continue }
+            let arm = TrackBlueprint.yArm(left: false, halfWidth: 0.5) + TrackBlueprint.yArm(left: true, halfWidth: 0.5)
+            track.forks = [.init(split: .init(piece: split, along: 0), join: .init(piece: split + 4, along: 1), alternate: arm, laid: true)]
+            old = track
+        }
+        var track = try #require(old)
+        track = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(track))
+        #expect(track.yFork.split != nil && track.yFork.merge != nil)
+        #expect(TrackGeometry(blueprint: track).forks.count == 1)
+        #expect(track.withoutFork().pieces.map(\.shape) == plain.pieces.map(\.shape))
+        #expect(track.withoutFork().berms.count == plain.berms.count)
+        var renewed = track, fresh = plain
+        #expect(renewed.placeFork(at: 0, left: true) != nil && fresh.placeFork(at: 0, left: true) != nil)
+        #expect(renewed.forks.isEmpty && renewed.pieces.map(\.shape) == fresh.pieces.map(\.shape))
+    }
 }

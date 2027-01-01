@@ -66,12 +66,13 @@ extension TrackBlueprint {
     /// a lap with none wherever it moves the least. Returns road 1's piece and
     /// whether it had to go elsewhere; nil when the lap takes a Y nowhere.
     public mutating func placeFork(at index: Int, left: Bool) -> (road: Int, moved: Bool)? {
-        var plain = self
+        guard !pieces.isEmpty else { return nil }
+        let picked = pieces[min(max(0, index), pieces.count - 1)].id
+        var plain = withoutFork()
         if plain.forkRange != nil { plain.removeFork() }
-        plain.forks = []
         let count = plain.pieces.count
         guard count > 0 else { return nil }
-        let chosen = min(max(0, index), count - 1), before = TrackGeometry.closedEnds(plain.pieces)
+        let chosen = plain.pieces.firstIndex { $0.id == picked } ?? min(max(0, index), count - 1), before = TrackGeometry.closedEnds(plain.pieces)
         func away(_ i: Int) -> Int { let d = (i - chosen + count) % count; return d <= 1 ? 0 : min(d, count - d) }
 
         var tries: [(track: TrackBlueprint, road: Int, away: Int, drift: Double, cost: Int)] = []

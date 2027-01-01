@@ -458,7 +458,7 @@ extension TrackBuilderView {
             : "Fork added · now building Road 2")
     }
 
-    /// A second road from before the Y: it still races, but is no longer built.
+    /// A second road from before the Fork Y: it still races, but is no longer built.
     var oldForkRow: some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.triangle.branch")
@@ -467,7 +467,7 @@ extension TrackBuilderView {
                 .font(.text(12))
             Spacer()
             Button("Remove", role: .destructive) {
-                course.forks = []
+                course = course.withoutFork()
                 showToast("Second road removed · Undo brings it back")
             }
             .buttonStyle(.bordered)

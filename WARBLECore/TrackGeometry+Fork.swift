@@ -38,7 +38,16 @@ extension TrackGeometry {
                 open = layOpen(fork.alternate, from: start.point, heading: heading)
                 guard open.count >= 2 else { continue }
                 builtPoints = open.count
-                open += closing(from: open, to: samples[joinIndex])
+                let miss = samples[joinIndex].point - open[open.count - 1]
+                if simd_length(miss) < Self.forkSnap {
+                    // Built to land on the join (a Y's right arm): the little
+                    // it misses by is spread along it. A closing curve that
+                    // short turned its last step sideways.
+                    let last = Double(open.count - 1)
+                    open = open.enumerated().map { $0.element + miss * (Double($0.offset) / last) }
+                } else {
+                    open += closing(from: open, to: samples[joinIndex])
+                }
             } else {
             let heading = atan2(start.tangent.y, start.tangent.x)
             open = layOpen(fork.alternate, from: start.point, heading: heading)
@@ -130,6 +139,8 @@ extension TrackGeometry {
 
     /// How far the two roads must stand apart, middle to middle, to be two
     /// floors: in road half widths.
+    /// A built side road that ends this close to its join is taken to end on it.
+    static let forkSnap = 0.3
     static let forkApart = 2.1
     /// The run a side road takes to climb over a road it crosses.
     static let forkRamp = 1.2
