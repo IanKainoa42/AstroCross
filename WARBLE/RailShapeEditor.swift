@@ -47,7 +47,7 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
-        case .forks: "Tap the road where it splits · add straights and turns in the panel · tap the road again where it rejoins"
+        case .forks: "Tap the road to put a Y piece and its wedge · tap further along to move the wedge · shape the right arm in the panel"
         }
     }
 }
