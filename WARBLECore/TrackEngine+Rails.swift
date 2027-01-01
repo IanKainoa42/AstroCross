@@ -66,6 +66,7 @@ extension TrackEngine {
         car.engineHeat = 0
         car.engineStalled = false
         car.engineStallSeconds = 0
+        car.shift = ShiftState()
         return car
     }
 

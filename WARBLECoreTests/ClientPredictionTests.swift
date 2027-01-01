@@ -1114,6 +1114,40 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         #expect(worst < limit, "\(trackID): worst prediction error \(worst) at a 100 ms ping")
     }
 
+    /// Gears and a perfect shift's thrust are not on the wire: a guest who
+    /// works the box must fly what the host flies, a round trip early.
+    @Test(arguments: ["ladylamp", "shaveice", "ribbon", "berbymedo"]) func aGuestWhoShiftsIsWhereTheHostPutsIt(trackID: String) {
+        // Surge: the gears are made for the 3D flights.
+        var tuning = onlineTuning(trackID)
+        tuning.glideMode = .surge
+        var table = Table(tuning: tuning, delay: 12)
+        let fly = lapper(tuning), top = tuning.configuration.terminalSpeed
+        // Shifts on its own instruments: up near the limit, down once the
+        // lower gear would pull again.
+        var gear = 1, paid = 0, boost = 0.0
+        table.pilot = { tick, car in
+            let revs = Gearbox.rpm(speed: car.speed, terminalSpeed: top, gear: gear, thrusting: false)
+            if tick % 6 == 0 {
+                if revs > 0.86, gear < Gearbox.high {
+                    gear += 1
+                } else if gear > Gearbox.low, car.speed / top < Gearbox.scales(for: gear - 1).cruise * 0.74 {
+                    gear -= 1
+                }
+            }
+            if car.shift.boostSeconds > boost + 0.1 { paid += 1 }
+            boost = car.shift.boostSeconds
+            var input = fly(tick, car)
+            input.gear = gear
+            return input
+        }
+        table.host.state.elapsed = 10
+        table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
+        table.run(ticks: 120 * 30)
+        let worst = table.errors.dropFirst(10).max() ?? 0
+        #expect(paid >= 3, "\(trackID): the pilot only landed \(paid) perfect shifts")
+        #expect(worst < 0.02, "\(trackID): worst prediction error \(worst) at a 100 ms ping")
+    }
+
     /// Crash Out is on by default online. A guest that did not predict its
     /// own wreck flew on through the rail for a round trip, then snapped
     /// back to where the host blew it up.

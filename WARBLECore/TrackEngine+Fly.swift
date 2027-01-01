@@ -190,6 +190,12 @@ extension TrackEngine {
         }
         let nose = SIMD2(cos(car.heading), sin(car.heading))
         let gearNumber = min(Gearbox.high, max(0, control.gear))
+        if gearNumber != car.gear {
+            let grade = Gearbox.grade(car, to: gearNumber, terminalSpeed: configuration.terminalSpeed * power)
+            car.shift.armed = false
+            car.shift.limitSeconds = 0
+            if grade == .perfect { car.shift.boostSeconds = Gearbox.perfectSeconds }
+        }
         car.gear = gearNumber
         let gear = Gearbox.scales(for: gearNumber)
         var acceleration = SIMD2<Double>(0, 0)
@@ -223,7 +229,7 @@ extension TrackEngine {
             let airThrustScale = ship.jumpAir != nil ? 0.35 : 1.0
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
                 * (ship.grind.spine ? TrackGrind.spineThrust : 1) * (1 + configuration.thrustPressure * ship.pressure)
-                * airThrustScale
+                * airThrustScale * (car.shift.boostSeconds > 0 ? 1 + Gearbox.perfectThrust : 1)
             if configuration.glideEnabled {
                 // In manual gears (1...4), the forward thrust tapers against
                 // this gear's own speed cap; direct drive (0) uses terminalSpeed.
@@ -236,6 +242,12 @@ extension TrackEngine {
                 }
             }
             acceleration += nose * thrust
+        }
+        car.shift.boostSeconds = max(0, car.shift.boostSeconds - dt)
+        if gearNumber > 0, burning {
+            let revs = Gearbox.rpm(speed: car.speed, terminalSpeed: configuration.terminalSpeed * power, gear: gearNumber, thrusting: false)
+            if revs < Gearbox.armRevs { car.shift.armed = true }
+            if revs >= Gearbox.redline { car.shift.limitSeconds += dt }
         }
         // Manual gearbox (gears 1...4): engine braking when above the gear's
         // speed cap (stronger in low gear, off in midair so riders can pre-shift

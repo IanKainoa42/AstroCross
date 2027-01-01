@@ -223,6 +223,8 @@ import simd
         159: rollingJumpsFingerprint,
         // 160: big ballistic jumps: one gravity, no thrust or grip in the air.
         160: projectileJumpsFingerprint,
+        // 161: a perfectly timed upshift burns harder for half a second (gears only).
+        161: perfectShiftFingerprint,
     ]
 
     #if DEBUG
@@ -379,6 +381,11 @@ import simd
     private static let rollingJumpsFingerprint = "105c92047cb0c5dc"
     #else
     private static let rollingJumpsFingerprint = "7f9a68f5e702096c"
+    #endif
+    #if DEBUG
+    private static let perfectShiftFingerprint = "6145754a1b6ee2bb"
+    #else
+    private static let perfectShiftFingerprint = "6a063eca9a9f7a8c"
     #endif
     #if DEBUG
     private static let projectileJumpsFingerprint = "80915ec57cbe86b4"

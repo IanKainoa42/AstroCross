@@ -25,7 +25,7 @@ struct ExperimentalControlsSettingsView: View {
                 } header: {
                     Text("Mode")
                 } footer: {
-                    Text("Experimental mode keeps classic steering and gas. Flick up or down on the steer pad for gears; flick sideways on the gas pad while holding to fire.")
+                    Text("Every pad stays where it is. Hold the gas and flick up or down to shift. The gas stays on through the flick, and you can slide back and flick again without lifting.")
                 }
 
                 Section {
@@ -78,7 +78,7 @@ struct ExperimentalControlsSettingsView: View {
                         range: 1.0 ... 2.0,
                         step: 0.05,
                         readout: { String(format: "%.2f×", $0) },
-                        detail: "Steer-side gear flicks must be more vertical than horizontal."
+                        detail: "How straight up or down a flick on the steer pad must be to shift."
                     )
                 }
 

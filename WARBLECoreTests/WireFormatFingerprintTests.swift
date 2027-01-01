@@ -81,6 +81,8 @@ import Testing
         112: "34e7bf5df45a31cd",
         // 113: a fork Y with a road of its own (`second`); older boards would drop it.
         113: "34e7bf5df45a31cd",
+        // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
+        114: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -132,6 +134,8 @@ import Testing
         112: "aff931b06674e1e5",
         // 113: a fork Y with a road of its own (`second`); older boards would drop it.
         113: "aff931b06674e1e5",
+        // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
+        114: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -194,6 +198,8 @@ import Testing
         112: "c394f4297567159e",
         // 113: a fork Y with a road of its own (`second`); older boards would drop it.
         113: "c394f4297567159e",
+        // 114: same shapes; keeps 240 boards (no perfect-shift thrust) off the table.
+        114: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

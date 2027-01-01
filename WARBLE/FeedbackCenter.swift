@@ -131,6 +131,23 @@ final class FeedbackCenter {
         slam.prepare()
     }
 
+    private var shiftTicks: Task<Void, Never>?
+    /// A gear went in: as many firm clicks as the gear's number, so the hand
+    /// can count it. A perfect shift lands the first as a thump.
+    func gearShift(to gear: Int, grade: ShiftGrade) {
+        guard hapticsEnabled else { return }
+        shiftTicks?.cancel()
+        shiftTicks = Task { @MainActor in
+            for click in 0 ..< gear {
+                if click > 0 { try? await Task.sleep(for: .milliseconds(65)) }
+                guard !Task.isCancelled else { return }
+                let tick = click == 0 && grade == .perfect ? slam : controlTick
+                tick.impactOccurred(intensity: 1)
+                tick.prepare()
+            }
+        }
+    }
+
     /// Menu selection or a lap banked: haptic only, no tone.
     func tap() {
         guard hapticsEnabled else { return }

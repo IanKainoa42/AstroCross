@@ -157,6 +157,27 @@ public enum Gearbox {
         }
     }
 
+    /// The revs a perfect upshift starts from.
+    public static let perfectRevs = 0.80
+    /// A gear's revs must have been under this, climbing on the gas, before
+    /// its upshift can pay: rocking down and up again earns nothing.
+    public static let armRevs = 0.78
+    /// Seconds a gear may sit at its limit before the upshift is late.
+    public static let lateSeconds = 0.35
+    /// A perfect upshift burns this much harder, for this long. The new
+    /// gear's own top speed still caps it. An early or late shift costs
+    /// nothing (Ian 2027-01-01: "shifting perfectly should ... benefit you").
+    public static let perfectThrust = 0.6
+    public static let perfectSeconds = 0.5
+
+    /// How a shift out of `car`'s gear into `next` was timed.
+    public static func grade(_ car: CarState, to next: Int, terminalSpeed: Double) -> ShiftGrade {
+        guard car.gear > 0, next > car.gear, car.shift.armed else { return .plain }
+        if car.shift.limitSeconds > lateSeconds { return .late }
+        let revs = rpm(speed: car.speed, terminalSpeed: terminalSpeed, gear: car.gear, thrusting: false)
+        return revs >= perfectRevs ? .perfect : .early
+    }
+
     /// Normalized engine RPM (0...1.35; 1.0 = redline for the active gear).
     /// Gear 0 (direct drive) reports speed relative to `terminalSpeed`, capped at 1.
     public static func rpm(speed: Double, terminalSpeed: Double, gear: Int, thrusting: Bool) -> Double {
@@ -171,6 +192,25 @@ public enum Gearbox {
         let spooled = thrusting ? max(road, min(0.42, road + 0.16)) : road
         return min(1.35, spooled)
     }
+}
+
+public enum ShiftGrade: Sendable {
+    /// A downshift, or a gear that was never wound up: nothing to grade.
+    case plain
+    case early, perfect, late
+}
+
+/// What grading a shift needs to remember. None of it is on the wire: the
+/// guest keeps its own through a reconciliation (`ShipPredictor`).
+public struct ShiftState: Equatable, Sendable {
+    /// This gear has pulled from low revs.
+    public var armed = false
+    /// Seconds spent at this gear's limit.
+    public var limitSeconds = 0.0
+    /// What is left of a perfect shift's extra thrust.
+    public var boostSeconds = 0.0
+
+    public init() {}
 }
 
 public enum FlightControlDirection: Sendable {
