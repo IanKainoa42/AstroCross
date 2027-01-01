@@ -110,16 +110,15 @@ public struct ExperimentalControlLayout: Codable, Equatable, Sendable {
 public enum ExperimentalControlPreset: String, CaseIterable, Sendable {
     case classicPlusFlicks
 
-    public var title: String { "Classic pads + flicks (default)" }
+    public var title: String { "Gas pad shifts (default)" }
 
     public func layout() -> ExperimentalControlLayout {
-        var left = ExperimentalZoneBindings()
-        left[.flickUp] = .gearUp
-        left[.flickDown] = .gearDown
+        // The gas thumb shifts; the bolt and beam have their own pads
+        // (Ian 2027-01-01: "it doesn't leave me with anything to use").
         var right = ExperimentalZoneBindings()
-        right[.flickLeft] = .fire
-        right[.flickRight] = .rope
-        return ExperimentalControlLayout(left: left, right: right)
+        right[.flickUp] = .gearUp
+        right[.flickDown] = .gearDown
+        return ExperimentalControlLayout(right: right)
     }
 }
 
@@ -237,6 +236,7 @@ public struct ExperimentalTrailPoint: Equatable, Sendable {
 
 /// Recognizes flicks on top of classic pad holds. Steering / gas are handled separately in UI.
 public struct ExperimentalFlickRecognizer: Sendable {
+    private var shifter = ShiftStroke()
     private(set) var active = false
     private(set) var fingerX = 0.0
     private(set) var fingerY = 0.0
@@ -272,6 +272,7 @@ public struct ExperimentalFlickRecognizer: Sendable {
             doubleTapPending = false
         }
         active = true
+        shifter = ShiftStroke(x: x, y: y, time: time)
         anchorX = x
         anchorY = y
         fingerX = x
@@ -291,6 +292,7 @@ public struct ExperimentalFlickRecognizer: Sendable {
 
     public mutating func moved(x: Double, y: Double, time: Double) {
         guard active else { return }
+        shifter.moved(x: x, y: y, time: time)
         let dt = max(1.0 / 240.0, time - lastSegmentTime)
         lastSegmentTime = time
         fingerX = x
@@ -366,6 +368,15 @@ public struct ExperimentalFlickRecognizer: Sendable {
 
         guard active else { return pulses }
 
+        // Gears go by the thumb's stroke, like a shift lever; every other
+        // flick goes by its speed alone.
+        if let slot = shifter.flick(speed: tuning.flickSpeedPointsPerSecond, dominance: verticalOnly ? tuning.verticalFlickDominance : 1),
+           let action = bindings[slot], action.shiftsGear {
+            pulses.append(ExperimentalFlickPulse(action: action, slot: slot, label: "\(slot.displayName) → \(action.rawValue)"))
+            shifter.shifted(slot)
+            return pulses
+        }
+
         let speed = hypot(lastVX, lastVY)
         if speed < tuning.flickSpeedPointsPerSecond * tuning.flickRearmFraction {
             flickArmed = true
@@ -378,7 +389,7 @@ public struct ExperimentalFlickRecognizer: Sendable {
             let isVertical = card == .up || card == .down
             let canFlick = isCardinal
                 && (!verticalOnly || (isVertical && abs(vy) >= abs(vx) * tuning.verticalFlickDominance))
-            if canFlick, let slot = card.flickSlot, let action = bindings[slot] {
+            if canFlick, let slot = card.flickSlot, let action = bindings[slot], !(isVertical && action.shiftsGear) {
                 pulses.append(ExperimentalFlickPulse(action: action, slot: slot, label: "\(slot.displayName) → \(action.rawValue)"))
                 flickArmed = false
                 sequenceArmed = true
@@ -461,13 +472,87 @@ public struct ExperimentalFlickRecognizer: Sendable {
     }
 }
 
+/// The thumb as a shift lever: a quick stroke up or down is one shift, and
+/// bringing the thumb back to where it started is not another. A held gas
+/// thumb can so shift again and again without leaving the glass.
+struct ShiftStroke: Sendable {
+    /// How far a stroke must run to count, points.
+    static let travel = 14.0
+    /// How far back the thumb must come before the same shift can repeat.
+    static let release = 8.0
+    /// Still this long, the thumb may shift the same way again from there;
+    /// still for `settle`, that is its new home.
+    static let rest = 0.12, settle = 0.6
+    /// A stroke is judged on its latest stretch, so a slow drift before the
+    /// flick does not water it down.
+    static let window = 0.08
+
+    private var stroke: [(x: Double, y: Double, time: Double)] = []
+    private var way = 0.0
+    private var still = 0.0
+    /// Where the thumb was before its first shift, and the last shift's way.
+    private var home: Double?
+    private var lastWay = 0.0, lastY = 0.0, locked = false
+
+    init() {}
+    init(x: Double, y: Double, time: Double) { stroke = [(x, y, time)] }
+
+    mutating func moved(x: Double, y: Double, time: Double) {
+        guard let last = stroke.last else { stroke = [(x, y, time)]; return }
+        let gap = max(0, time - last.time)
+        // A still finger sends nothing, then one move after a long gap.
+        still = gap > Self.rest || hypot(x - last.x, y - last.y) < 80 * gap ? still + gap : 0
+        if still >= Self.rest {
+            locked = false
+            if still >= Self.settle { home = nil }
+            stroke = [(last.x, last.y, max(last.time, time - 1.0 / 60))]
+            way = 0
+        }
+        if gap > Self.rest { still = 0 }
+        let dy = y - last.y
+        if abs(dy) >= 0.5 {
+            let now = dy < 0 ? -1.0 : 1.0
+            if now != way {
+                way = now
+                if let start = stroke.last { stroke = [start] }
+            }
+        }
+        stroke.append((x, y, time))
+        while stroke.count > 2, time - stroke[1].time > Self.window { stroke.removeFirst() }
+        if locked, (y - lastY) * lastWay <= -Self.release { locked = false }
+    }
+
+    func flick(speed: Double, dominance: Double) -> ExperimentalGestureSlot? {
+        guard way != 0, let from = stroke.first, let to = stroke.last else { return nil }
+        let run = (to.y - from.y) * way
+        guard run >= Self.travel, run >= abs(to.x - from.x) * dominance,
+              run / max(1.0 / 120, to.time - from.time) >= speed else { return nil }
+        if way == lastWay, locked { return nil }
+        // Coming back is not a shift until it runs on past where it began.
+        if let home, way != lastWay, (to.y - home) * way < Self.travel { return nil }
+        return way < 0 ? .flickUp : .flickDown
+    }
+
+    mutating func shifted(_ slot: ExperimentalGestureSlot) {
+        guard let from = stroke.first, let to = stroke.last else { return }
+        if home == nil { home = from.y }
+        lastWay = slot == .flickUp ? -1 : 1
+        lastY = to.y
+        locked = true
+    }
+}
+
+extension ExperimentalControlAction {
+    var shiftsGear: Bool { self == .gearUp || self == .gearDown }
+}
+
 // MARK: - Persistence
 
 public enum ExperimentalControlStorage {
     public static let layoutKey = "experimentalControlLayout.v2"
     public static let modeKey = "touchControlMode"
     public static let showDebugKey = "experimentalControlShowDebug"
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
     private static let legacyLayoutKey = "experimentalControlLayout.v1"
 
     public enum Mode: String, Codable, Sendable {
@@ -477,7 +562,21 @@ public enum ExperimentalControlStorage {
 
     public static func decodeLayout(from data: Data) -> ExperimentalControlLayout? {
         guard let layout = try? JSONDecoder().decode(ExperimentalControlLayout.self, from: data) else { return nil }
+        if layout.schemaVersion == 2 { return shiftingOnGas(layout) }
         if layout.schemaVersion < currentSchemaVersion { return nil }
+        return layout
+    }
+
+    /// A v2 layout fired weapons off the gas pad and shifted wherever it
+    /// could. The weapons have pads again and the gas thumb shifts; any other
+    /// gesture the pilot set, and the flick tuning, stay.
+    private static func shiftingOnGas(_ old: ExperimentalControlLayout) -> ExperimentalControlLayout {
+        var layout = old
+        layout.schemaVersion = currentSchemaVersion
+        layout.left.map = old.left.map.filter { !$0.value.shiftsGear }
+        layout.right.map = old.right.map.filter { !$0.value.shiftsGear && $0.value != .fire && $0.value != .rope }
+        layout.right[.flickUp] = .gearUp
+        layout.right[.flickDown] = .gearDown
         return layout
     }
 

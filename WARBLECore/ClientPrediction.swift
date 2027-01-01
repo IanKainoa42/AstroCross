@@ -199,7 +199,7 @@ public struct ShipPredictor: Sendable {
     /// trigger nor a rope's time left is on the wire.
     private var arms = TrackEngine.ShipArms()
     private var elapsed = 0.0
-    private var armsLog: [(tick: UInt64, arms: TrackEngine.ShipArms, elapsed: Double, stuck: Double, from: SIMD2<Double>)] = []
+    private var armsLog: [(tick: UInt64, arms: TrackEngine.ShipArms, elapsed: Double, car: CarState)] = []
     /// Every ship as the host last told it, by car on this board, for a
     /// cast to catch and a rope to haul towards.
     private var field: [CarState] = []
@@ -329,14 +329,14 @@ public struct ShipPredictor: Sendable {
         // The trigger and rope as they stood once this ship had flown the
         // acknowledged tick here; the host's snapshot has the last word on
         // whether a rope is out at all.
-        // The unstick count is not on the wire: carry this board's own, as
-        // it stood at the acknowledged tick, or the guest never sees the
-        // host's hop coming.
-        var stuck: (seconds: Double, from: SIMD2<Double>)?
+        // The unstick count and the gearbox are not on the wire: carry this
+        // board's own, as they stood at the acknowledged tick, or the guest
+        // never sees the host's hop coming, nor its own shift paid.
+        var own: CarState?
         if let flown = armsLog.last(where: { $0.tick == appliedAck }) {
             arms = flown.arms
             elapsed = flown.elapsed
-            stuck = (flown.stuck, flown.from)
+            own = flown.car
         }
         armsLog.removeAll { $0.tick < appliedAck }
         if let field {
@@ -384,9 +384,13 @@ public struct ShipPredictor: Sendable {
         let placement = track.placement(of: base.position, near: base.sampleIndex, forkBranch: base.forkBranch)
         base.lastProgress = placement.progress
         base.railOffset = placement.offset
-        if let stuck {
-            base.stuckSeconds = stuck.seconds
-            base.stuckFrom = stuck.from
+        if let own {
+            base.stuckSeconds = own.stuckSeconds
+            base.stuckFrom = own.stuckFrom
+            if !base.wrecked {
+                base.gear = own.gear
+                base.shift = own.shift
+            }
         }
         car = base
 
@@ -643,7 +647,7 @@ public struct ShipPredictor: Sendable {
         )
         car = settled.car
         if !settled.field.isEmpty { rivals = settled.field }
-        armsLog.append((input.tick, arms, elapsed, car.stuckSeconds, car.stuckFrom))
+        armsLog.append((input.tick, arms, elapsed, car))
         if armsLog.count > history.capacity { armsLog.removeFirst(armsLog.count - history.capacity) }
         if input.tick > railsTick, let bend = settled.bend {
             press(bend)

@@ -138,6 +138,8 @@ public struct CarState: Equatable, Sendable {
     public var engineStalled = false
     /// How long the engine has been stalled (drives escalating stall damage).
     public var engineStallSeconds = 0.0
+    /// How the current gear has been run, for grading the next upshift.
+    public var shift = ShiftState()
 
     public init(
         position: SIMD2<Double>,

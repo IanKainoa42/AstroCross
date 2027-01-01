@@ -752,6 +752,7 @@ final class TrackSession {
         newPersonalBestHundredths = nil
         SoundBank.shared.stopEverything()
         playerGear = startingGear
+        shiftGasUntil = 0
         previousStalled = false
     }
 
@@ -903,7 +904,7 @@ final class TrackSession {
         }
         previousStalled = stalledNow
 
-        let isThrusting = thrust && state.phase == .racing && !stalledNow
+        let isThrusting = (thrust || shiftGas) && state.phase == .racing && !stalledNow
         if previousThrust && !isThrusting {
             SoundBank.shared.triggerThrottleRelease(positionX: 0)
         }
@@ -1314,7 +1315,7 @@ final class TrackSession {
         return PlayerInput(
             tick: tick,
             torque: clampedTorque,
-            thrust: burning || beamBurn,
+            thrust: burning || beamBurn || shiftGas,
             fire: fireNow,
             tractor: false,
             rope: ropeNow,
@@ -1333,12 +1334,23 @@ final class TrackSession {
         }
     }
 
-    func shiftGear(by delta: Int) {
+    /// The gas stays on this many ticks past a shift flicked on the gas pad,
+    /// so a thumb that leaves the glass to flick again never cuts the burn.
+    private static let shiftGasTicks: UInt64 = 30
+    @ObservationIgnored private var shiftGasUntil: UInt64 = 0
+    /// Only in a race with a lit engine: before the green it would be a jump
+    /// start, and a flooded engine counts the pad's own presses.
+    private var shiftGas: Bool { tick < shiftGasUntil && state.phase == .racing && !flooded }
+
+    func shiftGear(by delta: Int, onGas: Bool = false) {
         guard delta != 0 else { return }
+        if onGas { shiftGasUntil = tick &+ Self.shiftGasTicks }
         let next = Gearbox.shifted(playerGear, by: delta)
         if next != playerGear {
+            let configuration = engine.configuration
+            let grade = Gearbox.grade(state.player, to: next, terminalSpeed: configuration.terminalSpeed * configuration.power(of: state.player))
             playerGear = next
-            FeedbackCenter.shared.tap()
+            FeedbackCenter.shared.gearShift(to: next, grade: grade)
         }
     }
 

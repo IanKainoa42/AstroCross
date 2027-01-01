@@ -115,10 +115,10 @@ struct TrackView: View {
                                 boltAmmo: session.boltAmmo,
                                 lassoAmmo: session.lassoAmmo,
                                 online: session.isOnline,
-                                playerGear: session.playerGear,
+                                playerGear: { session.playerGear },
                                 onFirePulse: { session.pulseExperimentalFire() },
                                 onRopePulse: { session.pulseExperimentalRope() },
-                                onGearStep: { session.shiftGear(by: $0) },
+                                onGearStep: { session.shiftGear(by: $0, onGas: $1) },
                                 onSpecial: {
                                     specialCallout = "SPECIAL"
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {

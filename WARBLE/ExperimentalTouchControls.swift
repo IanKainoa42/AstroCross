@@ -17,10 +17,12 @@ struct ExperimentalTouchControls: View {
     var boltAmmo = CarState.raceAmmo
     var lassoAmmo = CarState.raceAmmo
     var online = false
-    var playerGear: Int
+    /// Read live by the debug HUD: the session does not announce shifts.
+    var playerGear: () -> Int
     var onFirePulse: () -> Void
     var onRopePulse: () -> Void
-    var onGearStep: (Int) -> Void
+    /// A shift, and whether the gas thumb made it.
+    var onGearStep: (Int, Bool) -> Void
     var onSpecial: () -> Void
 
     @AppStorage(ExperimentalControlStorage.showDebugKey) private var showDebug = true
@@ -50,7 +52,7 @@ struct ExperimentalTouchControls: View {
                 online: online,
                 flicksMode: true,
                 flickLayout: layout,
-                onFlickPulse: handleFlick,
+                onFlickPulse: { handleFlick($0, onGas: $1) },
                 onFlickSampleLeft: { leftSample = $0 },
                 onFlickSampleRight: { rightSample = $0 }
             )
@@ -64,7 +66,7 @@ struct ExperimentalTouchControls: View {
                         right: rightSample,
                         torque: torque,
                         thrust: thrustOn,
-                        gear: playerGear,
+                        gear: playerGear(),
                         log: log,
                         now: context.date.timeIntervalSinceReferenceDate
                     )
@@ -89,7 +91,7 @@ struct ExperimentalTouchControls: View {
         if saved != layout { layout = saved }
     }
 
-    private func handleFlick(_ pulse: ExperimentalFlickPulse) {
+    private func handleFlick(_ pulse: ExperimentalFlickPulse, onGas: Bool) {
         appendLog(pulse.label)
         switch pulse.action {
         case .fire:
@@ -99,11 +101,9 @@ struct ExperimentalTouchControls: View {
             onRopePulse()
             FeedbackCenter.shared.controlPressed()
         case .gearUp:
-            onGearStep(1)
-            FeedbackCenter.shared.tap()
+            onGearStep(1, onGas)
         case .gearDown:
-            onGearStep(-1)
-            FeedbackCenter.shared.tap()
+            onGearStep(-1, onGas)
         case .special:
             onSpecial()
             FeedbackCenter.shared.tap()

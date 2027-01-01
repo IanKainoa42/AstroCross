@@ -47,7 +47,8 @@ struct TouchControls: View {
     /// Classic steering/gas pads drawn as usual, with flicks on each pad zone.
     var flicksMode = false
     var flickLayout = ExperimentalControlPreset.classicPlusFlicks.layout()
-    var onFlickPulse: ((ExperimentalFlickPulse) -> Void)?
+    /// A flick, and whether it was on the gas pad.
+    var onFlickPulse: ((ExperimentalFlickPulse, Bool) -> Void)?
     var onFlickSampleLeft: ((ExperimentalFlickPadSample) -> Void)?
     var onFlickSampleRight: ((ExperimentalFlickPadSample) -> Void)?
     private var coasts: Bool { autoThrust && !online }
@@ -191,7 +192,7 @@ struct TouchControls: View {
                     hideChrome: false,
                     flickBindings: gasFlickBindings,
                     flickTuning: flickLayout.tuning,
-                    onFlickPulse: onFlickPulse,
+                    onFlickPulse: { onFlickPulse?($0, true) },
                     onFlickSample: onFlickSampleRight,
                     pressChanged: setThrustPressed
                 )
@@ -199,21 +200,16 @@ struct TouchControls: View {
             }
             .position(x: engineX, y: engineY)
             if loadout == .racer {
-                if flicksMode {
-                    experimentalAmmoStrip
-                        .position(x: engineX, y: retroY)
-                } else {
-                    placeable("fire", scale: .zero, grip: .station) {
-                        veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
-                            .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                    }
-                    .position(x: engineX, y: retroY)
-                    placeable("tractor", scale: .zero, grip: .station) {
-                        veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
-                            .frame(width: retroSize.width + slop, height: retroSize.height + slop)
-                    }
-                    .position(x: innerX, y: retroY)
+                placeable("fire", scale: .zero, grip: .station) {
+                    veerPad(left: leftHanded, chrome: retroSize, bottomPadding: 0)
+                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
                 }
+                .position(x: engineX, y: retroY)
+                placeable("tractor", scale: .zero, grip: .station) {
+                    veerPad(left: !leftHanded, chrome: retroSize, bottomPadding: 0)
+                        .frame(width: retroSize.width + slop, height: retroSize.height + slop)
+                }
+                .position(x: innerX, y: retroY)
             } else {
             ControlZone(
                 icon: loadout == .racer ? "arrow.uturn.backward.circle.fill" : "arrow.down.to.line.compact",
@@ -285,7 +281,6 @@ struct TouchControls: View {
         let thrustTop = bottom - thrust.height
         var tractorY = thrustTop - gap - (fire.height + slop) / 2
         var fireY = thrustTop + 12 - (fire.height + slop) / 2
-        var ammoBadgeY = tractorY
 
         // The racer: the angled thrusters on the floor, one down and left of
         // thrust and one down and right, the way each one blows. Thrust sits
@@ -310,7 +305,6 @@ struct TouchControls: View {
             fireX = wall + sign * (leftHanded ? innerOut : outerOut)
             thrustX = wall + sign * (innerOut + outerOut) / 2
             let veerY = window.maxY - local.minY - 10 - (veer.height + slop) / 2
-            ammoBadgeY = veerY
             tractorY = veerY
             fireY = veerY
             thrustY = veerY - veer.height / 2 - 2 - thrust.height / 2
@@ -334,31 +328,24 @@ struct TouchControls: View {
             .offset(x: steeringX, y: steeringY)
             // Each thruster pad on its own side of the screen: the inner pad
             // is the left thruster for a right thumb, the right for a left.
-            if loadout != .racer || !flicksMode {
-                placeable("tractor", scale: bakedScale) {
-                    Group {
-                        if loadout == .racer {
-                            veerPad(left: !leftHanded, chrome: veer, bottomPadding: 0)
-                                .frame(width: veer.width + slop, height: veer.height + slop)
-                        } else {
-                            tractorPad(chrome: fire)
-                                .frame(width: fire.width + slop, height: fire.height + slop)
-                        }
-                    }
-                }
-                .position(x: tractorX, y: tractorY)
-            }
-            if loadout == .racer {
-                if flicksMode {
-                    experimentalAmmoStrip
-                        .position(x: thrustX, y: ammoBadgeY)
-                } else {
-                    placeable("fire", scale: bakedScale) {
-                        veerPad(left: leftHanded, chrome: veer, bottomPadding: 0)
+            placeable("tractor", scale: bakedScale) {
+                Group {
+                    if loadout == .racer {
+                        veerPad(left: !leftHanded, chrome: veer, bottomPadding: 0)
                             .frame(width: veer.width + slop, height: veer.height + slop)
+                    } else {
+                        tractorPad(chrome: fire)
+                            .frame(width: fire.width + slop, height: fire.height + slop)
                     }
-                    .position(x: fireX, y: fireY)
                 }
+            }
+            .position(x: tractorX, y: tractorY)
+            if loadout == .racer {
+                placeable("fire", scale: bakedScale) {
+                    veerPad(left: leftHanded, chrome: veer, bottomPadding: 0)
+                        .frame(width: veer.width + slop, height: veer.height + slop)
+                }
+                .position(x: fireX, y: fireY)
             } else {
                 placeable("fire", scale: bakedScale) {
                     ControlZone(
@@ -377,7 +364,7 @@ struct TouchControls: View {
                     hideChrome: false,
                     flickBindings: gasFlickBindings,
                     flickTuning: flickLayout.tuning,
-                    onFlickPulse: onFlickPulse,
+                    onFlickPulse: { onFlickPulse?($0, true) },
                     onFlickSample: onFlickSampleRight,
                     pressChanged: setThrustPressed
                 )
@@ -573,7 +560,7 @@ struct TouchControls: View {
             onActive: { left, right in leftPressed = left; rightPressed = right },
             flickBindings: flicksMode ? flickLayout.left : nil,
             flickTuning: flickLayout.tuning,
-            onFlickPulse: onFlickPulse,
+            onFlickPulse: { onFlickPulse?($0, false) },
             onFlickSample: onFlickSampleLeft
         )
     }
@@ -688,12 +675,8 @@ struct TouchControls: View {
         VStack(spacing: 0) {
             if loadout == .racer {
                 HStack(spacing: 0) {
-                    if flicksMode {
-                        experimentalAmmoStrip
-                    } else {
-                        veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
-                        veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
-                    }
+                    veerPad(left: true, chrome: fireChrome, bottomPadding: 14)
+                    veerPad(left: false, chrome: fireChrome, bottomPadding: 14)
                 }
             } else {
                 tractorPad(chrome: fireChrome)
@@ -708,23 +691,12 @@ struct TouchControls: View {
                 hideChrome: false,
                 flickBindings: gasFlickBindings,
                 flickTuning: flickLayout.tuning,
-                onFlickPulse: onFlickPulse,
+                onFlickPulse: { onFlickPulse?($0, true) },
                 onFlickSample: onFlickSampleRight,
                 pressChanged: setThrustPressed
             )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var experimentalAmmoStrip: some View {
-        HStack(spacing: 10) {
-            AmmoBadge(count: boltAmmo, tint: .yellow, face: 36)
-            AmmoBadge(count: lassoAmmo, tint: .purple, face: 36)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 10)
-        .opacity(weaponsLocked ? 0.45 : 1)
-        .allowsHitTesting(false)
     }
 
     // MARK: Shared

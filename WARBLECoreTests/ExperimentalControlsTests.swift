@@ -4,10 +4,10 @@ import XCTest
 final class ExperimentalControlsTests: XCTestCase {
     func testClassicPlusFlicksPresetBindings() {
         let layout = ExperimentalControlPreset.classicPlusFlicks.layout()
-        XCTAssertEqual(layout.left[.flickUp], .gearUp)
-        XCTAssertEqual(layout.left[.flickDown], .gearDown)
-        XCTAssertEqual(layout.right[.flickLeft], .fire)
-        XCTAssertEqual(layout.right[.flickRight], .rope)
+        XCTAssertEqual(layout.right[.flickUp], .gearUp)
+        XCTAssertEqual(layout.right[.flickDown], .gearDown)
+        XCTAssertTrue(layout.left.map.isEmpty)
+        XCTAssertEqual(layout.right.map.count, 2)
     }
 
     func testLayoutRoundTripJSON() throws {
@@ -21,7 +21,71 @@ final class ExperimentalControlsTests: XCTestCase {
         let legacy = Data("{\"schemaVersion\":1}".utf8)
         let migrated = ExperimentalControlStorage.migratedLayoutData(existing: legacy)
         let decoded = ExperimentalControlStorage.decodeLayout(from: migrated)
-        XCTAssertEqual(decoded?.left[.flickUp], .gearUp)
+        XCTAssertEqual(decoded?.right[.flickUp], .gearUp)
+    }
+
+    /// A v2 layout (weapons flicked on the gas pad, gears on the steer pad)
+    /// moves its gears to the gas thumb and keeps the pilot's other choices.
+    func testAnOlderLayoutShiftsOnTheGasPad() throws {
+        var old = ExperimentalControlLayout(schemaVersion: 2)
+        old.left[.flickUp] = .gearUp
+        old.left[.flickDown] = .gearDown
+        old.left[.doubleTap] = .fire
+        old.right[.flickLeft] = .fire
+        old.right[.flickRight] = .rope
+        old.tuning.flickSpeedPointsPerSecond = 420
+        let layout = try XCTUnwrap(ExperimentalControlStorage.decodeLayout(from: JSONEncoder().encode(old)))
+        XCTAssertEqual(layout.left.map, ["doubleTap": .fire])
+        XCTAssertEqual(layout.right.map, ["flickUp": .gearUp, "flickDown": .gearDown])
+        XCTAssertEqual(layout.tuning.flickSpeedPointsPerSecond, 420)
+    }
+
+    /// Flies a thumb through (x, y) stops at 120 Hz without leaving the gas
+    /// pad, `nil` standing still for a quarter second, and lists the shifts.
+    private func shifts(_ stops: [(x: Double, y: Double, seconds: Double)]) -> [ExperimentalControlAction] {
+        var rec = ExperimentalFlickRecognizer(), out: [ExperimentalControlAction] = []
+        let bindings = ExperimentalControlPreset.classicPlusFlicks.layout().right
+        var x = 60.0, y = 100.0, time = 1.0
+        rec.began(x: x, y: y, time: time, doubleTapWindow: 0.32)
+        for stop in stops {
+            let steps = max(1, Int((stop.seconds * 120).rounded())), from = (x, y)
+            for k in 1 ... steps {
+                time += 1.0 / 120
+                let share = Double(k) / Double(steps), nx = from.0 + (stop.x - from.0) * share, ny = from.1 + (stop.y - from.1) * share
+                // A finger that does not move sends nothing.
+                if nx == x, ny == y { continue }
+                (x, y) = (nx, ny)
+                rec.moved(x: x, y: y, time: time)
+                out += rec.poll(bindings: bindings, tuning: .defaults, verticalOnly: false, time: time).map(\.action)
+            }
+        }
+        return out
+    }
+
+    func testAHeldThumbShiftsAgainAndAgain() {
+        // Up, back, up, back, up: three upshifts, and coming back is none.
+        XCTAssertEqual(shifts([(60, 50, 0.05), (60, 100, 0.05), (60, 50, 0.05), (60, 100, 0.06), (60, 50, 0.05)]),
+                       [.gearUp, .gearUp, .gearUp])
+        // The same with a beat at the top of each stroke.
+        XCTAssertEqual(shifts([(60, 50, 0.05), (60, 50, 0.25), (60, 100, 0.05), (60, 50, 0.05)]), [.gearUp, .gearUp])
+        // Walking up the pad, resting between flicks.
+        XCTAssertEqual(shifts([(60, 70, 0.04), (60, 70, 0.2), (60, 40, 0.04)]), [.gearUp, .gearUp])
+    }
+
+    func testUpThenPastTheStartIsADownshift() {
+        XCTAssertEqual(shifts([(60, 60, 0.05), (60, 140, 0.08)]), [.gearUp, .gearDown])
+        XCTAssertEqual(shifts([(60, 140, 0.05), (60, 100, 0.05), (60, 140, 0.05)]), [.gearDown, .gearDown])
+    }
+
+    func testAnArcShiftsButARollingThumbDoesNot() {
+        // A thumb swings in an arc: up and well across.
+        XCTAssertEqual(shifts([(85, 60, 0.05)]), [.gearUp])
+        // Pressing harder, creeping, and wiping sideways are not shifts.
+        XCTAssertEqual(shifts([(62, 92, 0.01), (60, 100, 0.01), (60, 60, 0.4), (120, 70, 0.05)]), [])
+    }
+
+    func testOneLongFlickIsOneShift() {
+        XCTAssertEqual(shifts([(60, 70, 0.03), (60, 66, 0.03), (60, 20, 0.04)]), [.gearUp])
     }
 
     func testVerticalFlickFiresGearNotHorizontalSteer() {
@@ -97,7 +161,8 @@ final class ExperimentalControlsTests: XCTestCase {
 
     func testBindingConflictDetectsDuplicateFire() {
         var layout = ExperimentalControlPreset.classicPlusFlicks.layout()
-        layout.right[.flickUp] = .fire
+        layout.right[.flickLeft] = .fire
+        layout.right[.flickRight] = .fire
         let conflicts = ExperimentalBindingValidator.conflicts(in: layout)
         XCTAssertTrue(conflicts.contains { $0.action == .fire && $0.zone == .right })
     }
