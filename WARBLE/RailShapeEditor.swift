@@ -15,7 +15,6 @@ enum ShapeTool: String, CaseIterable, Identifiable {
     case pads = "Pads"
     case warps = "Warps"
     case scenery = "Scenery"
-    case forks = "Forks"
 
     var id: Self { self }
 
@@ -31,7 +30,6 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "square.dashed.inset.filled"
         case .warps: "hourglass"
         case .scenery: "moon.stars.fill"
-        case .forks: "arrow.triangle.branch"
         }
     }
 
@@ -47,7 +45,6 @@ enum ShapeTool: String, CaseIterable, Identifiable {
         case .pads: "Tap the road: slope pad · drag it · tap it: size, dial & pull · hold: remove"
         case .warps: "Tap the road: time warp bunker · drag it · tap it: size & slow · hold: remove"
         case .scenery: "Tap empty sky: landmark · drag it · tap it: size & colour · hold: remove"
-        case .forks: "Tap the road where it splits · add straights and turns in the panel · tap the road again where it rejoins"
         }
     }
 }
@@ -98,6 +95,8 @@ struct RailShapeEditor: View {
     @Binding var blueprint: TrackBlueprint
     @Binding var focusedRhythm: Int?
     let track: TrackGeometry
+    /// The whole track: `track` itself, or the one road 2's lap belongs to.
+    var course: TrackGeometry?
     let configuration: TrackConfiguration
     @Environment(\.displayScale) private var displayScale
     @State var bermLayers: [Int: BermLayer] = [:]
@@ -163,12 +162,6 @@ struct RailShapeEditor: View {
     /// The sky's stars, glow and tint panel is up.
     @State var tuningSky = false
     @State var notice: String?
-    /// The side road being drawn, in track space.
-    @State var forkPanelShown = true
-    /// Whether a tap on the road moves a second road's rejoin (or its split).
-    @State var forkTapMovesJoin = true
-    /// Until a rejoin is tapped, it follows the end of the pieces.
-    @State var forkJoinFollows = false
     /// A slider panel folded down to its title, to see the map under it.
     @State var panelFolded = false
     /// The map's size, so a panel never covers all of it.
@@ -203,7 +196,6 @@ struct RailShapeEditor: View {
         case rideCut
         case rideAnchor(Int)
         case rideArm(Int, forward: Bool)
-        case forkAnchor(Int)
     }
 
     struct StrokePoint: Equatable {
@@ -307,7 +299,7 @@ struct RailShapeEditor: View {
                     onHover: { point in hoverChanged(point, view) }
                 )
                 if show3D {
-                    Track3DPreview(blueprint: blueprint, configuration: configuration)
+                    Track3DPreview(blueprint: course?.blueprint ?? blueprint, configuration: configuration)
                         .transition(.opacity)
                 }
                 if !show3D {
@@ -428,8 +420,6 @@ struct RailShapeEditor: View {
             } else if tuningSky {
                 skyPanel.padding(10)
             }
-        case .forks:
-            if forkPanelShown, let fork = blueprint.forks.first { forkPanel(fork).padding(10) }
         }
     }
 
@@ -444,7 +434,6 @@ struct RailShapeEditor: View {
         case .scenery: tuningSky || (selectedLandmark.map(scenery.landmarks.indices.contains) ?? false)
         case .berms: selectedBerm.map(blueprint.berms.indices.contains) ?? false
         case .inside: selectedInside.map((blueprint.insideBerms ?? []).indices.contains) ?? false
-        case .forks: forkPanelShown && !blueprint.forks.isEmpty
         }
     }
 
@@ -470,7 +459,6 @@ struct RailShapeEditor: View {
         // Old freehand inside lines turn into anchors when the Inside tool opens.
         if editsAnchoredLine { makeRideLineEditable() }
         notice = nil
-        if new == .forks { forkPanelShown = true }
     }
 
     private func clearSelection() {

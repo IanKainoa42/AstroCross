@@ -283,8 +283,6 @@ extension RailShapeEditor {
             ))
             bermStart = nil
             selectedSlope = blueprint.slopes.count - 1
-        case .forks:
-            placeFork(at: point, view)
         }
     }
 
@@ -406,8 +404,6 @@ extension RailShapeEditor {
                 selectedSlope = nil
                 FeedbackCenter.shared.controlPressed()
             }
-        case .forks:
-            notice = "Remove the second road from its panel"
         }
     }
 
@@ -650,8 +646,6 @@ extension RailShapeEditor {
                 sampleIndex: placement.sampleIndex
             )]
             return hold(.stroke, at: view.world(start), near: placement.sampleIndex)
-        case .forks:
-            return grabFork(start, view)
         }
     }
 
@@ -687,10 +681,6 @@ extension RailShapeEditor {
                     $0.landmarks[index].x = (at.x * 100).rounded() / 100
                     $0.landmarks[index].y = (at.y * 100).rounded() / 100
                 }
-                return
-            }
-            if case .forkAnchor(let index) = drag {
-                moveForkAnchor(index, to: dragGrab + view.world(move))
                 return
             }
             if case .throwAim(let rhythm, let link) = drag {
@@ -744,7 +734,7 @@ extension RailShapeEditor {
                 let across = track.across(offset: placement.offset, at: placement.sampleIndex)
                 blueprint.pads[index].at = spot
                 blueprint.pads[index].across = (across * 50).rounded() / 50
-            case .landmark, .forkAnchor:
+            case .landmark:
                 return
             case .rideAnchor(let index):
                 // An inside line stays on the road; a ride line may go past a rail.
@@ -1414,6 +1404,7 @@ extension RailShapeEditor {
         }
 
         drawForks(in: &context, view: view)
+        drawOtherRoad(in: &context, view: view)
 
         if tool == .slopes {
             for (number, stretch) in blueprint.slopes.enumerated() {

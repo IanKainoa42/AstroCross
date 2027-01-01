@@ -298,6 +298,27 @@ extension TrackBuilderView {
                 Text("A hairpin whose way in is banked: the bank swings your nose up it and shoves the hull toward the exit. Width sets both lanes.")
                     .font(.text(11))
                     .foregroundStyle(.secondary)
+            case let .split(left), let .merge(left):
+                HStack {
+                    Text("Road 2:")
+                        .font(.text(12))
+                        .frame(width: 70, alignment: .leading)
+                    Picker("Road 2", selection: Binding(
+                        get: { left },
+                        set: { side in
+                            update(piece.id) { piece in
+                                if case .split = piece.shape { piece.shape = .split(left: side) } else { piece.shape = .merge(left: side) }
+                            }
+                        }
+                    )) {
+                        Text("On the left").tag(true)
+                        Text("On the right").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text("The pieces between the two Ys are Road 1. Switch to Road 2 above the map and build it with the same pieces and tools. It finds its own way back to the Y that joins, and bridges what it crosses.")
+                    .font(.text(11))
+                    .foregroundStyle(.secondary)
             }
 
             // Width Slider
@@ -314,6 +335,7 @@ extension TrackBuilderView {
                     .frame(width: 40)
             }
 
+            if !piece.shape.isY {
             // Warble Selector (berms are painted on the map)
             HStack(spacing: 8) {
                 Text("Rail:")
@@ -352,8 +374,87 @@ extension TrackBuilderView {
                 set: { raised in update(piece.id) { $0.raised = raised } }
             ))
             .font(.text(12))
+            }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: - Fork Y
+
+    /// Road 1, or road 2 from the Y that splits to the Y that joins.
+    var listedPieces: [(offset: Int, element: TrackBlueprint.Piece)] {
+        let lap = blueprint, all = Array(lap.pieces.enumerated())
+        guard lap.isSecondRoad, let range = lap.forkRange else { return all.map { (offset: $0.offset, element: $0.element) } }
+        return all[range].map { (offset: $0.offset, element: $0.element) }
+    }
+
+    /// Which of the Y's two roads is being built.
+    var roadSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach([false, true], id: \.self) { second in
+                Button {
+                    buildRoad(second: second)
+                } label: {
+                    Text(second ? "Road 2" : "Road 1")
+                        .font(.display(11))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 32)
+                        .background(Capsule().fill(onRoadTwo == second ? RailShapeEditor.forkOrange : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(onRoadTwo == second ? .black : .white.opacity(0.75))
+                .accessibilityAddTraits(onRoadTwo == second ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.black.opacity(0.6)))
+    }
+
+    func buildRoad(second: Bool) {
+        guard onRoadTwo != second else { return }
+        onRoadTwo = second
+        focusedRhythm = nil
+        // New pieces go on the end of the road picked.
+        if let range = blueprint.forkRange { selectedPieceID = blueprint.pieces[range.upperBound - 1].id }
+        FeedbackCenter.shared.tap()
+    }
+
+    /// The Y goes in after the selected piece, like any other.
+    func addFork(left: Bool) {
+        let at = selectedIndex.map { $0 + 1 } ?? course.pieces.count
+        let width = course.pieces[max(0, at - 1)].halfWidth
+        course.insertFork(at: at, left: left, halfWidth: width, length: 3)
+        onRoadTwo = false
+        if validationError == nil {
+            buildRoad(second: true)
+            editorCollapsed = false
+            showToast("Fork added · now building Road 2")
+        } else {
+            selectedPieceID = course.pieces[at].id
+            showToast("Fork added · the loop needs re-closing")
+        }
+    }
+
+    /// A second road from before the Y: it still races, but is no longer built.
+    var oldForkRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.branch")
+                .foregroundStyle(RailShapeEditor.forkOrange)
+            Text("Old second road. Remove it, then add a Fork Y.")
+                .font(.text(12))
+            Spacer()
+            Button("Remove", role: .destructive) {
+                course.forks = []
+                showToast("Second road removed · Undo brings it back")
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(RailShapeEditor.forkOrange.opacity(0.12)))
     }
 
     func legendItem(_ colour: Color, _ label: String, _ count: Int) -> some View {

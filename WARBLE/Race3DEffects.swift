@@ -146,12 +146,19 @@ final class Race3DEffects {
 
     // MARK: Places
 
+    /// The road a spot is on: the one the nearest ship is on.
+    private func road(at p: SIMD2<Double>) -> (Race3DSurface, CarState?)? {
+        guard let surface else { return nil }
+        guard let near = cars.min(by: { simd_distance_squared($0.position, p) < simd_distance_squared($1.position, p) }) else { return (surface, nil) }
+        let on = surface.under(near)
+        return (on.surface, on.car)
+    }
+
     /// A world spot in scene units, `lift` ship radii over the road. Decks
     /// cross, so the nearest ship says which road is meant.
     private func place(_ p: SIMD2<Double>, lift: Double) -> SIMD3<Float> {
         let s = Race3DStage.scale
-        guard let surface else { return SIMD3(Float(p.x * s), Float(p.y * s), 0) }
-        let near = cars.min { simd_distance_squared($0.position, p) < simd_distance_squared($1.position, p) }
+        guard let (surface, near) = road(at: p) else { return SIMD3(Float(p.x * s), Float(p.y * s), 0) }
         let spot = surface.track.placement(of: p, near: near?.sampleIndex, forkBranch: near?.forkBranch ?? 0)
         let i = spot.sampleIndex
         var z = surface.ride(i, min(surface.left[i], max(-surface.right[i], spot.offset))) + lift * radius
@@ -163,8 +170,7 @@ final class Race3DEffects {
     }
 
     private func upward(at p: SIMD2<Double>) -> SIMD3<Float> {
-        guard let surface else { return SIMD3(0, 0, 1) }
-        let near = cars.min { simd_distance_squared($0.position, p) < simd_distance_squared($1.position, p) }
+        guard let (surface, near) = road(at: p) else { return SIMD3(0, 0, 1) }
         let spot = surface.track.placement(of: p, near: near?.sampleIndex, forkBranch: near?.forkBranch ?? 0)
         return SIMD3<Float>(surface.normal(spot.sampleIndex, spot.offset))
     }
@@ -369,8 +375,9 @@ final class Race3DEffects {
 
         // Every ship's neon lights the road under it, and the crystals in it.
         twinkle += dt
-        let s = Race3DStage.scale, count = surface.track.samples.count, look = Self.crystal
-        for (index, car) in state.cars.enumerated() where !car.wrecked && count > 0 {
+        let s = Race3DStage.scale, look = Self.crystal
+        for (index, raced) in state.cars.enumerated() where !raced.wrecked && !surface.track.samples.isEmpty {
+            let (surface, car) = surface.under(raced), count = surface.track.samples.count
             let tint = tints.indices.contains(index) ? tints[index] : SIMD3<Float>(repeating: 1)
             let home = min(max(0, car.sampleIndex), count - 1)
             let ground = SIMD3(Float(car.position.x * s), Float(car.position.y * s),
@@ -599,7 +606,7 @@ final class Race3DEffects {
         let world = Race3DStage.scale / points
         for (k, p) in plumes.enumerated() where p.active {
             if p.age < plumeHeights[k].age, cars.indices.contains(p.ownerCar) {
-                let car = cars[p.ownerCar], i = min(max(0, car.sampleIndex), surface.track.samples.count - 1)
+                let (surface, car) = surface.under(cars[p.ownerCar]), i = min(max(0, car.sampleIndex), surface.track.samples.count - 1)
                 plumeHeights[k].z = Float((surface.height(i, max(-surface.right[i], min(surface.left[i], car.railOffset))) + radius * 0.6) * Race3DStage.scale)
             }
             plumeHeights[k].age = p.age

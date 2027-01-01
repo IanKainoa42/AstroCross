@@ -139,6 +139,8 @@ public extension TrackBlueprint.Shape {
         case let .arc(radius, degrees): .arc(radius: radius, degrees: -degrees)
         case let .hairpin(left): .hairpin(left: !left)
         case let .bankTurn(left): .bankTurn(left: !left)
+        case let .split(left): .split(left: !left)
+        case let .merge(left): .merge(left: !left)
         }
     }
 
@@ -208,13 +210,14 @@ public extension TrackBlueprint {
             }
             copy.scenery = sky
         }
+        copy.second = second?.mirrored()
         return copy
     }
 
     /// Whether the piece at `index` can be duplicated: a flex straight
     /// cannot, a blueprint has exactly two.
     func canDuplicatePiece(at index: Int) -> Bool {
-        pieces.indices.contains(index) && !pieces[index].shape.isFlex
+        pieces.indices.contains(index) && !pieces[index].shape.isFlex && !pieces[index].shape.isY
     }
 
     /// Puts a copy of piece `index` straight after it, with a fresh id, and
@@ -251,6 +254,8 @@ public extension TrackBlueprint {
                 piece.shape = .arc(radius: jitter(radius, by: 0.5, in: 0.4 ... 3, step: 0.05), degrees: degrees)
             case .flex, .hairpin, .bankTurn:
                 break
+            case .split, .merge:
+                continue
             }
             piece.halfWidth = jitter(piece.halfWidth, by: 0.35, in: 0.25 ... 4, step: 0.02)
             if piece.endHalfWidth != nil || random.unit < 0.25 * amount {

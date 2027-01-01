@@ -237,8 +237,10 @@ final class Race3DStage {
         ghostClock += dt
         let drop = depth > 0.5 && ghostClock >= TrackScene.ghostEvery
         if drop { ghostClock = 0 }
-        for (index, car) in state.cars.enumerated() where index < ships.count {
+        for (index, raced) in state.cars.enumerated() where index < ships.count {
             let ship = ships[index]
+            // On road 2 of a Y, that road's own surface and lap.
+            let (surface, car) = surface.under(raced), track = surface.track, count = track.samples.count
             let i = min(max(0, car.sampleIndex), count - 1)
             let routePlacement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
             let route = track.routeSample(atArcLength: routePlacement.progress * track.totalLength, forkBranch: car.forkBranch)
@@ -449,10 +451,12 @@ final class Race3DStage {
     /// watching, wherever the spectator's view has been dragged or pinched to.
     private func moveCamera(_ state: TrackState, from view: TrackScene, over course: Race3DCourse, dt: Double) {
         guard let pilot = state.cars.first else { return }
-        let s = Self.scale, surface = course.surface, track = view.track, radius = view.configuration.shipRadius
-        let watching = view.spectating, count = track.samples.count
+        let s = Self.scale, radius = view.configuration.shipRadius
+        let watching = view.spectating
         let subjectIndex = watching && state.cars.indices.contains(view.focusCar) ? view.focusCar : 0
-        let subject = state.cars.indices.contains(subjectIndex) ? state.cars[subjectIndex] : pilot
+        let roaming = watching && view.freeLook
+        let (surface, subject) = { car in roaming ? (course.surface, car) : course.surface.under(car) }(state.cars.indices.contains(subjectIndex) ? state.cars[subjectIndex] : pilot)
+        let track = surface.track, count = track.samples.count, onSecond = subject.forkBranch == 0 && surface.second.isEmpty && course.second != nil
         var spot = subject.position, i = min(max(0, subject.sampleIndex), count - 1)
         if watching, view.freeLook {
             spot = view.watchedPlace
@@ -527,14 +531,15 @@ final class Race3DStage {
 
         // A road over the ship turns to glass until it is out from under it.
         let follows = !(watching && view.freeLook)
-        let over = follows ? course.covering(subject.position, at: i, tilt: Double(tilt)) : []
+        let over = follows ? course.covering(subject.position, at: i, onSecond: onSecond, tilt: Double(tilt)) : []
         // It thins in a soft window about the pilot (`Race3DCourse.hole`), and
         // the pieces either side thin with it, so no piece shows its cut end.
-        let home = course.spans.firstIndex { $0.range.contains(i) }
+        let spans = course.allSpans
+        let home = spans.indices.first { ($0 >= course.spans.count) == onSecond && spans[$0].range.contains(i) }
         var thin = over
-        for index in over { for near in [index - 1, index + 1] where course.spans.indices.contains(near) && near != home { thin.insert(near) } }
-        if covers.count != course.spans.count { covers = Array(repeating: 0, count: course.spans.count); coverSteps = Array(repeating: 0, count: course.spans.count); coverInks = [:] }
-        for (index, span) in course.spans.enumerated() {
+        for index in over { for near in [index - 1, index + 1] where spans.indices.contains(near) && (near < course.spans.count) == (index < course.spans.count) && near != home { thin.insert(near) } }
+        if covers.count != spans.count { covers = Array(repeating: 0, count: spans.count); coverSteps = Array(repeating: 0, count: spans.count); coverInks = [:] }
+        for (index, span) in spans.enumerated() {
             let goal: Float = thin.contains(index) ? 1 : 0, now = covers[index]
             guard now != goal || now > 0 else { continue }
             covers[index] = abs(goal - now) < 0.02 ? goal : now + (goal - now) * (goal > now ? 0.4 : 0.2)
@@ -553,9 +558,10 @@ final class Race3DStage {
             }
         }
         // Behind their own berm the pilot's ship shows through as a shape.
-        let own = min(max(0, pilot.sampleIndex), count - 1)
-        let lift = surface.ride(own, Self.offset(of: pilot, at: own, on: surface)) + radius * 0.5
-        let hidden = !pilot.wrecked && !watching && course.hides(pilot.position, at: own, lift: lift, tilt: Double(tilt))
+        let (under, flown) = course.surface.under(pilot)
+        let own = min(max(0, flown.sampleIndex), under.track.samples.count - 1)
+        let lift = under.ride(own, Self.offset(of: flown, at: own, on: under)) + radius * 0.5
+        let hidden = !pilot.wrecked && !watching && (flown.forkBranch == pilot.forkBranch ? course : course.second ?? course).hides(pilot.position, at: own, lift: lift, tilt: Double(tilt))
         ghost.opacity += ((hidden ? 0.7 : 0) - ghost.opacity) * 0.25
     }
 
@@ -586,6 +592,11 @@ final class Race3DStage {
     private func showWeapons(_ state: TrackState, aim: SIMD2<Double>?, on surface: Race3DSurface, configuration: TrackConfiguration, radius: Double, hulls: [Hull], colorSeat: Int) {
         let s = Self.scale, r = Float(radius * s), count = surface.track.samples.count
         func place(_ p: SIMD2<Double>, near i: Int, forkBranch: Int = 0) -> SIMD3<Float> {
+            if forkBranch > 0, let fork = surface.track.forks.first, let road = surface.second.first {
+                let spot = road.track.placement(of: p, near: fork.roadIndex[min(max(0, i), count - 1)]), k = spot.sampleIndex
+                let ground = road.ride(k, min(road.left[k], max(-road.right[k], spot.offset)))
+                return SIMD3(Float(p.x * s), Float(p.y * s), Float((ground + radius * 0.7) * s))
+            }
             let placement = surface.track.placement(of: p, near: i, forkBranch: forkBranch)
             let i = min(max(0, placement.sampleIndex), count - 1)
             let sample = surface.track.routeSample(atArcLength: placement.progress * surface.track.totalLength, forkBranch: forkBranch)
@@ -601,7 +612,9 @@ final class Race3DStage {
             let along = speed > 1e-6 ? bolt.velocity / speed * radius * 1.6 : SIMD2(radius, 0)
             let primary = Self.hull(bolt.owner, hulls, colorSeat).look.primary
             let branch: Int
-            if state.cars.indices.contains(bolt.owner) {
+            if !surface.second.isEmpty {
+                branch = bolt.forkBranch
+            } else if state.cars.indices.contains(bolt.owner) {
                 branch = state.cars[bolt.owner].forkBranch
             } else if !surface.track.forks.isEmpty {
                 let main = surface.track.placement(of: bolt.position, near: bolt.sampleIndex)

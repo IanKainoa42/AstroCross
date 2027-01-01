@@ -149,8 +149,9 @@ extension TrackScene {
         for fork in track.forks where fork.samples.count > 1 {
             let road = SKShapeNode()
             let roadPath = CGMutablePath()
-            let left = fork.samples.map { point($0.point + $0.normal * fork.halfWidth) }
-            let right = fork.samples.reversed().map { point($0.point - $0.normal * fork.halfWidth) }
+            let edges = fork.edges(main: track)
+            let left = edges.left.map(point)
+            let right = edges.right.reversed().map(point)
             roadPath.addLines(between: left + right)
             roadPath.closeSubpath()
             road.path = roadPath
@@ -161,12 +162,8 @@ extension TrackScene {
 
             let rails = SKShapeNode()
             let railPath = CGMutablePath()
-            for edge in [1.0, -1.0] {
-                railPath.move(to: point(fork.samples[0].point + fork.samples[0].normal * (fork.halfWidth * edge)))
-                for sample in fork.samples.dropFirst() {
-                    railPath.addLine(to: point(sample.point + sample.normal * (fork.halfWidth * edge)))
-                }
-            }
+            railPath.addLines(between: edges.left.map(point))
+            railPath.addLines(between: edges.right.map(point))
             rails.path = railPath
             rails.strokeColor = Self.railColor.withAlphaComponent(0.95)
             rails.lineWidth = stroke(0.018, atLeast: 1.5)

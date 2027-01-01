@@ -31,6 +31,22 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// slope while it shoves the hull down toward the exit (Ian,
         /// 2026-10-29: "spins you right, but pushes you left toward the exit").
         case bankTurn(left: Bool)
+        /// A fork's Y, where one road becomes two, and where the two become
+        /// one again (`TrackBlueprint+Y.swift`). `left` is the side road 2 is
+        /// on. Each road bends aside and straightens, so a Y turns the lap by
+        /// nothing and lets its roads out side by side, clear of each other.
+        case split(left: Bool)
+        case merge(left: Bool)
+
+        public var isY: Bool { ySide != nil }
+
+        /// Whether road 2 is on the left at a Y, or nil for any other shape.
+        public var ySide: Bool? {
+            switch self {
+            case let .split(left), let .merge(left): left
+            default: nil
+            }
+        }
 
         /// Which way a U-turn turns, or nil for any other shape.
         public var uTurnLeft: Bool? {
@@ -818,6 +834,15 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// 3D Supercross vertical rhythm sections (doubles, triples, quads,
     /// tabletops, whoops, and custom mound lanes).
     public var supercrossRhythms: [SupercrossRhythm]
+    /// Road 2 of a fork's Y: its own pieces from the split to the merge, both
+    /// included, and the marks on them, numbered from the split.
+    public var second: TrackBlueprint? {
+        get { secondBox.first }
+        set { secondBox = newValue.map { [$0] } ?? [] }
+    }
+    private var secondBox: [TrackBlueprint] = []
+    /// Set on the lap by road 2 only, never saved.
+    var loop: SecondLoop?
     /// Cutouts are solved from all lines together, numbered in lap order.
     private var rideLandings: [Double]?
 
@@ -872,7 +897,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks, second
         case supercrossRhythms = "supercross"
     }
 
@@ -899,6 +924,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
         forks = try container.decodeIfPresent([TrackFork].self, forKey: .forks) ?? []
         supercrossRhythms = try container.decodeIfPresent([SupercrossRhythm].self, forKey: .supercrossRhythms) ?? []
+        second = try container.decodeIfPresent(TrackBlueprint.self, forKey: .second)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -920,6 +946,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         try container.encodeIfPresent(rideLandings, forKey: .rideLandings)
         if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
         if !forks.isEmpty { try container.encode(forks, forKey: .forks) }
+        try container.encodeIfPresent(second, forKey: .second)
         if !supercrossRhythms.isEmpty { try container.encode(supercrossRhythms, forKey: .supercrossRhythms) }
     }
 
@@ -1015,6 +1042,66 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         }
     }
 
+    /// A run of pieces and the marks on them, numbered from its first piece.
+    func segment(_ range: ClosedRange<Int>) -> TrackBlueprint {
+        var copy = self
+        copy.id = ""
+        copy.name = ""
+        copy.blurb = ""
+        copy.origin = nil
+        copy.scenery = nil
+        copy.rideLandings = nil
+        copy.forks = []
+        copy.second = nil
+        copy.loop = nil
+        let count = pieces.count
+        copy.remapMarks(
+            spot: { range.contains($0.piece) ? Spot(piece: $0.piece - range.lowerBound, along: $0.along) : nil },
+            stretch: { stretch in
+                let inside = Self.shares(of: stretch, count: count).filter { range.contains($0.piece) }
+                    .map { (piece: $0.piece - range.lowerBound, from: $0.from, to: $0.to) }
+                return Self.joined(inside, count: count + 1).map { stretch.spanning($0.from, $0.to) }
+            }
+        )
+        copy.pieces = Array(pieces[range])
+        return copy
+    }
+
+    /// The same track with a run of its pieces, and their marks, swapped for
+    /// another's.
+    func replacing(_ range: ClosedRange<Int>, with other: TrackBlueprint) -> TrackBlueprint {
+        var copy = self
+        let count = pieces.count, shift = other.pieces.count - range.count
+        func moved(_ piece: Int) -> Int { piece > range.upperBound ? piece + shift : piece }
+        copy.pieces.replaceSubrange(range, with: other.pieces)
+        let after = copy.pieces.count
+        copy.remapMarks(
+            spot: { range.contains($0.piece) ? nil : Spot(piece: moved($0.piece), along: $0.along) },
+            stretch: { stretch in
+                let shares = Self.shares(of: stretch, count: count)
+                let outside = shares.filter { !range.contains($0.piece) }.map { (piece: moved($0.piece), from: $0.from, to: $0.to) }
+                if outside.count == shares.count { return [stretch.spanning(Spot(piece: moved(stretch.from.piece), along: stretch.from.along), Spot(piece: moved(stretch.to.piece), along: stretch.to.along))] }
+                return Self.joined(outside, count: after).map { stretch.spanning($0.from, $0.to) }
+            }
+        )
+        var marks = other
+        marks.remapMarks(
+            spot: { Spot(piece: $0.piece + range.lowerBound, along: $0.along) },
+            stretch: { [$0.spanning(Spot(piece: $0.from.piece + range.lowerBound, along: $0.from.along), Spot(piece: $0.to.piece + range.lowerBound, along: $0.to.along))] }
+        )
+        copy.handles += marks.handles
+        copy.berms += marks.berms
+        if copy.insideBerms != nil || marks.insideBerms != nil { copy.insideBerms = (copy.insideBerms ?? []) + (marks.insideBerms ?? []) }
+        copy.slopes += marks.slopes
+        copy.pads += marks.pads
+        copy.rhythms += marks.rhythms
+        copy.insideLines += marks.insideLines
+        copy.rideLines += marks.rideLines
+        copy.islands += marks.islands
+        copy.supercrossRhythms += marks.supercrossRhythms
+        return copy
+    }
+
     /// Takes a piece out, and the marks with it: handles on it go, and a
     /// stretch that started or ended on it is cut back to its neighbours.
     public mutating func removePiece(at index: Int) {
@@ -1102,10 +1189,10 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         )
     }
 
-    private typealias Share = (piece: Int, from: Double, to: Double)
+    typealias Share = (piece: Int, from: Double, to: Double)
 
     /// The part of a stretch on each piece it crosses, in lap order.
-    private static func shares(of stretch: BermStretch, count: Int) -> [Share] {
+    static func shares(of stretch: BermStretch, count: Int) -> [Share] {
         let start = stretch.from, end = stretch.to
         if start.piece == end.piece, end.along > start.along {
             return [(start.piece, start.along, end.along)]
@@ -1121,7 +1208,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     }
 
     /// Shares that still touch, back together as stretches, across the line too.
-    private static func joined(_ shares: [Share], count: Int) -> [(from: Spot, to: Spot)] {
+    static func joined(_ shares: [Share], count: Int) -> [(from: Spot, to: Spot)] {
         func touches(_ end: Spot, _ share: Share) -> Bool {
             end.piece == share.piece
                 ? end.along >= share.from - 1e-9
