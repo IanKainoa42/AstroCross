@@ -390,9 +390,9 @@ import simd
     private static let perfectShiftFingerprint = "6a063eca9a9f7a8c"
     #endif
     #if DEBUG
-    private static let airSteerFingerprint = "2cff2b50321411a4"
+    private static let airSteerFingerprint = "521197bf0d8142f4"
     #else
-    private static let airSteerFingerprint = "e3f60c4592f0fc6d"
+    private static let airSteerFingerprint = "beb5a724441674eb"
     #endif
     #if DEBUG
     private static let projectileJumpsFingerprint = "80915ec57cbe86b4"

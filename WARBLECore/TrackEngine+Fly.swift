@@ -156,8 +156,10 @@ extension TrackEngine {
     /// `airSwing` radians a second when they are square to each other; the gas
     /// pushes along the nose by `airPush` of race top speed a second, and off
     /// the gas it falls back by `airBrake`, never under `airFloor`. The height
-    /// of a jump reads none of this.
-    static let airSwing = 2.5, airPush = 1.0, airBrake = 0.5, airFloor = 0.35
+    /// of a jump reads none of this. Measured on a 1.4 s jump: a 50 ms tap
+    /// moves the landing 0.4 across, a 200 ms one 1.2 (a road is 0.9 to 1.2
+    /// wide); gas against none moves it 1.5 along.
+    static let airSwing = 0.5, airPush = 0.25, airBrake = 0.5, airFloor = 0.35
 
     static func airSteered(_ velocity: SIMD2<Double>, nose: SIMD2<Double>, burning: Bool, steering: Bool, configuration: TrackConfiguration) -> SIMD2<Double> {
         let dt = configuration.stepDuration, top = raceTop(configuration)

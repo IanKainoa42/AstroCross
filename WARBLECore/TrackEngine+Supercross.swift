@@ -5,7 +5,8 @@ extension TrackEngine {
     /// Gravity on a Supercross jump. One figure for the whole flight (Ian
     /// 2026-12-30: "It should fly more like a projectile and less like a
     /// missile"): steering and gas move where a ship comes down
-    /// (`airSteered`), never how long it is up. Sized so a 45 degree lip met at two thirds of race top speed
+    /// (`airSteered`), never how long it is up. Sized so a 45 degree lip met at
+    /// two thirds of race top speed
     /// throws a ship about as high as a berm's quarter pipe does. "Jump
     /// float" stretches it as it does a berm jump.
     public static func supercrossGravity(_ configuration: TrackConfiguration, thrusting: Bool = false) -> Double {
@@ -61,7 +62,7 @@ extension TrackEngine {
         let groundH = ground.height * r
         let groundSlope = ground.slope * r
 
-        // Airborne: ballistic arc with gas-float / off-gas-scrub.
+        // Airborne: one ballistic arc, whatever the pads do.
         if var air = car.jumpAir {
             let g = supercrossGravity(configuration, thrusting: car.thrusting)
             air.height += (air.verticalSpeed - 0.5 * g * dt) * dt
@@ -191,8 +192,11 @@ extension TrackEngine {
             let side: RailSide = placement.offset >= 0 ? .left : .right
             let width = side == .left ? track.leftWidth[placement.sampleIndex] : track.rightWidth[placement.sampleIndex]
             var past = abs(placement.offset) > width
-            if past, !(configuration.openEdges && edgeIsOpen(side, at: placement.sampleIndex, track: track)) {
-                // Something stands on this edge: it slides along it.
+            let reach = hullReach(car, toward: placement.normal, configuration: configuration)
+            if past, !(configuration.openEdges && edgeIsOpen(side, at: placement.sampleIndex, track: track)),
+               !configuration.openEdges || car.jumpAir == nil || abs(placement.offset) <= width + reach {
+                // Something stands on this edge: it slides along it. (Flown
+                // round, from outside, it pulls nobody back: `settleOn`.)
                 let outward = placement.normal * side.sign
                 car.position = placement.closest + outward * (width - configuration.shipRadius)
                 car.velocity -= outward * max(0, simd_dot(car.velocity, outward))

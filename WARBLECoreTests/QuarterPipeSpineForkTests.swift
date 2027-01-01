@@ -380,9 +380,8 @@ import simd
         let (_, track) = Self.builtOval()
         var tuning = TrackTuningSnapshot.defaults
         tuning.rivalCount = 5
-        // Known fault, old forks only (not the Y): a bot can wedge on the inside
-        // edge of the closing bend (arc 9.3 here) at 0.1, 0.25, 0.3, 0.35 and
-        // 0.4; 0.15 and 0.2 miss it.
+        // At most other settings a bot can jam on the inside edge of the
+        // closing bend for a moment: `aJammedShipIsFreed`.
         tuning.carveEdgeBuild = 0.15
         var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
         engine.state.phase = .racing
@@ -410,5 +409,24 @@ import simd
         #expect(dropped == 0)
         #expect(side > 0)
         #expect(mainRoad > 0)
+    }
+
+    /// At the stock carve a braking bot wedged in the closing bend for half a
+    /// minute: off the gas, `unstick` never counted.
+    @Test(arguments: [0.1, 0.25, 0.3]) func aJammedShipIsFreed(carve: Double) {
+        let track = Self.builtOval().1
+        var tuning = TrackTuningSnapshot.defaults
+        tuning.rivalCount = 5
+        tuning.carveEdgeBuild = carve
+        var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
+        engine.state.phase = .racing
+        var from = engine.state.cars.map(\.position), still = [Int](repeating: 0, count: 6), worst = 0
+        for _ in 0 ..< 120 * 60 {
+            engine.step(input: TrackEngine.paceCommand(track: track, car: engine.state.cars[0], configuration: tuning.configuration, pace: 1, tick: engine.state.tick))
+            for (i, car) in engine.state.cars.enumerated() where !car.wrecked {
+                if simd_distance(car.position, from[i]) > 0.15 { from[i] = car.position; still[i] = 0 } else { still[i] += 1; worst = max(worst, still[i]) }
+            }
+        }
+        #expect(Double(worst) / 120 < 6, "still for \(Double(worst) / 120) s")
     }
 }

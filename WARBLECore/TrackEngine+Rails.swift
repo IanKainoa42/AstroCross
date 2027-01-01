@@ -687,6 +687,8 @@ extension TrackEngine {
 
     /// How far a burning ship must get, in radii, to count as moving.
     static let stuckReach = 1.0
+    /// Faster than this and still going nowhere is jammed, gas or no gas.
+    static let jammedSpeed = 0.5
 
     /// Nothing holds a ship for good (Ian 2026-12-29: "make sure a ship
     /// can't get stuck anywhere"). One that has burned for `unstickSeconds`
@@ -701,7 +703,8 @@ extension TrackEngine {
             car.stuckSeconds = 0
             return
         }
-        guard car.thrusting else { return }
+        // A braking bot wedged in an old fork's closing bend (b243).
+        guard car.thrusting || car.speed > jammedSpeed else { return }
         car.stuckSeconds += configuration.stepDuration
         guard car.stuckSeconds >= configuration.unstickSeconds else { return }
         let i = car.sampleIndex, sample = track.samples[i]

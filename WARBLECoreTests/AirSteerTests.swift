@@ -67,6 +67,7 @@ import Testing
         #expect(gas.along > coast.along + 0.05)
         #expect(left.across > 0.2)
         #expect(right.across < -0.2)
+        #expect(left.across < 1.5, "steered, not flown across the infield")
     }
 
     @Test("A ship swinging out over a bare edge is only out if it comes down there")
@@ -79,7 +80,7 @@ import Testing
                 let car = engine.state.cars[0], up = car.jumpAir != nil
                 let track = engine.track, at = track.placement(of: car.position, near: car.sampleIndex)
                 if up { ticks += 1; if at.offset > track.leftWidth[at.sampleIndex] { out = true } }
-                engine.step(input: PlayerInput(tick: engine.state.tick, torque: !up ? 0 : ticks < 16 ? 1 : back && ticks > 50 && ticks < 82 ? -1 : back && ticks > 130 && ticks < 146 ? 1 : 0, thrust: true))
+                engine.step(input: PlayerInput(tick: engine.state.tick, torque: !up ? 0 : ticks < 24 ? 1 : back && ticks > 70 && ticks < 126 ? -1 : 0, thrust: true))
                 if !up, ticks > 0 { break }
             }
             for _ in 0 ..< 6 { engine.step(input: PlayerInput(tick: engine.state.tick, torque: 0, thrust: false)) }
@@ -88,6 +89,29 @@ import Testing
         let away = fly(back: false), home = fly(back: true)
         #expect(away.out && away.wrecked)
         #expect(home.out && !home.wrecked)
+    }
+
+    @Test("Out past a bare edge, a guard rail further on pulls nobody back: no jump in place, and out where it lands")
+    func aGuardBesideAShipThatIsOut() throws {
+        let rail = TrackBlueprint.BermStretch(side: .left, from: .init(piece: 0, along: 0.6), to: .init(piece: 0, along: 0.98))
+        var engine = Self.engine(Self.oval(guards: [rail]), arc: 1.2)
+        var ticks = 0, worst = 0.0, beside = false
+        for _ in 0 ..< 420 {
+            let was = engine.state.cars[0], up = was.jumpAir != nil
+            if up { ticks += 1 } else if ticks > 0 { break }
+            if up, ticks > 60 {
+                let at = engine.track.placement(of: was.position, near: was.sampleIndex)
+                if engine.track.guardLeft[at.sampleIndex], at.offset > engine.track.leftWidth[at.sampleIndex] + 0.15 {
+                    beside = true
+                    if let mark = TrackEngine.jumpLanding(was, track: engine.track, configuration: engine.configuration) { #expect(mark.out) }
+                }
+            }
+            engine.step(input: PlayerInput(tick: engine.state.tick, torque: up && ticks < 24 ? 1 : 0, thrust: true))
+            worst = max(worst, simd_distance(engine.state.cars[0].position, was.position) - was.speed / 120)
+        }
+        #expect(beside)
+        #expect(worst < 0.03)
+        #expect(engine.state.cars[0].wrecked)
     }
 
     @Test("The landing mark is where the ship comes down, from before the lip and all the way")
