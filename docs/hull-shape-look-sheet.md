@@ -12,7 +12,7 @@ The redesign target is a planted, abstract snowmobile-bike / dune-buggy silhouet
 
 The in-app editor lives in `Hull Shape Lab`. It is intentionally non-destructive: it edits a parametric silhouette recipe, previews four directions, persists the current recipe locally, and copies a paste-ready `silhouette` array. It does not change `WARBLECore/Ships.json` until a direction is chosen.
 
-For an iPad-friendly version, open [`hull-shape-lab.html`](hull-shape-lab.html) directly in Safari. It is a single file with no build step: drag the white points, orbit the live 3D port, adjust the silhouette sliders and the 3D volume sliders (including body height/walls, deck/canopy rise, canopy proportions, runner clearance, lower-body inset, engine pods, and hover pads), then use **Copy hull JSON**, **Download SVG**, or **Download JSON**. Safari keeps the latest recipe locally on that device.
+For an iPad-friendly version, open [`hull-shape-lab.html`](hull-shape-lab.html) directly in Safari. It is a single file with no build step: drag the white top-view points, drag the separate side-profile points for the nose/shoulder/mid/rear/tail tiers, orbit the live 3D port, adjust the silhouette, volume, and side-profile sliders, then use **Copy hull JSON**, **Download SVG**, or **Download JSON**. The side profile drives the 3D wall heights and tier transitions. Safari keeps the latest recipe locally on that device.
 
 To open it during development, launch AstroCross with `-hullShapeLab`. In a TestFlight/sandbox build, use the `Hull Shape Lab` button in the garage tools.
 
