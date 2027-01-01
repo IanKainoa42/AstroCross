@@ -122,6 +122,8 @@ extension TrackBlueprint {
         track.pieces[index].shape = .straight(middle)
         track.pieces[index].halfWidth = halfWidth
         track.pieces[index].endHalfWidth = nil
+        // Too short for a row of teeth: one sawn-off tooth reads as a glitch.
+        if middle < 1 { track.pieces[index].warble = nil }
         track.insertPiece(Piece(shape: .merge(left: left), halfWidth: halfWidth), at: index + 1)
         track.insertPiece(Piece(shape: .split(left: left), halfWidth: halfWidth), at: index)
         track.second = TrackBlueprint(id: "", name: "", blurb: "", pieces: [track.pieces[index], .straight(middle, halfWidth), track.pieces[index + 2]])
