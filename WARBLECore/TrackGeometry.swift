@@ -1071,8 +1071,8 @@ public struct TrackGeometry: Equatable, Sendable {
         self.spineReach = spineReach
         self.spineOffset = spineOffset
         pieceSamples = laid.pieceStarts.map { $0 * Self.samplesPerSegment }
-        if let range = blueprint.forkRange, blueprint.loop == nil, let lap = blueprint.secondRoad {
-            self.forks = [Self.secondRoad(TrackGeometry(blueprint: lap), fork: range, second: lap.forkRange ?? range, main: samples, pieceSamples: pieceSamples, left: left, right: right, running: running)]
+        if let range = blueprint.forkRange, blueprint.loop == nil, let lap = blueprint.secondRoad, let second = lap.forkRange {
+            self.forks = [Self.secondRoad(TrackGeometry(blueprint: lap), fork: range, second: second, main: samples, pieceSamples: pieceSamples, left: left, right: right, running: running)]
         } else if blueprint.loop != nil {
             self.forks = []
         } else {

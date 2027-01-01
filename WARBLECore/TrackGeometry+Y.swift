@@ -11,9 +11,20 @@ extension TrackGeometry {
     /// How one road bends through a Y: an arc aside and one straight again.
     /// `aside` is how far over it ends up, `run` how far on.
     static func yBend(halfWidth: Double) -> (radius: Double, sweep: Double, aside: Double, run: Double, length: Double) {
-        let aside = halfWidth + forkGap, radius = aside * 3
+        let aside = halfWidth + forkGap, radius = aside * 2.5
         let sweep = acos(1 - aside / (2 * radius))
         return (radius, sweep, aside, 2 * radius * sin(sweep), 2 * radius * sweep)
+    }
+
+    /// Where every piece of a lap lets out once its flex straights close it.
+    static func closedEnds(_ pieces: [TrackBlueprint.Piece]) -> [SIMD2<Double>]? {
+        let probe = lay(pieces, flex: [0, 0])
+        guard probe.flexDirections.count == 2 else { return nil }
+        let first = probe.flexDirections[0], second = probe.flexDirections[1]
+        let determinant = first.x * second.y - first.y * second.x
+        guard abs(determinant) > 1e-3 else { return nil }
+        let gap = -probe.end
+        return lay(pieces, flex: [(gap.x * second.y - gap.y * second.x) / determinant, (first.x * gap.y - first.y * gap.x) / determinant]).ends.map(\.point)
     }
 
     /// What closes road 2's lap: the lengths road 1's lap gave its flex
@@ -139,7 +150,9 @@ extension TrackGeometry {
         /// that faces the other.
         func overlap(_ a: Sample, _ aLeft: Double, _ aRight: Double, _ b: Sample, _ bLeft: Double, _ bRight: Double) -> Double {
             let gap = b.point - a.point, distance = simd_length(gap)
-            guard distance > 1e-9 else { return aLeft + bLeft }
+            // One on the other, a sample ahead or behind (the lap's line can
+            // fall at the end of a Y): that is not a gap between them.
+            guard distance > 0.5 * min(aLeft, aRight, bLeft, bRight) else { return aLeft + bLeft }
             let toward = gap / distance, x = simd_dot(toward, a.normal), y = -simd_dot(toward, b.normal)
             return abs(x) * (x >= 0 ? aLeft : aRight) + abs(y) * (y >= 0 ? bLeft : bRight) - distance
         }

@@ -59,7 +59,7 @@ extension TrackEngine {
         let car = state.cars[index]
         if car.forkBranch == 0 {
             // Every other ship, and the other half of them next lap.
-            guard (index + car.lapsCompleted) % 2 == 1, fork.blocked.allSatisfy({ !$0 }) else { return nil }
+            guard (index + car.lapsCompleted) % 2 == 1, track.samples.indices.contains(car.sampleIndex), fork.blocked.allSatisfy({ !$0 }) else { return nil }
             let here = track.samples[car.sampleIndex].arcLength - fork.splitArc
             guard here > -4, here < fork.mouthIn else { return nil }
         }
@@ -91,6 +91,7 @@ extension TrackEngine {
             let main = track.placement(of: car.position, near: fork.mainIndex[side.sampleIndex])
             if room(main, track) > room(side, road) + 0.02 { car.forkBranch = 0 }
         } else {
+            guard track.samples.indices.contains(car.sampleIndex) else { return }
             let here = track.samples[car.sampleIndex].arcLength
             guard here > fork.splitArc - 1, here < fork.joinArc + 1 else { return }
             let main = track.placement(of: car.position, near: car.sampleIndex)

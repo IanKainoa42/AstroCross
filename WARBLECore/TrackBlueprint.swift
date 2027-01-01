@@ -1194,6 +1194,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// The part of a stretch on each piece it crosses, in lap order.
     static func shares(of stretch: BermStretch, count: Int) -> [Share] {
         let start = stretch.from, end = stretch.to
+        // A mark off the track has no share of it, and would never be reached.
+        guard (0 ..< count).contains(start.piece), (0 ..< count).contains(end.piece) else { return [] }
         if start.piece == end.piece, end.along > start.along {
             return [(start.piece, start.along, end.along)]
         }

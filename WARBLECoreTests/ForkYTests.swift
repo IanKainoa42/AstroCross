@@ -16,11 +16,14 @@ import simd
 
     @Test(arguments: ["oval", "soggygram"]) func aYGoesInLikeAnyPieceAndTheLapStillCloses(id: String) throws {
         do {
+            var tried = 0, solved = 0
             let plain = TrackCatalog.builtInBlueprints.first { $0.id == id }!
             for index in stride(from: 1, to: plain.pieces.count, by: max(1, plain.pieces.count / 3)) {
                 var blueprint = plain
-                blueprint.insertFork(at: index, left: index % 2 == 0, halfWidth: blueprint.pieces[index].halfWidth)
-                guard TrackGeometry.canSolve(blueprint: blueprint) else { continue }
+                tried += 1
+                guard blueprint.placeFork(at: index, left: index % 2 == 0) != nil else { continue }
+                solved += 1
+                let long = blueprint.pieces.count
                 let track = TrackGeometry(blueprint: blueprint)
                 let fork = try #require(track.forks.first)
                 let road = try #require(fork.road)
@@ -34,8 +37,9 @@ import simd
                 #expect(fork.mouthIn > 0.3 && fork.mouthOut < fork.totalLength - 0.3)
                 // Taking the Y out gives the lap back.
                 blueprint.removeFork()
-                #expect(blueprint.pieces.count == plain.pieces.count + 1 && blueprint.forkRange == nil && blueprint.second == nil)
+                #expect(blueprint.pieces.count == long - 2 && blueprint.forkRange == nil && blueprint.second == nil)
             }
+            #expect(solved == tried && tried >= 3, "\(id): \(solved) of \(tried) places took a Y")
         }
     }
 
@@ -99,8 +103,15 @@ import simd
         #expect(along.problem != nil && along.blocked.contains(true))
     }
 
-    @Test func aFieldRacesBothRoadsOfAY() throws {
-        let track = TrackGeometry(blueprint: Self.oval([.right(1.0, 60, 0.45), .straight(1.0, 0.45), .left(1.0, 120, 0.45), .straight(1, 0.45), .right(1.0, 60, 0.45)]))
+    /// In the middle of the lap, and with its last Y right at the line.
+    @Test(arguments: [false, true]) func aFieldRacesBothRoadsOfAY(atTheLine: Bool) throws {
+        var blueprint = Self.oval([.right(1.0, 60, 0.45), .straight(1.0, 0.45), .left(1.0, 120, 0.45), .straight(1, 0.45), .right(1.0, 60, 0.45)])
+        if atTheLine {
+            blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+            blueprint.insertFork(at: blueprint.pieces.count, left: true, halfWidth: 0.45, length: 3)
+            #expect(TrackGeometry.validate(blueprint: blueprint) == nil)
+        }
+        let track = TrackGeometry(blueprint: blueprint)
         let fork = track.forks[0]
         #expect(fork.problem == nil)
         var tuning = TrackTuningSnapshot.defaults
@@ -128,7 +139,58 @@ import simd
         #expect(jumps == 0)
         #expect(hops == 0)
         #expect(second > 500 && first > 500)
+        // Bots wreck on the plain oval too, but the fork must not be where.
+        let wrecks = engine.state.cars.filter(\.wrecked).map { $0.lapProgress.truncatingRemainder(dividingBy: 1) * track.totalLength }
+        #expect(wrecks.allSatisfy { $0 < fork.splitArc || $0 > fork.joinArc }, "wrecked in the fork: \(wrecks)")
         let laps = engine.state.cars.filter { !$0.wrecked }.map(\.lapProgress)
         #expect(laps.allSatisfy { $0 > 2 }, "\(laps)")
+    }
+
+    /// A shared track comes off the wire: a broken Y is turned away or laid
+    /// safely, never a hang or a crash on the guest.
+    @Test func aBrokenSharedYIsHarmless() throws {
+        var good = Self.oval([.right(1.0, 60, 0.45), .straight(1, 0.45), .left(1.0, 60, 0.45)])
+        good.id = "custom_y"
+        #expect(OnlineCourse(good) != nil)
+        // Marks on pieces neither road has.
+        var bad = good
+        bad.berms.append(.init(side: .left, from: .init(piece: 2, along: 0), to: .init(piece: 400, along: 1)))
+        #expect(OnlineCourse(bad) == nil)
+        _ = TrackGeometry(blueprint: bad)
+        bad = good
+        bad.second!.berms = [.init(side: .left, from: .init(piece: -3, along: 0), to: .init(piece: 1, along: 1))]
+        #expect(OnlineCourse(bad) == nil)
+        // A Y inside road 2.
+        bad = good
+        bad.second!.pieces.insert(bad.second!.pieces[0], at: 2)
+        if TrackGeometry.canSolve(blueprint: bad) { #expect(TrackGeometry(blueprint: bad).forks.first?.road != nil) }
+        // No road 2 at all.
+        bad = good
+        bad.second = nil
+        if TrackGeometry.canSolve(blueprint: bad) { _ = TrackGeometry(blueprint: bad) }
+        // A ship that says it is somewhere the track is not.
+        let track = TrackGeometry(blueprint: good), fork = try #require(track.forks.first), road = try #require(fork.road)
+        var car = TrackEngine(track: track, configuration: TrackTuningSnapshot.defaults.configuration, laps: 3, pilots: 1).state.cars[0]
+        car.sampleIndex = 16_000
+        TrackEngine.takeRoad(&car, fork: fork, road: road, track: track)
+        #expect(TrackEngine.aboard(car, track: track) == nil)
+    }
+
+    /// Editing road 2 leaves every berm of the rest of the lap as painted,
+    /// and putting a Y in leaves the rest of the lap where it was.
+    @Test(arguments: TrackCatalog.builtInBlueprints.map(\.id)) func theRestOfTheLapIsLeftAlone(id: String) throws {
+        let plain = TrackCatalog.builtInBlueprints.first { $0.id == id }!
+        var blueprint = plain
+        let placed = blueprint.placeFork(at: 0, left: true) ?? blueprint.placeFork(at: 0, left: false)
+        #expect(placed != nil)
+        var road = try #require(blueprint.secondRoad)
+        #expect(blueprint.settingSecondRoad(road) == blueprint)
+        let at = try #require(road.forkRange)
+        road.insertPiece(.straight(0.5, 0.4), at: at.upperBound)
+        let edited = blueprint.settingSecondRoad(road)
+        #expect(edited.berms == blueprint.berms)
+        #expect(edited.insideBerms == blueprint.insideBerms)
+        #expect(edited.slopes == blueprint.slopes)
+        #expect(edited.second!.pieces.count == blueprint.second!.pieces.count + 1)
     }
 }
