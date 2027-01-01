@@ -1065,6 +1065,31 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
         return engine
     }
 
+    /// A track of the pilot's own with a fork Y raced online: the lapper takes
+    /// road 1 one lap and road 2 the next, and the guest flies both itself.
+    @Test func aGuestFliesBothRoadsOfAY() throws {
+        var blueprint = ForkYTests.oval([.right(1.0, 60, 0.45), .straight(1.0, 0.45), .left(1.0, 120, 0.45), .straight(1, 0.45), .right(1.0, 60, 0.45)])
+        blueprint.id = "custom_y"
+        var tuning = onlineTuning("oval")
+        tuning.trackID = blueprint.id
+        tuning.sharedCourse = try #require(OnlineCourse(blueprint))
+        #expect(tuning.track.forks.first?.road != nil)
+        #expect(Self.flyAlongside(tuning, trackID: blueprint.id).state.cars[0].lapsCompleted >= 2)
+
+        var table = Table(tuning: tuning, delay: 12)
+        table.pilot = lapper(tuning)
+        table.host.state.elapsed = 10
+        table.guest.reset(car: table.host.state.cars[0], tick: 0, elapsed: 10)
+        var second = 0
+        for _ in 0 ..< 120 * Self.seconds {
+            table.step()
+            if table.host.state.cars[0].forkBranch == 1 { second += 1 }
+        }
+        #expect(second > 200)
+        let worst = table.errors.dropFirst(10).max() ?? 0
+        #expect(worst < 0.025, "worst prediction error \(worst) at a 100 ms ping")
+    }
+
     @Test(arguments: trackIDs) func aGuestAtPingIsWhereTheHostPutsIt(trackID: String) {
         let tuning = onlineTuning(trackID)
         var table = Table(tuning: tuning, delay: 12)

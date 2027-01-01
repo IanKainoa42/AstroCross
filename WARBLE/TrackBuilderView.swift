@@ -12,7 +12,17 @@ public struct TrackBuilderView: View {
     var onTestDrive: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State var blueprint: TrackBlueprint
+    /// The whole track, both roads of a fork's Y.
+    @State var course: TrackBlueprint
+    /// Building road 2 of the Y: every tool then works on the lap that goes
+    /// round by road 2 (Ian 2027-01-01: "I just build it normally").
+    @State var onRoadTwo = false
+    /// The lap being edited, and the map's tools edit it in place.
+    var blueprint: TrackBlueprint {
+        get { onRoadTwo ? course.secondRoad ?? course : course }
+        nonmutating set { course = newValue.isSecondRoad ? course.settingSecondRoad(newValue) : newValue }
+    }
+    var lapBinding: Binding<TrackBlueprint> { Binding(get: { blueprint }, set: { blueprint = $0 }) }
     @State var selectedPieceID: UUID?
     /// The row a dragged piece is hovering over, lit so the drop is visible.
     @State var dropTargetID: UUID?
@@ -45,7 +55,7 @@ public struct TrackBuilderView: View {
         // Editing a stock track forks it: saving onto a built-in's id would
         // leave the built-in winning every lookup and the edits unraceable.
         let initial = Self.prepared(TrackCatalog.isBuiltIn(id: seed.id) ? CustomTrackStore.forked(seed) : seed)
-        _blueprint = State(initialValue: initial)
+        _course = State(initialValue: initial)
         _selectedPieceID = State(initialValue: initial.pieces.first?.id)
         // Screenshot/automation launch args, alongside `-trackBuilder`:
         // `-builderTool Jumps -jumpMode aim -builderJump 0`.
@@ -71,11 +81,16 @@ public struct TrackBuilderView: View {
     }
 
     var validationError: String? {
-        solver.solve(blueprint).error
+        solver.solve(course).error
     }
 
     var solvedTrack: TrackGeometry? {
-        solver.solve(blueprint).track
+        let whole = solvedCourse
+        return blueprint.isSecondRoad ? whole?.forks.first?.road ?? whole : whole
+    }
+
+    var solvedCourse: TrackGeometry? {
+        solver.solve(course).track
     }
 
     /// Solves each blueprint once, however many times a render asks: a
@@ -113,7 +128,7 @@ public struct TrackBuilderView: View {
                     .padding(.vertical, 6)
                     .background(Color.orange.opacity(0.15))
             }
-            if let notice = solvedTrack?.crossingNotice {
+            if let notice = solvedCourse?.crossingNotice {
                 Text(notice.text)
                     .font(.text(11, .semibold))
                     .foregroundStyle(notice.unsafe ? Color.red : Color.cyan)
@@ -122,6 +137,17 @@ public struct TrackBuilderView: View {
                     .padding(.vertical, 6)
                     .background((notice.unsafe ? Color.red : Color.cyan).opacity(0.15))
                     .accessibilityIdentifier("crossingNotice")
+            }
+
+            if let problem = solvedCourse?.forks.first?.problem {
+                Text(problem)
+                    .font(.text(11, .semibold))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+                    .background(Color.red.opacity(0.15))
+                    .accessibilityIdentifier("forkNotice")
             }
 
             GeometryReader { proxy in
@@ -154,7 +180,7 @@ public struct TrackBuilderView: View {
             isPresented: $exporting,
             document: exportFile,
             contentType: .json,
-            defaultFilename: TrackCatalog.exported(blueprint).id
+            defaultFilename: TrackCatalog.exported(course).id
         ) { result in
             if case let .failure(error) = result {
                 exportError = error.localizedDescription
@@ -165,7 +191,7 @@ public struct TrackBuilderView: View {
         } message: {
             Text(exportError ?? "")
         }
-        .onChange(of: blueprint) { old, new in recordEdit(from: old, to: new) }
+        .onChange(of: course) { old, new in recordEdit(from: old, to: new) }
         .overlay(alignment: .bottom) { toastView }
     }
 
@@ -187,7 +213,7 @@ public struct TrackBuilderView: View {
             .accessibilityLabel("Close Track Builder")
 
             VStack(alignment: .leading, spacing: 2) {
-                TextField("Track Name", text: $blueprint.name)
+                TextField("Track Name", text: $course.name)
                     .font(.display(16))
                     .textFieldStyle(.plain)
                     .foregroundStyle(.white)
@@ -317,9 +343,10 @@ public struct TrackBuilderView: View {
 
             if let track = solvedTrack {
                 RailShapeEditor(
-                    blueprint: $blueprint,
+                    blueprint: lapBinding,
                     focusedRhythm: $focusedRhythm,
                     track: track,
+                    course: solvedCourse,
                     configuration: tuning.snapshot.configuration,
                     tool: tool,
                     jumpMode: $jumpMode,
@@ -327,7 +354,7 @@ public struct TrackBuilderView: View {
                 )
                     .onPreferenceChange(ShapePanelOpen.self) { shapePanelOpen = $0 }
             } else {
-                OpenLoopSketch(blueprint: blueprint, selectedPieceID: $selectedPieceID)
+                OpenLoopSketch(blueprint: course, selectedPieceID: $selectedPieceID)
                 VStack {
                     Spacer().frame(height: 52)
                     if let err = validationError {
@@ -346,6 +373,7 @@ public struct TrackBuilderView: View {
             // Map tools
             VStack {
                 HStack(spacing: 8) {
+                    if course.forkRange != nil { roadSwitch }
                     // Compact chips rather than a segmented picker: six tools
                     // truncated to "Ber…" in the half-width map.
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -446,9 +474,16 @@ public struct TrackBuilderView: View {
                 Spacer()
 
                 Menu {
-                    Button("Flex Straight (Closes Loop)") { addPiece(.flex(0.45)) }
+                    if !onRoadTwo {
+                        Button("Flex Straight (Closes Loop)") { addPiece(.flex(0.45)) }
+                    }
                     Button("Straight 1.0") { addPiece(.straight(1.0, 0.45)) }
                     Button("Straight 2.5") { addPiece(.straight(2.5, 0.45)) }
+                    if course.forkRange == nil {
+                        Divider()
+                        Button("Fork Y (Road 2 Goes Left)") { addFork(left: true) }
+                        Button("Fork Y (Road 2 Goes Right)") { addFork(left: false) }
+                    }
                     Divider()
                     Button("Left Turn 90°") { addPiece(.left(1.2, 90, 0.45)) }
                     Button("Right Turn 90°") { addPiece(.right(1.2, 90, 0.45)) }
@@ -479,10 +514,11 @@ public struct TrackBuilderView: View {
             ScrollViewReader { list in
                 ScrollView {
                     VStack(spacing: 12) {
+                        if !course.forks.isEmpty { oldForkRow }
                         if !blueprint.rhythms.isEmpty {
                             jumpsSection
                         }
-                        ForEach(Array(blueprint.pieces.enumerated()), id: \.element.id) { index, piece in
+                        ForEach(listedPieces, id: \.element.id) { index, piece in
                             pieceRow(index: index, piece: piece)
                         }
                     }
@@ -583,7 +619,10 @@ public struct TrackBuilderView: View {
 
     /// In after the selected piece, or on the end with nothing selected.
     func addPiece(_ piece: TrackBlueprint.Piece) {
-        blueprint.insertPiece(piece, at: selectedIndex.map { $0 + 1 } ?? blueprint.pieces.count)
+        var at = selectedIndex.map { $0 + 1 } ?? blueprint.pieces.count
+        // On road 2 a new piece always goes between its two Ys.
+        if onRoadTwo, let range = blueprint.forkRange { at = min(range.upperBound, max(range.lowerBound + 1, at)) }
+        blueprint.insertPiece(piece, at: at)
         selectedPieceID = piece.id
         FeedbackCenter.shared.tap()
     }
@@ -602,6 +641,16 @@ public struct TrackBuilderView: View {
     /// a quick second tap can land before the list redraws.
     func deletePiece(id: UUID) {
         guard blueprint.pieces.count > 1, let index = blueprint.pieces.firstIndex(where: { $0.id == id }) else { return }
+        if blueprint.pieces[index].shape.isY {
+            // One Y is no fork: both go, and road 2 with them.
+            onRoadTwo = false
+            course.removeFork()
+            focusedRhythm = nil
+            selectedPieceID = course.pieces[min(index, course.pieces.count - 1)].id
+            FeedbackCenter.shared.controlPressed()
+            showToast("Fork removed · Undo brings it back")
+            return
+        }
         // Takes the piece's handles with it and cuts its berms back.
         blueprint.removePiece(at: index)
         // A rhythm can go with it, and the rest shift down.
@@ -622,7 +671,16 @@ public struct TrackBuilderView: View {
     }
 
     func movePiece(from: Int, to: Int) {
-        blueprint.movePiece(from: from, to: to)
+        var next = blueprint
+        next.movePiece(from: from, to: to)
+        if let range = blueprint.forkRange {
+            let inside = range.lowerBound + 1 ..< range.upperBound
+            guard next.forkRange != nil, !onRoadTwo || inside.contains(from) && inside.contains(to) else {
+                showToast(onRoadTwo ? "Move the Ys on Road 1" : "The Y that joins stays after the Y that splits")
+                return
+            }
+        }
+        blueprint = next
     }
 
     func duplicatePiece(id: UUID) {
@@ -636,15 +694,15 @@ public struct TrackBuilderView: View {
     func saveCurrentBlueprint() {
         // The store hands back what it actually stored, id included, so the
         // editor and the race both point at the saved track.
-        blueprint = CustomTrackStore.shared.save(blueprint: blueprint)
-        tuning.trackID = blueprint.id
+        course = CustomTrackStore.shared.save(blueprint: course)
+        tuning.trackID = course.id
     }
 
     /// The track as a file for `WARBLECore/Tracks`: a fork of a built-in
     /// goes back under the built-in's own id and name.
     func exportTrack() {
         do {
-            exportFile = TrackFile(data: try TrackCatalog.exportData(blueprint))
+            exportFile = TrackFile(data: try TrackCatalog.exportData(course))
             exporting = true
         } catch {
             exportError = error.localizedDescription
@@ -659,7 +717,8 @@ public struct TrackBuilderView: View {
 
     func loadTemplate(_ template: TrackBlueprint) {
         // Handles, berms and the way home come along with the pieces.
-        blueprint = Self.prepared(CustomTrackStore.forked(template))
+        onRoadTwo = false
+        course = Self.prepared(CustomTrackStore.forked(template))
         selectedPieceID = blueprint.pieces.first?.id
         focusedRhythm = nil
         showToast("Loaded \(template.name) · Undo goes back")
@@ -673,11 +732,14 @@ public struct TrackBuilderView: View {
         case .arc: return "arrow.turn.up.right"
         case let .hairpin(left): return left ? "arrow.uturn.left" : "arrow.uturn.right"
         case let .bankTurn(left): return left ? "arrow.uturn.left.circle" : "arrow.uturn.right.circle"
+        case .split: return "arrow.triangle.branch"
+        case .merge: return "arrow.triangle.merge"
         }
     }
 
     func pieceColor(for piece: TrackBlueprint.Piece) -> Color {
         if case .flex = piece.shape { return Color.cyan }
+        if piece.shape.isY { return RailShapeEditor.forkOrange }
         return Color.white.opacity(0.8)
     }
 
@@ -688,6 +750,8 @@ public struct TrackBuilderView: View {
         case let .arc(r, deg): return "\(deg >= 0 ? "Left" : "Right") \(Int(abs(deg)))° (r=\(String(format: "%.2f", r)))"
         case let .hairpin(left): return "\(left ? "Left" : "Right") Hairpin"
         case let .bankTurn(left): return "\(left ? "Left" : "Right") Bank Turn"
+        case .split: return "Fork Y · splits"
+        case .merge: return "Fork Y · joins"
         }
     }
 

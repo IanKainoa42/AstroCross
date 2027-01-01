@@ -24,7 +24,7 @@ extension TrackBlueprint.TrackFork {
             case let .straight(len): length += len
             case .flex: length += piece.halfWidth * 2
             case let .arc(radius, degrees): length += abs(degrees) * .pi / 180 * radius
-            case .hairpin, .bankTurn: break
+            case .hairpin, .bankTurn, .split, .merge: break
             }
         }
         return length

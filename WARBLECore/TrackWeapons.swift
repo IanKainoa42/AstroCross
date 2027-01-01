@@ -410,6 +410,10 @@ extension TrackEngine {
         deformation: RailDeformation,
         stride: Double
     ) -> Double {
+        if forkBranch > 0, let fork = track.forks.first, let road = fork.road {
+            return clearRun(from: origin, along: direction, limit: limit, near: fork.roadIndex.indices.contains(hint) ? fork.roadIndex[hint] : 0,
+                            track: road, deformation: RailDeformation(sampleCount: 0), stride: stride)
+        }
         // A fixed anchor can be a rail or the first island surface.
         // March by distance to the capsule spine so even a narrow island
         // between two rail samples blocks casts and ship holds.
@@ -539,11 +543,17 @@ extension TrackEngine {
             guard bolt.ticksLeft > 0 else { return nil }
             let from = bolt.position
             bolt.position += bolt.velocity * dt
+            if bolt.forkBranch > 0, let fork = track.forks.first, let road = fork.road {
+                let placement = road.placement(of: bolt.position, near: fork.roadIndex[bolt.sampleIndex])
+                guard abs(placement.offset) < road.halfWidth(placement.offset >= 0 ? .left : .right, at: placement) else { return nil }
+                bolt.sampleIndex = fork.mainIndex[placement.sampleIndex]
+            } else {
             let placement = track.placement(of: bolt.position, near: bolt.sampleIndex,
                                             forkBranch: bolt.forkBranch)
             let side: RailSide = placement.offset >= 0 ? .left : .right
             guard abs(placement.offset) < track.halfWidth(side, at: placement, deformation: state.deformation) else { return nil }
             bolt.sampleIndex = placement.sampleIndex
+            }
             for index in state.cars.indices where index != bolt.owner && !state.cars[index].wrecked {
                 let car = state.cars[index]
                 let seen = looked > 0 ? position(of: index, ticksAgo: looked) : car.position

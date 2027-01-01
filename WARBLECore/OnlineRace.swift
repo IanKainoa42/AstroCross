@@ -216,6 +216,7 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
               let json = try? JSONSerialization.jsonObject(with: bytes),
               Self.bounded(json),
               let bp = try? JSONDecoder().decode(TrackBlueprint.self, from: bytes),
+              bp.forkRange == nil && bp.second == nil || Self.forkFits(json),
               !bp.id.isEmpty, bp.id.utf8.count <= 256, !TrackCatalog.isBuiltIn(id: bp.id),
               !bp.name.isEmpty, bp.name.utf8.count <= 256,
               bp.pieces.count <= 128, bp.rhythms.count <= 64,
@@ -226,6 +227,11 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
               bp.forks.allSatisfy({ $0.alternate.count <= 128 && TrackGeometry.reasonablePieceRun($0.alternate)
                   && ($0.path?.count ?? 0) <= TrackBlueprint.TrackFork.pathLimit
                   && ($0.path ?? []).allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x) < 1000 && abs($0.y) < 1000 } }),
+              bp.second.map({ $0.pieces.count <= 128 && $0.rhythms.count <= 64 && $0.second == nil && $0.forks.isEmpty
+                  && $0.rhythms.allSatisfy { (2...16).contains($0.pockets.count) }
+                  && $0.supercrossRhythms.count <= 24
+                  && $0.supercrossRhythms.allSatisfy { !$0.mounds.isEmpty && $0.mounds.count <= TrackBlueprint.SupercrossRhythm.maximumMounds }
+                  && TrackGeometry.reasonablePieceRun($0.pieces) }) ?? true,
               TrackGeometry.reasonablePieceRun(bp.pieces), TrackGeometry.canSolve(blueprint: bp) else { return nil }
         self.bytes = bytes
         blueprint = bp
@@ -238,6 +244,21 @@ public struct OnlineCourse: Codable, Equatable, Sendable {
         if let array = value as? [Any] { return array.allSatisfy(bounded) }
         if let object = value as? [String: Any] { return object.values.allSatisfy(bounded) }
         return true
+    }
+
+    // A track with a Y is cut and joined by piece, so each of its marks must
+    // stand on a piece it has, on both roads.
+    private static func forkFits(_ json: Any) -> Bool {
+        guard let track = json as? [String: Any] else { return false }
+        func fits(_ value: Any, pieces: Int) -> Bool {
+            if let array = value as? [Any] { return array.allSatisfy { fits($0, pieces: pieces) } }
+            guard let object = value as? [String: Any] else { return true }
+            if let piece = object["piece"] as? NSNumber, !(0 ..< pieces).contains(piece.intValue) { return false }
+            if object["piece"] != nil, let along = object["along"] as? NSNumber, !(-0.01 ... 1.01).contains(along.doubleValue) { return false }
+            return object.allSatisfy { $0.key == "second" || fits($0.value, pieces: pieces) }
+        }
+        return fits(track, pieces: (track["pieces"] as? [Any])?.count ?? 0)
+            && (track["second"] as? [String: Any]).map { fits($0, pieces: ($0["pieces"] as? [Any])?.count ?? 0) } ?? true
     }
 
     public func encode(to encoder: Encoder) throws {

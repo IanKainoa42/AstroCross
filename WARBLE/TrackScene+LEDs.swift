@@ -54,7 +54,9 @@ extension TrackScene {
                 if kind == .centre { ledLane[i] = lane }
             }
         }
-        for (carIndex, car) in snapshot.cars.enumerated() where !car.wrecked {
+        // The lights are the main lap's: a ship on a fork's road 2 is not on them.
+        let roadTwo = track.forks.first?.road != nil
+        for (carIndex, car) in snapshot.cars.enumerated() where !car.wrecked && !(roadTwo && car.forkBranch > 0) {
             let i = min(max(0, car.sampleIndex), count - 1)
             let s = track.samples[i]
             let offset = simd_dot(car.position - s.point, s.normal)

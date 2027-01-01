@@ -297,7 +297,7 @@ extension TrackGeometry {
                 }
                 heading += sweep
                 position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
-            case .hairpin, .bankTurn:
+            case .hairpin, .bankTurn, .split, .merge:
                 return points
             }
         }
@@ -310,6 +310,12 @@ extension TrackGeometry {
             return placement(of: position, near: hint, window: window)
         }
         let span = forkSpan(fork)
+        if let road = fork.road {
+            var on = road.placement(of: position, near: hint.flatMap { fork.roadIndex.indices.contains($0) ? fork.roadIndex[$0] : nil }, window: window)
+            on.progress = fork.mainProgress(on.progress, main: totalLength, road: road)
+            on.sampleIndex = fork.mainIndex[on.sampleIndex]
+            return on
+        }
         // Follow the ship along the side road. The nearest stretch of the
         // whole side road, with no memory, snapped a ship onto another leg
         // wherever the road bends back near itself: its lap went backwards

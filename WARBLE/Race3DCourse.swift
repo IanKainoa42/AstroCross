@@ -125,6 +125,11 @@ final class Race3DCourse: @unchecked Sendable {
     /// a tall track's walls stand on the ground `groundDrop` under it.
     private(set) var floor: Float = 0
 
+    /// Road 2 of a fork's Y, laid like any road between its two Ys.
+    private(set) var second: Race3DCourse?
+    /// The samples this course lays: the whole lap, or road 2's stretch.
+    private let stretch: Range<Int>
+
     private let radius: Double
     private let scale: Double
     private let inks: Race3DInks
@@ -134,15 +139,27 @@ final class Race3DCourse: @unchecked Sendable {
     /// Bumps, bunker teeth and jumps on each rail, as the 2D race marks them.
     private let masks: (bumps: [[Bool]], teeth: [[Bool]], jumps: [[Bool]])
 
-    init(track: TrackGeometry, configuration: TrackConfiguration, scale: Double, inks: Race3DInks) {
+    convenience init(track: TrackGeometry, configuration: TrackConfiguration, scale: Double, inks: Race3DInks) {
+        self.init(surface: Race3DSurface(track: track, configuration: configuration), stretch: nil, floor: nil, configuration: configuration, scale: scale, inks: inks)
+        guard let fork = track.forks.first, let road = surface.second.first else { return }
+        let course = Race3DCourse(surface: road, stretch: fork.first ..< min(road.track.samples.count, fork.first + fork.samples.count - 1), floor: floor,
+                                  configuration: configuration, scale: scale, inks: inks)
+        second = course
+        root.addChildNode(course.root)
+    }
+
+    private init(surface: Race3DSurface, stretch: Range<Int>?, floor ground: Float?, configuration: TrackConfiguration, scale: Double, inks: Race3DInks) {
+        let track = surface.track
+        self.surface = surface
+        self.stretch = stretch ?? 0 ..< track.samples.count
         self.track = track
         self.configuration = configuration
         self.scale = scale
         self.inks = inks
         radius = configuration.shipRadius
-        surface = Race3DSurface(track: track, configuration: configuration)
         masks = TrackScene.kickers(on: track)
         layRoad(sprint: configuration.sprintStraights && configuration.sprintSpeed > configuration.baseSpeed)
+        if let ground { floor = ground }
         layRails()
         layForks()
         layMist()
@@ -390,6 +407,9 @@ final class Race3DCourse: @unchecked Sendable {
 
     private func span(of i: Int) -> Int { spans.firstIndex { $0.range.contains(i) } ?? 0 }
 
+    /// Every span, road 2's after the lap's own.
+    var allSpans: [Span] { spans + (second?.spans ?? []) }
+
     // MARK: Road
 
     private func layRoad(sprint: Bool) {
@@ -401,7 +421,7 @@ final class Race3DCourse: @unchecked Sendable {
         let green = SIMD3<Float>(0.05, 1, 0.42)
         for i in 0 ..< count {
             let sample = track.samples[i]
-            let tier = track.tier(i)
+            let tier = surface.level[i]
             let deck = min(1, max(0, track.deck.indices.contains(i) ? track.deck[i] : 0))
             let tarmac = tier > 0 || deck > 0
                 ? simd_mix(inks.road, inks.decks[min(max(1, tier), inks.decks.count) - 1], SIMD3(repeating: Float((0.05 + 0.03 * Double(tier)) * deck)))
@@ -448,9 +468,9 @@ final class Race3DCourse: @unchecked Sendable {
                 colours.append(SIMD4((c * 1.6 + 0.006) * seam, 1))
             }
         }
-        floor = Float((heights.min() ?? 0) * scale)
+        floor = Float(min(heights.min() ?? 0, surface.second.first?.base.min() ?? .infinity) * scale)
         var low = track.samples[0].point, high = low
-        for sample in track.samples { low = simd_min(low, sample.point); high = simd_max(high, sample.point) }
+        for sample in track.samples + track.forks.flatMap(\.samples) { low = simd_min(low, sample.point); high = simd_max(high, sample.point) }
         extent = SIMD3(high - low, (heights.max() ?? 0) - (heights.min() ?? 0))
         // Normals over the whole lap, so no seam shows between two spans.
         func at(_ i: Int, _ j: Int) -> SIMD3<Float> { positions[wrap(i) * (columns + 1) + j] }
@@ -467,8 +487,8 @@ final class Race3DCourse: @unchecked Sendable {
                 colours[k] *= SIMD4(SIMD3(repeating: relief(normals[k], i)), 1)
             }
         }
-        var start = 0
-        for i in 1 ... count where i == count || i - start == Self.spanSize || track.tier(i) != track.tier(i - 1) {
+        var start = stretch.lowerBound
+        for i in start + 1 ... stretch.upperBound where i == stretch.upperBound || i - start == Self.spanSize || surface.level[i] != surface.level[i - 1] {
             let range = start ..< i
             start = i
             var mesh = Race3DMesh()
@@ -483,13 +503,21 @@ final class Race3DCourse: @unchecked Sendable {
                 let a = k * UInt32(columns + 1), b = a + UInt32(columns + 1)
                 let i = wrap(range.lowerBound + Int(k)), n = wrap(i + 1)
                 let cuts = track.insideLanes.indices.filter { surface.slot($0, i).half > 0 || surface.slot($0, n).half > 0 }
+                // Road 2 begins where road 1 ends: in a Y's throat they are one floor.
+                let throat = stretch.count < count && (surface.beside[i] != nil || surface.beside[n] != nil)
                 for j in 0 ..< UInt32(columns) {
-                    if cuts.isEmpty { mesh.indices += [a + j, b + j, b + j + 1, a + j, b + j + 1, a + j + 1]; continue }
+                    if cuts.isEmpty, !throat { mesh.indices += [a + j, b + j, b + j + 1, a + j, b + j + 1, a + j + 1]; continue }
                     // The road is cut away over a slot, along its own edges.
                     func corner(_ v: UInt32, _ m: Int, _ t: Double, _ j: UInt32) -> Corner {
                         Corner(position: mesh.positions[Int(v)], colour: mesh.colours[Int(v)], normal: lit[Int(v)], along: t, offset: across(m, Int(j)))
                     }
                     var pieces = [[corner(a + j, i, 0, j), corner(b + j, n, 1, j), corner(b + j + 1, n, 1, j + 1), corner(a + j + 1, i, 0, j + 1)]]
+                    if throat {
+                        let lap = radius * 0.05
+                        pieces = pieces.map { piece in
+                            Self.clip(piece) { surface.outside(i, $0.offset) * (1 - $0.along) + surface.outside(n, $0.offset) * $0.along + lap }
+                        }.filter { $0.count > 2 }
+                    }
                     for lane in cuts {
                         let at = cutLine(lane, i, n)
                         pieces = pieces.flatMap { piece in
@@ -506,7 +534,7 @@ final class Race3DCourse: @unchecked Sendable {
                 }
             }
             let holder = SCNNode()
-            let tier = track.tier(range.lowerBound)
+            let tier = surface.level[range.lowerBound]
             let road = SCNNode(geometry: mesh.geometry(.lit, normals: lit))
             road.geometry?.firstMaterial.map { skin($0, lit: true) }
             road.renderingOrder = Self.order(tier: tier, paint: false)
@@ -601,7 +629,7 @@ final class Race3DCourse: @unchecked Sendable {
         ]
         for side in RailSide.allCases {
             var strength = (0 ..< count).map { i -> Double in
-                if surface.lip(side, i) != nil { return 0 }
+                if surface.lip(side, i) != nil || surface.meets(side, i) { return 0 }
                 return configuration.openEdges && TrackEngine.edgeIsOpen(side, at: i, track: track) ? m.open : m.railed
             }
             for _ in 0 ..< 3 {
@@ -739,6 +767,8 @@ final class Race3DCourse: @unchecked Sendable {
                 for k in spans[index].range {
                     let b = section(wrap(k + 1))
                     let c = ink(k)
+                    // In a Y's throat this edge is on the other road.
+                    if surface.meets(side, k) { a = b; continue }
                     // Where there is a berm there is no edge rail: its lip
                     // rail is the edge (`layDecks`).
                     if surface.lip(side, k) != nil, !masks.jumps[s][k], !masks.teeth[s][k] {
@@ -794,7 +824,7 @@ final class Race3DCourse: @unchecked Sendable {
 
     /// True where this edge of the main road lies inside a side road.
     private func forkMouth(_ side: RailSide, _ i: Int) -> Bool {
-        guard let fork = track.forks.first else { return false }
+        guard let fork = track.forks.first, fork.road == nil else { return false }
         var span = fork.joinArc - fork.splitArc
         if span < 0 { span += track.totalLength }
         var into = track.samples[i].arcLength - fork.splitArc
@@ -813,7 +843,7 @@ final class Race3DCourse: @unchecked Sendable {
     private func layForks() {
         let slab = Float(radius * 1.1 * scale), thick = 0.24 * radius, strips = 8
         let slate = SIMD3<Float>(0.03, 0.032, 0.048)
-        for fork in track.forks where fork.samples.count >= 2 {
+        for fork in track.forks where fork.samples.count >= 2 && fork.road == nil {
             var span = fork.joinArc - fork.splitArc
             if span < 0 { span += track.totalLength }
             func main(_ k: Int) -> Int {
@@ -874,6 +904,7 @@ final class Race3DCourse: @unchecked Sendable {
             var a = top(spans[index].range.lowerBound)
             for k in spans[index].range {
                 let b = top(wrap(k + 1))
+                if surface.meets(side, k) { a = b; continue }
                 stack(&mesh, a, b, facing: track.samples[k].normal * side.sign)
                 a = b
             }
@@ -887,7 +918,7 @@ final class Race3DCourse: @unchecked Sendable {
             let range = spans[index].range
             var mesh = Race3DMesh()
             for (i, beyond, way) in [(range.lowerBound, range.lowerBound - 1, -1.0), (wrap(range.upperBound), range.upperBound, 1.0)]
-            where track.tier(wrap(beyond)) > 0 {
+            where surface.level[wrap(beyond)] > 0 {
                 let low = -surface.right[i] - thick, high = surface.left[i] + thick
                 func top(_ j: Int) -> SIMD3<Float> { wallTop(i, low + (high - low) * Double(j) / 8, out: 0, slab: slab) }
                 for j in 0 ..< 8 { stack(&mesh, top(j), top(j + 1), facing: track.samples[i].tangent * way) }
@@ -937,7 +968,7 @@ final class Race3DCourse: @unchecked Sendable {
                 // The centre dashes.
                 if (i / 6).isMultiple(of: 2) {
                     let half = radius * 0.09
-                    if !surface.isCut(i, 0), !surface.isCut(n, 0) { strip(-half, half, next: -half, half, dash) }
+                    if !surface.isCut(i, 0), !surface.isCut(n, 0), surface.outside(i, 0) > 0 || stretch.count == track.samples.count { strip(-half, half, next: -half, half, dash) }
                 }
                 for side in RailSide.allCases {
                     func edge(_ m: Int, _ inset: Double) -> Double {
@@ -959,6 +990,7 @@ final class Race3DCourse: @unchecked Sendable {
             hang(mesh, .paint, on: index)
         }
         // The chequered line.
+        guard stretch.count == track.samples.count else { return }
         var line = Race3DMesh()
         let square = 0.024
         let left = surface.left[0], right = surface.right[0]
@@ -1133,7 +1165,7 @@ final class Race3DCourse: @unchecked Sendable {
 
     /// A solid block: its real footprint stood up, with a bevelled top.
     private func layIslands() {
-        for block in track.blocks where !block.spine.isEmpty {
+        for block in track.blocks where !block.spine.isEmpty && stretch.contains(block.sampleIndex) {
             var mesh = Race3DMesh()
             let spine = block.spine
             func tangent(_ k: Int) -> SIMD2<Double> {
@@ -1194,7 +1226,7 @@ final class Race3DCourse: @unchecked Sendable {
     private func layWarps() {
         let violet = SIMD3<Float>(0.2, 0.05, 0.85), rim = SIMD3<Float>(0.17, 0.9, 1)
         let rings = 14, turns = 56
-        for pad in track.pads.indices where track.isWarp(pad) {
+        for pad in track.pads.indices where track.isWarp(pad) && stretch.contains(track.pads[pad].centre) {
             let field = track.pads[pad]
             let run = track.samples.indices.filter { field.weights[$0] > 0.5 }
             guard run.count > 1 else { continue }
@@ -1277,9 +1309,22 @@ final class Race3DCourse: @unchecked Sendable {
     /// camera looks up the screen by `tilt`, so its line of sight leaves the
     /// ship down the screen, climbing as it goes: a deck hides the ship where
     /// that line passes its height, a road on walls anywhere it is higher.
-    func covering(_ position: SIMD2<Double>, at sample: Int, tilt: Double) -> Set<Int> {
+    /// Counted in `allSpans`; `onSecond` when the ship is on road 2, and
+    /// `sample` is then road 2's.
+    func covering(_ position: SIMD2<Double>, at sample: Int, onSecond: Bool, tilt: Double) -> Set<Int> {
+        guard let second, let fork = track.forks.first else {
+            return covering(position, at: sample, height: surface.base[sample], tier: surface.level[sample], tilt: tilt)
+        }
+        let on = onSecond ? second.surface : surface
+        let height = on.base[sample], tier = on.level[sample]
+        let mine = covering(position, at: onSecond ? fork.mainIndex[sample] : sample, height: height, tier: tier, tilt: tilt)
+        let other = second.covering(position, at: onSecond ? sample : fork.roadIndex[sample], height: height, tier: tier, tilt: tilt)
+        return mine.union(other.map { $0 + spans.count })
+    }
+
+    private func covering(_ position: SIMD2<Double>, at sample: Int, height: Double, tier: Int, tilt: Double) -> Set<Int> {
         var hit: Set<Int> = []
-        let height = surface.base[sample], tier = track.tier(sample), slope = tan(tilt)
+        let slope = tan(tilt)
         for index in spans.indices {
             let walled = spans[index].tier == 0
             for i in stride(from: spans[index].range.lowerBound, to: spans[index].range.upperBound, by: 4) {

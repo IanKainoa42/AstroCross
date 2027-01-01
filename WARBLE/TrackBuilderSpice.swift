@@ -7,7 +7,7 @@ import WARBLECore
 extension TrackBuilderView {
     // MARK: - Undo
 
-    /// Every change to the blueprint is a step, a slider or a drag's burst
+    /// Every change to the course is a step, a slider or a drag's burst
     /// of changes one step. Saving hands the track a new id; that alone is
     /// not an edit.
     func recordEdit(from old: TrackBlueprint, to new: TrackBlueprint) {
@@ -23,13 +23,13 @@ extension TrackBuilderView {
     }
 
     func undo() {
-        guard let previous = history.undo(from: blueprint) else { return }
+        guard let previous = history.undo(from: course) else { return }
         restore(previous)
         showToast("Undone")
     }
 
     func redo() {
-        guard let next = history.redo(from: blueprint) else { return }
+        guard let next = history.redo(from: course) else { return }
         restore(next)
         showToast("Redone")
     }
@@ -38,14 +38,15 @@ extension TrackBuilderView {
     /// an undo still lands on the same saved track.
     private func restore(_ snapshot: TrackBlueprint) {
         var restored = snapshot
-        restored.id = blueprint.id
-        restored.origin = blueprint.origin
+        restored.id = course.id
+        restored.origin = course.origin
         restoring = restored
-        blueprint = restored
+        course = restored
+        if course.forkRange == nil { onRoadTwo = false }
         // Selections are indices into what was there before.
         focusedRhythm = nil
-        if !blueprint.pieces.contains(where: { $0.id == selectedPieceID }) {
-            selectedPieceID = blueprint.pieces.first?.id
+        if !course.pieces.contains(where: { $0.id == selectedPieceID }) {
+            selectedPieceID = course.pieces.first?.id
         }
         FeedbackCenter.shared.tap()
     }
@@ -127,7 +128,7 @@ extension TrackBuilderView {
     }
 
     func mirrorTrack() {
-        blueprint = blueprint.mirrored()
+        course = course.mirrored()
         focusedRhythm = nil
         FeedbackCenter.shared.tap()
         showToast("Mirrored · every left is a right now")
@@ -137,9 +138,9 @@ extension TrackBuilderView {
     /// broken loop.
     func remixTrack(intensity: Double) {
         for _ in 0 ..< 24 {
-            let remix = blueprint.remixed(seed: UInt64.random(in: 1 ... .max), intensity: intensity)
+            let remix = course.remixed(seed: UInt64.random(in: 1 ... .max), intensity: intensity)
             guard TrackGeometry.validate(blueprint: remix) == nil else { continue }
-            blueprint = remix
+            course = remix
             FeedbackCenter.shared.tap()
             showToast(intensity > 0.5 ? "Wild remix · Undo if it's too much" : "Remixed · Undo to go back")
             return

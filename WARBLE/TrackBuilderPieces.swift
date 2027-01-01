@@ -73,89 +73,19 @@ extension TrackBuilderView {
         let isSelected = piece.id == selectedPieceID
 
         return VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
-
-                Text("#\(index + 1)")
-                    .font(.figure(12))
-                    .foregroundStyle(.white.opacity(0.4))
-                    .frame(width: 28, alignment: .leading)
-
-                Image(systemName: iconName(for: piece.shape))
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(pieceColor(for: piece))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title(for: piece.shape))
-                        .font(.display(13))
-                    HStack(spacing: 6) {
-                        Text(subtitle(for: piece))
-                            .font(.text(11))
-                            .foregroundStyle(.white.opacity(0.5))
-
-                        ForEach(bermSides(onPiece: index), id: \.self) { side in
-                            Text("BERM \(side == .left ? "L" : "R")")
-                                .font(.figure(9, weight: 700))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.purple.opacity(0.35)))
-                                .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 1.0))
-                        }
-
-                        if let sx = blueprint.supercrossRhythms.first(where: { $0.at.piece == index }) {
-                            Text(sx.title.uppercased())
-                                .font(.figure(9, weight: 700))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(RailShapeEditor.supercrossAmber.opacity(0.28)))
-                                .foregroundStyle(RailShapeEditor.supercrossAmber)
-                        }
-
-                        if let warble = piece.warble {
-                            switch warble {
-                            case let .teeth(side, _, _):
-                                Text("BUNKER \(side == .left ? "L" : "R")\((piece.toothStyle ?? .zigzag) == .zigzag ? "" : " · \((piece.toothStyle ?? .zigzag).title.uppercased())")")
-                                    .font(.figure(9, weight: 700))
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 2)
-                                    .background(Capsule().fill(Color.orange.opacity(0.35)))
-                                    .foregroundStyle(.orange)
-                            default:
-                                EmptyView()
-                            }
-                        }
-
-                        if let rhythm = blueprint.rhythm(onPiece: index) {
-                            Text(rhythm.count == 2 ? "DOUBLE" : rhythm.count == 3 ? "TRIPLE" : "RHYTHM ×\(rhythm.count)")
-                                .font(.figure(9, weight: 700))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(RailShapeEditor.mint.opacity(0.25)))
-                                .foregroundStyle(RailShapeEditor.mint)
-                        }
-
-                        if piece.raised {
-                            Text("BRIDGE")
-                                .font(.figure(9, weight: 700))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.blue.opacity(0.3)))
-                                .foregroundStyle(.cyan)
-                        }
-                    }
+            // On a phone the list is too narrow for the name beside the buttons.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    pieceName(index: index, piece: piece).fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    pieceButtons(index: index, piece: piece)
                 }
-
-                Spacer()
-
-                // Move, duplicate and delete: big enough to hit, found by id
-                // when they fire.
-                HStack(spacing: 2) {
-                    rowButton("chevron.up", "Move piece up", enabled: index > 0) { movePiece(piece.id, by: -1) }
-                    rowButton("chevron.down", "Move piece down", enabled: index < blueprint.pieces.count - 1) { movePiece(piece.id, by: 1) }
-                    rowButton("plus.square.on.square", "Duplicate piece", enabled: blueprint.canDuplicatePiece(at: index)) { duplicatePiece(id: piece.id) }
-                    rowButton("trash", "Delete piece", enabled: blueprint.pieces.count > 1, tint: .red) { deletePiece(id: piece.id) }
+                VStack(alignment: .leading, spacing: 6) {
+                    pieceName(index: index, piece: piece)
+                    HStack {
+                        Spacer()
+                        pieceButtons(index: index, piece: piece)
+                    }
                 }
             }
             // Hold the header and drag it onto another piece to put it there.
@@ -199,6 +129,94 @@ extension TrackBuilderView {
             withAnimation(.easeInOut(duration: 0.15)) {
                 selectedPieceID = isSelected ? nil : piece.id
             }
+        }
+    }
+
+    private func pieceName(index: Int, piece: TrackBlueprint.Piece) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white.opacity(0.35))
+
+            Text("#\(index + 1)")
+                .font(.figure(12))
+                .foregroundStyle(.white.opacity(0.4))
+                .frame(width: 28, alignment: .leading)
+
+            Image(systemName: iconName(for: piece.shape))
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(pieceColor(for: piece))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title(for: piece.shape))
+                    .font(.display(13))
+                HStack(spacing: 6) {
+                    Text(subtitle(for: piece))
+                        .font(.text(11))
+                        .foregroundStyle(.white.opacity(0.5))
+
+                    ForEach(bermSides(onPiece: index), id: \.self) { side in
+                        Text("BERM \(side == .left ? "L" : "R")")
+                            .font(.figure(9, weight: 700))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.purple.opacity(0.35)))
+                            .foregroundStyle(Color(red: 0.9, green: 0.5, blue: 1.0))
+                    }
+
+                    if let sx = blueprint.supercrossRhythms.first(where: { $0.at.piece == index }) {
+                        Text(sx.title.uppercased())
+                            .font(.figure(9, weight: 700))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(RailShapeEditor.supercrossAmber.opacity(0.28)))
+                            .foregroundStyle(RailShapeEditor.supercrossAmber)
+                    }
+
+                    if let warble = piece.warble {
+                        switch warble {
+                        case let .teeth(side, _, _):
+                            Text("BUNKER \(side == .left ? "L" : "R")\((piece.toothStyle ?? .zigzag) == .zigzag ? "" : " · \((piece.toothStyle ?? .zigzag).title.uppercased())")")
+                                .font(.figure(9, weight: 700))
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Color.orange.opacity(0.35)))
+                                .foregroundStyle(.orange)
+                        default:
+                            EmptyView()
+                        }
+                    }
+
+                    if let rhythm = blueprint.rhythm(onPiece: index) {
+                        Text(rhythm.count == 2 ? "DOUBLE" : rhythm.count == 3 ? "TRIPLE" : "RHYTHM ×\(rhythm.count)")
+                            .font(.figure(9, weight: 700))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(RailShapeEditor.mint.opacity(0.25)))
+                            .foregroundStyle(RailShapeEditor.mint)
+                    }
+
+                    if piece.raised {
+                        Text("BRIDGE")
+                            .font(.figure(9, weight: 700))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.blue.opacity(0.3)))
+                            .foregroundStyle(.cyan)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pieceButtons(index: Int, piece: TrackBlueprint.Piece) -> some View {
+        // Move, duplicate and delete: big enough to hit, found by id
+        // when they fire.
+        HStack(spacing: 2) {
+            rowButton("chevron.up", "Move piece up", enabled: index > 0) { movePiece(piece.id, by: -1) }
+            rowButton("chevron.down", "Move piece down", enabled: index < blueprint.pieces.count - 1) { movePiece(piece.id, by: 1) }
+            rowButton("plus.square.on.square", "Duplicate piece", enabled: blueprint.canDuplicatePiece(at: index)) { duplicatePiece(id: piece.id) }
+            rowButton("trash", "Delete piece", enabled: blueprint.pieces.count > 1, tint: .red) { deletePiece(id: piece.id) }
         }
     }
 
@@ -298,6 +316,27 @@ extension TrackBuilderView {
                 Text("A hairpin whose way in is banked: the bank swings your nose up it and shoves the hull toward the exit. Width sets both lanes.")
                     .font(.text(11))
                     .foregroundStyle(.secondary)
+            case let .split(left), let .merge(left):
+                HStack {
+                    Text("Road 2:")
+                        .font(.text(12))
+                        .frame(width: 70, alignment: .leading)
+                    Picker("Road 2", selection: Binding(
+                        get: { left },
+                        set: { side in
+                            update(piece.id) { piece in
+                                if case .split = piece.shape { piece.shape = .split(left: side) } else { piece.shape = .merge(left: side) }
+                            }
+                        }
+                    )) {
+                        Text("On the left").tag(true)
+                        Text("On the right").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Text("The pieces between the two Ys are Road 1. Switch to Road 2 above the map and build it with the same pieces and tools. It finds its own way back to the Y that joins, and bridges what it crosses.")
+                    .font(.text(11))
+                    .foregroundStyle(.secondary)
             }
 
             // Width Slider
@@ -314,6 +353,7 @@ extension TrackBuilderView {
                     .frame(width: 40)
             }
 
+            if !piece.shape.isY {
             // Warble Selector (berms are painted on the map)
             HStack(spacing: 8) {
                 Text("Rail:")
@@ -352,8 +392,89 @@ extension TrackBuilderView {
                 set: { raised in update(piece.id) { $0.raised = raised } }
             ))
             .font(.text(12))
+            }
         }
         .padding(.top, 4)
+    }
+
+    // MARK: - Fork Y
+
+    /// Road 1, or road 2 from the Y that splits to the Y that joins.
+    var listedPieces: [(offset: Int, element: TrackBlueprint.Piece)] {
+        let lap = blueprint, all = Array(lap.pieces.enumerated())
+        guard lap.isSecondRoad, let range = lap.forkRange else { return all.map { (offset: $0.offset, element: $0.element) } }
+        return all[range].map { (offset: $0.offset, element: $0.element) }
+    }
+
+    /// Which of the Y's two roads is being built.
+    var roadSwitch: some View {
+        HStack(spacing: 2) {
+            ForEach([false, true], id: \.self) { second in
+                Button {
+                    buildRoad(second: second)
+                } label: {
+                    Text(second ? "Road 2" : "Road 1")
+                        .font(.display(11))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 32)
+                        .background(Capsule().fill(onRoadTwo == second ? RailShapeEditor.forkOrange : .clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(onRoadTwo == second ? .black : .white.opacity(0.75))
+                .accessibilityAddTraits(onRoadTwo == second ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.black.opacity(0.6)))
+    }
+
+    func buildRoad(second: Bool) {
+        guard onRoadTwo != second else { return }
+        onRoadTwo = second
+        focusedRhythm = nil
+        // New pieces go on the end of the road picked.
+        if let range = blueprint.forkRange { selectedPieceID = blueprint.pieces[range.upperBound - 1].id }
+        FeedbackCenter.shared.tap()
+    }
+
+    /// The Y goes in at the selected piece, or at the nearest one with room
+    /// for it that leaves the rest of the lap where it is.
+    func addFork(left: Bool) {
+        let hadOld = !course.forks.isEmpty
+        var next = course
+        guard let placed = next.placeFork(at: selectedIndex ?? course.pieces.count - 1, left: left) else {
+            showToast("No room for a Fork Y on this loop · make a flex straight longer")
+            return
+        }
+        course = next
+        onRoadTwo = false
+        buildRoad(second: true)
+        editorCollapsed = false
+        showToast(placed.moved ? "Too tight there · Fork went on the straight at #\(placed.road + 1)"
+            : hadOld ? "Fork replaced the old second road · now building Road 2"
+            : "Fork added · now building Road 2")
+    }
+
+    /// A second road from before the Fork Y: it still races, but is no longer built.
+    var oldForkRow: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.branch")
+                .foregroundStyle(RailShapeEditor.forkOrange)
+            Text("Old second road. Adding a Fork Y replaces it.")
+                .font(.text(12))
+            Spacer()
+            Button("Remove", role: .destructive) {
+                course = course.withoutFork()
+                showToast("Second road removed · Undo brings it back")
+            }
+            .buttonStyle(.bordered)
+            .tint(.red)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(RailShapeEditor.forkOrange.opacity(0.12)))
     }
 
     func legendItem(_ colour: Color, _ label: String, _ count: Int) -> some View {

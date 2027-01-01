@@ -29,6 +29,15 @@ extension TrackEngine {
         tick: UInt64,
         targetOffset: Double? = nil
     ) -> PlayerInput {
+        if let aboard = aboard(car, track: track) {
+            let others = traffic.map { other in
+                var other = other
+                other.sampleIndex = aboard.fork.roadIndex.indices.contains(other.sampleIndex) ? aboard.fork.roadIndex[other.sampleIndex] : 0
+                return other
+            }
+            return paceCommand(track: aboard.road, car: aboard.car, configuration: configuration, pace: pace, laneBias: laneBias,
+                               traffic: others, tick: tick, targetOffset: targetOffset)
+        }
         let placement = track.placement(of: car.position, near: car.sampleIndex, forkBranch: car.forkBranch)
         let count = track.samples.count
         let power = configuration.power(of: car)

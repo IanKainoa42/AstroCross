@@ -60,6 +60,7 @@ extension TrackEngine {
             let moved = car.position + car.velocity * ahead
             sample = track.placement(of: moved, near: car.sampleIndex, forkBranch: car.forkBranch).sampleIndex
         }
+        if car.forkBranch > 0, let fork = track.forks.first, let road = fork.road, fork.roadIndex.indices.contains(sample) { return road.sprintZone[fork.roadIndex[sample]] }
         return track.sprintZone.indices.contains(sample) ? track.sprintZone[sample] : 0
     }
 

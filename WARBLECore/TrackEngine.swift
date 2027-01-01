@@ -240,7 +240,8 @@ public struct TrackEngine: Sendable {
                 controls.append(input)
             } else if index >= humanSeats, !state.cars[index].wrecked, state.cars[index].finishSeconds == nil {
                 let trigger = triggers.indices.contains(index) ? triggers[index] : Trigger()
-                let context = BotContext(track: track, configuration: configuration, state: snapshot,
+                let second = Self.bySecondRoad(snapshot, car: index, track: track)
+                let context = BotContext(track: second?.road ?? track, configuration: configuration, state: second?.state ?? snapshot,
                     carIndex: index, weaponCooldownTicks: trigger.cooldown, weaponsCold: weaponsCold)
                 let decision = botDrivers[index].decide(context)
                 controls.append(decision.input)

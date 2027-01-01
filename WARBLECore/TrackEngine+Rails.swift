@@ -81,6 +81,7 @@ extension TrackEngine {
     /// Whether a point is out past the road's edge: where a ship that fell
     /// was called out, and nowhere a wreck against a rail can be.
     public static func pastEdge(_ position: SIMD2<Double>, track: TrackGeometry, forkBranch: Int = 0) -> Bool {
+        if forkBranch > 0, let road = track.forks.first?.road { return pastEdge(position, track: road) }
         let placement = track.placement(of: position, near: nil, forkBranch: forkBranch)
         let i = placement.sampleIndex
         return abs(placement.offset) > (placement.offset > 0 ? track.leftWidth[i] : track.rightWidth[i])
@@ -217,6 +218,37 @@ extension TrackEngine {
         elapsed: Double,
         teeth: Bool = true,
         edges: Bool = true
+    ) -> SettledShip {
+        // On road 2 of a Y it settles on that road's own lap.
+        if let fork = track.forks.first, let road = fork.road {
+            var chosen = ship
+            takeRoad(&chosen, fork: fork, road: road, track: track)
+            if let aboard = aboard(chosen, track: track) {
+                var settled = settleOn(aboard.car, index: index, track: road, configuration: configuration, deformation: RailDeformation(sampleCount: 0),
+                                       phase: phase, lapsToWin: lapsToWin, elapsed: elapsed, teeth: teeth, edges: edges)
+                settled.car = ashore(settled.car, before: chosen, track: track, road: road, fork: fork)
+                settled.bend = nil
+                settled.wear = nil
+                return settled
+            }
+            return settleOn(chosen, index: index, track: track, configuration: configuration, deformation: deformation,
+                            phase: phase, lapsToWin: lapsToWin, elapsed: elapsed, teeth: teeth, edges: edges)
+        }
+        return settleOn(ship, index: index, track: track, configuration: configuration, deformation: deformation,
+                        phase: phase, lapsToWin: lapsToWin, elapsed: elapsed, teeth: teeth, edges: edges)
+    }
+
+    private static func settleOn(
+        _ ship: CarState,
+        index: Int,
+        track: TrackGeometry,
+        configuration: TrackConfiguration,
+        deformation: RailDeformation,
+        phase: RacePhase,
+        lapsToWin: Int,
+        elapsed: Double,
+        teeth: Bool,
+        edges: Bool
     ) -> SettledShip {
         var car = ship
         var events: [TrackEvent] = []
@@ -1611,7 +1643,7 @@ extension TrackEngine {
     }
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {
-        guard let fork = track.forks.first else { return }
+        guard let fork = track.forks.first, fork.road == nil else { return }
         // On the side road where it is a road of its own, it stays on it:
         // the main road may pass under or beside it there.
         if car.forkBranch > 0 {

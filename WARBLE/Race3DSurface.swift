@@ -12,7 +12,13 @@ struct Race3DSurface: Sendable {
     let track: TrackGeometry
     /// One ship radius, the yardstick for every height here.
     let unit: Double
-    private(set) var base: [Double]
+    var base: [Double]
+    /// The bridge level each sample is drawn at.
+    var level: [Int] = []
+    /// Road 2 of a fork's Y, if there is one, and the other road through the
+    /// Y's throats (`joinFork`).
+    var second: [Race3DSurface] = []
+    var beside: [Beside?] = []
     private(set) var left: [Double]
     private(set) var right: [Double]
     private var bowlLeft: [(foot: Double, depth: Double, strength: Double, deck: Double)?]
@@ -173,6 +179,16 @@ struct Race3DSurface: Sendable {
             return Self.taper(on, reach: reach * 4)
         }
         if track.topTier > 0 { clearBridges() }
+        level = (0 ..< count).map { track.tier($0) }
+        joinFork(configuration: configuration)
+    }
+
+    /// No rim stands across a Y's throat: each road keeps only its outer one.
+    mutating func clearRims() {
+        for i in rimLeft.indices where beside[i] != nil {
+            if innerSide(i) == .left { rimLeft[i] *= 1 - Self.smoothstep(0, unit * 0.6, -outside(i, left[i])) }
+            else { rimRight[i] *= 1 - Self.smoothstep(0, unit * 0.6, -outside(i, -right[i])) }
+        }
     }
 
     /// Slopes add up to real height, and nothing in the simulation keeps a
@@ -409,7 +425,7 @@ struct Race3DSurface: Sendable {
 
     /// 0 at the ends of every run of `on`, easing up to 1 within `reach`
     /// samples (half the run, if it is shorter), round the lap's seam.
-    private static func taper(_ on: [Bool], reach: Int) -> [Double] {
+    static func taper(_ on: [Bool], reach: Int) -> [Double] {
         let count = on.count
         guard let gap = on.firstIndex(of: false) else { return Array(repeating: 1, count: count) }
         var out = Array(repeating: 0.0, count: count)

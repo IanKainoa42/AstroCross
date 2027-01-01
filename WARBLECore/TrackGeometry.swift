@@ -35,6 +35,19 @@ public struct ResolvedFork: Equatable, Sendable {
     /// there keeps its place on the lap; between them it runs evenly.
     public var into: [Double] = []
 
+    /// Road 2 of a Y as a whole lap of its own (`TrackBlueprint+Y.swift`);
+    /// empty for an older fork, which wears the main road's features.
+    public var roads: [TrackGeometry] = []
+    public var road: TrackGeometry? { roads.first }
+    /// Each main-road sample's own on road 2's lap, and the other way round.
+    public var roadIndex: [Int] = []
+    public var mainIndex: [Int] = []
+    /// Where on road 2's lap `samples` begins.
+    public var first = 0
+    /// Samples that lie on another road with no way to bridge it, and why.
+    public var blocked: [Bool] = []
+    public var problem: String?
+
     /// The main-stretch distance for the side road's own arc.
     public func into(at arc: Double, span: Double) -> Double {
         guard into.count == samples.count, samples.count > 1, totalLength > 1e-9 else { return arc / max(totalLength, 1e-9) * span }
@@ -98,6 +111,8 @@ public struct TrackGeometry: Equatable, Sendable {
     public let bankTurn: [Double]
     /// Where each blueprint piece starts and ends, in arc length.
     public let pieceSpans: [ClosedRange<Double>]
+    /// The sample each piece begins at.
+    let pieceSamples: [Int]
     /// How far up a bridge each sample is: 0 on the ground, 1 on the deck
     /// (or any deck above it -- `deck` says which).
     public let height: [Double]
@@ -358,6 +373,9 @@ public struct TrackGeometry: Equatable, Sendable {
         guard pieces.count >= 3 else {
             return "Track needs at least 3 pieces"
         }
+        if let problem = blueprint.forkProblem { return problem }
+        // The lap by road 2 was closed by road 1's.
+        if blueprint.loop != nil { return nil }
         let probe = Self.lay(pieces, flex: [0, 0])
         guard probe.flexDirections.count == 2 else {
             return "Needs exactly 2 flex straights to close (currently \(probe.flexDirections.count))"
@@ -409,6 +427,8 @@ public struct TrackGeometry: Equatable, Sendable {
                 length += radius * abs(degrees) * .pi / 180
             case .bankTurn, .hairpin:
                 length += .pi * (piece.halfWidth + hairpinGap)
+            case .split, .merge:
+                length += yBend(halfWidth: piece.halfWidth).length
             }
         }
         return (1...250).contains(length)
@@ -457,22 +477,28 @@ public struct TrackGeometry: Equatable, Sendable {
     }
 
     public init(blueprint: TrackBlueprint) {
+        let blueprint = blueprint.bareAtFork()
         let pieces = blueprint.pieces
-        let probe = Self.lay(pieces, flex: [0, 0])
-        precondition(probe.flexDirections.count == 2, "\(blueprint.id): needs exactly two flex straights")
-        // Whole turns only, so the start line carries no kink. One lap left is
-        // a plain circuit; a figure eight turns none, a loop-back turns two.
-        let turns = (probe.heading / (2 * .pi)).rounded()
-        precondition(abs(probe.heading - turns * 2 * .pi) < 1e-6, "\(blueprint.id): pieces must turn whole laps")
-        let first = probe.flexDirections[0]
-        let second = probe.flexDirections[1]
-        let determinant = first.x * second.y - first.y * second.x
-        precondition(abs(determinant) > 0.2, "\(blueprint.id): flex straights must not be parallel")
-        let gap = -probe.end
-        let a = (gap.x * second.y - gap.y * second.x) / determinant
-        let b = (first.x * gap.y - first.y * gap.x) / determinant
-        precondition(a > 0.05 && b > 0.05, "\(blueprint.id): loop cannot close (flex \(a), \(b))")
-        let laid = Self.lay(pieces, flex: [a, b])
+        let laid: Laid
+        if let loop = blueprint.loop {
+            laid = Self.lay(pieces, flex: loop.flex, loop: loop)
+        } else {
+            let probe = Self.lay(pieces, flex: [0, 0])
+            precondition(probe.flexDirections.count == 2, "\(blueprint.id): needs exactly two flex straights")
+            // Whole turns only, so the start line carries no kink. One lap left is
+            // a plain circuit; a figure eight turns none, a loop-back turns two.
+            let turns = (probe.heading / (2 * .pi)).rounded()
+            precondition(abs(probe.heading - turns * 2 * .pi) < 1e-6, "\(blueprint.id): pieces must turn whole laps")
+            let first = probe.flexDirections[0]
+            let second = probe.flexDirections[1]
+            let determinant = first.x * second.y - first.y * second.x
+            precondition(abs(determinant) > 0.2, "\(blueprint.id): flex straights must not be parallel")
+            let gap = -probe.end
+            let a = (gap.x * second.y - gap.y * second.x) / determinant
+            let b = (first.x * gap.y - first.y * gap.x) / determinant
+            precondition(a > 0.05 && b > 0.05, "\(blueprint.id): loop cannot close (flex \(a), \(b))")
+            laid = Self.lay(pieces, flex: [a, b])
+        }
 
         // Catmull-Rom through the control points, wrapped, so the start line
         // carries no kink.
@@ -787,7 +813,9 @@ public struct TrackGeometry: Equatable, Sendable {
         // Where three stretches cross, or two bridges, stack them apart.
         // Walls pushed out by handles don't count: `clearRails` pulls those back
         // off any road on the same level.
-        let stacked = Self.stackTiers(
+        // Where road 2 meets another road it bridges over it (`ResolvedFork`),
+        // so its lap keeps the levels it was given.
+        let stacked = blueprint.loop != nil ? (deck: height, crossings: []) : Self.stackTiers(
             height: height, samples: samples,
             left: (0 ..< count).map { min(left[$0], naturalLeft[$0]) },
             right: (0 ..< count).map { min(right[$0], naturalRight[$0]) },
@@ -1042,8 +1070,15 @@ public struct TrackGeometry: Equatable, Sendable {
         self.spineGrind = spineGrind
         self.spineReach = spineReach
         self.spineOffset = spineOffset
+        pieceSamples = laid.pieceStarts.map { $0 * Self.samplesPerSegment }
+        if let range = blueprint.forkRange, blueprint.loop == nil, let lap = blueprint.secondRoad, let second = lap.forkRange {
+            self.forks = [Self.secondRoad(TrackGeometry(blueprint: lap), fork: range, second: second, main: samples, pieceSamples: pieceSamples, left: left, right: right, running: running)]
+        } else if blueprint.loop != nil {
+            self.forks = []
+        } else {
         self.forks = Self.resolveForks(blueprint.forks, main: samples, segments: segments, running: running, laidArc: laidArc, laidLength: laid.length, pieceStarts: laid.bounds,
                                         roadHalfWidth: blueprint.pieces.first?.halfWidth ?? 0.5)
+        }
         pads = Self.layPads(
             blueprint.pads,
             arc: laidArc,
@@ -1584,7 +1619,7 @@ public struct TrackGeometry: Equatable, Sendable {
 
     // MARK: Building
 
-    private struct Laid {
+    struct Laid {
         var points: [SIMD2<Double>] = []
         var bounds: [(start: Double, end: Double)] = []
         var end = SIMD2<Double>(0, 0)
@@ -1594,6 +1629,8 @@ public struct TrackGeometry: Equatable, Sendable {
         /// Where each piece's points begin in `points`.
         var pieceStarts: [Int] = []
         var hairpins: [Hairpin] = []
+        /// Where each piece lets out, and which way.
+        var ends: [(point: SIMD2<Double>, heading: Double)] = []
     }
 
     /// A hairpin as laid: the tip of its dividing wall, the way in, which
@@ -1675,44 +1712,68 @@ public struct TrackGeometry: Equatable, Sendable {
         }
     }
 
-    private static func lay(_ pieces: [TrackBlueprint.Piece], flex: [Double]) -> Laid {
+    static func lay(_ pieces: [TrackBlueprint.Piece], flex: [Double], loop: SecondLoop? = nil) -> Laid {
         var laid = Laid()
         var position = SIMD2<Double>(0, 0)
         var heading = 0.0
         var distance = 0.0
+        func straight(_ length: Double) {
+            let direction = SIMD2(cos(heading), sin(heading))
+            let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+            for cut in 0 ..< cuts {
+                laid.points.append(position + direction * (length * Double(cut) / Double(cuts)))
+            }
+            position += direction * length
+            distance += length
+        }
+        func arc(_ radius: Double, _ sweep: Double) {
+            let length = abs(sweep) * radius
+            let turn: Double = sweep >= 0 ? 1 : -1
+            let centre = position + SIMD2(-sin(heading), cos(heading)) * (radius * turn)
+            let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
+            for cut in 0 ..< cuts {
+                let angle = heading + sweep * Double(cut) / Double(cuts)
+                laid.points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))
+            }
+            heading += sweep
+            position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
+            distance += length
+        }
         for piece in pieces {
             let start = distance
             laid.pieceStarts.append(laid.points.count)
             switch piece.shape {
             case .straight, .flex:
-                let direction = SIMD2(cos(heading), sin(heading))
-                var length = 0.0
                 if case let .straight(fixed) = piece.shape {
-                    length = fixed
+                    straight(fixed)
                 } else {
                     let slot = laid.flexDirections.count
-                    laid.flexDirections.append(direction)
-                    length = slot < flex.count ? flex[slot] : 0
+                    laid.flexDirections.append(SIMD2(cos(heading), sin(heading)))
+                    straight(slot < flex.count ? flex[slot] : 0)
                 }
-                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
-                for cut in 0 ..< cuts {
-                    laid.points.append(position + direction * (length * Double(cut) / Double(cuts)))
-                }
-                position += direction * length
-                distance += length
             case let .arc(radius, degrees):
-                let sweep = degrees * .pi / 180
-                let length = abs(sweep) * radius
-                let turn: Double = sweep >= 0 ? 1 : -1
-                let centre = position + SIMD2(-sin(heading), cos(heading)) * (radius * turn)
-                let cuts = max(1, Int((length / controlSpacing).rounded(.up)))
-                for cut in 0 ..< cuts {
-                    let angle = heading + sweep * Double(cut) / Double(cuts)
-                    laid.points.append(centre + SIMD2(sin(angle), -cos(angle)) * (radius * turn))
+                arc(radius, degrees * .pi / 180)
+            case let .split(left):
+                // Aside, then straight again. Road 1 goes away from road 2.
+                let bend = yBend(halfWidth: piece.halfWidth), way = (left != (loop != nil) ? -1.0 : 1.0) * bend.sweep
+                arc(bend.radius, way)
+                arc(bend.radius, -way)
+            case let .merge(left):
+                let bend = yBend(halfWidth: piece.halfWidth), way = (left != (loop != nil) ? 1.0 : -1.0) * bend.sweep
+                if let loop {
+                    // Road 2's own pieces end wherever they were built to end:
+                    // run from there to the mouth of the Y.
+                    let along = SIMD2(cos(loop.heading), sin(loop.heading))
+                    let aside = SIMD2(-along.y, along.x) * (way > 0 ? 1.0 : -1.0)
+                    let mouth = loop.end - along * bend.run - aside * bend.aside
+                    for part in run(from: position, heading: heading, to: mouth, heading: loop.heading, radius: max(0.8, piece.halfWidth * 1.7)) {
+                        if part.sweep == 0 { straight(part.length) } else { arc(part.length / abs(part.sweep), part.sweep) }
+                    }
+                    position = mouth
+                    heading = loop.heading
                 }
-                heading += sweep
-                position = centre + SIMD2(sin(heading), -cos(heading)) * (radius * turn)
-                distance += length
+                arc(bend.radius, way)
+                arc(bend.radius, -way)
             case .hairpin, .bankTurn:
                 let left = piece.shape.uTurnLeft ?? true
                 let radius = piece.halfWidth + hairpinGap
@@ -1736,6 +1797,7 @@ public struct TrackGeometry: Equatable, Sendable {
                 distance += length
             }
             laid.bounds.append((start, distance))
+            laid.ends.append((position, heading))
         }
         laid.end = position
         laid.heading = heading
