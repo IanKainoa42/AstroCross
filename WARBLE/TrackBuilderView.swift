@@ -19,9 +19,28 @@ public struct TrackBuilderView: View {
     @State var onRoadTwo = false
     /// The lap being edited, and the map's tools edit it in place.
     var blueprint: TrackBlueprint {
-        get { onRoadTwo ? course.secondRoad ?? course : course }
-        nonmutating set { course = newValue.isSecondRoad ? course.settingSecondRoad(newValue) : newValue }
+        get {
+            guard onRoadTwo else { return course }
+            if let kept = roadTwo.kept, kept.course == course { return kept.lap }
+            return course.secondRoad ?? course
+        }
+        nonmutating set {
+            guard newValue.isSecondRoad else {
+                course = newValue
+                return
+            }
+            let next = course.settingSecondRoad(newValue)
+            // Keep the lap as it was edited. Read back from `course` it comes
+            // out parted at the Ys with its marks in another order, and a
+            // berm being dragged across a Y then became a new berm at every
+            // step (Ian 2027-01-01: "it created 20 berms").
+            roadTwo.kept = (next.keptSecondRoad(newValue), next)
+            course = next
+        }
     }
+    /// Road 2's lap as last edited, and the course that edit made.
+    final class RoadTwo { var kept: (lap: TrackBlueprint, course: TrackBlueprint)? }
+    @State var roadTwo = RoadTwo()
     var lapBinding: Binding<TrackBlueprint> { Binding(get: { blueprint }, set: { blueprint = $0 }) }
     @State var selectedPieceID: UUID?
     /// The row a dragged piece is hovering over, lit so the drop is visible.
