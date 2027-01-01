@@ -817,13 +817,14 @@ final class Race3DCourse: @unchecked Sendable {
             var span = fork.joinArc - fork.splitArc
             if span < 0 { span += track.totalLength }
             func main(_ k: Int) -> Int {
-                min(track.samples.count - 1, track.sampleIndex(atArcLength: fork.splitArc + fork.samples[k].arcLength / fork.totalLength * span))
+                min(track.samples.count - 1, track.sampleIndex(atArcLength: fork.splitArc + fork.into(at: fork.samples[k].arcLength, span: span)))
             }
             func at(_ k: Int, _ offset: Double, lift: Double = 0) -> SIMD3<Float> {
                 let sample = fork.samples[k], m = main(k)
                 let p = sample.point + sample.normal * offset
                 let reach = min(surface.left[m], max(-surface.right[m], offset))
-                return SIMD3(Float(p.x * scale), Float(p.y * scale), Float((surface.road(m, reach) + lift * radius) * scale))
+                let rise = surface.forkRise(at: sample.arcLength, base: surface.road(m, 0))
+                return SIMD3(Float(p.x * scale), Float(p.y * scale), Float((surface.road(m, reach) + rise + lift * radius) * scale))
             }
             /// True where this edge of the side road lies on the main road.
             func onMain(_ k: Int, _ side: RailSide) -> Bool {

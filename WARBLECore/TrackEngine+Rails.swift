@@ -1612,6 +1612,12 @@ extension TrackEngine {
 
     static func updateForkBranch(_ car: inout CarState, track: TrackGeometry) {
         guard let fork = track.forks.first else { return }
+        // On the side road where it is a road of its own, it stays on it:
+        // the main road may pass under or beside it there.
+        if car.forkBranch > 0 {
+            let own = track.placement(of: car.position, near: car.sampleIndex, forkBranch: 1)
+            if let arc = track.forkArc(atSample: own.sampleIndex), fork.apart(at: arc) { return }
+        }
         // Read where it is along the main road itself: its own lap figure
         // stops at the join while it is still counted on the side road.
         let main = track.placement(of: car.position, near: car.sampleIndex)
@@ -1632,7 +1638,10 @@ extension TrackEngine {
         let mainRoom = track.halfWidth(main.offset >= 0 ? .left : .right, at: main) - abs(main.offset)
         let sideRoom = track.halfWidth(side.offset >= 0 ? .left : .right, at: side) - simd_distance(side.closest, car.position)
         if car.forkBranch == 0 {
-            if sideRoom > mainRoom + 0.02, sideRoom > 0 { car.forkBranch = 1 }
+            // Only by a mouth: where the side road bridges over, a ship on
+            // the main road is under it, not on it.
+            let sideArc = track.forkArc(atSample: side.sampleIndex) ?? 0
+            if sideRoom > mainRoom + 0.02, sideRoom > 0, !fork.apart(at: sideArc) { car.forkBranch = 1 }
         } else if mainRoom > sideRoom + 0.02, mainRoom > 0 {
             car.forkBranch = 0
         }
