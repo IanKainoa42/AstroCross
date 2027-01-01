@@ -1350,6 +1350,7 @@ final class TrackSession {
             let configuration = engine.configuration
             let grade = Gearbox.grade(state.player, to: next, terminalSpeed: configuration.terminalSpeed * configuration.power(of: state.player))
             playerGear = next
+            scene.shiftCue = (next, grade)
             FeedbackCenter.shared.gearShift(to: next, grade: grade)
         }
     }

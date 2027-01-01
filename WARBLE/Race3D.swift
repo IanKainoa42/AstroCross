@@ -82,26 +82,13 @@ final class Race3DStage {
     /// world units to a point across and up it, and how far a ship is seen.
     private var worldPerPoint = SIMD2<Double>.zero, sight = 0.0
 
-    /// The flame colour for a share of the redline (0...1).
-    private static func revColour(_ share: Double) -> UIColor {
-        let stops: [(Double, SIMD3<Double>)] = [
-            (0, SIMD3(0.15, 0.45, 1)), (0.35, SIMD3(0.1, 0.9, 1)), (0.55, SIMD3(0.2, 1, 0.3)),
-            (0.75, SIMD3(1, 0.9, 0.1)), (0.9, SIMD3(1, 0.5, 0.05)), (1, SIMD3(1, 0.1, 0.05)),
-        ]
-        let x = min(1, max(0, share))
-        var c = stops[stops.count - 1].1
-        for (a, b) in zip(stops, stops.dropFirst()) where x >= a.0 && x <= b.0 {
-            c = a.1 + (b.1 - a.1) * ((x - a.0) / max(1e-9, b.0 - a.0))
-            break
-        }
-        return UIColor(red: c.x, green: c.y, blue: c.z, alpha: 1)
-    }
-
     @MainActor
     private final class Ship {
         let node: SCNNode, model: SCNNode, flame: SCNNode, light: SCNNode
         let unit: Float, hull: Hull, parts: [String], tint: Int, colour: UIColor
         let tag = Race3DTag()
+        /// Only on the pilot's own ship: nobody else's gear is known here.
+        var gears: Race3DGears?
         /// Afterimages: a fixed few flat copies of the outline.
         let trail: [SCNNode]
         var trailLife = Array(repeating: 0.0, count: TrackScene.ghostsPerShip), trailNext = 0
@@ -293,6 +280,7 @@ final class Race3DStage {
                 ship.roll = ship.roll.remainder(dividingBy: 2 * .pi) * exp(-dt * 7)
             }
             ship.model.eulerAngles.y = Float(ship.roll)
+            ship.model.simdPosition = SIMD3(0, car.wrecked ? 0 : (ship.gears?.lunge ?? 0) * ship.unit, 0)
             // A rail stands proud of what it runs along, so a ship on one sits
             // on its top, higher still by what its low wing drops when it tips.
             let bar = car.grind.spine ? 0.03 + Race3DSurface.spineBar : 0.05 + Race3DSurface.lipRail.height
@@ -329,38 +317,43 @@ final class Race3DStage {
             let voidScale = car.adrift != nil ? Float(VoidFall.scale(voidSeconds: car.voidSeconds)) : 1
             ship.node.scale = SCNVector3(voidScale, voidScale, voidScale)
             ship.node.opacity = car.adrift != nil ? CGFloat(max(0, 1 - car.voidSeconds / 6)) * CGFloat(voidScale) : car.wrecked ? 0.35 : 1
-            // The jet visually doubles as the RPM tachometer: calm compact burn
-            // at low RPM, long fast-pulsing jet through the powerband, and rapid
-            // blazing orange-red limiter chatter at redline. Stalled cuts it out.
+            // With a gear picked the jet grows and pulses with the revs and
+            // stutters at the limit; the gear itself is the diamonds in it
+            // (`Race3DGears`). Stalled cuts it out.
             let bursting = car.counterTurnBoostSeconds > 0, charged = car.counterBurnHeld && !car.thrusting && !bursting
             let stalled = car.engineStalled
-            ship.flame.isHidden = stalled || !(car.thrusting || bursting || charged) || car.wrecked
+            if index == 0, let cue = view.shiftCue {
+                view.shiftCue = nil
+                if !car.wrecked {
+                    ship.gears?.shifted(cue.grade)
+                    let tail = SIMD3(transform.columns.3.x, transform.columns.3.y, transform.columns.3.z) + SIMD3<Float>(forward) * (ship.unit * -20) + SIMD3<Float>(up) * (ship.unit * 3)
+                    let drift = SIMD3<Float>(SIMD3(car.velocity * s, 0))
+                    if cue.grade == .perfect {
+                        effects.shiftRing(at: tail, along: SIMD3<Float>(forward), drift: drift, facing: cameraNode.simdOrientation.act(SIMD3(0, 0, 1)), unit: ship.unit, colour: Race3DGears.colours[min(3, max(0, cue.gear - 1))])
+                    } else if cue.grade == .late {
+                        effects.shiftSparks(at: tail, along: SIMD3<Float>(forward), across: SIMD3<Float>(across), drift: drift, unit: ship.unit)
+                    }
+                }
+            }
+            ship.flame.isHidden = stalled || !(car.thrusting || bursting || charged) || car.wrecked || ship.gears?.cut == true
+            let rpm = Gearbox.rpm(
+                speed: car.speed,
+                terminalSpeed: configuration.terminalSpeed * configuration.power(of: car),
+                gear: car.gear,
+                thrusting: car.thrusting
+            )
+            var jetLong: Float?
             if !ship.flame.isHidden {
                 let flare = bursting ? min(1, car.counterTurnBoostSeconds / 0.15) : 0
-                let rpm = Gearbox.rpm(
-                    speed: car.speed,
-                    terminalSpeed: configuration.terminalSpeed * configuration.power(of: car),
-                    gear: car.gear,
-                    thrusting: car.thrusting
-                )
                 let rpmScale = car.gear > 0 ? (0.5 + 1.5 * min(1.08, rpm)) : 1.0
                 let atRedline = car.gear > 0 && car.gear < Gearbox.high && car.thrusting && rpm >= Gearbox.redline
-                // Pinned at a gear's limit the engine smokes (Ian 2026-12-30:
-                // "Smoke might be good if you're pinned").
-                if atRedline, Double.random(in: 0 ... 1) < dt * 16 {
-                    effects.puff(at: car.position - SIMD2(cos(car.heading), sin(car.heading)) * (configuration.shipRadius * 1.3),
-                                 size: 1.0, alpha: 0.42, life: 0.8)
-                }
-                let long = charged ? 0.35 : rpmScale + 1.2 * flare
+                let long = charged ? 0.35 : rpmScale * (ship.gears?.spike ?? 1) + 1.2 * flare
                 let wide = Float((car.gear > 0 ? 0.85 + 0.35 * min(1.1, rpm) : 1.0) + 0.35 * flare)
                 let pulseFreq = car.gear > 0 ? (18.0 + 135.0 * min(1.15, rpm)) : 40.0
                 let flicker = ship.hull.look.flicker
-                // The flame's colour is the rev counter (Ian 2026-12-30: "the RPMs
-                // need to be shown by the flame color coming out of your back"):
-                // blue low, green, yellow, orange, red at the limit. With no
-                // gears it keeps the hull's own flame.
+                // With no gears it keeps the hull's own flame and hot core.
                 let baseFlame = ship.hull.look.flame
-                let hotColour = car.gear > 0 ? Self.revColour(rpm / Gearbox.redline)
+                let hotColour = car.gear > 0 ? Race3DGears.flame
                     : UIColor(red: baseFlame.x, green: baseFlame.y, blue: baseFlame.z, alpha: 1)
                 for (jetIdx, jet) in ship.flame.childNodes.enumerated() {
                     let wave: Double
@@ -376,9 +369,12 @@ final class Race3DStage {
                     jet.simdScale = SIMD3(wide, Float(long * max(0.2, wave)), wide)
                     if let outer = jet.childNodes.first {
                         outer.geometry?.firstMaterial?.diffuse.contents = hotColour
+                        if let cone = outer.geometry as? SCNCone { jetLong = Float(cone.height) * Float(long) }
                     }
+                    if jet.childNodes.count > 1 { jet.childNodes[1].isHidden = car.gear > 0 }
                 }
             }
+            ship.gears?.show(gear: car.wrecked ? 0 : car.gear, revs: rpm / Gearbox.redline, jet: jetLong, dt: dt)
             for (k, copy) in ship.trail.enumerated() where !copy.isHidden {
                 ship.trailLife[k] -= dt
                 copy.isHidden = ship.trailLife[k] <= 0
@@ -902,6 +898,11 @@ final class Race3DStage {
             shipLayer.addChildNode(body)
             let ship = Ship(node: body, model: node, flame: flame, light: light, unit: k, hull: hull, parts: fitted, tint: hostCar, colour: tint, trail: trail)
             shipLayer.addChildNode(ship.tag.node)
+            if car == 0 {
+                let gears = Race3DGears(jets: model.jets)
+                node.addChildNode(gears.node)
+                ship.gears = gears
+            }
             return ship
         }
     }

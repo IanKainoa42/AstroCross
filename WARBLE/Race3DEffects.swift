@@ -58,14 +58,14 @@ final class Race3DEffects {
     private let light = SCNNode(), smoke = SCNNode()
     private let lightInk = SCNMaterial(), smokeInk = SCNMaterial()
 
-    private struct Spark { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, colour: SIMD3<Float>, age = 0.0, life: Double, fall: Float = 0, drag: Float = 0 }
+    private struct Spark { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, colour: SIMD3<Float>, age = 0.0, life: Double, fall: Float = 0, drag: Float = 0, carry = SIMD3<Float>.zero }
     /// A soft ball of light that swells and fades: a flash, a fireball.
     private struct Ball { var at: SIMD3<Float>, way: SIMD3<Float>, half: Float, grow: Float, colour: SIMD3<Float>, alpha: Float = 0.9, age = 0.0, life: Double }
     private var balls: [Ball] = []
     /// Seconds of slow motion left on the effects after a blast.
     private var blastSlow = 0.0
     private struct Chip { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, spin: SIMD3<Float>, colour: SIMD3<Float>, age = 0.0, life: Double }
-    private struct Ring { var at: SIMD3<Float>, up: SIMD3<Float>?, from: Float, to: Float, thick: Float, fill: Float, colour: SIMD3<Float>, age = 0.0, life: Double }
+    private struct Ring { var at: SIMD3<Float>, up: SIMD3<Float>?, from: Float, to: Float, thick: Float, fill: Float, colour: SIMD3<Float>, age = 0.0, life: Double, carry = SIMD3<Float>.zero }
     private struct Streak { var path: [SIMD3<Float>], wide: Float, colour: SIMD3<Float>, age = 0.0, life: Double }
     private struct Plus { var at: SIMD3<Float>, way: SIMD3<Float>, size: Float, age = 0.0, life: Double }
     private struct Puff { var at: SIMD3<Float>, from: Float, to: Float, alpha: Float, age = 0.0, life: Double }
@@ -192,6 +192,23 @@ final class Race3DEffects {
         guard rings.count < 40 else { return }
         rings.append(Ring(at: place(p, lift: 0.35), up: upward(at: p), from: Float(from) * r, to: Float(to) * r, thick: r * 0.22,
                           fill: Float(fill), colour: Race3DMesh.rgb(colour), life: life))
+    }
+
+    /// A perfect shift: one thin ring round the jet, snapping off the tail.
+    /// It goes along with the ship, falling back. Sizes in hull units.
+    func shiftRing(at: SIMD3<Float>, along: SIMD3<Float>, drift: SIMD3<Float>, facing: SIMD3<Float>, unit: Float, colour: UIColor) {
+        // Tipped halfway to the camera: square to the jet it is edge on.
+        rings.append(Ring(at: at, up: simd_normalize(along + facing * 1.01), from: 8 * unit, to: 52 * unit, thick: 3 * unit, fill: 0,
+                          colour: Race3DMesh.rgb(colour), life: 0.5, carry: drift - along * (52 * unit)))
+    }
+
+    /// A late shift: orange sparks fanning out of the engine.
+    func shiftSparks(at: SIMD3<Float>, along: SIMD3<Float>, across: SIMD3<Float>, drift: SIMD3<Float>, unit: Float) {
+        for _ in 0 ..< 30 {
+            let a = Float.random(in: -0.85 ... 0.85), speed = Float.random(in: 90 ... 220) * unit
+            sparks.append(Spark(at: at, way: (across * sin(a) - along * cos(a)) * speed, size: 2.4 * unit,
+                                colour: SIMD3(1, .random(in: 0.2 ... 0.5), 0.04), life: 0.6, carry: drift))
+        }
     }
 
     func explode(at p: SIMD2<Double>, velocity: SIMD2<Double>, colour: UIColor) {
@@ -487,7 +504,7 @@ final class Race3DEffects {
         }
         for k in sparks.indices {
             sparks[k].age += dt
-            sparks[k].at += sparks[k].way * step
+            sparks[k].at += (sparks[k].way + sparks[k].carry) * step
             sparks[k].way.z -= sparks[k].fall * r * step
             if sparks[k].drag > 0 { sparks[k].way *= exp(-sparks[k].drag * step) }
             let s = sparks[k], left = 1 - s.age / s.life
@@ -508,10 +525,11 @@ final class Race3DEffects {
         chips.removeAll { $0.age >= $0.life }
         for k in rings.indices {
             rings[k].age += dt
+            rings[k].at += rings[k].carry * step
             let g = rings[k], t = min(1, g.age / g.life), out = g.from + (g.to - g.from) * Float(1 - (1 - t) * (1 - t))
             var u = right, v = up
             if let n = g.up {
-                u = simd_normalize(simd_cross(SIMD3(0, 1, 0), n))
+                u = simd_normalize(simd_cross(abs(n.z) < 0.7 ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0), n))
                 v = simd_cross(n, u)
             }
             // Out toward the glass, clear of the road's banks. A flash has no
