@@ -97,9 +97,14 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         /// Up on a bridge. A run of raised pieces ramps up at its start and
         /// down at its end, and may cross over road on the ground.
         public var raised: Bool
+        /// The first piece of a fork: where the road opens into two arms, or
+        /// closes back into one. The piece after it is its other half.
+        public var fork: ForkEnd?
+
+        public enum ForkEnd: String, Codable, Sendable { case open, close }
 
         private enum CodingKeys: String, CodingKey {
-            case shape, halfWidth, endHalfWidth, warble, raised
+            case shape, halfWidth, endHalfWidth, warble, raised, fork
             case toothStyle = "tooth"
         }
 
@@ -119,6 +124,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             lhs.endHalfWidth == rhs.endHalfWidth &&
             lhs.warble == rhs.warble &&
             lhs.toothStyle == rhs.toothStyle &&
+            lhs.fork == rhs.fork &&
             lhs.raised == rhs.raised
         }
 

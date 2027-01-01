@@ -88,10 +88,10 @@ extension TrackBuilderView {
                     .foregroundStyle(pieceColor(for: piece))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title(for: piece.shape))
+                    Text(piece.fork == .open ? "Fork: Open" : piece.fork == .close ? "Fork: Close" : title(for: piece.shape))
                         .font(.display(13))
                     HStack(spacing: 6) {
-                        Text(subtitle(for: piece))
+                        Text(piece.fork == .open ? "one road into two" : piece.fork == .close ? "two roads into one" : subtitle(for: piece))
                             .font(.text(11))
                             .foregroundStyle(.white.opacity(0.5))
 

@@ -72,12 +72,14 @@ extension TrackBlueprint {
         var join: Spot?
         if let merge {
             let wide = pieces[merge - 1].endHalfWidth ?? pieces[merge - 1].halfWidth
-            let pair = Self.yArm(left: false, halfWidth: wide)
+            var pair = Self.yArm(left: false, halfWidth: wide)
+            pair[0].fork = .close
             copy.insertPiece(pair[0], at: merge)
             copy.insertPiece(pair[1], at: merge + 1)
             join = Spot(piece: merge + 3, along: 1)
         }
-        let pair = Self.yArm(left: true, halfWidth: width)
+        var pair = Self.yArm(left: true, halfWidth: width)
+        pair[0].fork = .open
         copy.insertPiece(pair[0], at: split)
         copy.insertPiece(pair[1], at: split + 1)
         return (copy, Spot(piece: split, along: 0), join)
@@ -118,5 +120,51 @@ extension TrackBlueprint {
             }
         }
         return arm + Self.yArm(left: true, halfWidth: pieces[merge].halfWidth)
+    }
+
+    /// The two pieces that open a fork in the main track, and the two that close it.
+    public static func forkPieces(_ end: Piece.ForkEnd, halfWidth: Double) -> [Piece] {
+        var pair = yArm(left: end == .open, halfWidth: halfWidth)
+        pair[0].fork = end
+        return pair
+    }
+
+    /// True for the second half of a fork piece: it is listed with its first half.
+    public func isForkTail(_ index: Int) -> Bool {
+        index >= 1 && pieces.indices.contains(index) && pieces[index - 1].fork != nil && pieces[index].fork == nil
+    }
+
+    /// Where the track's fork opens and closes: the first pieces of each, if it has both in that order.
+    public var forkEnds: (open: Int, close: Int)? {
+        guard let open = pieces.firstIndex(where: { $0.fork == .open }), open + 1 < pieces.count,
+              let close = pieces[(open + 2)...].firstIndex(where: { $0.fork == .close }), close + 1 < pieces.count else { return nil }
+        return (open, close)
+    }
+
+    /// Keeps the second arm in step with the pieces (Ian 2027-01-01: "I add
+    /// an open fork and a closed fork, and that's it"): with both fork
+    /// pieces in the track, the right arm is the run between them laid
+    /// alongside; with either missing there is no second arm. A fork made
+    /// before fork pieces were marked (b239) is marked here. Returns false
+    /// where both are there but the right arm cannot be laid.
+    @discardableResult
+    public mutating func syncFork(length: (Int) -> Double) -> Bool {
+        if !pieces.contains(where: { $0.fork != nil }) {
+            let old = yFork
+            guard let split = old.split, let merge = old.merge else { return true }
+            pieces[split].fork = .open
+            pieces[merge].fork = .close
+        }
+        guard let ends = forkEnds else {
+            forks = []
+            return true
+        }
+        guard let arm = yRightArm(split: ends.open, merge: ends.close, length: length) else {
+            forks = []
+            return false
+        }
+        let next = [TrackFork(split: Spot(piece: ends.open, along: 0), join: Spot(piece: ends.close + 1, along: 1), alternate: arm, laid: true)]
+        if forks != next { forks = next }
+        return true
     }
 }

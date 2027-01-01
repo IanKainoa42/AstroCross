@@ -278,6 +278,39 @@ extension RailShapeEditor {
     // MARK: On the map
 
     /// The second road as road, always; its joints and ends with the tool open.
+    /// Whether a point lies on the main road near sample `index` (inside its rails, with a little to spare).
+    func onMainRoad(_ point: SIMD2<Double>, near index: Int) -> Bool {
+        let count = track.samples.count
+        for step in -40 ... 40 {
+            let sample = track.samples[((index + step) % count + count) % count]
+            let off = point - sample.point
+            guard abs(simd_dot(off, sample.tangent)) < 0.06 else { continue }
+            let across = simd_dot(off, sample.normal)
+            let k = ((index + step) % count + count) % count
+            if across < track.leftWidth[k] - 0.04, across > -track.rightWidth[k] + 0.04 { return true }
+        }
+        return false
+    }
+
+    /// For each drawn sample of the main road: whether either of its rails lies on the fork's other arm.
+    func forkCover(_ indices: [Int]) -> [[Bool]] {
+        var cover = [[Bool]](repeating: [Bool](repeating: false, count: indices.count), count: 2)
+        guard let fork = track.forks.first, fork.samples.count >= 2 else { return cover }
+        let reach = fork.halfWidth - 0.04
+        for (slot, index) in indices.enumerated() {
+            var ahead = track.samples[index].arcLength - fork.splitArc
+            if ahead < 0 { ahead += track.totalLength }
+            var span = fork.joinArc - fork.splitArc
+            if span < 0 { span += track.totalLength }
+            guard ahead <= span else { continue }
+            for (which, side) in [RailSide.left, .right].enumerated() {
+                let point = track.railPoint(side, index: index)
+                if fork.samples.contains(where: { simd_distance($0.point, point) < reach }) { cover[which][slot] = true }
+            }
+        }
+        return cover
+    }
+
     func drawForks(in context: inout GraphicsContext, view: MapView) {
         let editing = tool == .forks
         for fork in track.forks where fork.samples.count >= 2 {
@@ -293,11 +326,18 @@ extension RailShapeEditor {
             tarmac.addLines(left + right.reversed())
             tarmac.closeSubpath()
             context.fill(tarmac, with: .color(.white.opacity(0.12)))
+            // The same rails as the main road, and none where the main road is road too.
             var rails = Path()
-            rails.addLines(left)
-            rails.move(to: right[0])
-            rails.addLines(right)
-            context.stroke(rails, with: .color(Self.forkOrange.opacity(editing ? 0.95 : 0.7)), lineWidth: editing ? 1.8 : 1.2)
+            for (side, sign) in [(left, 1.0), (right, -1.0)] {
+                var pen = false
+                for (k, sample) in fork.samples.enumerated() {
+                    let main = track.sampleIndex(atArcLength: fork.splitArc + fork.into(at: sample.arcLength, span: span))
+                    let edge = sample.point + sample.normal * sign * (sign > 0 ? track.leftWidth[main] : track.rightWidth[main])
+                    if onMainRoad(edge, near: main) { pen = false; continue }
+                    if pen { rails.addLine(to: side[k]) } else { rails.move(to: side[k]); pen = true }
+                }
+            }
+            context.stroke(rails, with: .color(editing ? Self.forkOrange.opacity(0.95) : tint.opacity(0.85)), lineWidth: editing ? 1.8 : 1.2)
             // Where it is up on a bridge: a deck over the road beneath, white rails.
             if fork.lift.count == fork.samples.count {
                 var k = 0

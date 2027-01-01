@@ -506,4 +506,37 @@ import simd
         }
         #expect(tried > 0)
     }
+
+    /// Fork pieces in the piece list: open one, close one, and the second arm is there.
+    @Test func anOpenForkAndAClosedForkMakeTheSecondArm() throws {
+        var blueprint = TrackCatalog.builtInBlueprints.first { $0.id == "oval" }!
+        func sync() -> Bool {
+            var bare = blueprint
+            bare.forks = []
+            guard TrackGeometry.validate(blueprint: bare) == nil else { return false }
+            let road = TrackGeometry(blueprint: bare)
+            return blueprint.syncFork { road.arcLength(of: .init(piece: $0, along: 1))! - road.arcLength(of: .init(piece: $0, along: 0))! }
+        }
+        let open = TrackBlueprint.forkPieces(.open, halfWidth: 0.45)
+        blueprint.insertPiece(open[0], at: 6)
+        blueprint.insertPiece(open[1], at: 7)
+        #expect(sync())
+        #expect(blueprint.forks.isEmpty)
+        let close = TrackBlueprint.forkPieces(.close, halfWidth: 0.45)
+        blueprint.insertPiece(close[0], at: 9)
+        blueprint.insertPiece(close[1], at: 10)
+        #expect(sync())
+        #expect(blueprint.forks.count == 1)
+        #expect(blueprint.isForkTail(7))
+        #expect(!blueprint.isForkTail(6))
+        #expect(TrackGeometry(blueprint: blueprint).forks.count == 1)
+        // The tag survives a save.
+        let saved = try JSONDecoder().decode(TrackBlueprint.self, from: JSONEncoder().encode(blueprint))
+        #expect(saved.forkEnds?.open == 6)
+        // Take the closing piece out and the second arm goes with it.
+        blueprint.removePiece(at: 10)
+        blueprint.removePiece(at: 9)
+        #expect(sync())
+        #expect(blueprint.forks.isEmpty)
+    }
 }

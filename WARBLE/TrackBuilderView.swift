@@ -166,6 +166,8 @@ public struct TrackBuilderView: View {
             Text(exportError ?? "")
         }
         .onChange(of: blueprint) { old, new in recordEdit(from: old, to: new) }
+        .onChange(of: blueprint.pieces) { _, _ in syncFork() }
+        .onAppear { syncFork() }
         .overlay(alignment: .bottom) { toastView }
     }
 
@@ -350,7 +352,7 @@ public struct TrackBuilderView: View {
                     // truncated to "Ber…" in the half-width map.
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 2) {
-                            ForEach(ShapeTool.allCases) { choice in
+                            ForEach(ShapeTool.allCases.filter { $0 != .forks }) { choice in
                                 Button {
                                     guard tool != choice else { return }
                                     FeedbackCenter.shared.tap()
@@ -446,6 +448,8 @@ public struct TrackBuilderView: View {
                 Spacer()
 
                 Menu {
+                    Button("Fork: Open (One Road Into Two)") { addFork(.open) }
+                    Button("Fork: Close (Two Roads Into One)") { addFork(.close) }
                     Button("Flex Straight (Closes Loop)") { addPiece(.flex(0.45)) }
                     Button("Straight 1.0") { addPiece(.straight(1.0, 0.45)) }
                     Button("Straight 2.5") { addPiece(.straight(2.5, 0.45)) }
@@ -483,7 +487,8 @@ public struct TrackBuilderView: View {
                             jumpsSection
                         }
                         ForEach(Array(blueprint.pieces.enumerated()), id: \.element.id) { index, piece in
-                            pieceRow(index: index, piece: piece)
+                            // A fork piece is two pieces; its second half is listed with the first.
+                            if !blueprint.isForkTail(index) { pieceRow(index: index, piece: piece) }
                         }
                     }
                     .padding(16)
@@ -600,8 +605,41 @@ public struct TrackBuilderView: View {
 
     /// Found by id when the button fires, not by the row it was drawn in:
     /// a quick second tap can land before the list redraws.
+    /// A fork piece goes in as its two halves, after the selected piece.
+    func addFork(_ end: TrackBlueprint.Piece.ForkEnd) {
+        var at = selectedIndex.map { $0 + 1 } ?? blueprint.pieces.count
+        if blueprint.isForkTail(at) { at += 1 }
+        let width = at >= 1 ? (blueprint.pieces[at - 1].endHalfWidth ?? blueprint.pieces[at - 1].halfWidth) : 0.45
+        let pair = TrackBlueprint.forkPieces(end, halfWidth: width)
+        blueprint.insertPiece(pair[0], at: at)
+        blueprint.insertPiece(pair[1], at: at + 1)
+        selectedPieceID = pair[1].id
+        FeedbackCenter.shared.tap()
+    }
+
+    /// The second arm follows the pieces: it is there once the track has a
+    /// fork that opens and one that closes.
+    func syncFork() {
+        guard blueprint.pieces.contains(where: { $0.fork != nil }) || blueprint.yFork.split != nil else { return }
+        var next = blueprint
+        guard TrackGeometry.validate(blueprint: { var bare = next; bare.forks = []; return bare }()) == nil else { return }
+        var bare = next
+        bare.forks = []
+        let road = TrackGeometry(blueprint: bare)
+        next.syncFork { piece in
+            guard let from = road.arcLength(of: .init(piece: piece, along: 0)), let to = road.arcLength(of: .init(piece: piece, along: 1)) else { return 0 }
+            return to >= from ? to - from : to - from + road.totalLength
+        }
+        if !next.forks.isEmpty, TrackGeometry(blueprint: next).forks.isEmpty { next.forks = [] }
+        if next != blueprint { blueprint = next }
+    }
+
     func deletePiece(id: UUID) {
         guard blueprint.pieces.count > 1, let index = blueprint.pieces.firstIndex(where: { $0.id == id }) else { return }
+        // A fork piece goes as a whole: its second half first.
+        if blueprint.pieces[index].fork != nil, index + 1 < blueprint.pieces.count, blueprint.pieces.count > 2 {
+            blueprint.removePiece(at: index + 1)
+        }
         // Takes the piece's handles with it and cuts its berms back.
         blueprint.removePiece(at: index)
         // A rhythm can go with it, and the rest shift down.

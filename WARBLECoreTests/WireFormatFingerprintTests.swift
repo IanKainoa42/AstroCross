@@ -79,6 +79,8 @@ import Testing
         111: "34e7bf5df45a31cd",
         // 112: a built fork that ends on its join is snapped to it (a Y piece's right arm).
         112: "34e7bf5df45a31cd",
+        // 113: a piece may be marked as a fork's open or close (`fork`); older boards would drop the mark.
+        113: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -128,6 +130,8 @@ import Testing
         111: "aff931b06674e1e5",
         // 112: a built fork that ends on its join is snapped to it (a Y piece's right arm).
         112: "aff931b06674e1e5",
+        // 113: a piece may be marked as a fork's open or close (`fork`); older boards would drop the mark.
+        113: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -188,6 +192,8 @@ import Testing
         111: "c394f4297567159e",
         // 112: a built fork that ends on its join is snapped to it (a Y piece's right arm).
         112: "c394f4297567159e",
+        // 113: a piece may be marked as a fork's open or close (`fork`); older boards would drop the mark.
+        113: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

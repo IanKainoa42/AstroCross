@@ -1139,11 +1139,17 @@ extension RailShapeEditor {
             context.fill(tarmac, with: .color(.white.opacity(raised ? 0.045 : 0.12)))
             drawSlopes(in: &context, view: view, indices: indices, level: level)
             bermLayers[level]?.draw(in: &context, view: view)
+            let inFork = forkCover(indices)
             for run in runs where run.level == level {
                 var rails = Path()
-                rails.addLines(run.slots.map { left[$0] })
-                rails.move(to: right[run.slots[0]])
-                rails.addLines(run.slots.map { right[$0] })
+                for (which, side) in [left, right].enumerated() {
+                    var pen = false
+                    for slot in run.slots {
+                        // No rail where the other arm of a fork is road.
+                        if inFork[which][slot] { pen = false; continue }
+                        if pen { rails.addLine(to: side[slot]) } else { rails.move(to: side[slot]); pen = true }
+                    }
+                }
                 context.stroke(rails, with: .color(tint.opacity(0.85)), lineWidth: 1.2)
             }
             // Berms as the rail actually carries them, merges and all.
