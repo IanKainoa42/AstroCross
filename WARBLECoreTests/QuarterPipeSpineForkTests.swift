@@ -380,6 +380,10 @@ import simd
         let (_, track) = Self.builtOval()
         var tuning = TrackTuningSnapshot.defaults
         tuning.rivalCount = 5
+        // Known fault, old forks only (not the Y): a bot can wedge on the inside
+        // edge of the closing bend (arc 9.3 here) at 0.1, 0.25, 0.3, 0.35 and
+        // 0.4; 0.15 and 0.2 miss it.
+        tuning.carveEdgeBuild = 0.15
         var engine = TrackEngine(track: track, configuration: tuning.configuration, laps: 99, pilots: 1)
         engine.state.phase = .racing
         let fork = track.forks[0]

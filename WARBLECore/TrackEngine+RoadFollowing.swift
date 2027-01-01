@@ -207,9 +207,8 @@ extension TrackEngine {
             wantHeading = atan2(dir.y, dir.x)
         }
         if car.jumpAir != nil {
-            // A thrown ship is a projectile: no burn or carve moves it, so
-            // the only use of the air is to point the nose where it will
-            // want to go when it lands.
+            // Travel swings after the nose in the air, so point it down the
+            // road.
             wantHeading = atan2(toward.y, toward.x)
         }
         var headingError = wantHeading - car.heading

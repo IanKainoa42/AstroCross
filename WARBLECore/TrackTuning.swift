@@ -469,7 +469,8 @@ public struct TrackTuningSnapshot: Equatable, Sendable, Codable {
     public static let defaultBermPump = 0.35
     /// Snowboard-style carving defaults (Ian 2026-12-22: 0.1 is the vibe he
     /// was going for): a light edge buildup and a light sideways scrub.
-    public static let defaultCarveEdgeBuild = 0.15
+    /// Buildup 0.3 off his iPad, 2027-01-01.
+    public static let defaultCarveEdgeBuild = 0.3
     public static let carveEdgeBuildRange: ClosedRange<Double> = 0 ... 4.0
     public static let defaultCarveScrub = 0.15
     public static let carveScrubRange: ClosedRange<Double> = 0 ... 3.0
@@ -801,7 +802,7 @@ public final class TrackTuningStore {
         static let drift = "warble.drift.v4"
         // carveEdgeBuild2 / carveScrub2 (2026-12-22): the 0.1 carve defaults
         // reach players who had 1.1 and 1.2 saved.
-        static let carveEdgeBuild = "warble.carveEdgeBuild3"
+        static let carveEdgeBuild = "warble.carveEdgeBuild4"
         static let carveScrub = "warble.carveScrub3"
         // Suffixed whenever a default moves, so a saved value from before
         // cannot mask the new one.

@@ -259,9 +259,12 @@ extension TrackBlueprint {
 /// downside curving smoothly back onto flat tarmac.
 public enum SupercrossProfile {
     /// Peak-slope position on the takeoff face (0 = foot, 1 = crest).
-    public static let takeoffBreak = 0.85
+    /// Near the middle of each face, so a jump is one round swell with no edge
+    /// at its top (Ian 2027-01-01: "less rigid and pointy and more ... like
+    /// smooth"). The steepest slope, `2 * height / run`, does not read it.
+    public static let takeoffBreak = 0.62
     /// Peak-slope position on the landing downside (0 = crest, 1 = foot).
-    public static let landingBreak = 0.22
+    public static let landingBreak = 0.42
 
     public struct Sample: Sendable {
         /// Height above the base road, in ship radii.

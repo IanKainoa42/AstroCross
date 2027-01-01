@@ -834,6 +834,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
     /// 3D Supercross vertical rhythm sections (doubles, triples, quads,
     /// tabletops, whoops, and custom mound lanes).
     public var supercrossRhythms: [SupercrossRhythm]
+    /// Guard rails: stretches of edge that hold a ship in with the bumpers
+    /// off, painted like a berm. Only `side`, `from` and `to` are read.
+    public var guardRails: [BermStretch]
+    /// The most guard rails one road may carry.
+    public static let guardRailLimit = 128
     /// Road 2 of a fork's Y: its own pieces from the split to the merge, both
     /// included, and the marks on them, numbered from the split.
     public var second: TrackBlueprint? {
@@ -875,7 +880,8 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         scenery: Scenery? = nil,
         rideLines: [RideLine] = [],
         forks: [TrackFork] = [],
-        supercrossRhythms: [SupercrossRhythm] = []
+        supercrossRhythms: [SupercrossRhythm] = [],
+        guardRails: [BermStretch] = []
     ) {
         self.id = id
         self.name = name
@@ -894,10 +900,11 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         self.rideLines = rideLines
         self.forks = forks
         self.supercrossRhythms = supercrossRhythms
+        self.guardRails = guardRails
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks, second
+        case id, name, blurb, pieces, handles, berms, insideBerms, rhythms, insideLines, islands, slopes, pads, origin, scenery, rideLine, rideLines, rideLandings, forks, second, guardRails
         case supercrossRhythms = "supercross"
     }
 
@@ -924,6 +931,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             ?? (try container.decodeIfPresent(RideLine.self, forKey: .rideLine)).map { [$0] } ?? []
         forks = try container.decodeIfPresent([TrackFork].self, forKey: .forks) ?? []
         supercrossRhythms = try container.decodeIfPresent([SupercrossRhythm].self, forKey: .supercrossRhythms) ?? []
+        guardRails = try container.decodeIfPresent([BermStretch].self, forKey: .guardRails) ?? []
         second = try container.decodeIfPresent(TrackBlueprint.self, forKey: .second)
     }
 
@@ -947,6 +955,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         if !rideLines.isEmpty { try container.encode(rideLines, forKey: .rideLines) }
         if !forks.isEmpty { try container.encode(forks, forKey: .forks) }
         try container.encodeIfPresent(second, forKey: .second)
+        if !guardRails.isEmpty { try container.encode(guardRails, forKey: .guardRails) }
         if !supercrossRhythms.isEmpty { try container.encode(supercrossRhythms, forKey: .supercrossRhythms) }
     }
 
@@ -998,6 +1007,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         berms = berms.flatMap(stretch)
         insideBerms = insideBerms.map { $0.flatMap(stretch) }
         slopes = slopes.flatMap(stretch)
+        guardRails = guardRails.flatMap(stretch)
         pads = pads.compactMap { pad in
             var copy = pad
             guard let moved = spot(pad.at) else { return nil }
@@ -1093,6 +1103,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
         copy.berms += marks.berms
         if copy.insideBerms != nil || marks.insideBerms != nil { copy.insideBerms = (copy.insideBerms ?? []) + (marks.insideBerms ?? []) }
         copy.slopes += marks.slopes
+        copy.guardRails += marks.guardRails
         copy.pads += marks.pads
         copy.rhythms += marks.rhythms
         copy.insideLines += marks.insideLines
@@ -1116,6 +1127,7 @@ public struct TrackBlueprint: Codable, Equatable, Sendable {
             rideLines = []
             islands = []
             slopes = []
+            guardRails = []
             pads = []
             supercrossRhythms = []
             return

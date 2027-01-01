@@ -111,6 +111,8 @@ extension RailShapeEditor {
                 to: track.spot(atArcLength: run.to)
             ))
             insideStart = nil
+        case .guards:
+            tappedGuard(point, view)
         case .supercross:
             tappedSupercross(point, view)
         case .jumps:
@@ -334,6 +336,8 @@ extension RailShapeEditor {
                 insideStart = nil
                 FeedbackCenter.shared.controlPressed()
             }
+        case .guards:
+            heldGuard(point, view)
         case .supercross:
             heldSupercross(point, view)
         case .jumps:
@@ -544,6 +548,8 @@ extension RailShapeEditor {
             guard let end = nearestBermEnd(to: start, view) else { return nil }
             bermStart = nil
             return hold(.bermEnd(end.berm, from: end.from), at: end.at, near: nil)
+        case .guards:
+            return grabGuard(start, view)
         case .supercross:
             return grabSupercross(start, view)
         case .jumps:
@@ -699,6 +705,8 @@ extension RailShapeEditor {
             switch drag {
             case .throwAim:
                 return
+            case .guardEnd(let index, let from):
+                dragGuard(index, from: from, toArc: arc)
             case .supercross(let index):
                 dragSupercross(index, toArc: arc)
             case .handle(let index):
@@ -1245,6 +1253,7 @@ extension RailShapeEditor {
         }
         drawRideLine(in: &context, view: view, indices: indices)
         drawSupercrossMounds(in: &context, view: view)
+        drawGuards(in: &context, view: view)
         drawCrossings(in: &context, view: view)
 
         // Where each painted inside berm starts and ends.

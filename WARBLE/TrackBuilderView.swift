@@ -613,6 +613,23 @@ public struct TrackBuilderView: View {
         return false
     }
 
+    /// The guard rail down the whole of a piece's edge, if one is laid.
+    func guardRail(_ piece: TrackBlueprint.Piece, _ side: RailSide) -> Int? {
+        guard let index = blueprint.pieces.firstIndex(where: { $0.id == piece.id }) else { return nil }
+        return blueprint.guardRails.firstIndex {
+            $0.side == side && $0.from == .init(piece: index, along: 0) && $0.to == .init(piece: index, along: 1)
+        }
+    }
+
+    func toggleGuard(_ piece: TrackBlueprint.Piece, _ side: RailSide) {
+        FeedbackCenter.shared.controlPressed()
+        if let laid = guardRail(piece, side) {
+            blueprint.guardRails.remove(at: laid)
+        } else if let index = blueprint.pieces.firstIndex(where: { $0.id == piece.id }), blueprint.guardRails.count < TrackBlueprint.guardRailLimit {
+            blueprint.guardRails.append(.init(side: side, from: .init(piece: index, along: 0), to: .init(piece: index, along: 1)))
+        }
+    }
+
     var selectedIndex: Int? {
         blueprint.pieces.firstIndex { $0.id == selectedPieceID }
     }

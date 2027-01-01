@@ -150,6 +150,33 @@ extension TrackEngine {
         return car
     }
 
+    /// Steering in the air (Ian 2027-01-01: "you should be able to control
+    /// like your left, right, forward, and back. You just shouldn't be able to
+    /// affect how long you're in the air for"). Travel swings after the nose at
+    /// `airSwing` radians a second when they are square to each other; the gas
+    /// pushes along the nose by `airPush` of race top speed a second, and off
+    /// the gas it falls back by `airBrake`, never under `airFloor`. The height
+    /// of a jump reads none of this.
+    static let airSwing = 2.5, airPush = 1.0, airBrake = 0.5, airFloor = 0.35
+
+    static func airSteered(_ velocity: SIMD2<Double>, nose: SIMD2<Double>, burning: Bool, steering: Bool, configuration: TrackConfiguration) -> SIMD2<Double> {
+        let dt = configuration.stepDuration, top = raceTop(configuration)
+        var speed = simd_length(velocity)
+        guard steering, speed > 1e-6 else { return velocity }
+        var travel = velocity / speed
+        let across = travel.x * nose.y - travel.y * nose.x
+        let swing = airSwing * across * dt
+        travel = SIMD2(travel.x * cos(swing) - travel.y * sin(swing), travel.x * sin(swing) + travel.y * cos(swing))
+        if burning {
+            let most = max(speed, top * rollCeiling)
+            let pushed = travel * speed + nose * (airPush * top * dt)
+            speed = simd_length(pushed)
+            return speed > most ? pushed * (most / speed) : pushed
+        }
+        let least = min(speed, top * airFloor)
+        return travel * max(least, speed - airBrake * top * dt)
+    }
+
     static func fly(_ ship: CarState, control: PlayerInput, configuration: TrackConfiguration, wallGrip: Double = 0) -> CarState {
         let dt = configuration.stepDuration
         // In the air the nose comes round a little quicker and the edge has
@@ -224,12 +251,9 @@ extension TrackEngine {
         }
         let gearTopSpeed = configuration.terminalSpeed * power * gear.cruise
         if burning {
-            // During a Supercross vertical jump, gas floats/extends the arc
-            // (`supercrossGravity`) with light forward drive rather than full ground push.
-            let airThrustScale = ship.jumpAir != nil ? 0.35 : 1.0
             let thrust = configuration.availableThrust(at: car.speed) * gear.thrust * power
                 * (ship.grind.spine ? TrackGrind.spineThrust : 1) * (1 + configuration.thrustPressure * ship.pressure)
-                * airThrustScale * (car.shift.boostSeconds > 0 ? 1 + Gearbox.perfectThrust : 1)
+                * (car.shift.boostSeconds > 0 ? 1 + Gearbox.perfectThrust : 1)
             if configuration.glideEnabled {
                 // In manual gears (1...4), the forward thrust tapers against
                 // this gear's own speed cap; direct drive (0) uses terminalSpeed.
@@ -438,10 +462,9 @@ extension TrackEngine {
             let rolling = min(1, abs(car.spin) / max(0.1, configuration.boltTumbleFullSpin))
             car.velocity *= max(0, 1 - configuration.boltTumbleScrub * rolling * dt)
         }
-        // Off a Supercross jump a ship is a projectile: it keeps the velocity
-        // it left the lip with. The nose still turns, so it can be pointed
-        // for the landing, but neither the engine nor the edge moves it.
-        if ship.jumpAir != nil { car.velocity = ship.velocity }
+        // Off a Supercross jump only `airSteered` moves a ship: none of the
+        // ground's grip, carve or drag.
+        if ship.jumpAir != nil { car.velocity = airSteered(ship.velocity, nose: nose, burning: burning, steering: !stunned, configuration: configuration) }
         car.position += car.velocity * dt
         car.thrusting = burning
         car.retroing = false

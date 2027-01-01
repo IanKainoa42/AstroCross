@@ -192,6 +192,7 @@ extension TrackBlueprint {
         let same = count == pieces.count && theirs.lowerBound == mine.lowerBound
         lap.berms = lap.mended(lap.berms, at: joints, unless: same ? berms : [])
         lap.slopes = lap.mended(lap.slopes, at: joints, unless: same ? slopes : [])
+        lap.guardRails = lap.mended(lap.guardRails, at: joints, unless: same ? guardRails : [])
         lap.insideBerms = lap.insideBerms.map { lap.mended($0, at: joints, unless: same ? insideBerms ?? [] : []) }
         // Nobody painted these: they stay the ones drawn down every berm.
         if insideBerms == nil, edited.insideBerms?.isEmpty ?? true { lap.insideBerms = nil }
@@ -210,6 +211,7 @@ extension TrackBlueprint {
         berms = other.berms
         insideBerms = other.insideBerms
         slopes = other.slopes
+        guardRails = other.guardRails
         pads = other.pads
         rhythms = other.rhythms
         insideLines = other.insideLines
@@ -259,6 +261,7 @@ extension TrackBlueprint {
                 }
             }
             copy.berms = copy.berms.flatMap { $0.side == inner ? cut($0) : [$0] }
+            copy.guardRails = copy.guardRails.flatMap { $0.side == inner ? cut($0) : [$0] }
             copy.slopes = copy.slopes.flatMap(cut)
             copy.pads.removeAll { $0.at.piece == index }
         }
