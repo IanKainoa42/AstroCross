@@ -220,4 +220,35 @@ import simd
         #expect(renewed.placeFork(at: 0, left: true) != nil && fresh.placeFork(at: 0, left: true) != nil)
         #expect(renewed.forks.isEmpty && renewed.pieces.map(\.shape) == fresh.pieces.map(\.shape))
     }
+
+    /// A berm on road 2 dragged out across the joining Y stays one berm
+    /// (Ian 2027-01-01: "As I drag it across, it created 20 berms").
+    @Test func aBermDraggedAcrossAYStaysOneBerm() throws {
+        var course = Self.oval()
+        var lap = try #require(course.secondRoad)
+        let range = try #require(lap.forkRange)
+        let before = lap.berms.count
+        lap.berms.append(.init(side: .left, from: .init(piece: range.lowerBound + 1, along: 0.2), to: .init(piece: range.lowerBound + 1, along: 0.8), depth: 0.5))
+        let index = lap.berms.count - 1
+        func commit() {
+            course = course.settingSecondRoad(lap)
+            lap = course.keptSecondRoad(lap)
+        }
+        commit()
+        let count = lap.pieces.count
+        for (piece, along) in [(range.upperBound, 0.3), (range.upperBound, 0.9), (range.upperBound + 1, 0.2), (range.upperBound + 1, 0.5), (range.upperBound + 1, 0.8)] {
+            lap.berms[index].to = .init(piece: piece % count, along: along)
+            commit()
+            #expect(lap.berms.count == before + 1)
+            #expect(lap.berms[index].from == .init(piece: range.lowerBound + 1, along: 0.2))
+        }
+        // Read back from the saved track it is still one run of berm, parted at most at the Y.
+        let fresh = try #require(course.secondRoad)
+        #expect(fresh.berms.count <= before + 2)
+        #expect(TrackGeometry.validate(blueprint: course) == nil)
+        let road = try #require(TrackGeometry(blueprint: course).forks.first?.road)
+        let joint = try #require(road.arcLength(of: .init(piece: range.upperBound + 1, along: 0)))
+        let at = road.sampleIndex(atArcLength: joint)
+        print("berm across the Y's end:", (-6 ... 6).map { String(format: "%.2f", road.bermLeft[(at + $0 * 4 + road.samples.count) % road.samples.count]) })
+    }
 }

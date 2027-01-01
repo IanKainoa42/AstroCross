@@ -199,6 +199,15 @@ extension TrackBlueprint {
         return lap
     }
 
+    /// The road 2 lap just edited, kept as it is for the next edit, with only
+    /// what `course` (this track after that edit) solves anew. The builder
+    /// holds on to it so a mark being dragged keeps its place in the list.
+    public func keptSecondRoad(_ edited: TrackBlueprint) -> TrackBlueprint {
+        var lap = edited
+        if let loop = secondRoad?.loop { lap.loop = loop }
+        return lap
+    }
+
     /// Every mark on the lap outside a Y.
     private func marks(around range: ClosedRange<Int>) -> TrackBlueprint {
         var marks = TrackBlueprint(id: "", name: "", blurb: "", pieces: [])
