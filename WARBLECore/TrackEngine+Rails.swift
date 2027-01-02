@@ -1564,11 +1564,15 @@ extension TrackEngine {
         return false
     }
     /// Whether that rail carries bunker teeth there: no jump leaves from
-    /// teeth, and one that comes down on them has missed its landing.
+    /// teeth, and one that comes down on them has missed its landing. Only
+    /// teeth that were really laid count: a berm on the same rail takes its
+    /// teeth away (Genesis piece 19), and a landing there was a hit on nothing.
     static func toothed(_ side: RailSide, at index: Int, track: TrackGeometry) -> Bool {
         let along = track.samples[index].arcLength
         for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) where span.contains(along) {
-            if case let .teeth(on, _, _) = piece.warble, on == side { return true }
+            guard case let .teeth(on, spacing, _) = piece.warble, on == side else { continue }
+            let laid = side == .left ? track.toothLeft : track.toothRight
+            return track.samples.indices.contains { laid[$0] != 0 && span.contains(track.samples[$0].arcLength) && abs(track.samples[$0].arcLength - along) <= spacing }
         }
         return false
     }

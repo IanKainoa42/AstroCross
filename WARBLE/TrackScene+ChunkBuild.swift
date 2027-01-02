@@ -341,19 +341,22 @@ extension TrackScene {
         // at all — so a custom track's teeth and kickers went unmarked.
         for (piece, span) in zip(track.blueprint.pieces, track.pieceSpans) {
             guard let warble = piece.warble else { continue }
-            if case .berm = warble { continue }
-            var isTeeth = false
-            if case .teeth = warble { isTeeth = true }
+            switch warble {
+            case .berm, .teeth: continue
+            default: break
+            }
             let length = span.upperBound - span.lowerBound
             for index in 0 ..< count where span.contains(track.samples[index].arcLength) {
                 let kick = TrackGeometry.kick(warble, style: piece.toothStyle, at: track.samples[index].arcLength - span.lowerBound, along: length)
-                if kick.left > 0.006 {
-                    if isTeeth { teeth[RailSide.left.rawValue][index] = true } else { bumps[RailSide.left.rawValue][index] = true }
-                }
-                if kick.right > 0.006 {
-                    if isTeeth { teeth[RailSide.right.rawValue][index] = true } else { bumps[RailSide.right.rawValue][index] = true }
-                }
+                if kick.left > 0.006 { bumps[RailSide.left.rawValue][index] = true }
+                if kick.right > 0.006 { bumps[RailSide.right.rawValue][index] = true }
             }
+        }
+        // The teeth the race really has: a berm on the same rail takes its
+        // teeth away, and the piece alone does not know (Genesis piece 19).
+        for index in 0 ..< count {
+            teeth[RailSide.left.rawValue][index] = track.toothLeft[index] > 0.006
+            teeth[RailSide.right.rawValue][index] = track.toothRight[index] > 0.006
         }
         // The whole strip follows the simulation, from landing through exit.
         for side in RailSide.allCases {

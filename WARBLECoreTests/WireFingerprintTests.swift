@@ -227,6 +227,8 @@ import simd
         161: perfectShiftFingerprint,
         // 162: steering and gas work in the air, a jump over a bare edge is only out where it lands, rounder mounds, carve buildup 0.3.
         162: airSteerFingerprint,
+        // 163: Genesis is a built-in, and teeth a berm took away no longer spoil a landing.
+        163: genesisFingerprint,
     ]
 
     #if DEBUG
@@ -388,6 +390,11 @@ import simd
     private static let perfectShiftFingerprint = "6145754a1b6ee2bb"
     #else
     private static let perfectShiftFingerprint = "6a063eca9a9f7a8c"
+    #endif
+    #if DEBUG
+    private static let genesisFingerprint = "a34a850718fa45fa"
+    #else
+    private static let genesisFingerprint = "83f2709137d17bfb"
     #endif
     #if DEBUG
     private static let airSteerFingerprint = "521197bf0d8142f4"
