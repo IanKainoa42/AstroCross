@@ -250,6 +250,9 @@ extension TrackBlueprint {
     /// other road is on no berm or guard rail. From the point of the wedge on
     /// that side is a wall of its own, and a berm runs along it (Ian
     /// 2027-01-01: "let it run straight through the Y").
+    /// How far past the point of a Y's wedge a berm on it begins.
+    static let wedgeClear = 0.4
+
     func bareAtFork() -> TrackBlueprint {
         guard let range = forkRange else { return self }
         var copy = self
@@ -261,7 +264,8 @@ extension TrackBlueprint {
             // The share of the piece the two roads lie on each other for.
             let bend = TrackGeometry.yBend(halfWidth: pieces[index].halfWidth)
             let clear = acos(max(-1, min(1, 1 - TrackGeometry.forkGap / bend.radius))) * bend.radius
-            let shared = min(1, max(0, (bend.length - clear) / max(length, 1e-6)))
+            // It starts a little past the point, so its lead-in is off the shared floor.
+            let shared = min(1, max(0, (bend.length - clear + Self.wedgeClear) / max(length, 1e-6)))
             let wall: ClosedRange<Double> = index == range.lowerBound ? shared ... 1 : 0 ... 1 - shared
             func cut(_ stretch: BermStretch, whole: Bool) -> [BermStretch] {
                 let shares = Self.shares(of: stretch, count: count)

@@ -996,6 +996,18 @@ private func lapper(_ tuning: TrackTuningSnapshot) -> (Int, CarState) -> PlayerI
     let track = tuning.track
     let configuration = tuning.configuration
     return { tick, car in
+        // Coming up to a Y on an odd lap it means to take road 2, as the
+        // game's own bots do (`bySecondRoad`): it steers by road 2's lap.
+        var track = track, car = car
+        if car.forkBranch == 0, car.lapsCompleted % 2 == 1, let fork = track.forks.first, let road = fork.road,
+           track.samples.indices.contains(car.sampleIndex) {
+            let here = track.samples[car.sampleIndex].arcLength - fork.splitArc
+            if here > -4, here < fork.mouthIn {
+                car.lastProgress = fork.roadProgress(car.lastProgress, main: track.totalLength, road: road)
+                car.sampleIndex = fork.roadIndex[car.sampleIndex]
+                track = road
+            }
+        }
         var input = TrackEngine.paceCommand(track: track, car: car, configuration: configuration,
                                             pace: configuration.rivalPace, tick: UInt64(tick))
         input.fire = tick % 240 < 4
