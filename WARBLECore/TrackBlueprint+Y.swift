@@ -245,35 +245,63 @@ extension TrackBlueprint {
         return all
     }
 
-    /// A Y's floor is shared, so nothing may stand across it: no teeth, no
-    /// slope, and no berm on the side the other road is on.
+    /// A Y's floor is shared from its throat to the point of the wedge, so
+    /// nothing may stand across that: no teeth, no slope, and on the side the
+    /// other road is on no berm or guard rail. From the point of the wedge on
+    /// that side is a wall of its own, and a berm runs along it (Ian
+    /// 2027-01-01: "let it run straight through the Y").
     func bareAtFork() -> TrackBlueprint {
         guard let range = forkRange else { return self }
         var copy = self
         let count = pieces.count
-        for index in [range.lowerBound, range.upperBound] {
+        let lengths = yLengths(range)
+        for (index, length) in zip([range.lowerBound, range.upperBound], lengths) {
             copy.pieces[index].warble = nil
             let inner: RailSide = (pieces[index].shape.ySide ?? true) != isSecondRoad ? .left : .right
-            func cut(_ stretch: BermStretch) -> [BermStretch] {
+            // The share of the piece the two roads lie on each other for.
+            let bend = TrackGeometry.yBend(halfWidth: pieces[index].halfWidth)
+            let clear = acos(max(-1, min(1, 1 - TrackGeometry.forkGap / bend.radius))) * bend.radius
+            let shared = min(1, max(0, (bend.length - clear) / max(length, 1e-6)))
+            let wall: ClosedRange<Double> = index == range.lowerBound ? shared ... 1 : 0 ... 1 - shared
+            func cut(_ stretch: BermStretch, whole: Bool) -> [BermStretch] {
                 let shares = Self.shares(of: stretch, count: count)
-                let kept = shares.filter { $0.piece != index }
-                guard kept.count < shares.count else { return [stretch] }
+                guard shares.contains(where: { $0.piece == index }) else { return [stretch] }
+                let kept = shares.compactMap { share -> Share? in
+                    guard share.piece == index else { return share }
+                    guard !whole else { return nil }
+                    let from = max(share.from, wall.lowerBound), to = min(share.to, wall.upperBound)
+                    return to - from > 1e-6 ? (index, from, to) : nil
+                }
                 // No stub of a berm is left standing at a Y.
                 return Self.joined(kept, count: count).map { stretch.spanning($0.from, $0.to) }.filter { left in
                     guard left.from.piece == left.to.piece else { return true }
                     let run: Double = switch pieces[left.from.piece].shape {
                     case let .straight(length): length
                     case let .arc(radius, degrees): radius * abs(degrees) * .pi / 180
+                    case .split, .merge: left.from.piece == index ? length : 2
                     default: 2
                     }
                     return abs(left.to.along - left.from.along) * run > 0.6
                 }
             }
-            copy.berms = copy.berms.flatMap { $0.side == inner ? cut($0) : [$0] }
-            copy.guardRails = copy.guardRails.flatMap { $0.side == inner ? cut($0) : [$0] }
-            copy.slopes = copy.slopes.flatMap(cut)
+            copy.berms = copy.berms.flatMap { $0.side == inner ? cut($0, whole: false) : [$0] }
+            copy.guardRails = copy.guardRails.flatMap { $0.side == inner ? cut($0, whole: false) : [$0] }
+            copy.slopes = copy.slopes.flatMap { cut($0, whole: true) }
             copy.pads.removeAll { $0.at.piece == index }
         }
         return copy
+    }
+
+    /// How long each Y is on this lap. Road 2's joining Y also holds the run
+    /// from its last piece to the Y's mouth.
+    private func yLengths(_ range: ClosedRange<Int>) -> [Double] {
+        let bends = [range.lowerBound, range.upperBound].map { TrackGeometry.yBend(halfWidth: pieces[$0].halfWidth).length }
+        guard let loop else { return bends }
+        let laid = TrackGeometry.lay(pieces, flex: loop.flex, loop: loop)
+        let from = laid.pieceStarts[range.upperBound]
+        let to = range.upperBound + 1 < pieces.count ? laid.pieceStarts[range.upperBound + 1] : laid.points.count
+        let points = Array(laid.points[from ..< to]) + [range.upperBound + 1 < pieces.count ? laid.points[to] : laid.end]
+        let run = zip(points, points.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+        return [bends[0], max(bends[1], run)]
     }
 }
