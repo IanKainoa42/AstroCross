@@ -53,6 +53,27 @@ public enum OnlineFrameRate {
         return lowPowerMode ? min(rate, lowPowerCeiling) : rate
     }
 
+    /// The rate this board asks its display link for in an online race.
+    /// A display can only draw at a whole divisor of its refresh rate, so a
+    /// 100 Hz iPad asked for 60 draws every other refresh: 50 (build 245 link
+    /// log, "AGREED 60 · THIS DEVICE MAX 100", 250 frames per 5 s). When the
+    /// agreed rate does not divide the display's maximum, the board draws at
+    /// the display's own maximum instead, which is never below the agreed
+    /// rate. Drawing only: the fixed-step simulation and the agreed rate on
+    /// the wire are unchanged.
+    public static func renderRate(agreed: Int, displayMaximum: Int) -> Int {
+        let rate = clamped(agreed)
+        guard displayMaximum > 0, displayMaximum % rate != 0, displayMaximum > rate else { return rate }
+        return displayMaximum
+    }
+
+    /// Whether a measured rate is short of what this board should draw.
+    /// Judged against the rate the display was asked for, so a board drawing
+    /// its display's maximum is not called slow against a lower agreed rate.
+    public static func isBelowRate(measured: Double, asked: Int) -> Bool {
+        measured < Double(asked) * 0.8
+    }
+
     /// Fixed 120 Hz steps one display frame covers at `rate`.
     public static func stepsPerFrame(at rate: Int, stepsPerSecond: Int = 120) -> Int {
         let rate = clamped(rate)

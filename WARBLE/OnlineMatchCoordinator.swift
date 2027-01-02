@@ -372,6 +372,21 @@ final class OnlineMatchCoordinator: NSObject,
     /// Peers GameKit still lists but who have gone quiet, so the log says so
     /// once instead of every second.
     @ObservationIgnored var stalledPeers: Set<String> = []
+    /// Who GameKit still lists on the match, nil with no match.
+    var playersOnLink: Set<String>? {
+        match.map { Set($0.players.map(\.gamePlayerID)) }
+    }
+
+    /// The link is gone and the race must not start alone: end the table
+    /// with a failure the link-lost card shows, with REMATCH.
+    func endMatchForLostLink() {
+        terminateLink(.matchEnded(detail: "The connection to the other pilot was lost."))
+    }
+    /// The rate this board's display link was last asked for online, which
+    /// can be above the agreed rate on a display that cannot divide to it.
+    @ObservationIgnored var renderRateAsked: Int?
+    /// Said once per lobby hold on a stalled link.
+    @ObservationIgnored var lobbyHoldNoted = false
     /// Pilots GameKit called disconnected mid-race, each with the grace
     /// timer that decides whether that was real.
     @ObservationIgnored var pendingDisconnects: [String: Task<Void, Never>] = [:]
@@ -414,6 +429,7 @@ final class OnlineMatchCoordinator: NSObject,
     @ObservationIgnored var pendingPing: UInt64?
     @ObservationIgnored private var isListenerRegistered = false
     @ObservationIgnored private var pendingMatchmakingIntent: MatchmakingIntent?
+    var hasPendingMatchmaking: Bool { pendingMatchmakingIntent != nil }
     /// Host only: pilots who came onto the table mid-race, seated at the
     /// next vote.
     @ObservationIgnored var arrivals: Set<String> = []
@@ -453,11 +469,14 @@ final class OnlineMatchCoordinator: NSObject,
     }
 
     func meterSnapshot(at now: TimeInterval) { meter.snapshot(at: now) }
+    /// A frame that overlapped time in the background: left out of the
+    /// frame figures, and the next interval is not measured.
+    func meterSkipInactiveFrame() { meter.resumed() }
     /// Back in the foreground after `seconds` away: said in the log, and
     /// kept out of the frame figures.
     func meterResumed(afterInactive seconds: TimeInterval) {
         note("INACTIVE \(String(format: "%.1f", seconds)) S")
-        meter.resumed()
+        meter.resumed(afterInactive: seconds)
     }
     func meterCorrected(by distance: Double, snapped: Bool) { meter.corrected(by: distance, snapped: snapped) }
     func meterReplayed(steps: Int, inCarryover: Bool) { meter.replayed(steps: steps, inCarryover: inCarryover) }

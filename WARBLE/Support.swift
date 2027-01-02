@@ -70,7 +70,10 @@ final class FrameDriver: NSObject {
         guard let displayLink else { return }
         let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         if let onlineRate {
-            let rate = OnlineFrameRate.effective(chosen: onlineRate, lowPowerMode: lowPower)
+            let rate = OnlineFrameRate.renderRate(
+                agreed: OnlineFrameRate.effective(chosen: onlineRate, lowPowerMode: lowPower),
+                displayMaximum: DisplayCapability.maximumFramesPerSecond
+            )
             let fixed = Float(rate)
             displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: fixed, maximum: fixed, preferred: fixed)
             displayLink.preferredFramesPerSecond = rate
@@ -170,9 +173,12 @@ struct RaceSpriteView: UIViewRepresentable {
 
     private func applyFrameRate(to view: SKView) {
         if let onlineFrameRate {
-            view.preferredFramesPerSecond = OnlineFrameRate.effective(
-                chosen: onlineFrameRate,
-                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+            view.preferredFramesPerSecond = OnlineFrameRate.renderRate(
+                agreed: OnlineFrameRate.effective(
+                    chosen: onlineFrameRate,
+                    lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
+                ),
+                displayMaximum: DisplayCapability.maximumFramesPerSecond
             )
         } else if ProcessInfo.processInfo.isLowPowerModeEnabled {
             view.preferredFramesPerSecond = 60

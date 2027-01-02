@@ -550,6 +550,8 @@ struct SpectatorBar: View {
 struct LinkLostOverlay: View {
     let message: String
     let leave: () -> Void
+    /// Leaves and invites the last opponents again. Nil hides REMATCH.
+    var rematch: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 14) {
@@ -559,12 +561,22 @@ struct LinkLostOverlay: View {
             Text(message.uppercased())
                 .font(.figure(13))
                 .multilineTextAlignment(.center)
-            Button(action: leave) {
-                Text("LEAVE MATCH").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+            HStack(spacing: 12) {
+                if let rematch {
+                    Button(action: rematch) {
+                        Text("REMATCH").frame(minWidth: 120, minHeight: 34).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .accessibilityIdentifier("link-lost-rematch")
+                }
+                Button(action: leave) {
+                    Text("LEAVE MATCH").frame(minWidth: 140, minHeight: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(rematch == nil ? .orange : .gray)
+                .accessibilityIdentifier("link-lost-leave")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.orange)
-            .accessibilityIdentifier("link-lost-leave")
         }
         .padding(24)
         .frame(maxWidth: 460)
