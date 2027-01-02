@@ -224,6 +224,18 @@ final class TrackSession {
     @ObservationIgnored private var delayAdjustedAt: CFTimeInterval = 0
     @ObservationIgnored private var delayLastRaisedAt: CFTimeInterval = 0
     @ObservationIgnored private var skipNextFrameGap = false
+    /// Counts each time the app goes inactive or comes back, so a frame (or
+    /// a call inside it) that the app spent part of in the background can be
+    /// told apart from a real hitch.
+    @ObservationIgnored private var inactiveTransitions = 0
+    @ObservationIgnored private var frameInactiveTransitions = 0
+    /// This frame overlapped time the app was not active.
+    private var frameCrossedInactivity: Bool {
+        inactiveSince != nil || inactiveTransitions != frameInactiveTransitions || skipNextFrameGap
+    }
+    private var callCrossedInactivity: Bool {
+        inactiveSince != nil || inactiveTransitions != frameInactiveTransitions
+    }
     /// Never more than this, however bad the link: past it the race is
     /// unflyable for everyone.
     private static let maximumSharedDelayTicks = 24
@@ -662,6 +674,7 @@ final class TrackSession {
         guard applied != renderRate || !renderRateNoted else { return }
         renderRate = applied
         renderRateNoted = true
+        online?.renderRateAsked = applied
         // What was asked of the display, never what it delivered: the 5-second
         // link line carries the achieved rate, and `meterFrame` warns when it
         // falls short of the agreed one.
@@ -774,7 +787,10 @@ final class TrackSession {
         if !active {
             if !isOnline { isPaused = true }
             SoundBank.shared.stopEverything()
-            if inactiveSince == nil { inactiveSince = CACurrentMediaTime() }
+            if inactiveSince == nil {
+                inactiveSince = CACurrentMediaTime()
+                inactiveTransitions += 1
+            }
             startInactiveInputHeartbeat()
         } else {
             SoundBank.shared.keepAlive()
@@ -782,6 +798,7 @@ final class TrackSession {
             if let inactiveSince {
                 self.inactiveSince = nil
                 skipNextFrameGap = true
+                inactiveTransitions += 1
                 online?.meterResumed(afterInactive: CACurrentMediaTime() - inactiveSince)
             }
             // Display-link time can stall across an inactive gap, and the
@@ -840,13 +857,17 @@ final class TrackSession {
             return
         }
         let gap = timestamp - previousTimestamp
+        let crossedInactivity = frameCrossedInactivity
+        frameInactiveTransitions = inactiveTransitions
         let elapsed = min(gap, 0.1)
         self.previousTimestamp = timestamp
         #if DEBUG
         recordDebugFPS(timestamp)
         #endif
         guard !isPaused else { return }
-        if isGuest, let online {
+        if isOnline, let online {
+            // Host too: a failed match (Game Center error, everyone gone)
+            // stops the race instead of carrying on alone under the card.
             let failed = if case .failed = online.status { true } else { false }
             if GuestRaceLink.linkEnded(statusFailed: failed, lifecycle: online.lifecycle) {
                 if frameDriver != nil { stop() }
@@ -856,7 +877,7 @@ final class TrackSession {
                 return
             }
         }
-        if skipNextFrameGap {
+        if crossedInactivity {
             skipNextFrameGap = false
         } else if FrameHitch.shouldLog(duration: gap) {
             online?.note(FrameHitch.betweenFramesMessage(milliseconds: Int((gap * 1000).rounded())))
@@ -871,11 +892,18 @@ final class TrackSession {
         }
         let work = CACurrentMediaTime() - began
         let phases = phaseClock.finishFrame(work: work)
-        for line in SlowCall.drain() { online?.note(line) }
-        online?.meterFrame(at: timestamp, work: work, phases: phases)
-        if online != nil, !loadWatch.isDone, let line = loadWatch.record(work: work, phases: phases) { online?.note(line) }
-        if state.phase != .countdown, !startWatch.isDone {
-            if let line = startWatch.record(work: work, gap: gap) { online?.note(line) }
+        let slowCalls = SlowCall.drain()
+        // A frame the app spent in the background is not a hitch: its gap,
+        // work and phases include the time away. The INACTIVE line says it.
+        if crossedInactivity || callCrossedInactivity {
+            online?.meterSkipInactiveFrame()
+        } else {
+            for line in slowCalls { online?.note(line) }
+            online?.meterFrame(at: timestamp, work: work, phases: phases)
+            if online != nil, !loadWatch.isDone, let line = loadWatch.record(work: work, phases: phases) { online?.note(line) }
+            if state.phase != .countdown, !startWatch.isDone {
+                if let line = startWatch.record(work: work, gap: gap) { online?.note(line) }
+            }
         }
 
         if let online { updateLoadCover(online, now: timestamp) }
@@ -1020,6 +1048,19 @@ final class TrackSession {
         case let .allLoaded(seconds):
             online.note("LOADED: ALL PILOTS IN \(Self.millis(seconds)) MS · LIGHTS GO")
         case let .timedOut(missing, hostPainted, seconds):
+            // Only start without a pilot who is still connected and sending.
+            // A stalled or vanished pilot means the link is gone: end the
+            // match instead of racing on alone.
+            let onLink = online.playersOnLink
+            let linkFailed = if case .failed = online.status { true } else { !online.lifecycle.acceptsGameplayData }
+            if linkFailed || (!missing.isEmpty && !OnlineLinkHold.loadTimeoutMayStart(
+                missing: missing, stalled: online.stalledPeers, onLink: onLink
+            )) {
+                for id in missing { online.note("\(online.nameOf(id).uppercased()) NEVER LOADED · LINK STALLED OR GONE") }
+                online.note("LOADED: GAVE UP AFTER \(Self.millis(seconds)) MS · LINK LOST, NOT STARTING")
+                online.endMatchForLostLink()
+                return false
+            }
             for id in missing { online.note("\(online.nameOf(id).uppercased()) NEVER LOADED · STARTING") }
             if !hostPainted { online.note("HOST TRACK NOT PAINTED · STARTING") }
             online.note("LOADED: GAVE UP AFTER \(Self.millis(seconds)) MS · LIGHTS GO")
@@ -1875,6 +1916,8 @@ final class TrackSession {
         let started = CACurrentMediaTime()
         body()
         let duration = CACurrentMediaTime() - started
+        // Time suspended in the background is not this call running long.
+        if callCrossedInactivity { return }
         if FrameHitch.shouldLog(duration: duration) {
             online?.note(FrameHitch.message(
                 milliseconds: Int((duration * 1000).rounded()),

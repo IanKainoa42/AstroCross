@@ -393,9 +393,13 @@ extension OnlineMatchCoordinator {
         guard !belowRateNoted, report.seconds > 0, stage == .racing else { return }
         let fps = Double(report.frames) / report.seconds
         let agreed = hostTuning.onlineFrameRate
-        guard fps < Double(agreed) * 0.8 else { return }
+        // Judged against what this display was asked for: a 100 Hz iPad
+        // draws 100 for an agreed 60, and is only slow below that.
+        let asked = renderRateAsked ?? agreed
+        guard OnlineFrameRate.isBelowRate(measured: fps, asked: asked) else { return }
         belowRateNoted = true
-        note("FPS: DRAWING \(Int(fps.rounded())) AGAINST \(agreed) AGREED · THIS DEVICE MAX \(DisplayCapability.maximumFramesPerSecond)"
+        let askedNote = asked == agreed ? "" : " · ASKED \(asked)"
+        note("FPS: DRAWING \(Int(fps.rounded())) AGAINST \(agreed) AGREED\(askedNote) · THIS DEVICE MAX \(DisplayCapability.maximumFramesPerSecond)"
             + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · LOW POWER" : ""))
     }
 
@@ -473,7 +477,11 @@ extension OnlineMatchCoordinator {
         inviteNotice = .pilotDropped(name: name)
         note("\(name) DROPPED · CAR \(car) TO A BOT")
         if droppedCars.count >= seating.count - 1 {
-            status = .failed(reason: .everyoneLeft)
+            // Nobody left to race: end the table rather than leave the host
+            // in a lobby or race on their own.
+            note("EVERYONE LEFT · MATCH OVER")
+            terminateLink(.everyoneLeft)
+            return
         }
         startIfEveryoneReady()
     }
@@ -522,6 +530,12 @@ extension OnlineMatchCoordinator {
                 }
                 self.lobby.secondsLeft = OnlineLobby.secondsLeft(elapsed: elapsed, allVotedAt: allVotedAt)
                 if self.lobby.secondsLeft == 0 {
+                    // A stalled pilot holds the vote open: GO would start a
+                    // race they cannot join. It goes when their link is back.
+                    if self.holdLobbyForStalledLink() {
+                        self.send(.lobby(self.lobby), mode: .reliable)
+                        continue
+                    }
                     self.startRace()
                     return
                 }
@@ -666,10 +680,32 @@ extension OnlineMatchCoordinator {
         return OnlineSeating.raceTuning(setup, pilots: seating.count, matchRate: agreedFrameRate)
     }
 
+    /// Seated pilots, still flying, whose link is stalled.
+    var stalledSeatedPeers: [String] {
+        let seated = Set(seatedPilotIDs)
+        return stalledPeers.filter { seated.contains($0) }.sorted()
+    }
+
+    /// True while the vote must wait on a stalled link. Said once per hold.
+    private func holdLobbyForStalledLink() -> Bool {
+        let stalled = stalledSeatedPeers
+        guard !OnlineLinkHold.lobbyMayStart(stalledSeatedPeers: stalled.count) else {
+            lobbyHoldNoted = false
+            return false
+        }
+        if !lobbyHoldNoted {
+            lobbyHoldNoted = true
+            let names = stalled.map { nameOf($0).uppercased() }.joined(separator: ", ")
+            note("LOBBY HELD: LINK TO " + names + " STALLED · NO GO UNTIL IT IS BACK")
+        }
+        return true
+    }
+
     /// The host ends the vote: the winning track, the host's own laps and
     /// field, to every board.
     func startRace() {
         guard isAuthoritative, stage == .lobby, lifecycle.acceptsGameplayData else { return }
+        guard !holdLobbyForStalledLink() else { return }
         lobbyTask?.cancel()
         lobbyTask = nil
         // A finished series stays on the lobby to be read; the next go
@@ -1336,7 +1372,11 @@ extension OnlineMatchCoordinator {
     /// table as live so guests do not sit in a race view pumping empty frames.
     func terminateLink(_ reason: ConnectionFailureReason) {
         guard lifecycle.acceptsNetworkMessages || lifecycle.acceptsGameplayData else { return }
+        // Kept for REMATCH on the link-lost card, before the match goes.
+        saveLastMatchOpponents()
         status = .failed(reason: reason)
+        lobbyTask?.cancel()
+        lobbyTask = nil
         acceptedConnectTask?.cancel()
         doorTask?.cancel()
         handshakeTask?.cancel()

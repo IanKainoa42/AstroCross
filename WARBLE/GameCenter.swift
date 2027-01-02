@@ -92,10 +92,12 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
             logger.error("Auth failed: \(error.localizedDescription, privacy: .public)")
             OnlineMatchCoordinator.shared.log("AUTH FAILED: \(OnlineMatchCoordinator.shared.describe(error))")
             status = .failed(message: "Game Center unavailable · \(error.localizedDescription)")
+            signInChange.noteSignedOut()
             OnlineMatchCoordinator.shared.signInEnded(reason: .authFailed(detail: error.localizedDescription))
         } else {
             logger.info("Auth: signed out")
             OnlineMatchCoordinator.shared.log("AUTH: SIGNED OUT")
+            signInChange.noteSignedOut()
             status = .signedOut
             OnlineMatchCoordinator.shared.signInEnded(reason: .notSignedIn)
         }
@@ -118,6 +120,9 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
     }
 
     private(set) var isRaceActive = false
+    /// Who the last sign-in was for, so a repeat call for the same player
+    /// does not reload the invitees and rematch opponents again.
+    private var signInChange = SignInChange()
     private var queuedSubmissions: [LeaderboardSubmission] = []
     private var pendingWinsSync = false
     /// Best hundredths Game Center has accepted this launch, per board.
@@ -180,7 +185,13 @@ final class GameCenter: NSObject, GKGameCenterControllerDelegate {
         if !isRaceActive {
             flushPendingLaps()
         }
-        OnlineMatchCoordinator.shared.signedIn()
+        let changed = signInChange.noteSignedIn(playerID: GKLocalPlayer.local.gamePlayerID)
+        // A pilot waiting to start a match still needs the full sign-in.
+        if changed || OnlineMatchCoordinator.shared.hasPendingMatchmaking {
+            OnlineMatchCoordinator.shared.signedIn()
+        } else {
+            OnlineMatchCoordinator.shared.log("AUTH: STILL SIGNED IN AS \(name) · NO RELOAD")
+        }
     }
 
     /// Leaderboards when signed in; otherwise the tap asks Game Center to sign in.

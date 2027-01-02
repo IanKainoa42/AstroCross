@@ -183,7 +183,7 @@ public extension ConnectionFailureReason {
         case let .sendFailed(detail):
             return "Network send failed · \(detail)"
         case .everyoneLeft:
-            return "Everyone left · racing bots"
+            return "Everyone left · the match is over"
 
         // General
         case let .matchEnded(detail):

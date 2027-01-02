@@ -70,7 +70,14 @@ struct LobbyView: View {
         }
         .overlay {
             if isFailed, let message = online.status.failureReason?.userMessage {
-                LinkLostOverlay(message: message, leave: leave)
+                LinkLostOverlay(
+                        message: message,
+                        leave: leave,
+                        rematch: online.canRematch ? {
+                            leave()
+                            LobbyService.shared.rematch(using: online)
+                        } : nil
+                    )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black.opacity(0.35).ignoresSafeArea())
             }

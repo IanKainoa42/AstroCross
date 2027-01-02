@@ -217,6 +217,16 @@ public struct LinkMeter: Sendable {
         lastFrame = nil
     }
 
+    /// The app was away for `seconds`: that time is not racing, so it comes
+    /// out of the open window's length and the snapshot-gap clock. The next
+    /// frame's interval is not measured either.
+    public mutating func resumed(afterInactive seconds: TimeInterval) {
+        lastFrame = nil
+        let away = max(0, seconds)
+        if let start = windowStart { windowStart = start + away }
+        if let snap = lastSnapshot { lastSnapshot = snap + away }
+    }
+
     /// Once a frame, with the frame's timestamp and how long its own work
     /// took. Returns a report when a window has just closed.
     @discardableResult

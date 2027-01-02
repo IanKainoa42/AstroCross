@@ -301,7 +301,14 @@ struct TrackView: View {
                     )
                 }
                 if let failure = linkFailure {
-                    LinkLostOverlay(message: failure, leave: leave)
+                    LinkLostOverlay(
+                        message: failure,
+                        leave: leave,
+                        rematch: online?.canRematch == true ? {
+                            leave()
+                            if let online { LobbyService.shared.rematch(using: online) }
+                        } : nil
+                    )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.black.opacity(0.35).ignoresSafeArea())
                 }
@@ -575,7 +582,9 @@ struct TrackView: View {
 
     /// A guest whose host has gone has nothing left to draw.
     private var linkFailure: String? {
-        guard let online, !online.isAuthoritative, case let .failed(reason) = online.status else { return nil }
+        // Host as well: a match that failed mid-race used to leave the host
+        // racing alone with nothing said.
+        guard let online, case let .failed(reason) = online.status else { return nil }
         return reason.userMessage
     }
 
