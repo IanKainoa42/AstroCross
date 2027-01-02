@@ -85,6 +85,8 @@ import Testing
         114: "34e7bf5df45a31cd",
         // 115: guard rails on a course (`guardRails`); older boards would drop them.
         115: "34e7bf5df45a31cd",
+        // 116: a berm stays on a Y along the wedge (same shapes on the wire; the road it lays differs).
+        116: "34e7bf5df45a31cd",
     ]
     static let pinnedSnapshots: [UInt16: String] = [
         75: "aff931b06674e1e5",
@@ -140,6 +142,8 @@ import Testing
         114: "aff931b06674e1e5",
         // 115: guard rails on a course (`guardRails`); older boards would drop them.
         115: "aff931b06674e1e5",
+        // 116: a berm stays on a Y along the wedge (same shapes on the wire; the road it lays differs).
+        116: "aff931b06674e1e5",
     ]
 
     static let pinned: [UInt16: String] = [
@@ -206,6 +210,8 @@ import Testing
         114: "c394f4297567159e",
         // 115: guard rails on a course (`guardRails`); older boards would drop them.
         115: "c394f4297567159e",
+        // 116: a berm stays on a Y along the wedge (same shapes on the wire; the road it lays differs).
+        116: "c394f4297567159e",
     ]
 
     /// Run on macOS to seed `pinnedWire` / `pinned`: \

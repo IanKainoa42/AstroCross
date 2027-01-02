@@ -247,8 +247,15 @@ import simd
         #expect(fresh.berms.count <= before + 2)
         #expect(TrackGeometry.validate(blueprint: course) == nil)
         let road = try #require(TrackGeometry(blueprint: course).forks.first?.road)
-        let joint = try #require(road.arcLength(of: .init(piece: range.upperBound + 1, along: 0)))
-        let at = road.sampleIndex(atArcLength: joint)
-        print("berm across the Y's end:", (-6 ... 6).map { String(format: "%.2f", road.bermLeft[(at + $0 * 4 + road.samples.count) % road.samples.count]) })
+        // It runs on along the wedge between the roads, and stops where
+        // that side becomes the other road's floor.
+        func strength(_ along: Double) throws -> Double {
+            let arc = try #require(road.arcLength(of: .init(piece: range.upperBound, along: along)))
+            return road.bermLeft[road.sampleIndex(atArcLength: arc)]
+        }
+        let along = try stride(from: 0.0, through: 1.0, by: 0.05).map(strength)
+        print("berm along the joining Y:", along.map { String(format: "%.2f", $0) })
+        #expect(along.prefix(8).max()! > 0.5)
+        #expect(try strength(0.7) == 0)
     }
 }
