@@ -22,6 +22,7 @@ import simd
             "astrocross.bestlap.croikey",
             "astrocross.bestlap.floopfinity",
             "astrocross.bestlap.gatepick",
+            "astrocross.bestlap.genesis",
             "astrocross.bestlap.itzakadoozie",
             "astrocross.bestlap.koru",
             "astrocross.bestlap.kraken",

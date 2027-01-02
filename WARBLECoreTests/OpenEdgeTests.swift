@@ -56,7 +56,7 @@ struct OpenEdgeTests {
         #expect(drift(1.5, rim: 1))
     }
 
-    @Test("Only berms, jumps and teeth hold a ship in: no other wall on any track")
+    @Test("Only berms, jumps, teeth and guard rails hold a ship in: no other wall on any track")
     func onlyBermsAndJumpsHold() {
         var decks = 0
         for track in TrackCatalog.all {
@@ -64,6 +64,7 @@ struct OpenEdgeTests {
                 for side in RailSide.allCases {
                     let held = track.berm(side, at: i) >= 0.1 || track.jumpZone(side, at: i) != .clear
                         || (side == .left ? track.toothLeft : track.toothRight)[i] != 0
+                        || (side == .left ? track.guardLeft : track.guardRight)[i]
                     #expect(TrackEngine.edgeIsOpen(side, at: i, track: track) == !held)
                     if !held, track.height[i] > 0 { decks += 1 }
                 }

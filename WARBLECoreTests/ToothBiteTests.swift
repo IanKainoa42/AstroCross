@@ -30,6 +30,19 @@ import Testing
         #expect(deeper > 0)
     }
 
+    /// Genesis piece 19 has crystals and a berm on the same rail. The berm
+    /// takes the crystals away, so a jump may leave and land there; where the
+    /// teeth really stand it still may not.
+    @Test func teethABermTookAwayDoNotCount() {
+        let genesis = TrackCatalog.track(id: "genesis"), span = genesis.pieceSpans[19]
+        let on = genesis.samples.indices.filter { span.contains(genesis.samples[$0].arcLength) }
+        #expect(!on.isEmpty && on.allSatisfy { genesis.toothLeft[$0] == 0 })
+        #expect(on.allSatisfy { !TrackEngine.toothed(.left, at: $0, track: genesis) })
+        let shark = TrackCatalog.track(id: "sharkbait")
+        let teeth = shark.samples.indices.filter { shark.toothLeft[$0] != 0 }
+        #expect(!teeth.isEmpty && teeth.allSatisfy { TrackEngine.toothed(.left, at: $0, track: shark) })
+    }
+
     /// A pilot sliding down a toothed rail at race pace meets teeth as
     /// square hits and pays hull for them; a bot on the same line does not.
     @Test func aToothWrecksAPilotNotABot() {
